@@ -5,7 +5,11 @@ Orre iOS ネイティブ移植：初期の技術検証
   原作ゲームのiOS移植はまだ完成していない。既存DolphiniOSとは別の検証アプリである。
   固定版Orreのbefix.pyを使い、検証用C関数を変換し、iOS ARM64のMach-Oへ静的にリンクした。
   同じ変換後の処理をWindowsで実行し、バイト順・ポインター・境界検査の11項目を2回確認した。
-  iOSのUIKit/MetalアプリのソースとCMake構成を追加したが、Macでのビルド・実機導入は未実施。
+  iOSのUIKit/MetalアプリをMacのXcode 16.4・iOS SDK 18.5でビルドできた。実機導入はこれから。
+  成功したコード：7ea902f424cd17fa0c27269783d34105372068fd。
+  ビルド記録：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46283505676
+  検証用IPAのSHA256：ebf21ce26f0935c0de4cdf1d4acec2928537ab7f01f2540393504a860cb4f22e。
+  IPAは15,257バイトで原作素材を含まない。ゲームを起動する完成版ではない。
 
 実装内容
   probes/guest_probe.c：原作素材を含まない検証用関数。
@@ -39,13 +43,16 @@ Macが使える場合
   開発環境のルートから以下を実行する。
     bash scripts/build-native-ios-macos.sh
   Release-iphoneos/OrreNativeProbe.appを作る未署名ビルドである。
-  この手順自体はWindowsでは実行できず、Mac上の成功はまだ確認していない。
+  Windowsではこの手順を直接実行しない。GitHubのMac環境では同等のCMakeビルドが成功した。
 
 Windowsだけの場合の候補
   ci/build-ios.ymlに、GitHub Actionsの標準Mac環境でビルドするテンプレートを用意した。
   独立した公開リポジトリ用。privateではジョブを実行しないように制限した。
-  まだリポジトリを作成・公開・アップロードしておらず、CIは未実行。
-  GitHubアカウントへのログインが必要。Appleのパスワード・署名鍵はCIへ渡さない。
+  本人の明示的承認を得て、新規コードのみを以下へ公開した。
+  https://github.com/kyomasakilapi-create/orre-ios-native-probe
+  Mac CIはリンク設定を1か所修正した後に成功し、未署名IPAを生成できた。
+  本人によるGitHub CLI認可が完了。認証情報はWindows資格情報ストアを利用。
+  Appleのパスワード・署名鍵はCIへ渡していない。
   ビルドに必要な上流変換器は、固定コミットとSHA-256を検証して取得する。
   テンプレートの未署名IPAは、後で本人のSideStore等で署名するための候補である。
   App Storeへの提出工程はない。
@@ -57,7 +64,7 @@ Windowsだけの場合の候補
   上流移植本体にはルートの包括的LICENSEが見つかっていない点を引き続き保持する。
 
 次の判断点
-  1. Mac環境でUIKit/Metalアプリをビルドし、未署名IPAを生成する。
+  1. Mac環境でUIKit/Metalアプリをビルドし、未署名IPAを生成する。完了。
   2. 個人用に署名してiPhoneへ導入し、4GiB境界のデータ領域確保と自己検証を確認する。
   3. 成功後、グローバルデータ再配置・関数テーブル・ゲストスタックを実装する。
   4. 原作関数を少数ずつ統合し、ゲーム全体のリンクと描画・音声へ進む。
