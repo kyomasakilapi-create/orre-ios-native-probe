@@ -28,7 +28,8 @@ def fetch(output, local_root=None):
         target.write_bytes(data)
     with ThreadPoolExecutor(max_workers=4) as executor:
         list(executor.map(one, pins['files'].items()))
-    (output / 'ZSTD_LICENSE.txt').write_bytes((output / 'LICENSE').read_bytes())
+    notice = b'Zstandard / bundled xxHash\nCopyright (c) Yann Collet - Meta Platforms, Inc\n\n'
+    (output / 'ZSTD_LICENSE.txt').write_bytes(notice + (output / 'LICENSE').read_bytes())
     print(f"Zstandard {pins['commit']}の{len(pins['files'])}ファイルとBSD許諾文を確認しました。")
 
 

@@ -10,6 +10,7 @@ def build(native, zstd, output, root=None):
     native, zstd, output = map(Path, (native, zstd, output))
     output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
+    platform_flags = []
     if sys.platform == 'win32':
         if root is None:
             raise RuntimeError('Windowsでは--rootで取得済み開発環境を指定してください')
@@ -23,6 +24,8 @@ def build(native, zstd, output, root=None):
         linker = ['-shared', '-Wl,--export-all-symbols', '-lbcrypt']
     elif sys.platform == 'darwin':
         compiler = subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip()
+        sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+        platform_flags = ['-isysroot', sdk, '-mmacosx-version-min=11.0']
         library = output / 'libdisc_reader.dylib'
         linker = ['-dynamiclib']
     else:
@@ -34,14 +37,14 @@ def build(native, zstd, output, root=None):
         obj = output / f'{index}-{source.stem}.o'
         flags = ['-Wall', '-Wextra', '-Werror'] if source == native / 'core/disc_reader.c' else []
         # CommonCryptoのSHA-1はRVZ形式に指定された既存ハッシュの照合専用。
-        command = [compiler, '-std=c11', '-O2', '-fPIC', '-DZSTD_DISABLE_ASM', '-DZSTD_LEGACY_SUPPORT=0',
+        command = [compiler, *platform_flags, '-std=c11', '-O2', '-fPIC', '-DZSTD_DISABLE_ASM', '-DZSTD_LEGACY_SUPPORT=0',
                    '-Wno-deprecated-declarations', *flags, '-I' + str(zstd / 'lib'),
                    '-I' + str(native / 'core'), '-c', str(source), '-o', str(obj)]
         result = subprocess.run(command, env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
         if result.returncode:
             raise RuntimeError(result.stdout + result.stderr)
         objects.append(str(obj))
-    result = subprocess.run([compiler, *objects, *linker, '-o', str(library)], env=env,
+    result = subprocess.run([compiler, *platform_flags, *objects, *linker, '-o', str(library)], env=env,
                             capture_output=True, text=True, encoding='utf-8', errors='replace')
     if result.returncode:
         raise RuntimeError(result.stdout + result.stderr)
