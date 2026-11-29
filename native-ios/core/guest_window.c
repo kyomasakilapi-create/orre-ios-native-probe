@@ -7,8 +7,8 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <mach/mach.h>
-#include <mach/mach_vm.h>
 #include <mach/mach_error.h>
+_Static_assert(sizeof(vm_address_t) == 8, "64bitのDarwin VM APIが必要です");
 #else
 #include <sys/mman.h>
 #endif
@@ -51,23 +51,23 @@ int orre_guest_window_open(OrreGuestWindow *window) {
     /* 8GiBの仮予約で位置合わせしない。カーネルへ境界を直接指定する。
      * この段階で必要なのは基点からMEM1末尾まで（2GiB+24MiB）。
      * 既存領域を上書きせず、実行権限も要求しない。 */
-    mach_vm_address_t address = 0;
-    mach_vm_size_t reserve = (mach_vm_size_t)ORRE_MEM1_BASE + ORRE_MEM1_SIZE;
-    kern_return_t result = mach_vm_map(mach_task_self(), &address, reserve, WINDOW_SIZE - 1,
+    vm_address_t address = 0;
+    vm_size_t reserve = (vm_size_t)ORRE_MEM1_BASE + ORRE_MEM1_SIZE;
+    kern_return_t result = vm_map(mach_task_self(), &address, reserve, WINDOW_SIZE - 1,
                                       VM_FLAGS_ANYWHERE, MEMORY_OBJECT_NULL, 0, FALSE,
                                       VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE);
     if (result != KERN_SUCCESS) {
-        snprintf(window_error, sizeof(window_error), "mach_vm_map（2GiB+24MiB、4GiB境界）: %s (%d)", mach_error_string(result), result);
+        snprintf(window_error, sizeof(window_error), "vm_map（2GiB+24MiB、4GiB境界）: %s (%d)", mach_error_string(result), result);
         return 0;
     }
     window->reservation = (void *)(uintptr_t)address;
     window->reservation_size = (size_t)reserve;
-    result = mach_vm_protect(mach_task_self(), address + ORRE_MEM1_BASE, ORRE_MEM1_SIZE,
+    result = vm_protect(mach_task_self(), address + ORRE_MEM1_BASE, ORRE_MEM1_SIZE,
                              FALSE, VM_PROT_READ | VM_PROT_WRITE);
     if (result == KERN_SUCCESS) {
         window->mem1 = (unsigned char *)(uintptr_t)(address + ORRE_MEM1_BASE);
     } else {
-        snprintf(window_error, sizeof(window_error), "mach_vm_protect MEM1: %s (%d)", mach_error_string(result), result);
+        snprintf(window_error, sizeof(window_error), "vm_protect MEM1: %s (%d)", mach_error_string(result), result);
     }
 #else
     /* 実行権限は付与しない。仮想領域だけを予約し、MEM1の24MiBのみ読み書き可能にする。 */
@@ -103,7 +103,7 @@ void orre_guest_window_close(OrreGuestWindow *window) {
 #ifdef _WIN32
     VirtualFree(window->reservation, 0, MEM_RELEASE);
 #elif defined(__APPLE__)
-    mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)window->reservation, window->reservation_size);
+    vm_deallocate(mach_task_self(), (vm_address_t)(uintptr_t)window->reservation, window->reservation_size);
 #else
     munmap(window->reservation, window->reservation_size);
 #endif

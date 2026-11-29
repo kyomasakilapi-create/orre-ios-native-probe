@@ -18,7 +18,7 @@ Orre iOS ネイティブ移植：初期の技術検証
   tools/build_guest_probe.py：x32 IR生成→固定版befix→iOS向け適応→静的オブジェクト。
   tools/rewrite_ios_ir.py：固定1TiBのデータ基点を、実行時に予約するデータ領域の基点へ変更。
   core/guest_window.c：4GiB境界にデータ領域を予約し、MEM1の24MiBのみ読み書き可能にする。
-    0.1.2ではDarwinのmach_vm_mapへ境界を直接指定し、予約量を2GiB+24MiBへ削減した。
+    0.1.2ではDarwinのvm_mapへ境界を直接指定し、予約量を2GiB+24MiBへ削減した。
     0.1.1以前の8GiB仮予約による位置合わせは、Darwinでは使わない。
     CPUコードへ書き込み実行権限は付けない。mprotectはデータ領域のREAD/WRITEだけ。
     0.1.1のiPhone実機では8GiB方式の予約が失敗した。0.1.2で再検証する。
@@ -84,5 +84,5 @@ Windowsだけの場合の候補
 
 0.1.2の変更理由
   iOS 27で大きな連続仮想領域が確保できなくなる報告を参考に、予約量と境界指定を変更した。
-  同じ原因だと断定したものではなく、失敗時にはmach_vm_map/protectの戻り値を表示する。
+  同じ原因だと断定したものではなく、失敗時にはvm_map/protectの戻り値を表示する。
   https://github.com/dotnet/runtime/issues/136569
