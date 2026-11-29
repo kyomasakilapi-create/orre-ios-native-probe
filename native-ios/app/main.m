@@ -69,7 +69,8 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     }
     UILabel *description = [[UILabel alloc] init];
     description.numberOfLines = 0;
-    description.text = @"検証版0.3.0。原作ROMは含みません。静的コードと、ISO／RVZ内部の読み取りを確認します。ゲーム全体の実行は、まだ実装していません。";
+    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
+    description.text = [NSString stringWithFormat:@"検証版%@。原作ROMは含みません。静的コードと、ISO／RVZ内部の読み取りを確認します。ゲーム全体の実行は、まだ実装していません。", version];
     [stack addArrangedSubview:description];
     self.testButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.testButton setTitle:@"静的コードとメモリーを検証" forState:UIControlStateNormal];

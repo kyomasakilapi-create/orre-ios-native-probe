@@ -164,7 +164,8 @@ Windowsだけの場合の候補
   WindowsではC読み取り器の19件の比較試験、Python参照26件、既存の45項目が成功した。
   C側の自己検証8項目をアプリのボタンへ追加した（合計53項目）。
   MacでもC読み取り器19件・Python参照26件・既存45項目を2回成功し、iPhone向け0.3.0のビルドに成功した。
-  0.3.0のiPhone実機結果はまだ未確認。
+  0.3.0は本人のiPhoneでXD米国版GXXE01のRVZ展開・内部読み取り成功を確認した。
+  DOLは4332800バイト、FSTは2565項目・2562ファイル。ゲーム起動の成功ではない。
   ビルド記録：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46292832620
   IPAのSHA-256：50e05488d7bd084a02e27aa2979f829020f7548cf548c468a716dddedfacac1e。
   原版との内容の完全一致・全ファイルの内容検査・ゲーム全体の起動は未実装。
@@ -175,3 +176,34 @@ Windowsだけの場合の候補
     python native-ios/tools/build_disc_library.py --native native-ios --zstd build/native-ios-zstd/source --output build/native-ios-disc-reader --root O:/
     環境変数ORRE_DISC_LIBRARYへ生成DLL、ORRE_MINGW_BINへ取得済みmingw64/binを指定し、
     python native-ios/tests/test_native_disc.py を実行する。
+
+0.4.0開発中：MEM1配置と全XD単位の静的コンパイル検査
+  配布済みIPAは0.3.0のまま。以下は開発中であり、iPhoneへ追加導入する必要はない。
+  orre_disc_reader_load_mem1は、呼出側が新規に確保した24MiBの読書領域へDOLを原作アドレスのまま置く。
+  BSSを含めて先にゼロ化し、初期値入りセクションを後で配置する。重なった初期値は消さない。
+  範囲・セクション重複・起動情報領域を検査し、失敗時は配置先をゼロへ戻す。
+  PowerPCの命令を実行可能にする処理はない。アリーナは原作相当の範囲であり、
+  上流の拡張ヒープ・OS・実行用スタック・描画・音声まで完成したものではない。
+  WindowsとMacで、C読み取り・MEM1配置25件、IR回帰6件、既存45項目を2回成功した。
+  Python参照26件もMacで成功。実ROMを用いた新規配置APIのiPhone実行は未検証。
+
+  固定版XDの550単位へ、上流の除外と追加指定を反映した552単位を検査した。
+  既存パッチを別の固定コミット作業用コピーへ適用し、初回は全単位のフロントエンドとARM64変換を実施。
+  Windowsでは、作業用のパッチだけCRLFをLFへ統一して適用した。取得済み原本は変更しない。
+  追加のデータ配置などが不要な単位では、iOS ARM64 Mach-Oを236個生成できた。
+  定数GEP・ポインター式内の動的基点と、C++のCOMDAT anyの扱いを修正し、
+  同じ生成済みIRから再検査した結果、275個へ増えた。該当39件のバックエンド失敗は解消した。
+  定数アドレスを関数入口へ計算することで、PHI入力にも正しく値を渡す。
+  COMDATはODR関数のanyだけを扱い、Mach-OのODRリンケージで重複を統合する。それ以外は拒否する。
+  生成した275個すべてでARM64とiOS指定を確認。最終リンク・実行にはまだ成功していない。
+  残り277単位には、追加データ配置275、初期値ポインター再配置37、コンストラクター23、
+  可変引数9、未登録外部データ4の課題がある（同じ単位に複数の課題があるため件数は重複）。
+  単位数は完成率や実行できる機能の割合ではない。
+  全ゲームの生成済みIR・オブジェクト・ROMは公開せず、新規の検証ツールだけを公開する。
+
+  Mac検証：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46323924483
+  準備済み作業コピーの再検査：
+    python native-ios/tools/audit_xd_static.py --root O:/ --port O:/build/native-port-xd-pin --jobs 4
+  同じ固定版ソース・設定の生成済みIRを使う場合のみ、--reuse-irでiOS適応とバックエンドを再検査できる。
+  検査結果はreports/native-ios-xd-static-audit.jsonへ、オブジェクトはローカルのbuild以下へ保存する。
+  次は、追加データのアドレス割当てと初期値の再配置を実装し、初期化・スタック・最終リンクへ進む。
