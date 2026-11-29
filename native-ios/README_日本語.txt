@@ -163,7 +163,10 @@ Windowsだけの場合の候補
 
   WindowsではC読み取り器の19件の比較試験、Python参照26件、既存の45項目が成功した。
   C側の自己検証8項目をアプリのボタンへ追加した（合計53項目）。
-  Macと0.3.0のiPhone実機結果は別途記録する。
+  MacでもC読み取り器19件・Python参照26件・既存45項目を2回成功し、iPhone向け0.3.0のビルドに成功した。
+  0.3.0のiPhone実機結果はまだ未確認。
+  ビルド記録：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46292832620
+  IPAのSHA-256：50e05488d7bd084a02e27aa2979f829020f7548cf548c468a716dddedfacac1e。
   原版との内容の完全一致・全ファイルの内容検査・ゲーム全体の起動は未実装。
   日本版コロシアムGC6J01が米国版前提Orreの入力条件へ適合したことは意味しない。
 
