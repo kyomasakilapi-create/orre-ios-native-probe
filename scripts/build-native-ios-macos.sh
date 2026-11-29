@@ -7,6 +7,7 @@ if [ "$(uname -s)" != Darwin ]; then
   exit 1
 fi
 OUT=${ORRE_IOS_BUILD_DIR:-"$ROOT/build/native-ios-xcode"}
+python3 "$ROOT/native-ios/tools/fetch_game_subset.py" --output "$ROOT/build/native-ios-game-subset/source"
 if [ -n "${ORRE_CLANG:-}" ]; then
   CLANG=$ORRE_CLANG
 elif [ -x /opt/homebrew/opt/llvm@19/bin/clang ]; then

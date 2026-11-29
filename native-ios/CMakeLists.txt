@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(OrreNativeProbe VERSION 0.1.2 LANGUAGES C)
+project(OrreNativeProbe VERSION 0.2.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -18,17 +18,27 @@ elseif(WIN32)
 else()
   message(FATAL_ERROR "現在の実装はWindowsの検証とiOS実機のビルドが対象です")
 endif()
-set(ORRE_PROBE_OBJECT "${CMAKE_CURRENT_BINARY_DIR}/guest_probe.o")
-add_custom_command(OUTPUT "${ORRE_PROBE_OBJECT}"
-  COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_guest_probe.py"
-    --clang "${ORRE_CLANG}" --upstream "${ORRE_PORT}"
-    --source "${CMAKE_CURRENT_SOURCE_DIR}/probes/guest_probe.c"
-    --target "${ORRE_PROBE_TARGET}" --output "${ORRE_PROBE_OBJECT}"
-  DEPENDS probes/guest_probe.c tools/build_guest_probe.py tools/rewrite_ios_ir.py "${ORRE_PORT}/tools/befix.py"
+set(ORRE_GAME_SUBSET "${ORRE_WORKSPACE}/build/native-ios-game-subset/source" CACHE PATH "固定版公開ソースの限定単位")
+if(NOT EXISTS "${ORRE_GAME_SUBSET}/symbols.json")
+  message(FATAL_ERROR "先にtools/fetch_game_subset.pyで固定版公開ソースを取得してください")
+endif()
+set(ORRE_PROBE_OBJECTS)
+foreach(name basic hsd_random gs_random bridge)
+  list(APPEND ORRE_PROBE_OBJECTS "${CMAKE_CURRENT_BINARY_DIR}/game-objects/${name}.o")
+endforeach()
+add_custom_command(OUTPUT ${ORRE_PROBE_OBJECTS}
+  COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_game_objects.py"
+    --clang "${ORRE_CLANG}" --upstream "${ORRE_PORT}" --subset "${ORRE_GAME_SUBSET}"
+    --target "${ORRE_PROBE_TARGET}" --output "${CMAKE_CURRENT_BINARY_DIR}/game-objects"
+  DEPENDS probes/guest_probe.c probes/bridge_probe.c tools/build_game_objects.py tools/build_guest_probe.py tools/rewrite_ios_ir.py
+    "${ORRE_PORT}/tools/befix.py" "${ORRE_GAME_SUBSET}/symbols.json" "${ORRE_GAME_SUBSET}/include/dolphin/types.h"
+    "${ORRE_GAME_SUBSET}/src/hsd/random.c" "${ORRE_GAME_SUBSET}/src/game/gs_math_random_exact_800E0C54.c"
   VERBATIM)
-set_source_files_properties("${ORRE_PROBE_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+set_source_files_properties(${ORRE_PROBE_OBJECTS} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-  add_executable(OrreNativeProbe MACOSX_BUNDLE app/main.m core/guest_window.c "${ORRE_PROBE_OBJECT}")
+  set(ORRE_THIRD_PARTY_NOTICE "${ORRE_GAME_SUBSET}/PKMN_COLOSSEUM_LICENSE.txt")
+  set_source_files_properties("${ORRE_THIRD_PARTY_NOTICE}" "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  add_executable(OrreNativeProbe MACOSX_BUNDLE app/main.m core/guest_window.c core/game_subset.c core/disc_header.c ${ORRE_PROBE_OBJECTS} "${ORRE_THIRD_PARTY_NOTICE}" LICENSE)
   target_include_directories(OrreNativeProbe PRIVATE core)
   target_compile_options(OrreNativeProbe PRIVATE "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
   target_link_libraries(OrreNativeProbe PRIVATE "-framework UIKit" "-framework Foundation" "-framework CoreGraphics" "-framework Metal" "-framework MetalKit" "-framework UniformTypeIdentifiers")
@@ -38,7 +48,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"
     XCODE_ATTRIBUTE_ENABLE_BITCODE "NO")
 else()
-  add_executable(orre_native_host_check tests/probe_runner.c core/guest_window.c "${ORRE_PROBE_OBJECT}")
+  add_executable(orre_native_host_check tests/game_subset_runner.c core/guest_window.c core/game_subset.c core/disc_header.c ${ORRE_PROBE_OBJECTS})
   target_include_directories(orre_native_host_check PRIVATE core)
   target_compile_options(orre_native_host_check PRIVATE -Wall -Wextra -Werror -finput-charset=UTF-8 -fexec-charset=UTF-8)
   enable_testing()

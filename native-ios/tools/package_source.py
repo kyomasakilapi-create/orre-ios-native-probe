@@ -11,6 +11,8 @@ FILES = ["CMakeLists.txt", ".gitignore", "LICENSE", "README_日本語.txt",
          "tests/probe_runner.c", "app/main.m", "app/Info.plist.in", "tools/rewrite_ios_ir.py",
          "tools/build_guest_probe.py", "tools/check_probe.py", "tools/fetch_befix.py",
          "tools/package_source.py", "ci/build-ios.yml"]
+FILES += ["core/game_subset.h", "core/game_subset.c", "core/disc_header.h", "core/disc_header.c",
+          "probes/bridge_probe.c", "tests/game_subset_runner.c", "tools/fetch_game_subset.py", "tools/check_game_subset.py", "tools/build_game_objects.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

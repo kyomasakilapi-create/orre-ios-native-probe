@@ -13,20 +13,22 @@ def run(args):
         raise RuntimeError("コマンドに失敗しました:\n" + " ".join(map(str, args)) + "\n" + result.stdout + result.stderr)
 
 
-def build(clang, upstream, source, output, target):
+def build(clang, upstream, source, output, target, symbols_path=None, includes=(), allow_dispatch=False):
     output = Path(output).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     raw = output.with_suffix(".x32.ll")
     arm = output.with_suffix(".arm64.ll")
     ios = output.with_suffix(".ios.ll")
     symbols = output.with_suffix(".symbols.json")
-    symbols.write_text(json.dumps({"data": {}, "funcs": {}, "locals": {}}), encoding="utf-8")
+    symbol_data = json.loads(Path(symbols_path).read_text(encoding="utf-8-sig")) if symbols_path else {"data": {}, "funcs": {}, "locals": {}}
+    symbols.write_text(json.dumps(symbol_data), encoding="utf-8")
     run([clang, "--no-default-config", "--target=x86_64-linux-gnux32", "-ffreestanding", "-fno-builtin",
-         "-fno-pic", "-fno-discard-value-names", "-O0", "-Xclang", "-disable-O0-optnone",
-         "-S", "-emit-llvm", source, "-o", raw])
+         "-fno-pic", "-fno-discard-value-names", "-fwrapv", "-fno-strict-aliasing", "-fno-delete-null-pointer-checks",
+         "-O0", "-Xclang", "-disable-O0-optnone", "-S", "-emit-llvm"] +
+        ["-I" + str(path) for path in includes] + [source, "-o", raw])
     run([sys.executable, "-X", "utf8", "-I", Path(upstream) / "tools/befix.py", raw, arm,
-         "--unit", "orre_ios_probe", "--syms", symbols, "--arm64"])
-    ios.write_text(rewrite(arm.read_text(encoding="utf-8")), encoding="utf-8")
+         "--unit", Path(source).stem, "--syms", symbols, "--arm64"])
+    ios.write_text(rewrite(arm.read_text(encoding="utf-8"), symbol_data["data"], allow_dispatch), encoding="utf-8")
     run([clang, "--no-default-config", "--target=" + target, "-O2", "-ffp-contract=off", "-fno-stack-protector",
          "-Wno-override-module", "-c", ios, "-o", output])
 
@@ -38,5 +40,8 @@ if __name__ == "__main__":
     parser.add_argument("--source", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--target", default="arm64-apple-ios17.4.0")
+    parser.add_argument("--symbols")
+    parser.add_argument("--include", action="append", default=[])
+    parser.add_argument("--allow-dispatch", action="store_true")
     args = parser.parse_args()
-    build(args.clang, args.upstream, args.source, args.output, args.target)
+    build(args.clang, args.upstream, args.source, args.output, args.target, args.symbols, args.include, args.allow_dispatch)
