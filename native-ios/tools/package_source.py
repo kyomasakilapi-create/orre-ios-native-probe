@@ -13,6 +13,7 @@ FILES = ["CMakeLists.txt", ".gitignore", "LICENSE", "README_日本語.txt",
          "tools/package_source.py", "ci/build-ios.yml"]
 FILES += ["core/game_subset.h", "core/game_subset.c", "core/disc_header.h", "core/disc_header.c",
           "probes/bridge_probe.c", "tests/game_subset_runner.c", "tools/fetch_game_subset.py", "tools/check_game_subset.py", "tools/build_game_objects.py"]
+FILES += ["tools/disc_reference.py", "tests/test_disc_reference.py", "ci/check-disc-reference.yml"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -25,6 +26,7 @@ if __name__ == "__main__":
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in FILES: archive.write(native / name, "native-ios/" + name)
         archive.write(native / "ci/build-ios.yml", ".github/workflows/build-ios.yml")
+        archive.write(native / "ci/check-disc-reference.yml", ".github/workflows/check-disc-reference.yml")
         archive.write(root / "scripts/build-native-ios-macos.sh", "scripts/build-native-ios-macos.sh")
         archive.writestr("README_日本語.txt", "新規の技術検証コードです。native-ios/README_日本語.txtを参照してください。\nROM・SDK・署名情報は含みません。\n")
     with zipfile.ZipFile(package) as archive:

@@ -2,16 +2,16 @@ Orre iOS ネイティブ移植：初期の技術検証
 作成：2026年11月30日
 
 現在の到達点
-  0.1.1は本人のiPhoneへの導入とMetal表示が成功したが、データ領域確保は失敗した。
-  0.1.2は確保方法と日本語結果の文字化けを修正し、本人のiPhone画面で11項目すべての成功を確認した。
+  検証アプリ0.2.0を、本人のSideStoreで署名してiPhoneへ導入した。
+  Windows・Mac・本人のiPhoneで、基本処理11、原作の限定関数等22、合成ディスク識別12の計45項目が成功した。
+  本人のXD実RVZをGXXE01・米国として識別できた。圧縮内部の実ROM読み取りは未確認。
   原作ゲームのiOS移植はまだ完成していない。既存DolphiniOSとは別の検証アプリである。
-  固定版Orreのbefix.pyを使い、検証用C関数を変換し、iOS ARM64のMach-Oへ静的にリンクした。
-  同じ変換後の処理をWindowsで実行し、バイト順・ポインター・境界検査の11項目を2回確認した。
-  iOSのUIKit/MetalアプリをMacのXcode 16.4・iOS SDK 18.5でビルドできた。実機導入はこれから。
-  成功したコード：7ea902f424cd17fa0c27269783d34105372068fd。
-  ビルド記録：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46283505676
-  検証用IPAのSHA256：ebf21ce26f0935c0de4cdf1d4acec2928537ab7f01f2540393504a860cb4f22e。
-  IPAは15,257バイトで原作素材を含まない。ゲームを起動する完成版ではない。
+  固定版Orreのbefix.pyで公開Cの限定関数を変換し、iOS ARM64のMach-Oへ静的にリンクした。
+  iOSアプリはXcode 16.4・iOS SDK 18.5でビルドし、JITなしで上記検証を実行できた。
+  0.2.0のコード：cb2f88a（後続の参照実装や文書変更とは区別する）。
+  ビルド記録：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46286996877
+  IPAのSHA-256：fb54a8621b80f761dd0fb6806305f836b5df9ccac78e237d78e58a286c5cc3ea。
+  IPAは20,845バイト。原作ROMを含まず、ゲーム全体を起動する完成版ではない。
 
 実装内容
   probes/guest_probe.c：原作素材を含まない検証用関数。
@@ -39,7 +39,7 @@ Windowsで再検証
   開発環境をO:に参照している場合、PowerShellで以下を実行する。
     & O:\tools\windows\msys64\mingw64\bin\python.exe -X utf8 O:\native-ios\tools\check_probe.py --root O:/
   結果：../reports/native-ios-probe-result.json
-  CMakeによるホスト側ビルドも実施済み。CTestは1件成功（内部で11項目を2回実行）。
+  CMakeによるホスト側ビルドも実施済み。CTestは1件成功（内部で45項目を2回実行）。
   iOSのMach-Oはリンク構造の検証成果物であり、iPhoneへ入れられる完成IPAではない。
 
 Macが使える場合
@@ -96,7 +96,9 @@ Windowsだけの場合の候補
   原作ROMのデータや任天堂のSDKは含めない。
 
   検証項目：基本処理11、原作関数・データ参照・間接呼出し22、合成ディスクヘッダー12。
-  Windowsでは45項目を2回成功。MacとiPhoneでの0.2.0の結果は別途確認する。
+  WindowsとMacで45項目をそれぞれ2回成功。iPhone向け0.2.0のビルドも成功。
+  iPhoneでも0.2.0の45項目すべて成功。本人の実機画面で確認した（2026-11-30）。
+  実ROMの識別・展開とゲーム全体の実行は別途未確認。
   OSGetTimeとメモリー解放判定は限定試験用の固定応答であり、ゲーム用OS全体の実装ではない。
   データ初期値は検証用に設定しており、原作ディスクからDOLや初期データを展開したものではない。
   ディスクのバイナリ一致やゲーム全体の動作を証明する試験とは区別する。
@@ -114,3 +116,30 @@ Windowsだけの場合の候補
   https://github.com/dolphin-emu/dolphin/blob/master/docs/WiaAndRvz.md
   公開原作ソースの取得元：
   https://github.com/chasem-dev/pkmn-colosseum/tree/c2684d5dfc059603c7cb4c0063a9c383b5de8111
+
+次段階の開発用参照実装（iPhoneアプリへの組み込み前）
+  本人のiPhone上で、XDの実RVZがGXXE01・米国として識別できた（2026-11-30）。
+  これは0.2.0のヘッダー確認の結果であり、圧縮ブロックの読み取り・全内容の検証ではない。
+  既存Orreのhost/dvd.cはISO/GCM向けのため、RVZのランダム読み取り経路が別途必要である。
+
+  tools/disc_reference.pyはPython 3.14以降の標準ライブラリーを使う独自の開発用参照実装。
+  GameCubeのISOとRVZ（非圧縮・BZIP2・LZMA・LZMA2・Zstandard）に対応する。
+  RVZの2ヘッダーのSHA-1、物理ファイル長、表の件数、参照範囲を検査し、
+  最大32MiBのブロックを必要な位置だけ展開する。キャッシュは直近2ブロックまで。
+  パディングの復元を含め、ディスクのバイト列を読む。ディスク内容を実行・書換・送信しない。
+  DOLのセクション・開始アドレス・BSSと、FSTの親子構造・名前・ファイル範囲を確認する。
+  メタデータのSHA-1はRVZ内の記録との照合であり、原版との一致や真正性の証明ではない。
+  Wii、32MiB超のチャンクや辞書、原作ゲーム全体の実行は対象外。
+
+  合成ISO/RVZによる26件の試験を用意した。ROM・SDKを使わず試験できる。
+  PRNGは固定版DolphinのCC0ソースを未改変で別途C++コンパイルした出力と40000バイト一致し、
+  その出力のSHA-256を回帰試験の既知値に使う。
+  Dolphin本体のGPLコードは、この参照実装や配布アプリへ取り込んでいない。
+  この参照実装はiPhone用アプリにはまだ組み込まれていない。実ROMを使った展開も未検証。
+
+  PowerShellでの試験：
+    & O:\tools\windows\msys64\mingw64\bin\python.exe -X utf8 O:\native-ios\tests\test_disc_reference.py
+  PC内の本人のディスクを確認する場合：
+    & O:\tools\windows\msys64\mingw64\bin\python.exe -X utf8 O:\native-ios\tools\disc_reference.py 'ディスクの実パス'
+  iPhone上のROMを、この試験のためにPCやGitHubへ送る必要はない。
+  次は、この読み取り経路をiOSのファイル参照と圧縮ライブラリーへ接続する。

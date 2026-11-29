@@ -1,0 +1,25 @@
+name: ISO・RVZ読み取りの参照検証
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: 指定コミットの新規検証コードを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 合成データだけで圧縮読み取りとDOL・FST構造を試験
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -c 'import sys; assert sys.version_info >= (3, 14), "Python 3.14以降が必要です"; print(sys.version)'
+          python3 native-ios/tests/test_disc_reference.py
