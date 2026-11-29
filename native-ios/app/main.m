@@ -80,7 +80,8 @@
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         char message[1024];
         int success = orre_native_self_test(message, sizeof(message));
-        NSString *result = [NSString stringWithFormat:@"%@\n%s", success ? @"成功" : @"確認が必要です", message];
+        NSString *detail = [NSString stringWithUTF8String:message] ?: @"検証結果の文字列を読み取れませんでした。";
+        NSString *result = [NSString stringWithFormat:@"%@\n%@", success ? @"成功" : @"確認が必要です", detail];
         NSData *log = [result dataUsingEncoding:NSUTF8StringEncoding];
         [log writeToURL:[self.storage URLByAppendingPathComponent:@"probe-result.txt"] options:NSDataWritingAtomic error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{

@@ -15,6 +15,7 @@ typedef struct {
 /* 単一ゲーム・単一インスタンスの技術検証用。ゲームの途中で変更しない。 */
 extern uint64_t orre_guest_base;
 int orre_guest_window_open(OrreGuestWindow *window);
+const char *orre_guest_window_error(void);
 void orre_guest_window_close(OrreGuestWindow *window);
 void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length);
 /* 実際にbefixを通した静的関数を呼び、メモリー表現とABIを確認する。 */

@@ -2,6 +2,8 @@ Orre iOS ネイティブ移植：初期の技術検証
 作成：2026年11月30日
 
 現在の到達点
+  0.1.1は本人のiPhoneへの導入とMetal表示が成功したが、データ領域確保は失敗した。
+  0.1.2は確保方法と日本語結果の文字化けを修正。実機結果はこれから確認する。
   原作ゲームのiOS移植はまだ完成していない。既存DolphiniOSとは別の検証アプリである。
   固定版Orreのbefix.pyを使い、検証用C関数を変換し、iOS ARM64のMach-Oへ静的にリンクした。
   同じ変換後の処理をWindowsで実行し、バイト順・ポインター・境界検査の11項目を2回確認した。
@@ -15,9 +17,11 @@ Orre iOS ネイティブ移植：初期の技術検証
   probes/guest_probe.c：原作素材を含まない検証用関数。
   tools/build_guest_probe.py：x32 IR生成→固定版befix→iOS向け適応→静的オブジェクト。
   tools/rewrite_ios_ir.py：固定1TiBのデータ基点を、実行時に予約するデータ領域の基点へ変更。
-  core/guest_window.c：4GiB境界の領域を予約し、MEM1の24MiBのみ読み書き可能にする。
+  core/guest_window.c：4GiB境界にデータ領域を予約し、MEM1の24MiBのみ読み書き可能にする。
+    0.1.2ではDarwinのmach_vm_mapへ境界を直接指定し、予約量を2GiB+24MiBへ削減した。
+    0.1.1以前の8GiB仮予約による位置合わせは、Darwinでは使わない。
     CPUコードへ書き込み実行権限は付けない。mprotectはデータ領域のREAD/WRITEだけ。
-    iPhone上でこの予約が許可されるかは未確認であり、最初の実機検証項目である。
+    0.1.1のiPhone実機では8GiB方式の予約が失敗した。0.1.2で再検証する。
   app/main.m：Metalのクリア表示、静的関数の自己検証、ファイル選択とヘッダー確認。
     ファイルアクセスはsecurity-scoped URLとNSFileCoordinatorを使う。
     保存するのは検証ログ・選択情報・ブックマーク。原作ファイルを改変しない。
@@ -77,3 +81,8 @@ Windowsだけの場合の候補
   https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html
   https://docs.github.com/en/actions/concepts/billing-and-usage
   https://docs.github.com/en/billing/concepts/product-billing/github-actions
+
+0.1.2の変更理由
+  iOS 27で大きな連続仮想領域が確保できなくなる報告を参考に、予約量と境界指定を変更した。
+  同じ原因だと断定したものではなく、失敗時にはmach_vm_map/protectの戻り値を表示する。
+  https://github.com/dotnet/runtime/issues/136569

@@ -95,7 +95,7 @@ def main(root):
               "Mach-O静的リンク": inspect_macho(linked, True),
               "未対応入力の拒否試験": {"成功数": len(rejected), "対象": rejected},
               "上流変換器SHA256": hashlib.sha256((upstream / "tools/befix.py").read_bytes()).hexdigest(),
-              "未検証": ["iPhone上でのデータ領域確保・実行", "UIKit/Metalアプリのビルド", "原作の関数・全ゲームの統合", "実機署名"]}
+              "このWindows検証の対象外": ["iPhone上でのデータ領域確保・実行", "UIKit/MetalアプリのMacビルドと実機署名の判定", "原作の関数・全ゲームの統合"]}
     report_path = root / "reports/native-ios-probe-result.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))

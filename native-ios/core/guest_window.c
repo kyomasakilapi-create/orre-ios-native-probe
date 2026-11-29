@@ -1,38 +1,82 @@
 #include "guest_window.h"
 #include <stdio.h>
 #include <string.h>
+#include <errno.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <mach/mach_error.h>
 #else
 #include <sys/mman.h>
 #endif
 
 uint64_t orre_guest_base;
 #define WINDOW_SIZE (UINT64_C(1) << 32)
+static char window_error[512];
+
+const char *orre_guest_window_error(void) { return window_error; }
 
 int orre_guest_window_open(OrreGuestWindow *window) {
-    if (!window || orre_guest_base) return 0;
+    window_error[0] = 0;
+    if (!window || orre_guest_base) {
+        snprintf(window_error, sizeof(window_error), "データ領域の使用状態が不正です。");
+        return 0;
+    }
     memset(window, 0, sizeof(*window));
 #ifdef _WIN32
     /* Windows上の実行試験専用。候補アドレスを一度取得し、空きのままなら再予約する。 */
     for (int attempt = 0; attempt < 8; ++attempt) {
         void *candidate = VirtualAlloc(NULL, (SIZE_T)(2 * WINDOW_SIZE), MEM_RESERVE, PAGE_NOACCESS);
-        if (!candidate) return 0;
+        if (!candidate) {
+            snprintf(window_error, sizeof(window_error), "VirtualAlloc候補領域: error=%lu", GetLastError());
+            return 0;
+        }
         uintptr_t aligned = ((uintptr_t)candidate + WINDOW_SIZE - 1) & ~(uintptr_t)(WINDOW_SIZE - 1);
         VirtualFree(candidate, 0, MEM_RELEASE);
         window->reservation = VirtualAlloc((void *)aligned, (SIZE_T)WINDOW_SIZE, MEM_RESERVE, PAGE_NOACCESS);
         if (window->reservation) break;
     }
-    if (!window->reservation) return 0;
+    if (!window->reservation) {
+        snprintf(window_error, sizeof(window_error), "VirtualAlloc境界指定: error=%lu", GetLastError());
+        return 0;
+    }
     window->reservation_size = (size_t)WINDOW_SIZE;
     window->mem1 = VirtualAlloc((unsigned char *)window->reservation + ORRE_MEM1_BASE,
                                ORRE_MEM1_SIZE, MEM_COMMIT, PAGE_READWRITE);
+    if (!window->mem1) snprintf(window_error, sizeof(window_error), "VirtualAlloc MEM1: error=%lu", GetLastError());
+#elif defined(__APPLE__)
+    /* 8GiBの仮予約で位置合わせしない。カーネルへ境界を直接指定する。
+     * この段階で必要なのは基点からMEM1末尾まで（2GiB+24MiB）。
+     * 既存領域を上書きせず、実行権限も要求しない。 */
+    mach_vm_address_t address = 0;
+    mach_vm_size_t reserve = (mach_vm_size_t)ORRE_MEM1_BASE + ORRE_MEM1_SIZE;
+    kern_return_t result = mach_vm_map(mach_task_self(), &address, reserve, WINDOW_SIZE - 1,
+                                      VM_FLAGS_ANYWHERE, MEMORY_OBJECT_NULL, 0, FALSE,
+                                      VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE);
+    if (result != KERN_SUCCESS) {
+        snprintf(window_error, sizeof(window_error), "mach_vm_map（2GiB+24MiB、4GiB境界）: %s (%d)", mach_error_string(result), result);
+        return 0;
+    }
+    window->reservation = (void *)(uintptr_t)address;
+    window->reservation_size = (size_t)reserve;
+    result = mach_vm_protect(mach_task_self(), address + ORRE_MEM1_BASE, ORRE_MEM1_SIZE,
+                             FALSE, VM_PROT_READ | VM_PROT_WRITE);
+    if (result == KERN_SUCCESS) {
+        window->mem1 = (unsigned char *)(uintptr_t)(address + ORRE_MEM1_BASE);
+    } else {
+        snprintf(window_error, sizeof(window_error), "mach_vm_protect MEM1: %s (%d)", mach_error_string(result), result);
+    }
 #else
     /* 実行権限は付与しない。仮想領域だけを予約し、MEM1の24MiBのみ読み書き可能にする。 */
     size_t reserve = (size_t)(2 * WINDOW_SIZE);
     void *candidate = mmap(NULL, reserve, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (candidate == MAP_FAILED) return 0;
+    if (candidate == MAP_FAILED) {
+        snprintf(window_error, sizeof(window_error), "mmap予約: %s (%d)", strerror(errno), errno);
+        return 0;
+    }
     uintptr_t start = (uintptr_t)candidate;
     uintptr_t aligned = (start + WINDOW_SIZE - 1) & ~(uintptr_t)(WINDOW_SIZE - 1);
     size_t before = (size_t)(aligned - start);
@@ -43,6 +87,7 @@ int orre_guest_window_open(OrreGuestWindow *window) {
     window->reservation_size = (size_t)WINDOW_SIZE;
     unsigned char *mem1 = (unsigned char *)window->reservation + ORRE_MEM1_BASE;
     if (mprotect(mem1, ORRE_MEM1_SIZE, PROT_READ | PROT_WRITE) == 0) window->mem1 = mem1;
+    else snprintf(window_error, sizeof(window_error), "mprotect MEM1: %s (%d)", strerror(errno), errno);
 #endif
     if (!window->mem1) {
         orre_guest_window_close(window);
@@ -57,6 +102,8 @@ void orre_guest_window_close(OrreGuestWindow *window) {
     if (orre_guest_base == (uint64_t)(uintptr_t)window->reservation) orre_guest_base = 0;
 #ifdef _WIN32
     VirtualFree(window->reservation, 0, MEM_RELEASE);
+#elif defined(__APPLE__)
+    mach_vm_deallocate(mach_task_self(), (mach_vm_address_t)(uintptr_t)window->reservation, window->reservation_size);
 #else
     munmap(window->reservation, window->reservation_size);
 #endif
@@ -80,7 +127,7 @@ extern uint32_t orre_probe_fixed_read(void);
 int orre_native_self_test(char *message, size_t capacity) {
     OrreGuestWindow window;
     if (!orre_guest_window_open(&window)) {
-        snprintf(message, capacity, "4GiB境界のデータ領域を確保できませんでした。実機のアドレス空間の確認が必要です。");
+        snprintf(message, capacity, "ゲストメモリーの確保に失敗しました。\n%s", orre_guest_window_error());
         return 0;
     }
     unsigned char *value = orre_guest_mem1(&window, ORRE_MEM1_BASE, 4);

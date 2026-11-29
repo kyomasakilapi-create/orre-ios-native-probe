@@ -24,6 +24,19 @@ jobs:
           git checkout --detach FETCH_HEAD
       - name: 上流の固定版変換器を検証して取得
         run: python3 native-ios/tools/fetch_befix.py --port-root "${RUNNER_TEMP}/orre-port"
+      - name: Mac上でも静的変換とデータ領域を実行確認
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/mac-probe
+          python3 native-ios/tools/build_guest_probe.py \
+            --clang "$(xcrun --find clang)" --upstream "${RUNNER_TEMP}/orre-port" \
+            --source native-ios/probes/guest_probe.c --output build/mac-probe/guest_probe.o \
+            --target "$(uname -m)-apple-macos11.0"
+          xcrun clang -std=c11 -Wall -Wextra -Werror -O2 -I native-ios/core \
+            native-ios/core/guest_window.c native-ios/tests/probe_runner.c \
+            build/mac-probe/guest_probe.o -o build/mac-probe/run
+          build/mac-probe/run
       - name: iPhone用の未署名アプリをビルド
         shell: bash
         run: |
@@ -36,12 +49,13 @@ jobs:
           cmake --build build/ios --config Release
           mkdir -p package/Payload
           ditto build/ios/Release-iphoneos/OrreNativeProbe.app package/Payload/OrreNativeProbe.app
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' package/Payload/OrreNativeProbe.app/Info.plist)
           cd package
-          ditto -c -k --keepParent Payload ../OrreNativeProbe-unsigned.ipa
+          ditto -c -k --keepParent Payload "../OrreNativeProbe-${VERSION}-unsigned.ipa"
       - name: 未署名IPAを1日だけ保存
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: OrreNativeProbe-unsigned
-          path: OrreNativeProbe-unsigned.ipa
+          path: OrreNativeProbe-*-unsigned.ipa
           retention-days: 1
           if-no-files-found: error

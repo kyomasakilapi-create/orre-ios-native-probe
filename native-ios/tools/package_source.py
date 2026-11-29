@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import plistlib
 from pathlib import Path
 import zipfile
 
@@ -16,7 +17,8 @@ if __name__ == "__main__":
     parser.add_argument("--root", required=True)
     root = Path(parser.parse_args().root).absolute()
     native = root / "native-ios"
-    package = root / "downloads/native-ios/OrreNativeProbe-source-0.1.0.zip"
+    version = plistlib.loads((native / "app/Info.plist.in").read_bytes())["CFBundleShortVersionString"]
+    package = root / ("downloads/native-ios/OrreNativeProbe-source-" + version + ".zip")
     package.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in FILES: archive.write(native / name, "native-ios/" + name)
