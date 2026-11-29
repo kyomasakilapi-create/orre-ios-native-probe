@@ -62,7 +62,7 @@ def compressor(codec):
     return zstd.compress, b''
 
 
-def rvz(data, codec=5, literal_pack=False, mixed=False):
+def rvz(data, codec=5, literal_pack=False, mixed=False, packed_blocks=None):
     compress, properties = compressor(codec)
     # 表は全体圧縮。チャンクは圧縮・非圧縮・ゼロ省略を混在可能。
     out = bytearray(0x48 + 0xdc)
@@ -72,8 +72,12 @@ def rvz(data, codec=5, literal_pack=False, mixed=False):
         if not any(chunk):
             groups.extend(struct.pack('>III', 0, 0, 0))
             continue
-        payload = struct.pack('>I', len(chunk)) + chunk if literal_pack else chunk
-        packed_size = len(payload) if literal_pack else 0
+        if packed_blocks and index in packed_blocks:
+            payload = packed_blocks[index]
+            packed_size = len(payload)
+        else:
+            payload = struct.pack('>I', len(chunk)) + chunk if literal_pack else chunk
+            packed_size = len(payload) if literal_pack else 0
         compressed = not mixed or index % 2 == 0
         stored = compress(payload) if compressed else payload
         out.extend(bytes((-len(out)) % 4))

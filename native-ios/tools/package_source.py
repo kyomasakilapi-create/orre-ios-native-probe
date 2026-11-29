@@ -14,6 +14,9 @@ FILES = ["CMakeLists.txt", ".gitignore", "LICENSE", "README_日本語.txt",
 FILES += ["core/game_subset.h", "core/game_subset.c", "core/disc_header.h", "core/disc_header.c",
           "probes/bridge_probe.c", "tests/game_subset_runner.c", "tools/fetch_game_subset.py", "tools/check_game_subset.py", "tools/build_game_objects.py"]
 FILES += ["tools/disc_reference.py", "tests/test_disc_reference.py", "ci/check-disc-reference.yml"]
+FILES += ["core/disc_reader.h", "core/disc_reader.c", "tools/fetch_zstd.py", "tools/zstd-pins.json",
+          "tools/build_disc_library.py", "tests/test_native_disc.py"]
+FILES += ["tests/disc_reader_runner.c"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

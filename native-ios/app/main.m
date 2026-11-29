@@ -4,11 +4,26 @@
 #include "guest_window.h"
 #include "game_subset.h"
 #include "disc_header.h"
+#include "disc_reader.h"
 #include <string.h>
+#include <stdio.h>
+
+static int OrreReadFile(void *context, uint64_t offset, void *destination, size_t size) {
+    @autoreleasepool {
+        NSFileHandle *file = (__bridge NSFileHandle *)context;
+        NSError *error = nil;
+        if (![file seekToOffset:offset error:&error]) return 0;
+        NSData *data = [file readDataUpToLength:size error:&error];
+        if (error || data.length != size) return 0;
+        if (size) memcpy(destination, data.bytes, size);
+        return 1;
+    }
+}
 
 @interface OrreViewController : UIViewController <MTKViewDelegate, UIDocumentPickerDelegate>
 @property(nonatomic, strong) UILabel *status;
 @property(nonatomic, strong) UIButton *testButton;
+@property(nonatomic, strong) UIButton *selectButton;
 @property(nonatomic, strong) id<MTLCommandQueue> queue;
 @property(nonatomic, strong) NSURL *storage;
 @end
@@ -27,12 +42,20 @@
     stack.axis = UILayoutConstraintAxisVertical;
     stack.spacing = 16;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:stack];
+    UIScrollView *scroll = [[UIScrollView alloc] init];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:scroll];
+    [scroll addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor constant:20],
-        [stack.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor constant:-20],
-        [stack.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:20],
-        [stack.bottomAnchor constraintLessThanOrEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-20]
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:20],
+        [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-20],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:20],
+        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-20],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40]
     ]];
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     if (device) {
@@ -46,13 +69,14 @@
     }
     UILabel *description = [[UILabel alloc] init];
     description.numberOfLines = 0;
-    description.text = @"原作ROMを含まない検証用アプリです。基本処理と、公開ソースから変換した限定的な原作関数を確認します。ゲーム全体の実行は、まだ実装していません。";
+    description.text = @"検証版0.3.0。原作ROMは含みません。静的コードと、ISO／RVZ内部の読み取りを確認します。ゲーム全体の実行は、まだ実装していません。";
     [stack addArrangedSubview:description];
     self.testButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.testButton setTitle:@"静的コードとメモリーを検証" forState:UIControlStateNormal];
     [self.testButton addTarget:self action:@selector(runProbe) forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:self.testButton];
     UIButton *select = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.selectButton = select;
     [select setTitle:@"ディスクファイルを確認" forState:UIControlStateNormal];
     [select addTarget:self action:@selector(selectDisc) forControlEvents:UIControlEventTouchUpInside];
     select.enabled = storageError == nil;
@@ -78,10 +102,17 @@
 
 - (void)runProbe {
     self.testButton.enabled = NO;
+    self.selectButton.enabled = NO;
     self.status.text = @"静的変換とデータ領域を検証しています…";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        char message[3072];
+        char message[4096];
         int success = orre_native_full_self_test(message, sizeof(message));
+        if (success) {
+            char readerMessage[512];
+            success = orre_disc_reader_self_test(readerMessage, sizeof(readerMessage));
+            size_t used = strlen(message);
+            snprintf(message + used, sizeof(message) - used, "\n%s", readerMessage);
+        }
         NSString *detail = [NSString stringWithUTF8String:message] ?: @"検証結果の文字列を読み取れませんでした。";
         NSString *result = [NSString stringWithFormat:@"%@\n%@", success ? @"成功" : @"確認が必要です", detail];
         NSData *log = [result dataUsingEncoding:NSUTF8StringEncoding];
@@ -89,6 +120,7 @@
         dispatch_async(dispatch_get_main_queue(), ^{
             self.status.text = result;
             self.testButton.enabled = YES;
+            self.selectButton.enabled = YES;
         });
     });
 }
@@ -103,12 +135,17 @@
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
     if (!url) return;
-    self.status.text = @"ファイルの先頭を確認しています…";
+    self.testButton.enabled = NO;
+    self.selectButton.enabled = NO;
+    self.status.text = @"ディスクの内部を読み取っています…\nクラウド上のファイルは、ダウンロードに時間がかかる場合があります。";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         BOOL scoped = [url startAccessingSecurityScopedResource];
         __block NSData *header = nil;
         __block NSError *readError = nil;
         __block uint64_t fileSize = 0;
+        __block BOOL interiorSuccess = NO;
+        __block OrreDiscLayout layout = {0};
+        __block NSString *interiorResult = @"内部読み取りは未確認です。";
         NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
         NSError *coordinationError = nil;
         [coordinator coordinateReadingItemAtURL:url options:0 error:&coordinationError byAccessor:^(NSURL *coordinatedURL) {
@@ -118,6 +155,22 @@
                 if ([file seekToEndReturningOffset:&length error:&readError] && [file seekToOffset:0 error:&readError]) {
                     fileSize = length;
                     header = [file readDataUpToLength:512 error:&readError];
+                    if (!readError) {
+                        char message[512] = {0};
+                        OrreDiscReader *reader = orre_disc_reader_open(OrreReadFile, (__bridge void *)file, fileSize, message, sizeof(message));
+                        if (reader) {
+                            interiorSuccess = orre_disc_reader_inspect(reader, &layout);
+                            if (!interiorSuccess) snprintf(message, sizeof(message), "%s", orre_disc_reader_error(reader));
+                            orre_disc_reader_close(reader);
+                        }
+                        if (interiorSuccess) {
+                            NSString *compression = layout.rvz ? (layout.codec == 5 ? @"Zstandard" : @"非圧縮") : @"非圧縮ISO";
+                            interiorResult = [NSString stringWithFormat:@"内部読み取り: 成功\n圧縮: %@\nDOL: コード%u・データ%uセクション\nDOLの読取量: %lluバイト\nFST: %u項目・%uファイル\nゲーム起動・全ファイルの内容照合は未実装です。", compression, layout.code_sections, layout.data_sections, (unsigned long long)layout.dol_bytes_read, layout.fst_entries, layout.file_count];
+                        } else {
+                            NSString *detail = [NSString stringWithUTF8String:message] ?: @"詳細を表示できませんでした。";
+                            interiorResult = [@"内部読み取りは完了していません。\n" stringByAppendingString:detail];
+                        }
+                    }
                 }
                 [file closeAndReturnError:nil];
             }
@@ -129,7 +182,7 @@
         OrreDiscInfo disc = {0};
         BOOL identified = !error && orre_disc_identify(header.bytes, header.length, fileSize, &disc);
         if (identified) {
-            format = disc.rvz ? @"RVZ（ヘッダー構造のみ確認）" : @"GameCubeディスクイメージ";
+            format = disc.rvz ? @"RVZ" : @"GameCubeディスクイメージ";
             gameID = [NSString stringWithUTF8String:disc.game_id];
             region = disc.region == 1 ? @"日本" : disc.region == 2 ? @"米国" : disc.region == 3 ? @"欧州" : @"その他";
         }
@@ -138,12 +191,22 @@
         if (bookmark) [bookmark writeToURL:[self.storage URLByAppendingPathComponent:@"disc.bookmark"] options:NSDataWritingAtomic error:&bookmarkError];
         NSDictionary *metadata = @{@"ファイル名": url.lastPathComponent, @"形式": format, @"ゲームID": gameID, @"地域": region,
                                    @"ファイルサイズ": @(fileSize), @"展開後サイズ": @(disc.decoded_size), @"米国版入力の候補": @(disc.native_input_candidate),
-                                   @"状態": @"ヘッダー確認のみ。ゲーム起動・完全性検証は未実装"};
+                                   @"内部読み取り成功": @(interiorSuccess), @"DOL読取バイト数": @(layout.dol_bytes_read),
+                                   @"DOLコードセクション数": @(layout.code_sections), @"DOLデータセクション数": @(layout.data_sections),
+                                   @"FST項目数": @(layout.fst_entries), @"FSTファイル数": @(layout.file_count), @"内部結果": interiorResult,
+                                   @"状態": @"構造確認。ゲーム起動・原版との完全一致の確認は未実装"};
         NSData *json = [NSJSONSerialization dataWithJSONObject:metadata options:NSJSONWritingPrettyPrinted error:nil];
         if (json) [json writeToURL:[self.storage URLByAppendingPathComponent:@"disc-selection.json"] options:NSDataWritingAtomic error:nil];
         if (scoped) [url stopAccessingSecurityScopedResource];
-        NSString *result = error ? error.localizedDescription : [NSString stringWithFormat:@"%@\n形式: %@\nID: %@\n地域: %@\nOrre入力候補（米国版）: %@\n現在は識別のみ。ゲーム起動・全データ検証は未実装です。%@", url.lastPathComponent, format, gameID, region, disc.native_input_candidate ? @"はい" : @"対象外または未確認", bookmarkError ? @"\n参照情報を保存できませんでした。" : @""];
-        dispatch_async(dispatch_get_main_queue(), ^{ self.status.text = result; });
+        NSString *compatibility = disc.native_input_candidate ? @"米国版の入力候補" : [gameID isEqualToString:@"GC6J01"] ? @"日本版向けの対応が必要" : @"入力条件は未確認";
+        NSString *result = error ? error.localizedDescription : [NSString stringWithFormat:@"%@\n形式: %@\nID: %@\n地域: %@\n移植用の対応: %@\n%@%@", url.lastPathComponent, format, gameID, region, compatibility, interiorResult, bookmarkError ? @"\n参照情報を保存できませんでした。" : @""];
+        NSData *resultData = [result dataUsingEncoding:NSUTF8StringEncoding];
+        [resultData writeToURL:[self.storage URLByAppendingPathComponent:@"disc-read-result.txt"] options:NSDataWritingAtomic error:nil];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.status.text = result;
+            self.testButton.enabled = YES;
+            self.selectButton.enabled = YES;
+        });
     });
 }
 @end

@@ -73,7 +73,7 @@ int orre_disc_header_self_test(char *message, size_t capacity) {
     CHECK(!orre_disc_identify(prefix, sizeof(prefix), 4096, &info));
     put32(prefix + 12, 0xdc); prefix[0x58] = 0xff;
     CHECK(!orre_disc_identify(prefix, sizeof(prefix), 4096, &info));
-    snprintf(message, capacity, "ISO/RVZのヘッダー識別：%d項目成功。全データの検証・展開は未実装です。", passed);
+    snprintf(message, capacity, "ISO/RVZのヘッダー識別：%d項目成功。ディスク全体の内容照合は未実装です。", passed);
     return passed == 12;
 #undef CHECK
 }

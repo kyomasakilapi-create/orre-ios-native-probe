@@ -143,3 +143,32 @@ Windowsだけの場合の候補
     & O:\tools\windows\msys64\mingw64\bin\python.exe -X utf8 O:\native-ios\tools\disc_reference.py 'ディスクの実パス'
   iPhone上のROMを、この試験のためにPCやGitHubへ送る必要はない。
   次は、この読み取り経路をiOSのファイル参照と圧縮ライブラリーへ接続する。
+
+0.3.0：iPhone用のディスク内部読み取り（実機検証前）
+  core/disc_reader.c/.hで、独自のGameCube ISO/RVZ読み取り器をC言語へ実装した。
+  アプリは選択したファイルの同じ参照先から読み、ディスクのコピーや抽出物を保存しない。
+  RVZの2ヘッダーのSHA-1、物理ファイル長、表・ブロックの範囲を検査する。
+  DOLのコード・データの全セクションを読み取り、開始アドレスとMEM1範囲を検査する。
+  コードを実行するものではない。FSTの名前・親子構造・ファイル範囲も確認する。
+  確認したメタデータと結果だけを本人のアプリ内へ記録する。
+  長い結果は画面内でスクロールでき、確認処理中は重複操作を防ぐ。
+
+  iPhone版はRVZの非圧縮・Zstandardに対応する。圧縮方式2/3/4は未対応と明示する。
+  BZIP2・LZMA・LZMA2は開発用Python参照版で検証済みだが、iPhone版にはまだ統合していない。
+  Zstandardは固定版facebook/zstd f8745da6ff1ad1e7bab384bd1f9d742439278e99の
+  C展開用ソース・ヘッダー・LICENSE計35ファイルを、tools/zstd-pins.jsonのSHA-256で確認する。
+  BSD-3-Clauseを選択し、ZSTD_LICENSE.txtをアプリへ同梱する。GPL許諾のDolphin読み取り器は取り込まない。
+  SHA-1はRVZ仕様に沿ったヘッダー照合にだけ使い、AppleはCommonCrypto、WindowsはBCryptを利用する。
+  1ブロック・展開要求は32MiB以下、キャッシュは直近1ブロックのみ。
+
+  WindowsではC読み取り器の19件の比較試験、Python参照26件、既存の45項目が成功した。
+  C側の自己検証8項目をアプリのボタンへ追加した（合計53項目）。
+  Macと0.3.0のiPhone実機結果は別途記録する。
+  原版との内容の完全一致・全ファイルの内容検査・ゲーム全体の起動は未実装。
+  日本版コロシアムGC6J01が米国版前提Orreの入力条件へ適合したことは意味しない。
+
+  Windowsの比較試験：
+    python native-ios/tools/fetch_zstd.py --output build/native-ios-zstd/source --local-root repos/dolphin-ios/Externals/zstd/zstd
+    python native-ios/tools/build_disc_library.py --native native-ios --zstd build/native-ios-zstd/source --output build/native-ios-disc-reader --root O:/
+    環境変数ORRE_DISC_LIBRARYへ生成DLL、ORRE_MINGW_BINへ取得済みmingw64/binを指定し、
+    python native-ios/tests/test_native_disc.py を実行する。
