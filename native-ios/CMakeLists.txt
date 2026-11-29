@@ -31,7 +31,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   add_executable(OrreNativeProbe MACOSX_BUNDLE app/main.m core/guest_window.c "${ORRE_PROBE_OBJECT}")
   target_include_directories(OrreNativeProbe PRIVATE core)
   target_compile_options(OrreNativeProbe PRIVATE "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
-  target_link_libraries(OrreNativeProbe PRIVATE "-framework UIKit" "-framework Foundation" "-framework Metal" "-framework MetalKit" "-framework UniformTypeIdentifiers")
+  target_link_libraries(OrreNativeProbe PRIVATE "-framework UIKit" "-framework Foundation" "-framework CoreGraphics" "-framework Metal" "-framework MetalKit" "-framework UniformTypeIdentifiers")
   set_target_properties(OrreNativeProbe PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/app/Info.plist.in"
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "dev.orre.nativeprobe"
