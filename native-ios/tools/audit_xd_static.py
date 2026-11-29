@@ -13,7 +13,7 @@ import sys
 from rewrite_ios_ir import rewrite
 
 
-def audit(root, port, jobs=4):
+def audit(root, port, jobs=4, reuse_ir=False):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'):
         raise ValueError('原本ではなく、開発環境のbuild内の作業用コピーを指定してください')
@@ -54,15 +54,18 @@ def audit(root, port, jobs=4):
         result = {'単位': unit, 'ソース': row.get('srcpath', ''), '状態': '未実施'}
         raw, arm, ios, obj, metadata = [work / name for name in ['raw.ll', 'arm.ll', 'ios.ll', 'ios.o', 'rewrite.json']]
         try:
-            compiled = run(CLANG + flags + ['-S', '-emit-llvm', source, '-o', raw], mirror)
-            (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')
-            if compiled.returncode:
-                result.update(状態='フロントエンド失敗', 詳細=compiled.stderr[-1200:]); return result
-            converted = run([sys.executable, '-X', 'utf8', '-I', port / 'tools/befix.py', raw, arm,
-                             '--unit', unit, '--srcpath', row['srcpath'], '--syms', row['syms'], '--arm64', '--report', metadata])
-            (work / 'befix.log').write_text(converted.stdout + converted.stderr, encoding='utf-8')
-            if converted.returncode:
-                result.update(状態='上流変換失敗', 詳細=converted.stderr[-1200:]); return result
+            if not reuse_ir:
+                compiled = run(CLANG + flags + ['-S', '-emit-llvm', source, '-o', raw], mirror)
+                (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')
+                if compiled.returncode:
+                    result.update(状態='フロントエンド失敗', 詳細=compiled.stderr[-1200:]); return result
+                converted = run([sys.executable, '-X', 'utf8', '-I', port / 'tools/befix.py', raw, arm,
+                                 '--unit', unit, '--srcpath', row['srcpath'], '--syms', row['syms'], '--arm64', '--report', metadata])
+                (work / 'befix.log').write_text(converted.stdout + converted.stderr, encoding='utf-8')
+                if converted.returncode:
+                    result.update(状態='上流変換失敗', 詳細=converted.stderr[-1200:]); return result
+            elif not all(path.exists() for path in (raw, arm, metadata)):
+                raise ValueError('再利用する検証済みIRがありません: ' + unit)
             text = arm.read_text(encoding='utf-8')
             report = json.loads(metadata.read_text(encoding='utf-8'))
             syms = json.loads(Path(row['syms']).read_text(encoding='utf-8'))
@@ -122,6 +125,7 @@ def audit(root, port, jobs=4):
               '集計': dict(Counter(r['状態'] for r in results)),
               '追加実装の課題件数（重複あり）': dict(Counter(x for r in results for x in r.get('課題', []))),
               '注意': '550単位の原作リストに、上流の除外指定と追加単位を反映した対象。オブジェクト生成成功は実行成功を意味しない。',
+              '既存IRの再利用': reuse_ir,
               '単位別': sorted(results, key=lambda r: r['単位'])}
     destination = root / 'reports/native-ios-xd-static-audit.json'
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -133,5 +137,6 @@ if __name__ == '__main__':
     parser.add_argument('--root', required=True)
     parser.add_argument('--port', required=True)
     parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--reuse-ir', action='store_true', help='同じ固定版ソース・設定の検査済みIRからiOS適応とバックエンドのみ再検査する')
     args = parser.parse_args()
-    audit(args.root, args.port, args.jobs)
+    audit(args.root, args.port, args.jobs, args.reuse_ir)

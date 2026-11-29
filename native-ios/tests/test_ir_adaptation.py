@@ -1,0 +1,79 @@
+"""動的データ参照を含むIRを実際にiOS ARM64オブジェクトへコンパイルする回帰試験。"""
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from rewrite_ios_ir import rewrite
+
+
+class AdaptationTests(unittest.TestCase):
+    def compile_ir(self, body):
+        root = Path(__file__).resolve().parents[2]
+        compiler = (root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe') if sys.platform == 'win32' else subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip()
+        output = root / 'build/native-ios-ir-tests'
+        output.mkdir(parents=True, exist_ok=True)
+        text = rewrite('target triple = "arm64-apple-macos11.0-elf"\n@state = external global [2 x i32]\n' + body,
+                       {'state': 0x80004100}, allow_dispatch=True)
+        with tempfile.TemporaryDirectory(dir=output) as temporary:
+            directory = Path(temporary).resolve()
+            self.assertTrue(directory.is_relative_to(output.resolve()))
+            ir, obj = directory / 'test.ll', directory / 'test.o'
+            ir.write_text(text, encoding='utf-8', newline='\n')
+            result = subprocess.run([str(compiler), '--target=arm64-apple-ios17.4.0', '-Wno-override-module',
+                                     '-O2', '-c', str(ir), '-o', str(obj)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(struct.unpack_from('<II', obj.read_bytes()), (0xfeedfacf, 0x0100000c))
+        return text
+
+    def test_global_gep(self):
+        self.compile_ir('''define i32 @f() {
+entry:
+  %value = load i32, ptr getelementptr ([2 x i32], ptr @state, i32 0, i32 1), align 4
+  ret i32 %value
+}
+''')
+
+    def test_nested_pointer_expression(self):
+        self.compile_ir('''define i64 @f() {
+entry:
+  ret i64 ptrtoint (ptr getelementptr ([2 x i32], ptr @state, i32 0, i32 1) to i64)
+}
+''')
+
+    def test_phi_data_pointer(self):
+        self.compile_ir('''define ptr @f(i1 %flag) {
+entry:
+  br i1 %flag, label %yes, label %no
+yes:
+  br label %end
+no:
+  br label %end
+end:
+  %value = phi ptr [ getelementptr ([2 x i32], ptr @state, i32 0, i32 1), %yes ], [ null, %no ]
+  ret ptr %value
+}
+''')
+
+    def test_comdat_odr(self):
+        self.compile_ir('''$f = comdat any
+define weak_odr i32 @f() comdat($f) {
+entry:
+  ret i32 123
+}
+''')
+
+    def test_rejects_incompatible_comdat(self):
+        with self.assertRaisesRegex(ValueError, 'COMDAT'):
+            rewrite('$f = comdat largest\ndefine weak_odr i32 @f() comdat($f) {\nret i32 1\n}\n')
+
+    def test_rejects_non_odr_comdat(self):
+        with self.assertRaisesRegex(ValueError, 'ODR'):
+            rewrite('$f = comdat any\ndefine i32 @f() comdat($f) {\nret i32 1\n}\n')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

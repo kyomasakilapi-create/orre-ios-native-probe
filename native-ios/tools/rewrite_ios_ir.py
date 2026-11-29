@@ -34,6 +34,8 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
     out = []
     inside = False
     counter = 0
+    function_start = 0
+    function_prefix = []
 
     def fresh():
         nonlocal counter
@@ -50,6 +52,10 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
     symbol_pattern = (re.compile(r'@(' + '|'.join(re.escape(name) for name in sorted(data_symbols, key=len, reverse=True)) + r')(?![-\w.$])')
                       if data_symbols else None)
     for line in text.splitlines():
+        if re.match(r'^\$.* = comdat ', line):
+            if not line.endswith('= comdat any'):
+                raise ValueError("Mach-Oへ同等に移せないCOMDAT選択です: " + line)
+            continue
         if line.startswith('@') and not line.startswith('@llvm.'):
             continue  # 上で検証した宣言のみ。実体はMEM1の原作配置を参照する。
         if line.startswith("target triple"):
@@ -60,6 +66,13 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
             continue
         if line.startswith("define "):
             inside = True
+            function_start = len(out)
+            function_prefix = []
+            if re.search(r'\bcomdat\b', line):
+                if not re.search(r'\b(?:linkonce_odr|weak_odr)\b', line):
+                    raise ValueError("ODR以外のCOMDAT関数は未対応です")
+                # Mach-Oは同じODRリンケージで重複定義を統合する。ELFのグループ属性だけ除く。
+                line = re.sub(r'\s+comdat(?:\(\$[^)]+\))?', '', line)
         prefix = []
         if inside:
             def fold_guest_word(match):
@@ -92,11 +105,29 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
                 return pointer
 
             line = constant.sub(replace_constant, line)
+            # 定数式の中へ動的データ基点のSSA値を入れることはLLVMでは禁止される。
+            # 内側から通常命令へ変換する。元の定数式に入る添字はすべて定数である。
+            expressions = re.compile(r'\b(getelementptr(?: inbounds)?|ptrtoint|inttoptr|bitcast|addrspacecast)\s*\(([^()]*)\)')
+            while True:
+                found = next((m for m in expressions.finditer(line) if '%orre.ios.' in m[2]), None)
+                if found is None:
+                    break
+                value = fresh()
+                prefix.append('  ' + value + ' = ' + found[1] + ' ' + found[2])
+                line = line[:found.start()] + value + line[found.end():]
         elif str(FIXED_BASE) in line or constant.search(line):
             raise ValueError("グローバル初期値内のゲストポインター再配置は未実装です")
-        out.extend(prefix)
+        # 基点と定数アドレスの計算を関数入口へ置く。PHI入力でも定義が全経路を支配する。
+        # orre_guest_baseは関数実行中に変更しないというランタイム契約に基づく。
+        function_prefix.extend(prefix)
         out.append(line)
         if line == "}":
+            insertion = function_start + 1
+            while insertion < len(out) and (not out[insertion].strip() or out[insertion].lstrip().startswith(';')):
+                insertion += 1
+            if insertion < len(out) and re.match(r'^(?:"[^"\n]+"|[-\w.$]+):', out[insertion]):
+                insertion += 1
+            out[insertion:insertion] = function_prefix
             inside = False
     out.append("@orre_guest_base = external global i64, align 8")
     result = "\n".join(out) + "\n"
