@@ -1,0 +1,47 @@
+# 独立した検証用リポジトリの.github/workflows/build-ios.ymlへ配置するテンプレート。
+# privateではジョブ自体を実行しない。標準公開Macランナーのみを利用する。
+name: ネイティブiOS初期検証アプリ
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-ios-probe
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - name: 指定されたコミットの検証コードを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 上流の固定版変換器を検証して取得
+        run: python3 native-ios/tools/fetch_befix.py --port-root "${RUNNER_TEMP}/orre-port"
+      - name: iPhone用の未署名アプリをビルド
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S native-ios -B build/ios -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+            -DORRE_PORT="${RUNNER_TEMP}/orre-port" -DORRE_CLANG="$(xcrun --find clang)"
+          cmake --build build/ios --config Release
+          mkdir -p package/Payload
+          ditto build/ios/Release-iphoneos/OrreNativeProbe.app package/Payload/OrreNativeProbe.app
+          cd package
+          ditto -c -k --keepParent Payload ../OrreNativeProbe-unsigned.ipa
+      - name: 未署名IPAを1日だけ保存
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OrreNativeProbe-unsigned
+          path: OrreNativeProbe-unsigned.ipa
+          retention-days: 1
+          if-no-files-found: error

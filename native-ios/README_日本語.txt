@@ -1,0 +1,72 @@
+Orre iOS ネイティブ移植：初期の技術検証
+作成：2026年11月30日
+
+現在の到達点
+  原作ゲームのiOS移植はまだ完成していない。既存DolphiniOSとは別の検証アプリである。
+  固定版Orreのbefix.pyを使い、検証用C関数を変換し、iOS ARM64のMach-Oへ静的にリンクした。
+  同じ変換後の処理をWindowsで実行し、バイト順・ポインター・境界検査の11項目を2回確認した。
+  iOSのUIKit/MetalアプリのソースとCMake構成を追加したが、Macでのビルド・実機導入は未実施。
+
+実装内容
+  probes/guest_probe.c：原作素材を含まない検証用関数。
+  tools/build_guest_probe.py：x32 IR生成→固定版befix→iOS向け適応→静的オブジェクト。
+  tools/rewrite_ios_ir.py：固定1TiBのデータ基点を、実行時に予約するデータ領域の基点へ変更。
+  core/guest_window.c：4GiB境界の領域を予約し、MEM1の24MiBのみ読み書き可能にする。
+    CPUコードへ書き込み実行権限は付けない。mprotectはデータ領域のREAD/WRITEだけ。
+    iPhone上でこの予約が許可されるかは未確認であり、最初の実機検証項目である。
+  app/main.m：Metalのクリア表示、静的関数の自己検証、ファイル選択とヘッダー確認。
+    ファイルアクセスはsecurity-scoped URLとNSFileCoordinatorを使う。
+    保存するのは検証ログ・選択情報・ブックマーク。原作ファイルを改変しない。
+    RVZは形式の識別まで。RVZの内部展開とゲーム起動は未実装。
+
+重要な制限
+  新しいIR適応器は関数単位の検証専用。全ゲームへ適用できると判断していない。
+  グローバルデータ、関数アドレスの再配置、間接呼び出し、コンストラクター、
+  可変引数、ゲーム用スタック、完全なゲストアドレス領域は次の実装対象。
+  未対応と判明している入力は停止し、勝手に削除して成功扱いにしない。
+  元の移植本体・逆コンパイル元の固定コミットは変更しない。新規コードはここへ隔離した。
+  JITを呼ばない構成でも、iPhoneへ導入するアプリのApple署名と期限更新は別途必要。
+
+Windowsで再検証
+  開発環境をO:に参照している場合、PowerShellで以下を実行する。
+    & O:\tools\windows\msys64\mingw64\bin\python.exe -X utf8 O:\native-ios\tools\check_probe.py --root O:/
+  結果：../reports/native-ios-probe-result.json
+  CMakeによるホスト側ビルドも実施済み。CTestは1件成功（内部で11項目を2回実行）。
+  iOSのMach-Oはリンク構造の検証成果物であり、iPhoneへ入れられる完成IPAではない。
+
+Macが使える場合
+  Xcodeの初回セットアップとiOS SDK、CMake、Pythonを用意する。
+  開発環境のルートから以下を実行する。
+    bash scripts/build-native-ios-macos.sh
+  Release-iphoneos/OrreNativeProbe.appを作る未署名ビルドである。
+  この手順自体はWindowsでは実行できず、Mac上の成功はまだ確認していない。
+
+Windowsだけの場合の候補
+  ci/build-ios.ymlに、GitHub Actionsの標準Mac環境でビルドするテンプレートを用意した。
+  独立した公開リポジトリ用。privateではジョブを実行しないように制限した。
+  まだリポジトリを作成・公開・アップロードしておらず、CIは未実行。
+  GitHubアカウントへのログインが必要。Appleのパスワード・署名鍵はCIへ渡さない。
+  ビルドに必要な上流変換器は、固定コミットとSHA-256を検証して取得する。
+  テンプレートの未署名IPAは、後で本人のSideStore等で署名するための候補である。
+  App Storeへの提出工程はない。
+
+ライセンス
+  このフォルダーの新規コードにはMITを付けた。既存ゲーム・上流コードへの許諾を意味しない。
+  上流befix.pyはここへ同梱していない。既存の個人用取得環境または固定URLから利用する。
+  原作ROM・言語パック・AppleのSDK・署名鍵・ペアリングファイルをこのパッケージへ含めない。
+  上流移植本体にはルートの包括的LICENSEが見つかっていない点を引き続き保持する。
+
+次の判断点
+  1. Mac環境でUIKit/Metalアプリをビルドし、未署名IPAを生成する。
+  2. 個人用に署名してiPhoneへ導入し、4GiB境界のデータ領域確保と自己検証を確認する。
+  3. 成功後、グローバルデータ再配置・関数テーブル・ゲストスタックを実装する。
+  4. 原作関数を少数ずつ統合し、ゲーム全体のリンクと描画・音声へ進む。
+  5. タイトル・移動・戦闘・通常セーブが成立してからXD・日本語パックを統合する。
+  現在の日本語版Colosseumディスクが、米国版前提のOrreへそのまま使えるとは判断していない。
+
+一次資料
+  https://git.softwareauralabs.com/chase/pokemon-colosseum/-/tree/8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316
+  https://developer.apple.com/documentation/uikit/uidocumentpickerviewcontroller
+  https://cmake.org/cmake/help/latest/manual/cmake-toolchains.7.html
+  https://docs.github.com/en/actions/concepts/billing-and-usage
+  https://docs.github.com/en/billing/concepts/product-billing/github-actions

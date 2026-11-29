@@ -1,0 +1,42 @@
+"""上流IR変換→動的データ基点への適応→静的ネイティブオブジェクトを生成。"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from rewrite_ios_ir import rewrite
+
+
+def run(args):
+    result = subprocess.run([str(x) for x in args], capture_output=True, text=True, errors="replace")
+    if result.returncode:
+        raise RuntimeError("コマンドに失敗しました:\n" + " ".join(map(str, args)) + "\n" + result.stdout + result.stderr)
+
+
+def build(clang, upstream, source, output, target):
+    output = Path(output).absolute()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    raw = output.with_suffix(".x32.ll")
+    arm = output.with_suffix(".arm64.ll")
+    ios = output.with_suffix(".ios.ll")
+    symbols = output.with_suffix(".symbols.json")
+    symbols.write_text(json.dumps({"data": {}, "funcs": {}, "locals": {}}), encoding="utf-8")
+    run([clang, "--no-default-config", "--target=x86_64-linux-gnux32", "-ffreestanding", "-fno-builtin",
+         "-fno-pic", "-fno-discard-value-names", "-O0", "-Xclang", "-disable-O0-optnone",
+         "-S", "-emit-llvm", source, "-o", raw])
+    run([sys.executable, "-X", "utf8", "-I", Path(upstream) / "tools/befix.py", raw, arm,
+         "--unit", "orre_ios_probe", "--syms", symbols, "--arm64"])
+    ios.write_text(rewrite(arm.read_text(encoding="utf-8")), encoding="utf-8")
+    run([clang, "--no-default-config", "--target=" + target, "-O2", "-ffp-contract=off", "-fno-stack-protector",
+         "-Wno-override-module", "-c", ios, "-o", output])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--clang", required=True)
+    parser.add_argument("--upstream", required=True)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--target", default="arm64-apple-ios17.4.0")
+    args = parser.parse_args()
+    build(args.clang, args.upstream, args.source, args.output, args.target)

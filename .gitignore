@@ -1,0 +1,15 @@
+build/
+deps/
+reports/
+__pycache__/
+*.pyc
+*.ipa
+*.app/
+*.iso
+*.rvz
+*.gcm
+*.p12
+*.mobiledevicepairing
+*.mobileprovision
+*.bookmark
+.DS_Store

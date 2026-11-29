@@ -1,0 +1,36 @@
+"""新規の検証コードだけを、ビルド用リポジトリへ渡せるZIPへまとめる。"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import zipfile
+
+FILES = ["CMakeLists.txt", ".gitignore", "LICENSE", "README_日本語.txt",
+         "probes/guest_probe.c", "probes/macho_entry.c", "core/guest_window.h", "core/guest_window.c",
+         "tests/probe_runner.c", "app/main.m", "app/Info.plist.in", "tools/rewrite_ios_ir.py",
+         "tools/build_guest_probe.py", "tools/check_probe.py", "tools/fetch_befix.py",
+         "tools/package_source.py", "ci/build-ios.yml"]
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", required=True)
+    root = Path(parser.parse_args().root).absolute()
+    native = root / "native-ios"
+    package = root / "downloads/native-ios/OrreNativeProbe-source-0.1.0.zip"
+    package.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in FILES: archive.write(native / name, "native-ios/" + name)
+        archive.write(native / "ci/build-ios.yml", ".github/workflows/build-ios.yml")
+        archive.write(root / "scripts/build-native-ios-macos.sh", "scripts/build-native-ios-macos.sh")
+        archive.writestr("README_日本語.txt", "新規の技術検証コードです。native-ios/README_日本語.txtを参照してください。\nROM・SDK・署名情報は含みません。\n")
+    with zipfile.ZipFile(package) as archive:
+        if archive.testzip() is not None: raise RuntimeError("ZIPのCRC検証に失敗しました")
+        if any(name.lower().endswith((".rvz", ".iso", ".mobiledevicepairing", ".p12", ".mobileprovision")) for name in archive.namelist()):
+            raise RuntimeError("パッケージへ含めないファイルが見つかりました")
+    metadata = {"相対パス": str(package.relative_to(root)), "バイト数": package.stat().st_size,
+                "SHA256": hashlib.sha256(package.read_bytes()).hexdigest()}
+    status_path = root / "reports/native-ios-stage1-status.json"
+    status = json.loads(status_path.read_text(encoding="utf-8-sig")) if status_path.exists() else {}
+    status["ソースパッケージ"] = metadata
+    status_path.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(metadata, ensure_ascii=False, indent=2))
