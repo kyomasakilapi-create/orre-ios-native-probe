@@ -16,6 +16,7 @@ _Static_assert(sizeof(vm_address_t) == 8, "64bitのDarwin VM APIが必要です"
 uint64_t orre_guest_base;
 #define WINDOW_SIZE (UINT64_C(1) << 32)
 static char window_error[512];
+static uint64_t next_generation;
 
 const char *orre_guest_window_error(void) { return window_error; }
 
@@ -89,11 +90,28 @@ int orre_guest_window_open(OrreGuestWindow *window) {
     if (mprotect(mem1, ORRE_MEM1_SIZE, PROT_READ | PROT_WRITE) == 0) window->mem1 = mem1;
     else snprintf(window_error, sizeof(window_error), "mprotect MEM1: %s (%d)", strerror(errno), errno);
 #endif
-    if (!window->mem1) {
+    if (window->mem1) {
+#ifdef _WIN32
+        window->extra = VirtualAlloc((unsigned char *)window->reservation + ORRE_EXTRA_BASE,
+                                    ORRE_EXTRA_SIZE, MEM_COMMIT, PAGE_READWRITE);
+        if (!window->extra) snprintf(window_error, sizeof(window_error), "VirtualAlloc追加データ: error=%lu", GetLastError());
+#elif defined(__APPLE__)
+        result = vm_protect(mach_task_self(), (vm_address_t)(uintptr_t)window->reservation + ORRE_EXTRA_BASE,
+                            ORRE_EXTRA_SIZE, FALSE, VM_PROT_READ | VM_PROT_WRITE);
+        if (result == KERN_SUCCESS) window->extra = (unsigned char *)window->reservation + ORRE_EXTRA_BASE;
+        else snprintf(window_error, sizeof(window_error), "vm_protect追加データ: %s (%d)", mach_error_string(result), result);
+#else
+        unsigned char *extra = (unsigned char *)window->reservation + ORRE_EXTRA_BASE;
+        if (mprotect(extra, ORRE_EXTRA_SIZE, PROT_READ | PROT_WRITE) == 0) window->extra = extra;
+        else snprintf(window_error, sizeof(window_error), "mprotect追加データ: %s (%d)", strerror(errno), errno);
+#endif
+    }
+    if (!window->mem1 || !window->extra) {
         orre_guest_window_close(window);
         return 0;
     }
     orre_guest_base = (uint64_t)(uintptr_t)window->reservation;
+    window->generation = ++next_generation;
     return 1;
 }
 
@@ -115,6 +133,15 @@ void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length) 
     uint32_t offset = address - ORRE_MEM1_BASE;
     if (offset > ORRE_MEM1_SIZE || length > ORRE_MEM1_SIZE - offset) return NULL;
     return window->mem1 + offset;
+}
+
+void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length) {
+    if (!window) return NULL;
+    if (address >= ORRE_MEM1_BASE) return orre_guest_mem1(window, address, length);
+    if (!window->extra || address < ORRE_EXTRA_BASE) return NULL;
+    uint32_t offset = address - ORRE_EXTRA_BASE;
+    if (offset > ORRE_EXTRA_SIZE || length > ORRE_EXTRA_SIZE - offset) return NULL;
+    return window->extra + offset;
 }
 
 extern uint32_t orre_probe_add(uint32_t *, uint32_t);

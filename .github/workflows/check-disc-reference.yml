@@ -24,6 +24,7 @@ jobs:
           python3 -c 'import sys; assert sys.version_info >= (3, 14), "Python 3.14以降が必要です"; print(sys.version)'
           python3 native-ios/tests/test_disc_reference.py
           python3 native-ios/tests/test_ir_adaptation.py
+          python3 native-ios/tests/test_extra_data.py
       - name: 固定版の圧縮展開ライブラリーを検証して取得
         run: python3 native-ios/tools/fetch_zstd.py --output "${RUNNER_TEMP}/orre-zstd"
       - name: C読み取り器とMEM1配置を合成データで確認
@@ -38,6 +39,7 @@ jobs:
           set -euo pipefail
           python3 native-ios/tools/fetch_befix.py --port-root "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/fetch_game_subset.py --output "${RUNNER_TEMP}/orre-game-subset"
+          python3 native-ios/tools/check_extra_image.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/build_game_objects.py --clang "$(xcrun --find clang)" \
             --upstream "${RUNNER_TEMP}/orre-port" --subset "${RUNNER_TEMP}/orre-game-subset" \
             --output build/mac-probe --target "$(uname -m)-apple-macos11.0"

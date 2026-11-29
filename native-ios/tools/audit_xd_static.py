@@ -1,5 +1,6 @@
 """準備済み作業コピーのXD全単位を、iOS静的オブジェクトまで検査する。実行・配布はしない。"""
 import argparse
+import hashlib
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
@@ -13,7 +14,7 @@ import sys
 from rewrite_ios_ir import rewrite
 
 
-def audit(root, port, jobs=4, reuse_ir=False):
+def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'):
         raise ValueError('原本ではなく、開発環境のbuild内の作業用コピーを指定してください')
@@ -21,6 +22,8 @@ def audit(root, port, jobs=4, reuse_ir=False):
     output.mkdir(parents=True, exist_ok=True)
     build = port / 'build/xd-game'
     mirror = build / 'mirror'
+    extra_directory = Path(extra_plan).resolve() if extra_plan else None
+    plan = json.loads((extra_directory / 'plan.json').read_text(encoding='utf-8')) if extra_directory else None
     os.environ.update(COLO_GAME='xd', COLO_TARGET='linux', COLO_PORT=port.as_posix(),
                       COLO_MIRROR=mirror.as_posix(), COLO_CLANG=(root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe').as_posix())
     sys.path.insert(0, str(port / 'tools'))
@@ -67,19 +70,28 @@ def audit(root, port, jobs=4, reuse_ir=False):
             elif not all(path.exists() for path in (raw, arm, metadata)):
                 raise ValueError('再利用する検証済みIRがありません: ' + unit)
             text = arm.read_text(encoding='utf-8')
+            aliases = set()
             report = json.loads(metadata.read_text(encoding='utf-8'))
             syms = json.loads(Path(row['syms']).read_text(encoding='utf-8'))
             known = {**syms['data'], **report.get('extern', {})}
+            if plan:
+                if hashlib.sha256(text.encode()).hexdigest() != plan['inputs'][unit]:
+                    raise ValueError('追加データ計画とIRのハッシュが一致しません: ' + unit)
+                text = (extra_directory / (unit + '.ll')).read_text(encoding='utf-8')
+                known.update(plan['modules'][unit]['data'])
+                aliases = set(plan['modules'][unit]['aliases'])
             data, unknown, outside, definitions = {}, [], [], []
             for line in text.splitlines():
                 if not line.startswith('@') or line.startswith('@llvm.'):
                     continue
-                m = re.match(r'^@("[^"\n]+"|[-\w.$]+) = external (?:dso_local )?global ', line)
+                alias = re.match(r'^@("[^"\n]+"|[-\w.$]+) = .*?\balias ', line)
+                if alias and alias[1].strip('"') in aliases: continue
+                m = re.match(r'^@("[^"\n]+"|[-\w.$]+) = external (?:(?:dso_local|unnamed_addr|local_unnamed_addr) )*(?:global|constant) ', line)
                 if m:
                     name = m[1].strip('"')
                     if name not in known:
                         unknown.append(name)
-                    elif not 0x80000000 <= known[name] < 0x81800000:
+                    elif not (0x80000000 <= known[name] < 0x81800000 or (plan and 0x10000000 <= known[name] < 0x11000000)):
                         outside.append(name)
                     else:
                         data[name] = known[name]
@@ -100,7 +112,7 @@ def audit(root, port, jobs=4, reuse_ir=False):
             if issues:
                 result['状態'] = 'iOS適応の追加実装が必要'; return result
             try:
-                ios.write_text(rewrite(text, data, allow_dispatch=True), encoding='utf-8', newline='\n')
+                ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases), encoding='utf-8', newline='\n')
             except ValueError as error:
                 result.update(状態='iOS適応失敗', 詳細=str(error)); return result
             backend = run(CLANG + ['--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
@@ -126,6 +138,7 @@ def audit(root, port, jobs=4, reuse_ir=False):
               '追加実装の課題件数（重複あり）': dict(Counter(x for r in results for x in r.get('課題', []))),
               '注意': '550単位の原作リストに、上流の除外指定と追加単位を反映した対象。オブジェクト生成成功は実行成功を意味しない。',
               '既存IRの再利用': reuse_ir,
+              '追加データ計画の適用': bool(plan),
               '単位別': sorted(results, key=lambda r: r['単位'])}
     destination = root / 'reports/native-ios-xd-static-audit.json'
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -138,5 +151,6 @@ if __name__ == '__main__':
     parser.add_argument('--port', required=True)
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--reuse-ir', action='store_true', help='同じ固定版ソース・設定の検査済みIRからiOS適応とバックエンドのみ再検査する')
+    parser.add_argument('--extra-plan', help='build_extra_pool.pyが生成した計画フォルダー')
     args = parser.parse_args()
-    audit(args.root, args.port, args.jobs, args.reuse_ir)
+    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan)

@@ -12,10 +12,11 @@ IOS_TRIPLE = "arm64-apple-ios17.4.0"
 IOS_LAYOUT = "e-m:o-i64:64-i128:128-n32:64-S128-Fn32"
 
 
-def rewrite(text, data_symbols=None, allow_dispatch=False):
+def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=()):
     data_symbols = data_symbols or {}
     for name, address in data_symbols.items():
-        if not isinstance(address, int) or not 0x80000000 <= address < 0x81800000:
+        if not isinstance(address, int) or not (0x80000000 <= address < 0x81800000 or
+                                                (allow_extra and 0x10000000 <= address < 0x11000000)):
             raise ValueError("未対応のデータ配置です: " + name)
     if "@orre_guest_base" in text:
         raise ValueError("入力に予約済みシンボルorre_guest_baseが存在します")
@@ -28,7 +29,9 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
     names = r'(?:[-a-zA-Z$._][-a-zA-Z$._0-9]*|"[^"\n]+")'
     for line in text.splitlines():
         if not line.startswith('@') or line.startswith('@llvm.'): continue
-        match = re.match(r'^@(' + names + r') = external (?:dso_local )?global ', line)
+        alias = re.match(r'^@(' + names + r') = .*?\balias .+\(.*\), ptr @' + names + r'$', line)
+        if alias and alias[1].strip('"') in function_aliases: continue
+        match = re.match(r'^@(' + names + r') = external (?:(?:dso_local|unnamed_addr|local_unnamed_addr) )*(?:global|constant) ', line)
         if not match or match[1].strip('"') not in data_symbols:
             raise ValueError("配置が未登録のグローバルデータです: " + line[:100])
     out = []
@@ -57,6 +60,8 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
                 raise ValueError("Mach-Oへ同等に移せないCOMDAT選択です: " + line)
             continue
         if line.startswith('@') and not line.startswith('@llvm.'):
+            alias = re.match(r'^@(' + names + r') = .*?\balias .+\(.*\), ptr @' + names + r'$', line)
+            if alias and alias[1].strip('"') in function_aliases: out.append(line)
             continue  # 上で検証した宣言のみ。実体はMEM1の原作配置を参照する。
         if line.startswith("target triple"):
             out.append('target triple = "' + IOS_TRIPLE + '"')
@@ -68,6 +73,7 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
             inside = True
             function_start = len(out)
             function_prefix = []
+            line = line.replace(' section ".text.startup"', '')  # 実行順は明示的な初期化登録表が保持する。
             if re.search(r'\bcomdat\b', line):
                 if not re.search(r'\b(?:linkonce_odr|weak_odr)\b', line):
                     raise ValueError("ODR以外のCOMDAT関数は未対応です")
@@ -75,6 +81,9 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
                 line = re.sub(r'\s+comdat(?:\(\$[^)]+\))?', '', line)
         prefix = []
         if inside:
+            # inrangeは定数GEPだけの最適化用制約。動的基点の命令化では外し、アドレス計算は保つ。
+            line = re.sub(r'\bgetelementptr (inbounds )?inrange\(-?\d+,\s*-?\d+\)\s*',
+                          lambda m: 'getelementptr ' + (m[1] or ''), line)
             def fold_guest_word(match):
                 value = int(match[1])
                 if not FIXED_BASE <= value < FIXED_BASE + (1 << 32):
@@ -90,7 +99,9 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
             if symbol_pattern:
                 line = symbol_pattern.sub(lambda match: data_pointer(data_symbols[match[1]]), line)
             # 元のOR演算は4GiB境界を前提とする。確保先も同じ境界に制限する。
-            match = re.search(r"\bor i64 (.+), " + str(FIXED_BASE) + r"$", line)
+            # 同じ数値をMusyXが64bitフラグにも使う。befixが付けたSSA名のアドレス式に限定する。
+            match = (re.search(r"\bor i64 (.+), " + str(FIXED_BASE) + r"$", line)
+                     if re.match(r'^\s*%colo\.a\d+ = ', line) else None)
             if match:
                 line = line[:match.start()] + "add i64 " + match[1] + ", " + base_load(prefix)
 
@@ -107,14 +118,28 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
             line = constant.sub(replace_constant, line)
             # 定数式の中へ動的データ基点のSSA値を入れることはLLVMでは禁止される。
             # 内側から通常命令へ変換する。元の定数式に入る添字はすべて定数である。
-            expressions = re.compile(r'\b(getelementptr(?: inbounds)?|ptrtoint|inttoptr|bitcast|addrspacecast)\s*\(([^()]*)\)')
+            expressions = re.compile(r'\b(getelementptr(?: inbounds)?|ptrtoint|inttoptr|bitcast|addrspacecast)\s*\(')
             while True:
-                found = next((m for m in expressions.finditer(line) if '%orre.ios.' in m[2]), None)
+                found = None
+                for candidate in reversed(list(expressions.finditer(line))):
+                    depth, quoted, end = 1, False, candidate.end()
+                    while end < len(line) and depth:
+                        char = line[end]
+                        if char == '"': quoted = not quoted
+                        if not quoted:
+                            if char == '(': depth += 1
+                            elif char == ')': depth -= 1
+                        end += 1
+                    if depth: raise ValueError('LLVM定数式の括弧が閉じていません')
+                    body = line[candidate.end():end - 1]
+                    if '%orre.ios.' in body:
+                        found = (candidate, body, end); break
                 if found is None:
                     break
+                expression, body, end = found
                 value = fresh()
-                prefix.append('  ' + value + ' = ' + found[1] + ' ' + found[2])
-                line = line[:found.start()] + value + line[found.end():]
+                prefix.append('  ' + value + ' = ' + expression[1] + ' ' + body)
+                line = line[:expression.start()] + value + line[end:]
         elif str(FIXED_BASE) in line or constant.search(line):
             raise ValueError("グローバル初期値内のゲストポインター再配置は未実装です")
         # 基点と定数アドレスの計算を関数入口へ置く。PHI入力でも定義が全経路を支配する。
@@ -131,6 +156,6 @@ def rewrite(text, data_symbols=None, allow_dispatch=False):
             inside = False
     out.append("@orre_guest_base = external global i64, align 8")
     result = "\n".join(out) + "\n"
-    if str(FIXED_BASE) in result:
-        raise ValueError("固定1TiBアドレスが残っています")
+    if re.search(r'^\s*%colo\.a\d+ = or i64 .*, ' + str(FIXED_BASE) + r'$', result, re.M):
+        raise ValueError("固定1TiBのアドレス計算が残っています")
     return result

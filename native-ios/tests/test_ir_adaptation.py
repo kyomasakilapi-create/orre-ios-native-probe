@@ -11,13 +11,13 @@ from rewrite_ios_ir import rewrite
 
 
 class AdaptationTests(unittest.TestCase):
-    def compile_ir(self, body):
+    def compile_ir(self, body, data_symbols=None, **options):
         root = Path(__file__).resolve().parents[2]
         compiler = (root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe') if sys.platform == 'win32' else subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip()
         output = root / 'build/native-ios-ir-tests'
         output.mkdir(parents=True, exist_ok=True)
         text = rewrite('target triple = "arm64-apple-macos11.0-elf"\n@state = external global [2 x i32]\n' + body,
-                       {'state': 0x80004100}, allow_dispatch=True)
+                       {'state': 0x80004100, **(data_symbols or {})}, allow_dispatch=True, **options)
         with tempfile.TemporaryDirectory(dir=output) as temporary:
             directory = Path(temporary).resolve()
             self.assertTrue(directory.is_relative_to(output.resolve()))
@@ -73,6 +73,55 @@ entry:
     def test_rejects_non_odr_comdat(self):
         with self.assertRaisesRegex(ValueError, 'ODR'):
             rewrite('$f = comdat any\ndefine i32 @f() comdat($f) {\nret i32 1\n}\n')
+
+    def test_cpp_quoted_type_gep(self):
+        self.compile_ir('''%"struct.(anonymous namespace)::Item" = type { i32, i32 }
+define i32 @f() {
+entry:
+  %v = load i32, ptr getelementptr (%"struct.(anonymous namespace)::Item", ptr @state, i32 0, i32 1)
+  ret i32 %v
+}
+''')
+
+    def test_startup_code_section(self):
+        self.compile_ir('''define void @f() section ".text.startup" {
+entry:
+  ret void
+}
+''')
+
+    def test_real_integer_mask_is_not_a_pointer(self):
+        text = self.compile_ir('''define i64 @f(i64 %flag) {
+entry:
+  %value = or i64 %flag, 1099511627776
+  ret i64 %value
+}
+''')
+        self.assertIn('%value = or i64 %flag, 1099511627776', text)
+
+    def test_function_alias(self):
+        self.compile_ir('''@alias_f = alias i32 (), ptr @f
+define i32 @f() {
+entry:
+  ret i32 123
+}
+''', function_aliases={'alias_f'})
+
+    def test_external_constant(self):
+        self.compile_ir('''@other = external dso_local unnamed_addr constant [2 x i32], align 4
+define i32 @f() {
+entry:
+  %v = load i32, ptr @other
+  ret i32 %v
+}
+''', data_symbols={'other': 0x80005000})
+
+    def test_inrange_dynamic_gep(self):
+        self.compile_ir('''define ptr @f() {
+entry:
+  ret ptr getelementptr inbounds inrange(-8, 8) ([2 x i32], ptr @state, i32 0, i32 1)
+}
+''')
 
 
 if __name__ == '__main__':
