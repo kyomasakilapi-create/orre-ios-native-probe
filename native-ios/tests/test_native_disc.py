@@ -20,6 +20,10 @@ class Layout(c.Structure):
     _fields_ += [(name, c.c_uint64) for name in ['physical_size', 'logical_size', 'dol_bytes_read']]
 
 
+class Boot(c.Structure):
+    _fields_ = [('entry', c.c_uint32), ('arena_low', c.c_uint32), ('arena_high', c.c_uint32), ('loaded_bytes', c.c_uint64)]
+
+
 class NativeReader:
     library = None
 
@@ -73,6 +77,7 @@ def configure(path):
     lib.orre_disc_reader_error.restype = c.c_char_p
     lib.orre_disc_reader_inspect.argtypes = [c.c_void_p, c.POINTER(Layout)]
     lib.orre_disc_reader_self_test.argtypes = [c.c_char_p, c.c_size_t]
+    lib.orre_disc_reader_load_mem1.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.POINTER(Boot)]
     NativeReader.library = lib
 
 
@@ -192,6 +197,74 @@ class NativeDiscTests(unittest.TestCase):
         handle = NativeReader.library.orre_disc_reader_open(callback, None, 0x20000, error, len(error))
         self.assertFalse(handle)
         self.assertIn('読み取れません', error.value.decode('utf-8'))
+
+    def test_load_mem1_iso(self):
+        data = bytearray(image())
+        data[0x1100:0x1120] = bytes(range(32))
+        with NativeReader(data) as reader:
+            memory, boot = c.create_string_buffer(0x1800000), Boot()
+            c.memset(memory, 0xa5, len(memory))
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 1)
+            self.assertEqual(memory.raw[0x3100:0x3120], bytes(range(32)))
+            self.assertEqual(memory.raw[:6], b'GXXE01')
+            self.assertEqual(struct.unpack_from('>I', memory.raw, 0x20)[0], 0x0d15ea5e)
+            self.assertEqual(boot.entry, 0x80003100)
+            self.assertEqual(boot.arena_low, 0x80004020)
+            self.assertEqual(boot.arena_high, 0x81700000)
+            self.assertEqual(boot.loaded_bytes, 32)
+            self.assertEqual(memory.raw[-16:], bytes(16))
+
+    def test_load_mem1_rvz(self):
+        data = bytearray(image())
+        data[0x1100:0x1120] = bytes(range(32))
+        with NativeReader(rvz(data)) as reader:
+            memory, boot = c.create_string_buffer(0x1800000), Boot()
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 1)
+            self.assertEqual(memory.raw[0x3100:0x3120], bytes(range(32)))
+
+    def test_bss_preserves_initialized_data(self):
+        data = bytearray(image())
+        put32(data, 0x101c, 0x200)
+        put32(data, 0x1064, 0x80004000)
+        put32(data, 0x10ac, 16)
+        put32(data, 0x10d8, 0x80003ff0)
+        put32(data, 0x10dc, 0x40)
+        data[0x1200:0x1210] = b'data' * 4
+        with NativeReader(rvz(data)) as reader:
+            memory, boot = c.create_string_buffer(0x1800000), Boot()
+            c.memset(memory, 0xa5, len(memory))
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 1)
+            self.assertEqual(memory.raw[0x3ff0:0x4000], bytes(16))
+            self.assertEqual(memory.raw[0x4000:0x4010], b'data' * 4)
+            self.assertEqual(memory.raw[0x4010:0x4030], bytes(32))
+            self.assertEqual(boot.arena_low, 0x80004040)
+            self.assertEqual(boot.loaded_bytes, 48)
+
+    def test_load_rejects_wrong_memory_size(self):
+        with NativeReader(image()) as reader:
+            memory, boot = c.create_string_buffer(b'guard'), Boot()
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 0)
+            self.assertEqual(memory.value, b'guard')
+            self.assertEqual(boot.entry, 0)
+
+    def test_load_failure_clears_memory(self):
+        data = bytearray(image())
+        put32(data, 0x10e0, 0x80009900)
+        with NativeReader(data) as reader:
+            memory, boot = c.create_string_buffer(0x1800000), Boot()
+            c.memset(memory, 0xa5, len(memory))
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 0)
+            self.assertEqual(memory.raw, bytes(len(memory)))
+            self.assertEqual(boot.entry, 0)
+
+    def test_load_protects_boot_information(self):
+        data = bytearray(image())
+        put32(data, 0x1048, 0x80002000)
+        put32(data, 0x10e0, 0x80002000)
+        with NativeReader(data) as reader:
+            memory, boot = c.create_string_buffer(0x1800000), Boot()
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 0)
+            self.assertIn('起動情報', reader.library.orre_disc_reader_error(reader.handle).decode('utf-8'))
 
 
 if __name__ == '__main__':

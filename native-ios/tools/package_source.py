@@ -17,6 +17,7 @@ FILES += ["tools/disc_reference.py", "tests/test_disc_reference.py", "ci/check-d
 FILES += ["core/disc_reader.h", "core/disc_reader.c", "tools/fetch_zstd.py", "tools/zstd-pins.json",
           "tools/build_disc_library.py", "tests/test_native_disc.py"]
 FILES += ["tests/disc_reader_runner.c"]
+FILES += ["tools/audit_xd_static.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

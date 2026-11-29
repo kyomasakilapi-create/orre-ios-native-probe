@@ -349,6 +349,60 @@ done:
     free(fst); free(parents); free(ends); return success;
 }
 
+static void write_be32(unsigned char *memory, size_t offset, uint32_t value) {
+    memory[offset] = (unsigned char)(value >> 24);
+    memory[offset + 1] = (unsigned char)(value >> 16);
+    memory[offset + 2] = (unsigned char)(value >> 8);
+    memory[offset + 3] = (unsigned char)value;
+}
+int orre_disc_reader_load_mem1(OrreDiscReader *r, void *memory, size_t size, OrreDiscBoot *boot) {
+    const uint32_t base = UINT32_C(0x80000000), mem_size = UINT32_C(0x01800000);
+    if (!boot) return fail(r, "配置結果の出力先がありません");
+    memset(boot, 0, sizeof(*boot));
+    if (!memory || size != mem_size) return fail(r, "新規配置先には24MiBの読書可能な領域が必要です");
+    unsigned char *bytes = memory;
+    OrreDiscLayout layout;
+    unsigned char header[0x440], dol[256];
+    /* BSSが初期値を持つsdataと重なるDOLがあるため、ゼロ化はセクション配置より先に行う。 */
+    memset(bytes, 0, size);
+    if (!orre_disc_reader_inspect(r, &layout) || !orre_disc_reader_read(r, 0, header, sizeof(header))) goto failed;
+    uint32_t dol_offset = be32(header + 0x420);
+    if (!orre_disc_reader_read(r, dol_offset, dol, sizeof(dol))) goto failed;
+    uint32_t high = base + 0x3100;
+    for (int i = 0; i < 18; ++i) {
+        uint32_t length = be32(dol + 0x90 + i * 4), address = be32(dol + 0x48 + i * 4);
+        if (!length) continue;
+        uint32_t offset = be32(dol + i * 4);
+        if (!mem1(address, length) || address < base + 0x3100) { fail(r, "DOLの配置が起動情報の領域と重なるかMEM1の範囲外です"); goto failed; }
+        if (!orre_disc_reader_read(r, (uint64_t)dol_offset + offset, bytes + (address - base), length)) goto failed;
+        if (address + length > high) high = address + length;
+    }
+    uint32_t bss_address = be32(dol + 0xd8), bss_size = be32(dol + 0xdc);
+    if (bss_size && (!mem1(bss_address, bss_size) || bss_address < base + 0x3100)) {
+        fail(r, "DOLのBSS配置が起動情報の領域と重なるかMEM1の範囲外です"); goto failed;
+    }
+    if (bss_size && bss_address + bss_size > high) high = bss_address + bss_size;
+    uint32_t arena_low = (high + 31) & ~UINT32_C(31), arena_high = UINT32_C(0x81700000);
+    if (arena_low >= arena_high) { fail(r, "原作のMEM1配置では起動用アリーナを確保できません"); goto failed; }
+    memcpy(bytes, header, 32);
+    write_be32(bytes, 0x20, UINT32_C(0x0d15ea5e));
+    write_be32(bytes, 0x24, 1);
+    write_be32(bytes, 0x28, mem_size);
+    write_be32(bytes, 0x2c, UINT32_C(0x10000005));
+    write_be32(bytes, 0x30, arena_low);
+    write_be32(bytes, 0x34, arena_high);
+    write_be32(bytes, 0xf0, mem_size);
+    write_be32(bytes, 0xf8, 162000000);
+    write_be32(bytes, 0xfc, 486000000);
+    bytes[0x30e0] = 0; bytes[0x30e1] = 6;
+    boot->entry = layout.dol_entry; boot->arena_low = arena_low; boot->arena_high = arena_high;
+    boot->loaded_bytes = layout.dol_bytes_read;
+    return 1;
+failed:
+    memset(bytes, 0, size);
+    return 0;
+}
+
 int orre_disc_reader_self_test(char *message, size_t capacity) {
     /* 既知値は固定版Dolphin CC0 PRNGを別途C++実行した結果から取得した。 */
     const unsigned char golden[16] = {0x0c,0x2c,0xd8,0x5b,0x1d,0x7b,0x0a,0x4e,0xa3,0xe3,0xab,0x8a,0xd1,0x66,0x23,0x08};
