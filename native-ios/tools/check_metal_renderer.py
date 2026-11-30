@@ -10,7 +10,7 @@ import subprocess
 import sys
 from fetch_metal_renderer import fetch
 
-def check(source,output):
+def check(source,output,adapt_only=False):
     if sys.platform!='darwin': raise RuntimeError('iPhone SDKがあるMacで実行してください')
     source=Path(source).resolve(); output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=True)
     native=Path(__file__).resolve().parents[1]; pins=fetch(source)
@@ -20,10 +20,15 @@ def check(source,output):
         print(name+'を実行しています。',flush=True)
         p=subprocess.run(list(map(str,command)),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
         (logs/(name+'.log')).write_bytes(p.stdout)
-        errors=[line.strip() for line in p.stdout.decode('utf-8',errors='replace').splitlines() if 'error:' in line or 'Error' in line or 'undefined symbol' in line]
+        lines=p.stdout.decode('utf-8',errors='replace').splitlines()
+        errors=[line.strip() for line in lines if 'error:' in line.lower() or 'undefined symbol' in line.lower() or 'duplicate symbol' in line.lower()]
+        for index,line in enumerate(lines):
+            if 'undefined symbols for architecture' in line.lower() or 'duplicate symbol' in line.lower():
+                errors.extend(lines[index:index+100]); break
+        errors=list(dict.fromkeys(errors))
         # 診断だけを公開ログへ出す。元ソースやライブラリーはアップロードしない。
-        for line in errors[:35]: print(line[:500],flush=True)
-        records.append({'工程':name,'終了コード':p.returncode,'診断':errors[:80]})
+        for line in errors[:110]: print(line[:500],flush=True)
+        records.append({'工程':name,'終了コード':p.returncode,'診断':errors[:120]})
         return p.returncode
     def build(label):
         directory=source/('build-'+label)
@@ -36,7 +41,8 @@ def check(source,output):
                     '-DORRE_RENDERER_SOURCE='+str(source),'-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO'],label+'-構成',180)
         if not result: result=run(['cmake','--build',directory,'--parallel','3','--',*(['-k','0'] if generator=='Ninja' else ['-k'])],label+'-ビルド',720)
         return directory,result
-    baseline,baseline_code=build('変更前')
+    baseline_code=None
+    if not adapt_only: _,baseline_code=build('変更前')
     patches=[]
     def patch(relative,old,new):
         path=source/relative; text=path.read_text(encoding='utf-8')
@@ -67,6 +73,7 @@ def check(source,output):
     report={'段階':'既存sms_gxのMetal描画部をiPhone SDKでコンパイル・厳格リンクする検証','固定コミット':pins['固定コミット'],
             '固定ソースファイル数':len(pins['ファイル']),'依存アーカイブ':pins['依存アーカイブ'],
             'CPU':'arm64','対象':'iOS実機','最低OS':'17.4','変更前終了コード':baseline_code,'iOS適応後終了コード':adapted_code,
+            '変更前の参照':'今回は再実行せず、同じ固定ソースの先行実行46421447333を参照' if adapt_only else '今回実行',
             '適応':patches,'工程結果':records,'ライブラリー生成':library.exists(),'オブジェクト数':len(objects),
             'ホスト互換層':'既存host/sms_compat.cと同じsinf/cosfのホストlibm接続と、32bitポインター違反時の診断・停止。仮の成功や未解決の無視は使わない',
             'ライブラリーSHA256':hashlib.sha256(library.read_bytes()).hexdigest() if library.exists() else None,
@@ -80,4 +87,5 @@ def check(source,output):
 
 if __name__=='__main__':
     p=argparse.ArgumentParser(description=__doc__); p.add_argument('--source',required=True); p.add_argument('--output',required=True)
-    a=p.parse_args(); sys.exit(0 if check(a.source,a.output) else 1)
+    p.add_argument('--adapt-only',action='store_true')
+    a=p.parse_args(); sys.exit(0 if check(a.source,a.output,a.adapt_only) else 1)
