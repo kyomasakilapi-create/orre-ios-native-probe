@@ -1,6 +1,7 @@
 #include "game_gx_probe.h"
 #include "gx_abi_compat.h"
 #include "gx_internal.h"
+#include "gl_funcs.h"
 #include "sms_gx/gx_pc.h"
 #include "mtl/glmtl.h"
 extern "C" {
