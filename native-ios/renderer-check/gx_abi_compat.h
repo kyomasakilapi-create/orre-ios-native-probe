@@ -1,5 +1,6 @@
 #ifndef ORRE_GX_ABI_COMPAT_H
 #define ORRE_GX_ABI_COMPAT_H
+#include "renderer_namespace.h"
 #include <dolphin/gx.h>
 #include "guest_bridge.h"
 extern "C" {

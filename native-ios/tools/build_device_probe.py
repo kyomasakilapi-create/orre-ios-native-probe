@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -78,6 +79,12 @@ def build(source,output,renderer_report,game=False):
     for name in ['_orre_existing_gpu_test','_orre_sms_GXBegin','_GXBegin','_orre_guest_base','_OBJC_CLASS_$_OrreExistingRendererView']: assert name in symbols,name
     if game:
         for name in ('_orre_game_gx_test','_orre_game_gx_draw','_PSMTXIdentity','_orre_game_gx_extra','_orre_game_identity_address','_orre_sms_renderer_context_released'):assert name in symbols,name
+        objects=list(directory.glob('build/OrreNativeProbe.build/Release-iphoneos/Objects-normal/arm64/game_gx_core.o'))
+        assert len(objects)==1,'原作GX検査のオブジェクトが一意ではない'
+        references=set(subprocess.check_output(['xcrun','nm','-uj',str(objects[0])],text=True).splitlines())
+        overlaps=set(re.findall(r'^#define (GX\w+) orre_sms_', (native/'renderer-check/renderer_namespace.h').read_text(),re.M))
+        assert not {'_'+name for name in overlaps}&references,'限定GXへの誤接続'
+        assert {'_orre_sms_GXSetCopyClear','_orre_sms_GXCopyDisp','_orre_sms_GXDrawDone'}<=references,'既存描画部への参照漏れ'
     notices={'DOLPHIN_SDK_LICENSE.txt':source/'ext/dolphin_sdk/LICENSE','PORT_HEADERS_LICENSE.txt':source/'ext/port_headers/LICENSE'}
     khronos=work/'KHRONOS_GL_NOTICE.txt'
     blocks=[]
@@ -113,6 +120,7 @@ def build(source,output,renderer_report,game=False):
             '既存基盤の実行':core_result.strip(),'既存Metal GPU試験':42,'メモリー接続試験':54,
             '新規UI':'原作初期化とGX描画を検証。バックグラウンドの専用処理で検証後、Metalの実画素を表示する' if game else '既存Metalで描画を検証。画素検証後に独立したCAMetalLayerへ三角形を表示する',
             '原作初期化GX検査数':game_result['実行検査数'] if game else None,
+            'GX接続':'新規検査オブジェクトが移植用orre_sms側へ参照し、限定GX側へ誤接続しないことをnmで照合' if game else None,
             'IPAバイト数':ipa.stat().st_size,'IPA SHA256':hashlib.sha256(ipa.read_bytes()).hexdigest(),'実行ファイルSHA256':hashlib.sha256(data).hexdigest(),
             '同梱許諾文':sorted(name for name in allowed if name=='LICENSE' or name.endswith(('LICENSE.txt','NOTICE.txt'))),
             '同梱ファイル数':len(allowed),'工程結果':records,'IPA公開':False,'配布':'未設定。診断だけを公開し、生成IPAを公開成果物へ含めない',
