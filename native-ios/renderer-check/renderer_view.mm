@@ -44,8 +44,10 @@
     if(!std::isfinite(width) || !std::isfinite(height) || width<1 || height<1 || width>8192 || height>8192) return;
     self.contentScaleFactor=scale;
     /* Macの画素検査と同じ自作三角形。原作ゲーム画面ではない。 */
-    if(!_scene.draw(static_cast<int>(width),static_cast<int>(height),false)) std::abort();
-    glmtl::present();
+    @autoreleasepool {
+        if(!_scene.draw(static_cast<int>(width),static_cast<int>(height),false)) std::abort();
+        glmtl::present();
+    }
 }
 - (void)stopRenderer {
     if(!NSThread.isMainThread) std::abort();

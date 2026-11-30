@@ -24,6 +24,8 @@ def adapt(source,pins,bridge=False):
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     if bridge:
+        patch('ext/sms_gx/src/mtl/glmtl_device.mm','bool s_active = false;',
+              'bool s_active = false;\nbool s_externalLayer = false;')
         patch('ext/port_headers/port_include/dolphin/types.h',
               '#if defined(__APPLE__) && defined(__aarch64__)\n/* (Pokémon Colosseum: one window, host/colo.h\'s COLO_BASE, for both halves) */\n#define PORT_GAME_LO 0x10000000000ull\n#define PORT_GAME_HI 0x10000000000ull\n#else\n#define PORT_GAME_LO 0ull\n#define PORT_GAME_HI 0ull\n#endif',
               '#include <stdint.h>\n#ifdef __cplusplus\nextern "C" {\n#endif\nextern uint64_t orre_guest_base;\n#ifdef __cplusplus\n}\n#endif\n#define PORT_GAME_LO orre_guest_base\n#define PORT_GAME_HI orre_guest_base')
@@ -39,6 +41,10 @@ def adapt(source,pins,bridge=False):
               '    if (s_active) return !info.sdlWindow && info.metalLayer == (__bridge void*)s_layer;\n    if (info.sdlWindow && info.metalLayer) return false;')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','        s_active = true;',
               '        if (info.metalLayer) {\n            CAMetalLayer* layer = (__bridge CAMetalLayer*)info.metalLayer;\n            if (![layer isKindOfClass:[CAMetalLayer class]]) return false;\n            s_layer = layer; // ARCで描画終了まで保持する。\n            s_layer.device = D.dev;\n            s_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;\n            s_layer.framebufferOnly = YES;\n            s_layer.maximumDrawableCount = 3;\n            CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);\n            s_layer.colorspace = srgb;\n            CGColorSpaceRelease(srgb);\n            applyVsync();\n        }\n        s_active = true;')
+        patch('ext/sms_gx/src/mtl/glmtl_device.mm','        if (info.metalLayer) {',
+              '        s_externalLayer = info.metalLayer != nullptr;\n        if (info.metalLayer) {')
+        patch('ext/sms_gx/src/mtl/glmtl_device.mm','    s_pool = objc_autoreleasePoolPush();',
+              '    s_pool = s_externalLayer ? nullptr : objc_autoreleasePoolPush(); // UIKitのpoolをフレーム間でまたがない。')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    s_active = false;\n}',
               '    if (s_pool) { objc_autoreleasePoolPop(s_pool); s_pool = nullptr; }\n    s_frame = 0;\n    for (auto& serial : s_frameSerial) serial = 0;\n    s_active = false;\n}')
     return patches
