@@ -56,6 +56,7 @@ FILES += ["tools/adapt_metal_renderer.py", "tools/check_renderer_bridge.py", "re
           "renderer-check/renderer_view.mm", "renderer-check/bridge_runner.cpp"]
 FILES += ["renderer-check/synthetic_scene.h", "renderer-check/synthetic_scene.cpp", "renderer-check/gpu_runner.mm", "tools/renderer_pixels.py"]
 FILES += ["renderer-check/gpu_probe.h", "renderer-check/gpu_probe.mm", "app/Info-renderer.plist.in", "tools/build_device_probe.py", "ci/build-device.yml"]
+FILES += ["tools/publish_device_build.py", "ci/delivery-known-hosts.txt"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

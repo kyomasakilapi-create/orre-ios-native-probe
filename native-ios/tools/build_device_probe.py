@@ -26,9 +26,11 @@ def build(source,output,renderer_report):
         (logs/(name+'.log')).write_bytes(p.stdout)
         text=p.stdout.decode('utf-8',errors='replace'); lines=text.splitlines()
         for index,line in enumerate(lines):
-            if 'error:' in line.lower() or 'undefined symbols' in line.lower() or 'duplicate symbol' in line.lower(): print('\n'.join(lines[index:index+25]),flush=True)
+            if 'error:' in line.lower() or 'cmake error' in line.lower() or 'undefined symbols' in line.lower() or 'duplicate symbol' in line.lower(): print('\n'.join(lines[index:index+25]),flush=True)
         records.append({'工程':name,'終了コード':p.returncode})
-        if p.returncode: raise RuntimeError(name+'に失敗しました')
+        if p.returncode:
+            print('\n'.join(lines[-60:]),flush=True)
+            raise RuntimeError(name+'に失敗しました')
         return text
     work=source/'device-private'; work.mkdir(exist_ok=True)
     port=work/'port'; subset=work/'subset'; zstd=work/'zstd'
