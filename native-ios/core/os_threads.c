@@ -1,0 +1,279 @@
+#include "os_threads.h"
+#include "native_thread.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#if defined(__APPLE__) && defined(__aarch64__)
+#include <pthread.h>
+#include <limits.h>
+#define THREADS (ORRE_THREAD_STACK_COUNT+1)
+enum { READY=1,RUNNING=2,WAITING=4,FINISHED=8 };
+typedef struct Thread Thread;
+struct Thread {
+    OrreThreads *owner;
+    pthread_cond_t condition;
+    OrreNativeThread *native;
+    OrreNativeFunction entry;
+    uint32_t guest,parameter,queue,value;
+    int state,suspend,priority,attribute,interrupts;
+    uint64_t sequence;
+    uint64_t identity;
+};
+struct OrreThreads {
+    OrreRuntime *runtime;
+    OrreDispatchState *dispatch;
+    pthread_mutex_t lock;
+    Thread threads[THREADS],*running;
+    uint64_t sequence;
+    int stopping;
+};
+static _Thread_local Thread *self;
+static void be16(unsigned char *p,unsigned value) { p[0]=(unsigned char)(value>>8); p[1]=(unsigned char)value; }
+static void *guest(OrreThreads *m,uint32_t address) { return address ? (unsigned char *)m->runtime->window->reservation+address : NULL; }
+static unsigned char *memory(OrreThreads *m,uint32_t address,size_t size) {
+    unsigned char *p=orre_guest_pointer(m->runtime->window,address,size); if(!p) abort(); return p;
+}
+static uint32_t logical(OrreThreads *m,const void *pointer) {
+    uint32_t address; if(!orre_guest_logical(m->runtime->window,pointer,&address)) abort(); return address;
+}
+static OrreThreads *required(void) {
+    if(!self || !self->owner || !orre_runtime_active(self->owner->runtime) || self->owner->running!=self) abort();
+    return self->owner;
+}
+static void update(Thread *t) {
+    unsigned char *p=memory(t->owner,t->guest,0x318);
+    be16(p+0x2c8,(t->state==FINISHED && (t->attribute&1)) ? 0 : (unsigned)t->state);
+    be16(p+0x2ca,(unsigned)t->attribute); orre_write_be32(p+0x2cc,(uint32_t)t->suspend);
+    orre_write_be32(p+0x2d0,(uint32_t)t->priority); orre_write_be32(p+0x2d4,(uint32_t)t->priority);
+    orre_write_be32(p+0x2d8,t->value); orre_write_be32(p+0x2dc,t->queue);
+}
+static Thread *find(OrreThreads *m,uint32_t address) {
+    for(unsigned i=0;i<THREADS;++i) if(m->threads[i].guest==address && m->threads[i].state) return m->threads+i;
+    return NULL;
+}
+static void queue_rebuild(OrreThreads *m,uint32_t address) {
+    Thread *items[THREADS]; size_t n=0;
+    for(unsigned i=0;i<THREADS;++i) {
+        Thread *t=m->threads+i;
+        if(t->state==WAITING && t->queue==address) {
+            size_t j=n;
+            while(j && (items[j-1]->priority>t->priority ||
+                         (items[j-1]->priority==t->priority && items[j-1]->sequence>t->sequence))) {
+                items[j]=items[j-1]; --j;
+            }
+            items[j]=t; ++n;
+        }
+    }
+    unsigned char *q=memory(m,address,8);
+    orre_write_be32(q,n ? items[0]->guest : 0); orre_write_be32(q+4,n ? items[n-1]->guest : 0);
+    for(size_t i=0;i<n;++i) {
+        unsigned char *p=memory(m,items[i]->guest,0x318);
+        orre_write_be32(p+0x2e0,i+1<n ? items[i+1]->guest : 0);
+        orre_write_be32(p+0x2e4,i ? items[i-1]->guest : 0);
+    }
+}
+static void wake(OrreThreads *m,uint32_t queue) {
+    for(unsigned i=0;i<THREADS;++i) {
+        Thread *t=m->threads+i;
+        if(t->state==WAITING && t->queue==queue) {
+            t->queue=0; t->state=READY; t->sequence=++m->sequence; update(t);
+            memset(memory(m,t->guest,0x318)+0x2e0,0,8);
+        }
+    }
+    queue_rebuild(m,queue);
+}
+static Thread *best(OrreThreads *m) {
+    Thread *chosen=NULL;
+    for(unsigned i=0;i<THREADS;++i) {
+        Thread *t=m->threads+i;
+        if(t->state!=READY || t->suspend) continue;
+        if(!chosen || t->priority<chosen->priority || (t->priority==chosen->priority && t->sequence<chosen->sequence)) chosen=t;
+    }
+    return chosen;
+}
+static void wait_turn(OrreThreads *m,Thread *t) {
+    while(!m->stopping && m->running!=t) pthread_cond_wait(&t->condition,&m->lock);
+    if(m->stopping) { pthread_mutex_unlock(&m->lock); pthread_exit(NULL); }
+}
+/* 呼出側はlockを保持。明示的な待機以外は、高優先度の実行可能な子へだけ切り替える。 */
+static void select_thread(OrreThreads *m,int rotate) {
+    Thread *old=self;
+    if(m->runtime->polling) { if(old->state!=RUNNING) abort(); return; }
+    Thread *next=best(m);
+    if(old->state==RUNNING) {
+        if(!rotate && (!m->runtime->interrupts || !next || next->priority>=old->priority)) return;
+        old->state=READY; old->sequence=++m->sequence; update(old); next=best(m);
+    }
+    if(!next) abort(); /* 全員待機時のタイマー/VI待ちは、後続の割り込み実装が必要。 */
+    if(next==old) { old->state=RUNNING; update(old); return; }
+    old->interrupts=m->runtime->interrupts; m->running=next; next->state=RUNNING; update(next);
+    m->runtime->interrupts=next->interrupts;
+    pthread_cond_signal(&next->condition); wait_turn(m,old);
+}
+static void safe(void *context) {
+    OrreThreads *m=required(); if(m!=context) abort();
+    pthread_mutex_lock(&m->lock); select_thread(m,0); pthread_mutex_unlock(&m->lock);
+}
+static void *worker(void *context) {
+    Thread *t=context; OrreThreads *m=t->owner; self=t;
+    pthread_mutex_lock(&m->lock); wait_turn(m,t); pthread_mutex_unlock(&m->lock);
+    void *value=((void *(*)(void *))t->entry)(guest(m,t->parameter));
+    pthread_mutex_lock(&m->lock);
+    t->value=logical(m,value); t->state=FINISHED; t->queue=0; update(t); wake(m,t->guest+0x2e8);
+    Thread *next=best(m); if(!next) abort();
+    m->running=next; next->state=RUNNING; update(next); m->runtime->interrupts=next->interrupts;
+    pthread_cond_signal(&next->condition); pthread_mutex_unlock(&m->lock); self=NULL; return NULL;
+}
+static void reap(Thread *t) {
+    void *result=NULL; char error[256];
+    if(t->native && !orre_native_thread_join(&t->native,&result,error,sizeof(error))) abort();
+    t->guest=t->queue=t->value=0; t->state=0; t->entry=NULL;
+}
+OrreThreads *orre_threads_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,void *main_thread,char *error,size_t capacity) {
+    uint32_t address;
+    if(self || !orre_runtime_active(runtime) || runtime->safepoint || !dispatch ||
+       dispatch->window!=runtime->window || dispatch->generation!=runtime->generation ||
+       !orre_guest_checked(runtime->window,main_thread,0x318,&address) || !address) goto invalid;
+    OrreThreads *m=calloc(1,sizeof(*m)); if(!m) goto invalid;
+    if(pthread_mutex_init(&m->lock,NULL)) { free(m); goto invalid; }
+    unsigned n=0;
+    for(;n<THREADS;++n) if(pthread_cond_init(&m->threads[n].condition,NULL)) break;
+    if(n!=THREADS) {
+        while(n) pthread_cond_destroy(&m->threads[--n].condition);
+        pthread_mutex_destroy(&m->lock); free(m); goto invalid;
+    }
+    m->runtime=runtime; m->dispatch=dispatch;
+    Thread *t=m->threads; t->owner=m; t->guest=address; t->state=RUNNING; t->priority=16; t->interrupts=runtime->interrupts;
+    memset(memory(m,address,0x318),0,0x318); update(t);
+    m->running=t; self=t; ++runtime->dependents;
+    runtime->safepoint=safe; runtime->safepoint_context=m; return m;
+invalid:
+    if(error && capacity) snprintf(error,capacity,"OSスレッド基盤の初期化条件または資源確保が不正です。");
+    return NULL;
+}
+int orre_threads_shutdown(OrreThreads *m,char *error,size_t capacity) {
+    if(!m || !self || self!=m->threads || m->running!=self || m->runtime->polling) return 0;
+    pthread_mutex_lock(&m->lock); m->stopping=1;
+    for(unsigned i=1;i<THREADS;++i) pthread_cond_signal(&m->threads[i].condition);
+    pthread_mutex_unlock(&m->lock);
+    for(unsigned i=1;i<THREADS;++i) {
+        Thread *t=m->threads+i; void *result=NULL;
+        if(t->native && !orre_native_thread_join(&t->native,&result,error,capacity)) return 0;
+        if(t->guest) { t->state=FINISHED; t->attribute=1; t->queue=0; update(t); }
+    }
+    m->runtime->safepoint=NULL; m->runtime->safepoint_context=NULL; --m->runtime->dependents;
+    self=NULL;
+    for(unsigned i=0;i<THREADS;++i) pthread_cond_destroy(&m->threads[i].condition);
+    pthread_mutex_destroy(&m->lock); free(m); return 1;
+}
+int32_t OSCreateThread(void *pointer,void *entry,void *parameter,void *stack,uint32_t size,int32_t priority,uint16_t attribute) {
+    OrreThreads *m=required(); uint32_t address,fn,param,top; char error[256];
+    if(priority<0 || priority>31 || attribute>1 || size<16 ||
+       !orre_guest_checked(m->runtime->window,pointer,0x318,&address) || !address ||
+       !orre_guest_logical(m->runtime->window,entry,&fn) || !orre_guest_logical(m->runtime->window,parameter,&param) ||
+       !orre_guest_logical(m->runtime->window,stack,&top) || top<size ||
+       !orre_guest_pointer(m->runtime->window,top-size,size)) return 0;
+    if(address<top && top-size<address+0x318) return 0;
+    OrreNativeFunction native=orre_dispatch_lookup(m->dispatch,fn); if(!native) return 0;
+    pthread_mutex_lock(&m->lock); Thread *t=find(m,address);
+    if(t && (t==self || t->state!=FINISHED || !(t->attribute&1))) { pthread_mutex_unlock(&m->lock); return 0; }
+    if(t) reap(t);
+    if(!t) for(unsigned i=1;i<THREADS;++i) {
+        Thread *candidate=m->threads+i;
+        if(!candidate->state) { t=candidate; break; }
+        if(candidate->state==FINISHED && (candidate->attribute&1)) { reap(candidate); t=candidate; break; }
+    }
+    if(!t) { pthread_mutex_unlock(&m->lock); return 0; }
+    for(unsigned i=0;i<THREADS;++i) {
+        Thread *other=m->threads+i;
+        if(other!=t && other->state && address<other->guest+0x318 && other->guest<address+0x318) {
+            pthread_mutex_unlock(&m->lock); return 0;
+        }
+    }
+    t->owner=m; t->guest=address; t->entry=native; t->parameter=param; t->queue=t->value=0;
+    t->state=READY; t->suspend=1; t->priority=priority; t->attribute=attribute; t->interrupts=1; t->sequence=++m->sequence;
+    t->identity=t->sequence;
+    memset(memory(m,address,0x318),0,0x318); update(t);
+    unsigned char *data=memory(m,address,0x318);
+    orre_write_be32(data+4,top-8); orre_write_be32(data+0x198,fn);
+    orre_write_be32(data+0x304,top); orre_write_be32(data+0x308,top-size);
+    orre_write_be32(memory(m,top-size,4),0xdeadbabe);
+    if(!orre_native_thread_start(m->runtime->window,worker,t,&t->native,error,sizeof(error))) {
+        t->state=0; memset(data,0,0x318); pthread_mutex_unlock(&m->lock); return 0;
+    }
+    pthread_mutex_unlock(&m->lock); return 1;
+}
+int32_t OSResumeThread(void *pointer) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); Thread *t=find(m,logical(m,pointer));
+    if(!t || t->state==FINISHED) { pthread_mutex_unlock(&m->lock); return -1; }
+    int old=t->suspend;
+    if(old) { --t->suspend; t->sequence=++m->sequence; update(t); }
+    select_thread(m,0); pthread_mutex_unlock(&m->lock); return old;
+}
+int32_t OSSuspendThread(void *pointer) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); Thread *t=find(m,logical(m,pointer));
+    if(!t || t->state==FINISHED || t->suspend==INT_MAX) { pthread_mutex_unlock(&m->lock); return -1; }
+    int old=t->suspend++; update(t);
+    if(t==self) { t->state=READY; update(t); select_thread(m,1); }
+    pthread_mutex_unlock(&m->lock); return old;
+}
+void *OSGetCurrentThread(void) { return self ? guest(required(),self->guest) : NULL; }
+void OSYieldThread(void) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); select_thread(m,1); pthread_mutex_unlock(&m->lock);
+}
+void OSInitThreadQueue(void *pointer) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); uint32_t address=logical(m,pointer);
+    for(unsigned i=0;i<THREADS;++i) if(m->threads[i].queue==address && m->threads[i].state==WAITING) abort();
+    memset(memory(m,address,8),0,8); pthread_mutex_unlock(&m->lock);
+}
+void OSSleepThread(void *pointer) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock);
+    self->queue=logical(m,pointer); self->state=WAITING; self->sequence=++m->sequence;
+    update(self); queue_rebuild(m,self->queue); select_thread(m,1); pthread_mutex_unlock(&m->lock);
+}
+void OSWakeupThread(void *pointer) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); wake(m,logical(m,pointer));
+    select_thread(m,0); pthread_mutex_unlock(&m->lock);
+}
+int32_t OSSetThreadPriority(void *pointer,int32_t priority) {
+    if(priority<0 || priority>31) return 0;
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); Thread *t=find(m,logical(m,pointer));
+    if(!t || t->state==FINISHED) { pthread_mutex_unlock(&m->lock); return 0; }
+    t->priority=priority; update(t); if(t->queue) queue_rebuild(m,t->queue);
+    select_thread(m,0); pthread_mutex_unlock(&m->lock); return 1;
+}
+int32_t OSGetThreadPriority(void *pointer) {
+    OrreThreads *m=required(); Thread *t=find(m,logical(m,pointer)); return t ? t->priority : -1;
+}
+int32_t OSJoinThread(void *pointer,void *value) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); Thread *t=find(m,logical(m,pointer));
+    if(!t || t==self || (t->attribute&1)) { pthread_mutex_unlock(&m->lock); return 0; }
+    uint64_t identity=t->identity;
+    while(t->state!=FINISHED) {
+        self->queue=t->guest+0x2e8; self->state=WAITING; self->sequence=++m->sequence;
+        update(self); queue_rebuild(m,self->queue); select_thread(m,1);
+        if(t->identity!=identity || (t->attribute&1) || !t->state) { pthread_mutex_unlock(&m->lock); return 0; }
+    }
+    if(value) orre_write_be32(memory(m,logical(m,value),4),t->value);
+    be16(memory(m,t->guest,0x318)+0x2c8,0); reap(t);
+    pthread_mutex_unlock(&m->lock); return 1;
+}
+void OSDetachThread(void *pointer) {
+    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); Thread *t=find(m,logical(m,pointer));
+    if(!t || t==m->threads) abort();
+    t->attribute=1; update(t); wake(m,t->guest+0x2e8);
+    if(t->state==FINISHED) reap(t);
+    select_thread(m,0);
+    pthread_mutex_unlock(&m->lock);
+}
+#else
+struct OrreThreads { int unavailable; };
+OrreThreads *orre_threads_bind(OrreRuntime *r,OrreDispatchState *d,void *t,char *error,size_t capacity) {
+    (void)r; (void)d; (void)t;
+    if(error && capacity) snprintf(error,capacity,"OSスレッドの実行はApple ARM64専用です。");
+    return NULL;
+}
+int orre_threads_shutdown(OrreThreads *t,char *error,size_t capacity) {
+    (void)t; (void)error; (void)capacity; return 0;
+}
+#endif

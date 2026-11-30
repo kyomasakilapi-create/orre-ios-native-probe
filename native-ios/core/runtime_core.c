@@ -64,6 +64,7 @@ int32_t OSEnableInterrupts(void) { return OSRestoreInterrupts(1); }
 int32_t OSRestoreInterrupts(int32_t level) {
     OrreRuntime *r=required(); int old=r->interrupts; r->interrupts=!!level;
     if(r->interrupts) orre_runtime_poll(r);
+    if(r->interrupts && !r->polling && r->safepoint) r->safepoint(r->safepoint_context);
     return old;
 }
 static uint32_t arena(size_t offset) { return orre_read_be32(required()->window->mem1+offset); }

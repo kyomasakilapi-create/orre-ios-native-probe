@@ -14,6 +14,8 @@ typedef struct {
     OrreRuntimeEvent events[ORRE_EVENT_LIMIT];
     size_t head, pending, dependents;
     int interrupts, polling, initialized, sound_mode, progressive_mode;
+    void (*safepoint)(void *context);
+    void *safepoint_context;
 } OrreRuntime;
 /* 単一の実行スレッド専用。ゲームのOSThread実装ではない。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */

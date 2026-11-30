@@ -1,0 +1,24 @@
+#ifndef ORRE_OS_THREADS_H
+#define ORRE_OS_THREADS_H
+#include "runtime_core.h"
+#include "function_dispatch.h"
+typedef struct OrreThreads OrreThreads;
+/* Apple ARM64用の協調スケジューラー。ゲームコードの実行権は常に一つ。
+ * main_threadは呼出側で確保した0x318バイトのゲストTCB。bind/unbindはその同じスレッドで行う。
+ * タイマー割り込み、OSCancelThread、ミューテックスの優先度継承は未実装。 */
+OrreThreads *orre_threads_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,void *main_thread,char *error,size_t capacity);
+/* ホスト側終了専用。SDK待機中の子を停止してjoinする。実行中の子を外から止めるAPIではない。 */
+int orre_threads_shutdown(OrreThreads *threads,char *error,size_t capacity);
+int32_t OSCreateThread(void *thread,void *entry,void *parameter,void *stack,uint32_t size,int32_t priority,uint16_t attribute);
+int32_t OSResumeThread(void *thread);
+int32_t OSSuspendThread(void *thread);
+void *OSGetCurrentThread(void);
+void OSYieldThread(void);
+void OSInitThreadQueue(void *queue);
+void OSSleepThread(void *queue);
+void OSWakeupThread(void *queue);
+int32_t OSSetThreadPriority(void *thread,int32_t priority);
+int32_t OSGetThreadPriority(void *thread);
+int32_t OSJoinThread(void *thread,void *value);
+void OSDetachThread(void *thread);
+#endif

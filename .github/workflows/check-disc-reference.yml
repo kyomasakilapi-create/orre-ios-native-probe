@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           mkdir -p build/ios-runtime-check
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          for SOURCE in disc_reader function_dispatch guest_access runtime_core host_clock dvd_services guest_window extra_image; do
+          for SOURCE in disc_reader function_dispatch guest_access runtime_core host_clock dvd_services guest_window extra_image thread_stack native_thread os_threads; do
             xcrun --sdk iphoneos clang -arch arm64 -isysroot "$IOS_SDK" -miphoneos-version-min=17.4 \
               -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -DORRE_RUNTIME_BUILD \
               -I native-ios/core -I "${RUNNER_TEMP}/orre-zstd/lib" \
@@ -58,6 +58,7 @@ jobs:
           python3 native-ios/tools/check_extra_image.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_guest_stack.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_thread_stacks.py --port "${RUNNER_TEMP}/orre-port"
+          python3 native-ios/tools/check_os_threads.py --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_runtime_services.py --library "$PWD/build/disc-reader/libdisc_reader.dylib" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/build_game_objects.py --clang "$(xcrun --find clang)" \
             --upstream "${RUNNER_TEMP}/orre-port" --subset "${RUNNER_TEMP}/orre-game-subset" \
