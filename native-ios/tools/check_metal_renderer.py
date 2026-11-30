@@ -39,12 +39,18 @@ def check(source,output):
     baseline,baseline_code=build('変更前')
     patches=[]
     def patch(relative,old,new):
-        path=source/relative; text=path.read_text(encoding='utf-8'); expected=pins['ファイル'][relative]['SHA256']
+        path=source/relative; text=path.read_text(encoding='utf-8')
+        previous=next((row for row in patches if row['ファイル']==relative),None)
+        expected=previous['変更後SHA256'] if previous else pins['ファイル'][relative]['SHA256']
         if hashlib.sha256(path.read_bytes()).hexdigest()!=expected or text.count(old)!=1: raise ValueError('固定ソースの変更位置が一致しません: '+relative)
         path.write_text(text.replace(old,new),encoding='utf-8',newline='\n')
-        patches.append({'ファイル':relative,'変更前SHA256':expected,'変更後SHA256':hashlib.sha256(path.read_bytes()).hexdigest()})
+        if previous: previous['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
+        else: patches.append({'ファイル':relative,'変更前SHA256':expected,'変更後SHA256':hashlib.sha256(path.read_bytes()).hexdigest()})
     patch('ext/sms_gx/src/gx_platform.cpp','#include <SDL_metal.h>','#ifdef SMS_GX_HAVE_SDL2\n#include <SDL_metal.h>\n#endif')
+    patch('ext/sms_gx/src/gx_platform.cpp','int GXPC_GameInputBlocked(void) { return menuVisible(); }',
+          'int GXPC_GameInputBlocked(void) {\n#ifdef SMS_GX_HAVE_SDL2\n    return menuVisible();\n#else\n    return 0; // SDLなしではデスクトップメニューは存在しない。\n#endif\n}')
     patch('ext/sms_gx/src/mtl/glmtl_impl.h','#include <GL/glcorearb.h>','#include <GL/glcorearb.h>\n#include <TargetConditionals.h>')
+    patch('ext/sms_gx/src/mtl/glmtl_device.mm','#include <objc/objc-runtime.h>','#include <objc/runtime.h>')
     patch('ext/sms_gx/src/mtl/glmtl_device.mm','    if (s_layer) s_layer.displaySyncEnabled = s_vsync != 0;',
           '#if TARGET_OS_OSX\n    if (s_layer) s_layer.displaySyncEnabled = s_vsync != 0;\n#endif // iOSの表示周期はホストの画面側で制御する。')
     patch('ext/sms_gx/src/mtl/glmtl_shader.mm','        o.platform = spirv_cross::CompilerMSL::Options::macOS;',
@@ -62,6 +68,7 @@ def check(source,output):
             '固定ソースファイル数':len(pins['ファイル']),'依存アーカイブ':pins['依存アーカイブ'],
             'CPU':'arm64','対象':'iOS実機','最低OS':'17.4','変更前終了コード':baseline_code,'iOS適応後終了コード':adapted_code,
             '適応':patches,'工程結果':records,'ライブラリー生成':library.exists(),'オブジェクト数':len(objects),
+            'ホスト互換層':'既存host/sms_compat.cと同じsinf/cosfのホストlibm接続と、32bitポインター違反時の診断・停止。仮の成功や未解決の無視は使わない',
             'ライブラリーSHA256':hashlib.sha256(library.read_bytes()).hexdigest() if library.exists() else None,
             '厳格リンク成功':not adapted_code,'実機GPU実行':'未実施。ライブラリー/実行ファイルを配布せず、今回はビルド検証だけ',
             '未接続':'UIKit/CAMetalLayerへの表示、原作32bitメモリーとの接続、OS/音声/操作/保存と全ゲーム起動',

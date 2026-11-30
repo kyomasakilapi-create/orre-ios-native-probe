@@ -20,7 +20,7 @@ if(TARGET SDL2::SDL2)
   message(FATAL_ERROR "この検証はSDLなしで行います")
 endif()
 # 画面やゲームを実行しないリンク検証用。上流の生成バイナリーは公開成果物に含めない。
-add_executable(OrreRendererLinkCheck link_check.cpp)
+add_executable(OrreRendererLinkCheck link_check.cpp math_compat.cpp)
 target_compile_features(OrreRendererLinkCheck PRIVATE cxx_std_17)
 target_include_directories(OrreRendererLinkCheck PRIVATE "${ORRE_RENDERER_SOURCE}/ext/sms_gx/src")
 target_link_libraries(OrreRendererLinkCheck PRIVATE sms_gx "-framework CoreGraphics")
