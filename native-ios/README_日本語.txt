@@ -1,17 +1,18 @@
 Orre iOS ネイティブ移植：初期の技術検証
-作成：2026年11月30日
+更新：2026年12月1日
 
-現在の到達点（工程18・本人専用0.12.0ビルド15）
-  MacのMetal GPUで自作合成三角形/テクスチャーの実画素と終了/再初期化42項目、メモリー54項目が成功。
-  同じ試験とUIKit/CAMetalLayerの表示を0.12.0へ組み込み、検証アプリの厳格リンクとIPA生成/CI内検査に成功。
-  既存の基盤965項目も自動2回実行して成功。旧GXと分離した新GX、動的メモリー基点が同じ実行ファイルへ存在することを確認。
-  IPAは公開・取得・配布していない。公開成果物は独自診断3ファイルと自作合成PNG2枚だけ。
-  上流本体/sms_gxの包括許諾は未確認。個別の許諾文を同梱するが、包括確認済みとは扱わない。
-  本人専用の配置設定は未構成。deliver既定false、配置鍵が未設定なら配置開始前に停止する。
-  iPhoneの0.11.0基盤965項目×2と合成三角形は本人確認済み。0.12.0の新規GPU試験/表示はまだ実機未確認。
-  原作GX/FIFO、タイトル・全ゲーム起動は未完成。全体未解決522件という工程14の記録を維持する。
-  検証：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46436301015
-  詳細はローカルreports/native-ios-stage18-status.jsonと「ネイティブ移植_現在の工程_日本語.txt」。
+現在の到達点（工程19・本人専用0.12.0ビルド15）
+  既存Metalを組み込んだ検証IPAを生成し、本人専用の非公開置き場への配置と取得後の実体照合に成功。
+  Macで基盤965項目×2、GPU42項目、メモリー接続54項目、iPhone向け厳格リンクが成功した。
+  取得IPAのSHA256/CRC、未署名arm64/iOS、書込実行兼用なし、合成ISO、8許諾原文を照合した。
+  公開成果物は独自診断と自作合成画像だけ。IPA/上流ソース/生成ライブラリーは公開しない。
+  配置鍵は本人承認済み。非公開リポジトリ1件だけのGit読取/書込。Windows一時秘密鍵は登録後に削除した。
+  Apple認証/署名情報はCIへ渡さず、iPhoneのSideStoreから既存Orre Native Probeへ上書きする。
+  上流本体/sms_gxの包括許諾は未確認。個別許諾文の一致を包括確認済みとは扱わない。
+  0.11.0の実機基盤965×2と合成三角形は本人確認済み。0.12.0の新規GPU試験/表示は実機未確認。
+  原作GX/FIFO、タイトル・全ゲーム起動は未完成。工程14の全体未解決522件を今回解消したとは扱わない。
+  検証：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46448375398
+  詳細はローカルreports/native-ios-stage19-status.jsonと「ネイティブ移植_現在の工程_日本語.txt」。
 
 実装内容
   probes/guest_probe.c：原作素材を含まない検証用関数。
@@ -505,7 +506,15 @@ USA版XDの日本語化
   既存965項目×2、GPU42項目、メモリー54項目、iPhone向けビルドとIPA形式/版/ID/CRC等の検査が成功。
   build-device.ymlは標準公開Macランナーだけを使い、診断と自作画像のみを公開する。IPAはCIの一時領域だけに生成した。
   本人専用の非公開配置は初期状態では無効。deliverを明示し、限定された専用鍵を構成した場合だけpublish_device_build.pyを実行する。
-  現在は配置鍵が未設定。鍵なしで配置開始前に停止することを確認した。Apple認証情報や署名鍵はCIへ渡さない。
+  工程18当時は配置鍵が未設定。鍵なしで配置開始前に停止することを確認した。工程19で本人承認後に設定済み。Apple認証情報や署名鍵はCIへ渡さない。
   個別依存の許諾文を同梱。元ソース・生成バイナリー・ROM・言語パック・SDK・署名情報は公開しない。
   0.12.0の実機GPU/表示と、原作GX/FIFO・タイトル/全ゲーム起動は未確認。
   https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46436301015
+
+工程19：本人専用の非公開受渡し
+  限定配置鍵の生成・GitHub Actions Secret保存について本人のOK後に設定し、deliver=trueで実行した。
+  非公開置き場へ0.12.0を保存し、GitHub APIから取得した実体とCIのSHA256/CRC/版/ID/依存許諾原文を照合した。
+  Windows一時秘密鍵は登録後に削除。Appleの署名/認証情報を扱わず、Macは標準公開ランナーだけ。
+  既存アプリを削除せず、SideStoreから同じdev.orre.nativeprobeへ上書きする。新規GPU試験/表示のiPhone実行は本人確認待ち。
+  原作のタイトル/ゲーム全体の起動とは別工程。配置・取得だけで完成扱いにしない。
+  https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46448375398
