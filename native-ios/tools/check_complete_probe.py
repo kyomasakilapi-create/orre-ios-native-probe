@@ -25,15 +25,15 @@ def check(port,subset,library):
         inputs=build_all(clang,port,subset,output/'game','arm64-apple-macos11.0',native)
         probes=[('extra_probe','orre_compiled_extra',False),('variadic_probe','orre_variadic_extra',True),
                 ('runtime_probe','orre_runtime_extra',False),('thread_probe','orre_thread_extra',False),
-                ('os_threads_probe','orre_threads_extra',False),('idle_probe','orre_idle_extra',False)]
+                ('os_threads_probe','orre_threads_extra',False),('idle_probe','orre_idle_extra',False),('video_probe','orre_video_extra',False)]
         for unit,registry_name,variadic in probes:
             obj,registry,_=build_probe(clang,port,output/unit,'arm64-apple-macos11.0',native,native/'probes'/f'{unit}.c',unit,variadic,registry_name)
             inputs += [obj,registry]
         assembly=output/'stack.o';run([clang,'--no-default-config','--target=arm64-apple-macos11.0','-c',native/'core/guest_stack_arm64.S','-o',assembly])
         inputs += [assembly,library]
-        inputs += [native/'core'/f'{n}.c' for n in ['guest_window','guest_access','guest_stack','extra_image','game_subset','disc_header','runtime_core','host_clock','dvd_services','function_dispatch','thread_stack','native_thread','os_context','os_threads','os_alarm']]
-        inputs += [native/'tests'/f'{n}.c' for n in ['extra_image_runner','guest_stack_runner','runtime_services_runner','thread_stacks_runner','os_threads_runner','alarms_runner','idle_runner','full_probe_runner']]
-        defines=['ORRE_FULL_TEST_STANDALONE','ORRE_CONVERTED_RUNTIME_PROBE','ORRE_CONVERTED_THREAD_PROBE','ORRE_CONVERTED_OS_THREADS_PROBE','ORRE_CONVERTED_IDLE_PROBE']
+        inputs += [native/'core'/f'{n}.c' for n in ['guest_window','guest_access','guest_stack','extra_image','game_subset','disc_header','runtime_core','host_clock','dvd_services','function_dispatch','thread_stack','native_thread','os_context','os_threads','os_alarm','video','xfb']]
+        inputs += [native/'tests'/f'{n}.c' for n in ['extra_image_runner','guest_stack_runner','runtime_services_runner','thread_stacks_runner','os_threads_runner','alarms_runner','idle_runner','video_runner','full_probe_runner']]
+        defines=['ORRE_FULL_TEST_STANDALONE','ORRE_CONVERTED_RUNTIME_PROBE','ORRE_CONVERTED_THREAD_PROBE','ORRE_CONVERTED_OS_THREADS_PROBE','ORRE_CONVERTED_IDLE_PROBE','ORRE_CONVERTED_VIDEO_PROBE']
         exe=output/'run';run([cc,*flags,'-std=c11','-O2','-Wall','-Wextra','-Werror',*['-D'+d for d in defines],'-I'+str(native/'core'),*inputs,'-o',exe])
         print(run([exe,disc]).strip())
 

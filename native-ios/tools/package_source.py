@@ -42,6 +42,8 @@ FILES += ["core/os_context.h", "core/os_context.c", "core/os_alarm.h", "core/os_
           "core/alarm_test.h", "tests/alarms_runner.c", "tools/check_alarms.py",
           "probes/idle_probe.c", "core/idle_test.h", "tests/idle_runner.c", "tools/check_idle.py"]
 FILES += ["core/full_test.h", "tests/full_probe_runner.c", "tools/check_complete_probe.py"]
+FILES += ["core/video.h", "core/video.c", "core/xfb.h", "core/xfb.c", "core/video_test.h",
+          "probes/video_probe.c", "tests/video_runner.c", "tools/check_video.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

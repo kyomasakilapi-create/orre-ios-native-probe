@@ -47,8 +47,12 @@ if __name__ == '__main__':
     group.add_argument('--thread-probe', action='store_true')
     group.add_argument('--os-threads-probe', action='store_true')
     group.add_argument('--idle-probe', action='store_true')
+    group.add_argument('--video-probe', action='store_true')
     args = parser.parse_args()
-    if args.idle_probe:
+    if args.video_probe:
+        build_probe(args.clang, args.port, args.output, args.target, args.native,
+                    Path(args.native) / 'probes/video_probe.c', 'video_probe', False, 'orre_video_extra')
+    elif args.idle_probe:
         build_probe(args.clang, args.port, args.output, args.target, args.native,
                     Path(args.native) / 'probes/idle_probe.c', 'idle_probe', False, 'orre_idle_extra')
     elif args.os_threads_probe:

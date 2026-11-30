@@ -188,7 +188,11 @@ int orre_threads_shutdown(OrreThreads *m,char *error,size_t capacity) {
     for(unsigned i=1;i<THREADS;++i) {
         Thread *t=m->threads+i; void *result=NULL;
         if(t->native && !orre_native_thread_join(&t->native,&result,error,capacity)) return 0;
-        if(t->guest) { t->state=FINISHED; t->attribute=1; t->queue=0; update(t); }
+        if(t->guest) {
+            if(t->queue) memset(memory(m,t->queue,8),0,8);
+            t->state=FINISHED; t->attribute=1; t->queue=0; update(t);
+            memset(memory(m,t->guest,0x318)+0x2e0,0,8);
+        }
     }
     m->runtime->safepoint=NULL; m->runtime->safepoint_context=NULL; --m->runtime->dependents;
     orre_context_switch(m->runtime,m->previous_context);
