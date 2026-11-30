@@ -179,7 +179,32 @@ class ExtraPool:
 
     def prepare(self, unit):
         module = self.modules[unit]; lines = []; references = {}
+        function_names = set(re.findall(r'^(?:define|declare) [^\n]*?@(' + NAME + r')\(', module['text'], re.M))
+        function_names.update(module['aliases'])
+        function_values = {}
+        token = re.compile('@(' + NAME + ')')
+        inside = False
+        # 初期値の再配置だけでなく、命令中で取得する関数アドレスも32bitの論理IDにする。
+        # 先に全体を調べ、後方参照や、値を取られる前に定義された内部関数も公開名へ変換する。
         for line in module['text'].splitlines():
+            if line.startswith('define '): inside = True; continue
+            if line == '}': inside = False; continue
+            if not inside: continue
+            for match in token.finditer(line):
+                name = match[1]
+                if name in function_names and not line[match.end():].startswith('('):
+                    function_values[name] = self.address(unit, name)
+        inside = False
+        for line in module['text'].splitlines():
+            if line.startswith('define '): inside = True
+            elif line == '}': inside = False
+            elif inside and function_values:
+                source_line = line
+                def logical_function(match):
+                    name = match[1]
+                    if name not in function_values or source_line[match.end():].startswith('('): return match[0]
+                    return 'inttoptr (i32 ' + str(function_values[name]) + ' to ptr)'
+                line = token.sub(logical_function, line)
             match = re.match(r'^@(' + NAME + r') = ', line)
             if match and match[1] in module['removed']: continue
             if match and ' = external ' in line:

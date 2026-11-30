@@ -106,6 +106,7 @@ int main(int argc,char **argv) {
     CHECK(orre_dvd_bind(&dvd,&r,&dispatch,reader));
     uint32_t result=99; void *returned=NULL;
     CHECK(orre_guest_stack_call(&window,probe_body,&result,&returned,error,sizeof(error)));
+    if(result!=0) snprintf(error,sizeof(error),"変換済みSDK試験の失敗コード=%u、未通知=%zu",result,dvd.pending);
     CHECK(result==0 && returned==&result && dvd.pending==0);
     CHECK(orre_read_be32(window.mem1+0x4040)==0x12345678);
     CHECK(orre_dvd_unbind(&dvd));

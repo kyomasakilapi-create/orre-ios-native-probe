@@ -61,6 +61,32 @@ class ExtraDataTests(unittest.TestCase):
         self.assertEqual(pool.address('u', 'required'), 0x12000000)
         self.assertIn('ORRE_LABEL("required")', pool.registry_c())
 
+    def test_function_value_inside_code_gets_logical_id(self):
+        pool = ExtraPool()
+        pool.collect('u', 'define internal void @callback() {\n  ret void\n}\n'
+                     'declare void @register_callback(ptr)\n'
+                     'define void @entry() {\n  call void @callback()\n  call void @register_callback(ptr @callback)\n  ret void\n}\n', {})
+        text, _, _ = pool.prepare('u')
+        self.assertIn('ptr inttoptr (i32 301989888 to ptr)', text)
+        native = pool.functions[('u','callback')][1]
+        self.assertIn('define hidden void @'+native+'()', text)
+        self.assertIn('call void @'+native+'()', text)
+        self.assertIn('ORRE_LABEL("'+native+'")', pool.registry_c())
+
+    def test_direct_call_and_function_value_on_same_line(self):
+        pool=ExtraPool(); pool.collect('u','declare void @consumer(ptr)\n'
+            'define void @entry() {\n  call void @consumer(ptr @consumer)\n  ret void\n}\n',{})
+        text,_,_=pool.prepare('u')
+        self.assertIn('call void @consumer(ptr inttoptr (i32 301989888 to ptr))',text)
+
+    def test_known_function_value_keeps_retail_address(self):
+        pool = ExtraPool()
+        pool.collect('u','declare void @known()\ndeclare void @register_callback(ptr)\n'
+                     'define void @entry() {\n  call void @register_callback(ptr @known)\n  ret void\n}\n', {'known':0x80003100})
+        text,_,_=pool.prepare('u')
+        self.assertIn('ptr inttoptr (i32 2147496192 to ptr)',text)
+        self.assertEqual(len(pool.functions),0)
+
     def test_bad_constructor_signature(self):
         pool = ExtraPool(); pool.collect('u', '@ctor = internal constant ptr @bad, section "colo_ctors", align 4\n'
                                         'define void @bad(i32 %x) {\nret void\n}\n', {})
