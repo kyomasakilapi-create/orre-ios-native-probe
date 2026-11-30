@@ -17,12 +17,21 @@ typedef struct {
     uint32_t entry, arena_low, arena_high;
     uint64_t loaded_bytes;
 } OrreDiscBoot;
+typedef struct {
+    char game_id[7];
+    uint8_t disc_number, revision, dol_sha1[20];
+    uint64_t dol_size;
+} OrreDiscRevision;
 
 OrreDiscReader *orre_disc_reader_open(OrreReadAt read_at, void *context, uint64_t size, char *error, size_t capacity);
 void orre_disc_reader_close(OrreDiscReader *reader);
 int orre_disc_reader_read(OrreDiscReader *reader, uint64_t offset, void *destination, size_t size);
 const char *orre_disc_reader_error(const OrreDiscReader *reader);
 int orre_disc_reader_inspect(OrreDiscReader *reader, OrreDiscLayout *layout);
+/* DOLヘッダーから最後のセクション末尾まで（間隙を含む）を照合する。
+ * 全ディスク・全アセットの同一性を保証するAPIではない。 */
+int orre_disc_reader_revision(OrreDiscReader *reader, OrreDiscRevision *revision);
+int orre_disc_revision_is_pinned_xd(const OrreDiscRevision *revision);
 /* 初回配置専用。呼出側が新規に確保した24MiBの読み書き領域を初期化する。
  * 元のPowerPC命令もデータとしてのみ配置し、実行しない。失敗時は領域をゼロに戻す。
  * スタック・OS・関数テーブル等の起動処理を完成させるAPIではない。 */

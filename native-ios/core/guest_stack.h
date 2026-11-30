@@ -7,4 +7,5 @@ typedef void *(*OrreStackFunction)(void *);
  * callbackの終了後に元のスタックへ戻る。windowは戻るまで解放しない。 */
 int orre_guest_stack_call(OrreGuestWindow *window, OrreStackFunction callback, void *argument,
                          void **result, char *error, size_t capacity);
+int orre_guest_stack_self_test(char *message, size_t capacity);
 #endif

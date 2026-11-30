@@ -39,7 +39,8 @@ def check(root, port):
         return r.stdout
 
     obj, registry, pool = build_probe(clang, port, output / 'probe', probe_target, native,
-                                     native / 'probes/variadic_probe.c', 'variadic_probe', allow_variadic=True)
+                                     native / 'probes/variadic_probe.c', 'variadic_probe', allow_variadic=True,
+                                     registry_name='orre_variadic_extra')
     assembly = output / 'bridge.o'
     run([clang, '--no-default-config', '--target=' + probe_target, '-c', native / 'core/guest_stack_arm64.S', '-o', assembly])
     assert struct.unpack_from('<II', obj.read_bytes()) == (0xfeedfacf, 0x100000c)
@@ -47,7 +48,7 @@ def check(root, port):
     executable = output / ('run' + suffix)
     inputs = [native / 'core/guest_window.c', native / 'core/guest_stack.c', native / 'tests/guest_stack_runner.c', output / 'basic.o']
     if sys.platform != 'win32': inputs += [native / 'core/extra_image.c', registry, obj, assembly]
-    run([compiler, *flags, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + str(native / 'core'), *inputs, '-o', executable])
+    run([compiler, *flags, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-DORRE_STACK_TEST_STANDALONE', '-I' + str(native / 'core'), *inputs, '-o', executable])
     result = run([executable]); print(platform.machine(), result.strip())
     report = {'CPU': platform.machine(), '結果': result.strip(), '実可変引数の実行': sys.platform != 'win32',
               '変換コード': str(obj), '追加データバイト数': len(pool.blob),

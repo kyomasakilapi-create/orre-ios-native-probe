@@ -24,6 +24,11 @@ class Boot(c.Structure):
     _fields_ = [('entry', c.c_uint32), ('arena_low', c.c_uint32), ('arena_high', c.c_uint32), ('loaded_bytes', c.c_uint64)]
 
 
+class Revision(c.Structure):
+    _fields_ = [('game_id', c.c_char * 7), ('disc_number', c.c_uint8), ('revision', c.c_uint8),
+                ('dol_sha1', c.c_uint8 * 20), ('dol_size', c.c_uint64)]
+
+
 class NativeReader:
     library = None
 
@@ -62,6 +67,12 @@ class NativeReader:
             raise DiscError(self.library.orre_disc_reader_error(self.handle).decode('utf-8'))
         return layout
 
+    def revision(self):
+        revision = Revision()
+        if not self.library.orre_disc_reader_revision(self.handle, c.byref(revision)):
+            raise DiscError(self.library.orre_disc_reader_error(self.handle).decode('utf-8'))
+        return revision
+
 
 def configure(path):
     if os.name == 'nt':
@@ -78,6 +89,8 @@ def configure(path):
     lib.orre_disc_reader_inspect.argtypes = [c.c_void_p, c.POINTER(Layout)]
     lib.orre_disc_reader_self_test.argtypes = [c.c_char_p, c.c_size_t]
     lib.orre_disc_reader_load_mem1.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.POINTER(Boot)]
+    lib.orre_disc_reader_revision.argtypes = [c.c_void_p, c.POINTER(Revision)]
+    lib.orre_disc_revision_is_pinned_xd.argtypes = [c.POINTER(Revision)]
     NativeReader.library = lib
 
 
@@ -265,6 +278,54 @@ class NativeDiscTests(unittest.TestCase):
             memory, boot = c.create_string_buffer(0x1800000), Boot()
             self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 0)
             self.assertIn('起動情報', reader.library.orre_disc_reader_error(reader.handle).decode('utf-8'))
+
+
+    def test_dol_revision_iso_and_rvz(self):
+        data = image()
+        expected = hashlib.sha1(data[0x1000:0x1120]).digest()
+        for encoded in [data, rvz(data), rvz(data, 5, mixed=True)]:
+            with NativeReader(encoded) as reader:
+                revision = reader.revision()
+                self.assertEqual(revision.game_id, b'GXXE01')
+                self.assertEqual(revision.dol_size, 0x120)
+                self.assertEqual(bytes(revision.dol_sha1), expected)
+                self.assertFalse(reader.library.orre_disc_revision_is_pinned_xd(c.byref(revision)))
+
+    def test_dol_revision_includes_gap_and_uses_maximum_end(self):
+        data = bytearray(image())
+        put32(data, 0x1000, 0x300)  # 最初のセクションがファイルでは後にある。
+        put32(data, 0x101c, 0x200)
+        put32(data, 0x1064, 0x80005000)
+        put32(data, 0x10ac, 16)
+        data[0x1290] = 42  # セクションに含まれない隙間もDOLファイルの照合に含む。
+        with NativeReader(rvz(data)) as reader:
+            revision = reader.revision()
+            self.assertEqual(revision.dol_size, 0x320)
+            self.assertEqual(bytes(revision.dol_sha1), hashlib.sha1(data[0x1000:0x1320]).digest())
+
+    def test_dol_revision_rejects_unbounded_extent(self):
+        data = bytearray(image())
+        data.extend(bytes(32 * 1024 * 1024 + 0x2000 - len(data)))
+        put32(data, 0x1000, 32 * 1024 * 1024)
+        with NativeReader(data) as reader, self.assertRaisesRegex(DiscError, '版照合用DOL'):
+            reader.revision()
+
+    def test_pinned_revision_policy_with_synthetic_descriptor(self):
+        # 比較条件だけの試験。実ROMが照合を通過したという証拠ではない。
+        revision = Revision(game_id=b'GXXE01', dol_size=0x120)
+        revision.dol_sha1[:] = bytes.fromhex('ff9e752ead9914af0b363ae6c831a34ccce189d2')
+        check = NativeReader.library.orre_disc_revision_is_pinned_xd
+        self.assertTrue(check(c.byref(revision)))
+        for field in ['disc_number', 'revision']:
+            setattr(revision, field, 1)
+            self.assertFalse(check(c.byref(revision)))
+            setattr(revision, field, 0)
+        revision.game_id = b'GC6J01'
+        self.assertFalse(check(c.byref(revision)))
+        revision.game_id = b'GXXE01'
+        revision.dol_sha1[19] ^= 1
+        self.assertFalse(check(c.byref(revision)))
+        self.assertFalse(check(None))
 
 
 if __name__ == '__main__':

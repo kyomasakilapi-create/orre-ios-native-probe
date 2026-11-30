@@ -6,6 +6,7 @@
 #include "disc_header.h"
 #include "disc_reader.h"
 #include "extra_image.h"
+#include "guest_stack.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -121,6 +122,12 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
             size_t used = strlen(message);
             snprintf(message + used, sizeof(message) - used, "\n%s", extraMessage);
         }
+        if (success) {
+            char stackMessage[1024];
+            success = orre_guest_stack_self_test(stackMessage, sizeof(stackMessage));
+            size_t used = strlen(message);
+            snprintf(message + used, sizeof(message) - used, "\n%s", stackMessage);
+        }
         NSString *detail = [NSString stringWithUTF8String:message] ?: @"検証結果の文字列を読み取れませんでした。";
         NSString *result = [NSString stringWithFormat:@"%@\n%@", success ? @"成功" : @"確認が必要です", detail];
         NSData *log = [result dataUsingEncoding:NSUTF8StringEncoding];
@@ -154,6 +161,11 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         __block BOOL interiorSuccess = NO;
         __block OrreDiscLayout layout = {0};
         __block OrreDiscBoot boot = {0};
+        __block OrreDiscRevision revision = {0};
+        __block BOOL revisionRead = NO;
+        __block BOOL pinnedXD = NO;
+        __block NSString *revisionDetail = @"未確認";
+        __block NSString *dolHash = @"未確認";
         __block BOOL memoryPlaced = NO;
         __block NSString *placementDetail = @"未実施";
         __block NSString *interiorResult = @"内部読み取りは未確認です。";
@@ -173,6 +185,16 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
                             interiorSuccess = orre_disc_reader_inspect(reader, &layout);
                             if (!interiorSuccess) snprintf(message, sizeof(message), "%s", orre_disc_reader_error(reader));
                             if (interiorSuccess) {
+                                revisionRead = orre_disc_reader_revision(reader, &revision);
+                                if (revisionRead) {
+                                    char hex[41];
+                                    for (size_t i = 0; i < 20; ++i) snprintf(hex + i * 2, 3, "%02x", revision.dol_sha1[i]);
+                                    dolHash = [NSString stringWithUTF8String:hex];
+                                    pinnedXD = orre_disc_revision_is_pinned_xd(&revision);
+                                    revisionDetail = pinnedXD ? @"固定版と一致" : (!memcmp(revision.game_id, "GXXE01", 6) ? @"固定版と不一致（別版・変更等の可能性）" : @"XD米国版の照合対象外");
+                                } else {
+                                    revisionDetail = [NSString stringWithUTF8String:orre_disc_reader_error(reader)] ?: @"照合失敗";
+                                }
                                 OrreGuestWindow guest = {0};
                                 if (orre_guest_window_open(&guest)) {
                                     memoryPlaced = orre_disc_reader_load_mem1(reader, guest.mem1, ORRE_MEM1_SIZE, &boot);
@@ -186,7 +208,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
                         }
                         if (interiorSuccess) {
                             NSString *compression = layout.rvz ? (layout.codec == 5 ? @"Zstandard" : @"非圧縮") : @"非圧縮ISO";
-                            interiorResult = [NSString stringWithFormat:@"内部読み取り: 成功\n圧縮: %@\nDOL: コード%u・データ%uセクション\nDOLの読取量: %lluバイト\nFST: %u項目・%uファイル\nMEM1配置: %@\n開始アドレス: %08X\nアリーナ: %08X–%08X\nゲーム起動・全ファイルの内容照合は未実装です。", compression, layout.code_sections, layout.data_sections, (unsigned long long)layout.dol_bytes_read, layout.fst_entries, layout.file_count, placementDetail, boot.entry, boot.arena_low, boot.arena_high];
+                            interiorResult = [NSString stringWithFormat:@"内部読み取り: 成功\n圧縮: %@\nDOL: コード%u・データ%uセクション\nDOLの読取量: %lluバイト\nFST: %u項目・%uファイル\nMEM1配置: %@\n開始アドレス: %08X\nアリーナ: %08X–%08X\nXD移植用DOL: %@\nDOL SHA-1: %@\nゲーム起動・全ファイルの内容照合は未実装です。", compression, layout.code_sections, layout.data_sections, (unsigned long long)layout.dol_bytes_read, layout.fst_entries, layout.file_count, placementDetail, boot.entry, boot.arena_low, boot.arena_high, revisionDetail, dolHash];
                         } else {
                             NSString *detail = [NSString stringWithUTF8String:message] ?: @"詳細を表示できませんでした。";
                             interiorResult = [@"内部読み取りは完了していません。\n" stringByAppendingString:detail];
@@ -213,15 +235,18 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         NSDictionary *metadata = @{@"ファイル名": url.lastPathComponent, @"形式": format, @"ゲームID": gameID, @"地域": region,
                                    @"ファイルサイズ": @(fileSize), @"展開後サイズ": @(disc.decoded_size), @"米国版入力の候補": @(disc.native_input_candidate),
                                    @"内部読み取り成功": @(interiorSuccess), @"DOL読取バイト数": @(layout.dol_bytes_read),
+                                   @"DOL版照合の読取成功": @(revisionRead), @"固定版XDのDOLに一致": @(pinnedXD),
+                                   @"DOL SHA-1": dolHash, @"DOLファイル範囲": @(revision.dol_size),
+                                   @"ディスク番号": @(revision.disc_number), @"ディスク版番号": @(revision.revision),
                                    @"MEM1配置成功": @(memoryPlaced), @"開始アドレス": @(boot.entry),
                                    @"アリーナ下限": @(boot.arena_low), @"アリーナ上限": @(boot.arena_high),
                                    @"DOLコードセクション数": @(layout.code_sections), @"DOLデータセクション数": @(layout.data_sections),
                                    @"FST項目数": @(layout.fst_entries), @"FSTファイル数": @(layout.file_count), @"内部結果": interiorResult,
-                                   @"状態": @"構造確認。ゲーム起動・原版との完全一致の確認は未実装"};
+                                   @"状態": @"構造・DOLの版照合。ゲーム起動・全アセットの同一性確認は未実装"};
         NSData *json = [NSJSONSerialization dataWithJSONObject:metadata options:NSJSONWritingPrettyPrinted error:nil];
         if (json) [json writeToURL:[self.storage URLByAppendingPathComponent:@"disc-selection.json"] options:NSDataWritingAtomic error:nil];
         if (scoped) [url stopAccessingSecurityScopedResource];
-        NSString *compatibility = disc.native_input_candidate ? @"米国版の入力候補" : [gameID isEqualToString:@"GC6J01"] ? @"日本版向けの対応が必要" : @"入力条件は未確認";
+        NSString *compatibility = [gameID isEqualToString:@"GXXE01"] ? (pinnedXD ? @"固定版XDのDOLを確認" : @"固定版XDのDOLへの適合は未確認") : [gameID isEqualToString:@"GC6J01"] ? @"日本版向けの対応が必要" : @"入力条件は未確認";
         NSString *result = error ? error.localizedDescription : [NSString stringWithFormat:@"%@\n形式: %@\nID: %@\n地域: %@\n移植用の対応: %@\n%@%@", url.lastPathComponent, format, gameID, region, compatibility, interiorResult, bookmarkError ? @"\n参照情報を保存できませんでした。" : @""];
         NSData *resultData = [result dataUsingEncoding:NSUTF8StringEncoding];
         [resultData writeToURL:[self.storage URLByAppendingPathComponent:@"disc-read-result.txt"] options:NSDataWritingAtomic error:nil];

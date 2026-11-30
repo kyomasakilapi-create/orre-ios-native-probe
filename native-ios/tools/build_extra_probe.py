@@ -8,7 +8,7 @@ from extra_data import ExtraPool
 from rewrite_ios_ir import rewrite
 
 
-def build_probe(clang, port, output, target, native, source=None, unit='extra_probe', allow_variadic=False):
+def build_probe(clang, port, output, target, native, source=None, unit='extra_probe', allow_variadic=False, registry_name='orre_compiled_extra'):
     port, output, native = map(Path, (port, output, native))
     output.mkdir(parents=True, exist_ok=True)
     def run(command):
@@ -26,11 +26,25 @@ def build_probe(clang, port, output, target, native, source=None, unit='extra_pr
     ios.write_text(rewrite(text, addresses, allow_dispatch=True, allow_extra=True, function_aliases=aliases,
                            allow_variadic=allow_variadic), encoding='utf-8', newline='\n')
     run([clang, '--no-default-config', '--target=' + target, '-O2', '-Wno-override-module', '-c', ios, '-o', obj])
-    registry = output / 'registry.c'; registry.write_text(pool.registry_c(), encoding='utf-8', newline='\n')
+    registry_text = pool.registry_c()
+    if registry_name != 'orre_compiled_extra':
+        # 一つの実行ファイルへ複数の自作試験用イメージをリンクするための名前空間。
+        import re
+        if not re.fullmatch(r'orre_[a-z0-9_]+', registry_name): raise ValueError('登録表の識別子が不正です')
+        registry_text = registry_text.replace('orre_compiled_extra', registry_name)
+        registry_text = registry_text.replace('orre_extra_functions', registry_name + '_functions')
+        registry_text = registry_text.replace('orre_extra_ctors', registry_name + '_ctors')
+    registry = output / 'registry.c'; registry.write_text(registry_text, encoding='utf-8', newline='\n')
     return obj, registry, pool
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['clang', 'port', 'output', 'target', 'native']: parser.add_argument('--' + name, required=True)
-    args = parser.parse_args(); build_probe(args.clang, args.port, args.output, args.target, args.native)
+    parser.add_argument('--variadic-probe', action='store_true')
+    args = parser.parse_args()
+    if args.variadic_probe:
+        build_probe(args.clang, args.port, args.output, args.target, args.native,
+                    Path(args.native) / 'probes/variadic_probe.c', 'variadic_probe', True, 'orre_variadic_extra')
+    else:
+        build_probe(args.clang, args.port, args.output, args.target, args.native)

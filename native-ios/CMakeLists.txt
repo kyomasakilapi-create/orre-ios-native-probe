@@ -46,6 +46,18 @@ add_custom_command(OUTPUT "${ORRE_EXTRA_OBJECT}" "${ORRE_EXTRA_REGISTRY}"
   VERBATIM)
 set_source_files_properties("${ORRE_EXTRA_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
 set_source_files_properties("${ORRE_EXTRA_REGISTRY}" PROPERTIES GENERATED TRUE)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+  set(ORRE_VARIADIC_OBJECT "${CMAKE_CURRENT_BINARY_DIR}/variadic-probe/extra.o")
+  set(ORRE_VARIADIC_REGISTRY "${CMAKE_CURRENT_BINARY_DIR}/variadic-probe/registry.c")
+  add_custom_command(OUTPUT "${ORRE_VARIADIC_OBJECT}" "${ORRE_VARIADIC_REGISTRY}"
+    COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_extra_probe.py"
+      --clang "${ORRE_CLANG}" --port "${ORRE_PORT}" --native "${CMAKE_CURRENT_SOURCE_DIR}"
+      --target "${ORRE_PROBE_TARGET}" --output "${CMAKE_CURRENT_BINARY_DIR}/variadic-probe" --variadic-probe
+    DEPENDS probes/variadic_probe.c tools/build_extra_probe.py tools/extra_data.py tools/rewrite_ios_ir.py "${ORRE_PORT}/tools/befix.py"
+    VERBATIM)
+  set_source_files_properties("${ORRE_VARIADIC_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+  set_source_files_properties("${ORRE_VARIADIC_REGISTRY}" PROPERTIES GENERATED TRUE)
+endif()
 set(ORRE_ZSTD "${ORRE_WORKSPACE}/build/native-ios-zstd/source" CACHE PATH "固定版Zstandard展開専用ソース")
 if(NOT EXISTS "${ORRE_ZSTD}/ZSTD_LICENSE.txt")
   message(FATAL_ERROR "先にtools/fetch_zstd.pyで固定版Zstandardを取得してください")
@@ -65,7 +77,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   set(ORRE_THIRD_PARTY_NOTICE "${ORRE_GAME_SUBSET}/PKMN_COLOSSEUM_LICENSE.txt")
   set(ORRE_ZSTD_NOTICE "${ORRE_ZSTD}/ZSTD_LICENSE.txt")
   set_source_files_properties("${ORRE_THIRD_PARTY_NOTICE}" "${ORRE_ZSTD_NOTICE}" "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  add_executable(OrreNativeProbe MACOSX_BUNDLE app/main.m core/guest_window.c core/guest_stack.c core/guest_stack_arm64.S core/extra_image.c core/game_subset.c core/disc_header.c tests/extra_image_runner.c ${ORRE_PROBE_OBJECTS} "${ORRE_EXTRA_OBJECT}" "${ORRE_EXTRA_REGISTRY}" "${ORRE_THIRD_PARTY_NOTICE}" "${ORRE_ZSTD_NOTICE}" LICENSE)
+  add_executable(OrreNativeProbe MACOSX_BUNDLE app/main.m core/guest_window.c core/guest_stack.c core/guest_stack_arm64.S core/extra_image.c core/game_subset.c core/disc_header.c tests/extra_image_runner.c tests/guest_stack_runner.c ${ORRE_PROBE_OBJECTS} "${ORRE_EXTRA_OBJECT}" "${ORRE_EXTRA_REGISTRY}" "${ORRE_VARIADIC_OBJECT}" "${ORRE_VARIADIC_REGISTRY}" "${ORRE_THIRD_PARTY_NOTICE}" "${ORRE_ZSTD_NOTICE}" LICENSE)
   target_include_directories(OrreNativeProbe PRIVATE core)
   target_compile_options(OrreNativeProbe PRIVATE "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
   target_link_libraries(OrreNativeProbe PRIVATE orre_disc_reader "-framework UIKit" "-framework Foundation" "-framework CoreGraphics" "-framework Metal" "-framework MetalKit" "-framework UniformTypeIdentifiers")
@@ -91,5 +103,6 @@ else()
   add_executable(orre_stack_check core/guest_window.c core/guest_stack.c tests/guest_stack_runner.c
     "${CMAKE_CURRENT_BINARY_DIR}/game-objects/basic.o")
   target_include_directories(orre_stack_check PRIVATE core)
+  target_compile_definitions(orre_stack_check PRIVATE ORRE_STACK_TEST_STANDALONE)
   add_test(NAME スタック状態の拒否試験 COMMAND orre_stack_check)
 endif()

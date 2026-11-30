@@ -355,6 +355,48 @@ static void write_be32(unsigned char *memory, size_t offset, uint32_t value) {
     memory[offset + 2] = (unsigned char)(value >> 8);
     memory[offset + 3] = (unsigned char)value;
 }
+int orre_disc_revision_is_pinned_xd(const OrreDiscRevision *revision) {
+    /* chasem-dev/Pokemon-XD-Decomp 919b71308ac76bf788b5ad8b67c8f7830793eaf1
+     * config/GXXE01/build.sha1 の main.dol。SHA-1は既存版の識別専用。 */
+    static const unsigned char expected[20] = {
+        0xff,0x9e,0x75,0x2e,0xad,0x99,0x14,0xaf,0x0b,0x36,
+        0x3a,0xe6,0xc8,0x31,0xa3,0x4c,0xcc,0xe1,0x89,0xd2
+    };
+    return revision && !memcmp(revision->game_id, "GXXE01", 7) &&
+        revision->disc_number == 0 && revision->revision == 0 &&
+        revision->dol_size >= 256 && revision->dol_size <= LIMIT &&
+        !memcmp(revision->dol_sha1, expected, sizeof(expected));
+}
+int orre_disc_reader_revision(OrreDiscReader *r, OrreDiscRevision *revision) {
+    if (!revision) return fail(r, "版の照合結果の出力先がありません");
+    memset(revision, 0, sizeof(*revision));
+    OrreDiscLayout layout;
+    unsigned char header[0x440], dol[256];
+    if (!orre_disc_reader_inspect(r, &layout) || !orre_disc_reader_read(r, 0, header, sizeof(header))) return 0;
+    uint32_t offset = be32(header + 0x420);
+    if (!orre_disc_reader_read(r, offset, dol, sizeof(dol))) return 0;
+    uint64_t extent = sizeof(dol);
+    for (int i = 0; i < 18; ++i) {
+        uint32_t size = be32(dol + 0x90 + i * 4);
+        if (size) {
+            uint64_t end = (uint64_t)be32(dol + i * 4) + size;
+            if (end > extent) extent = end;
+        }
+    }
+    if (extent > LIMIT || offset > r->logical_size || extent > r->logical_size - offset)
+        return fail(r, "版照合用DOLの連続範囲が実装上限またはディスク範囲を超えています");
+    unsigned char *image = malloc((size_t)extent), digest[20];
+    if (!image) return fail(r, "版照合用のメモリーを確保できませんでした");
+    int success = orre_disc_reader_read(r, offset, image, (size_t)extent);
+    if (success && !hash1(image, (size_t)extent, digest)) success = fail(r, "DOLのSHA-1を計算できませんでした");
+    free(image);
+    if (!success) return 0;
+    memcpy(revision->game_id, header, 6);
+    revision->disc_number = header[6]; revision->revision = header[7];
+    revision->dol_size = extent;
+    memcpy(revision->dol_sha1, digest, sizeof(digest));
+    return 1;
+}
 int orre_disc_reader_load_mem1(OrreDiscReader *r, void *memory, size_t size, OrreDiscBoot *boot) {
     const uint32_t base = UINT32_C(0x80000000), mem_size = UINT32_C(0x01800000);
     if (!boot) return fail(r, "配置結果の出力先がありません");
