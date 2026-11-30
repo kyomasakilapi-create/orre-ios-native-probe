@@ -9,6 +9,7 @@
 #include "alarm_test.h"
 #include "idle_test.h"
 #include "video_test.h"
+#include "gx_copy_test.h"
 #include <stdio.h>
 #include <string.h>
 static int append(char *message,size_t capacity,const char *detail) {
@@ -37,6 +38,7 @@ int orre_probe_run_all(const char *fixture,char *message,size_t capacity) {
         RUN(orre_alarms_self_test(detail,sizeof(detail)));
         RUN(orre_idle_self_test(detail,sizeof(detail)));
         RUN(orre_video_self_test(detail,sizeof(detail)));
+        RUN(orre_gx_copy_self_test(detail,sizeof(detail)));
     }
     return append(message,capacity,"全検証を2回実行し、再初期化と解放も確認しました。");
 #undef RUN

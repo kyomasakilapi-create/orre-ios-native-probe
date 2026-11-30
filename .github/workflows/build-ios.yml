@@ -46,6 +46,7 @@ jobs:
           python3 native-ios/tools/check_alarms.py
           python3 native-ios/tools/check_idle.py --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_video.py --port "${RUNNER_TEMP}/orre-port"
+          python3 native-ios/tools/check_gx_copy.py --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/build_disc_library.py --native native-ios --zstd "${RUNNER_TEMP}/orre-zstd" --output build/disc-reader
           ORRE_DISC_LIBRARY="$PWD/build/disc-reader/libdisc_reader.dylib" python3 native-ios/tests/test_native_disc.py
           python3 native-ios/tools/check_runtime_services.py --library "$PWD/build/disc-reader/libdisc_reader.dylib" --port "${RUNNER_TEMP}/orre-port"
@@ -70,10 +71,10 @@ jobs:
           set -euo pipefail
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           mkdir -p build/ios-test-check
-          for SOURCE in thread_stacks_runner os_threads_runner runtime_services_runner alarms_runner idle_runner video_runner full_probe_runner; do
+          for SOURCE in thread_stacks_runner os_threads_runner runtime_services_runner alarms_runner idle_runner video_runner gx_copy_runner full_probe_runner; do
             xcrun --sdk iphoneos clang -arch arm64 -isysroot "$IOS_SDK" -miphoneos-version-min=17.4 \
               -std=c11 -O2 -Wall -Wextra -Werror -DORRE_CONVERTED_THREAD_PROBE \
-              -DORRE_CONVERTED_OS_THREADS_PROBE -DORRE_CONVERTED_RUNTIME_PROBE -DORRE_CONVERTED_IDLE_PROBE -DORRE_CONVERTED_VIDEO_PROBE -I native-ios/core \
+              -DORRE_CONVERTED_OS_THREADS_PROBE -DORRE_CONVERTED_RUNTIME_PROBE -DORRE_CONVERTED_IDLE_PROBE -DORRE_CONVERTED_VIDEO_PROBE -DORRE_CONVERTED_GX_COPY_PROBE -I native-ios/core \
               -c "native-ios/tests/${SOURCE}.c" -o "build/ios-test-check/${SOURCE}.o"
           done
           cmake -S native-ios -B build/ios -G Xcode \

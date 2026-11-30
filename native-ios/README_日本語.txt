@@ -407,3 +407,14 @@ USA版XDの日本語化
   取得済みパックはGXXJ01由来の9,665行・7差替ファイルを宣言し、公開SHA256と一致した。
   iOSでの組み込みは未実装。DolphiniOS向けのROM変換パッチではない。
   ROM・日本語パック・全ゲーム生成物は、この公開検証リポジトリへ含めない。
+
+工程13・0.10.0準備：EFBコピーと描画完了通知
+  RGBA8色と24bit深度を保持する自作EFBバックエンドを追加した。頂点/FIFO/TEVは未接続。
+  等倍・非AA・ガンマ1.0・プログレッシブの範囲で、表示先へYUYVを書き、VIへ渡す。
+  コピー後の色/深度クリア、部分領域、表示先の行間隔、非AAの縦フィルターを扱う。
+  BT.601の限定範囲はソフトウェア方針であり、実機の全画素形式・丸めの再現ではない。
+  完了/トークン通知はpoll/waitで処理し、通知文脈・割り込み状態・再入・終了時の取消を検査する。
+  今回のGXDrawDone/Flush/PixModeSyncは同期CPUのコピー用。未実装のGPU描画完了を表すものではない。
+  追加試験とiOSビルドをクラウドで検証する。0.10.0の結果はまだ未確認。
+  参照仕様：devkitPro/libogcのAPI宣言 https://github.com/devkitPro/libogc/blob/master/gc/ogc/gx.h
+  コピーの呼出順：https://github.com/devkitPro/gamecube-examples/blob/master/graphics/gx/gxSprites/source/gxsprites.c

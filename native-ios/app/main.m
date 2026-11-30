@@ -10,6 +10,7 @@
 #include "runtime_test.h"
 #include "full_test.h"
 #include "video_test.h"
+#include "gx_copy_test.h"
 #include "thread_test.h"
 #include "os_threads_test.h"
 #include <string.h>
@@ -153,7 +154,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         id<MTLTexture> texture = nil;
         if (success) {
             OrrePreviewImage preview;
-            if (self.previewPipeline && orre_video_test_image(&preview)) {
+            if (self.previewPipeline && orre_gx_copy_test_image(&preview)) {
                 MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:preview.width height:preview.height mipmapped:NO];
                 descriptor.usage = MTLTextureUsageShaderRead; descriptor.storageMode = MTLStorageModeShared;
                 texture = [self.queue.device newTextureWithDescriptor:descriptor];

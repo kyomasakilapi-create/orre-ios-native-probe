@@ -15,7 +15,7 @@ def build(native,zstd,output):
     objects=output/'objects'; objects.mkdir(exist_ok=True)
     sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip()
     clang=subprocess.check_output(['xcrun','--sdk','iphoneos','--find','clang'],text=True).strip()
-    sources=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image','disc_reader','thread_stack','native_thread','os_threads','os_context','os_alarm','video','xfb']]
+    sources=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image','disc_reader','thread_stack','native_thread','os_threads','os_context','os_alarm','video','xfb','gx_copy']]
     sources += sorted((zstd/'lib/common').glob('*.c'))+sorted((zstd/'lib/decompress').glob('*.c'))
     rows=[]; files=[]
     def run(command):
@@ -35,10 +35,10 @@ def build(native,zstd,output):
     library=output/'libOrreRuntime.a'
     run(['xcrun','libtool','-static','-o',library,*files])
     symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
-    report={'対象':'自作の協調OSスレッド・アラーム・文脈情報・VI通知・XFB色変換と固定版Zstandard。ゲーム処理の実行権は常に一つ。ゲーム本体とROMは含まない',
+    report={'対象':'自作の協調OSスレッド・アラーム・文脈情報・VI通知・XFB色変換・EFBコピーと固定版Zstandard。ゲーム処理の実行権は常に一つ。ゲーム本体とROMは含まない',
             'CPU':'arm64','プラットフォーム':'iOS','最低OS':'17.4','SHA256':hashlib.sha256(library.read_bytes()).hexdigest(),
             'バイト数':library.stat().st_size,'オブジェクト':rows,'定義シンボル':symbols,
-            '制限':'VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
+            '制限':'EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
     print(json.dumps({k:v for k,v in report.items() if k not in ('オブジェクト','定義シンボル')},ensure_ascii=False,indent=2))

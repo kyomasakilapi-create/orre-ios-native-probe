@@ -37,7 +37,7 @@ jobs:
           set -euo pipefail
           mkdir -p build/ios-runtime-check
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          for SOURCE in disc_reader function_dispatch guest_access runtime_core host_clock dvd_services guest_window extra_image thread_stack native_thread os_threads os_context os_alarm video xfb; do
+          for SOURCE in disc_reader function_dispatch guest_access runtime_core host_clock dvd_services guest_window extra_image thread_stack native_thread os_threads os_context os_alarm video xfb gx_copy; do
             xcrun --sdk iphoneos clang -arch arm64 -isysroot "$IOS_SDK" -miphoneos-version-min=17.4 \
               -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -DORRE_RUNTIME_BUILD \
               -I native-ios/core -I "${RUNNER_TEMP}/orre-zstd/lib" \
@@ -62,6 +62,7 @@ jobs:
           python3 native-ios/tools/check_alarms.py
           python3 native-ios/tools/check_idle.py --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_video.py --port "${RUNNER_TEMP}/orre-port"
+          python3 native-ios/tools/check_gx_copy.py --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_complete_probe.py --library "$PWD/build/disc-reader/libdisc_reader.dylib" \
             --port "${RUNNER_TEMP}/orre-port" --subset "${RUNNER_TEMP}/orre-game-subset"
           python3 native-ios/tools/check_runtime_services.py --library "$PWD/build/disc-reader/libdisc_reader.dylib" --port "${RUNNER_TEMP}/orre-port"
