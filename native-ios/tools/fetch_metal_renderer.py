@@ -21,7 +21,7 @@ def fetch(output,local_root=None,local_archives=None):
                 time.sleep(attempt+1)
     def one(item):
         name,row=item; relative=PurePosixPath(name)
-        if relative.is_absolute() or '..' in relative.parts or not name.startswith(('ext/sms_gx/','ext/port_headers/','ext/dolphin_sdk/')): raise ValueError('取得先が不正です')
+        if relative.is_absolute() or '..' in relative.parts or not (name=='host/bundle.c' or name.startswith(('ext/sms_gx/','ext/port_headers/','ext/dolphin_sdk/'))): raise ValueError('取得先が不正です')
         target=output/name
         if local_root: data=(Path(local_root)/name).read_bytes().replace(b'\r\n',b'\n')
         elif target.exists(): data=target.read_bytes()

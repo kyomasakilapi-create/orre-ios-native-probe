@@ -49,7 +49,7 @@ FILES += ["core/gx_copy.h", "core/gx_copy.c", "core/gx_copy_test.h", "probes/gx_
 
 FILES += ["core/gx_geometry.h", "core/gx_geometry.c", "core/gx_geometry_test.h", "probes/gx_geometry_probe.c", "tests/gx_geometry_runner.c", "tools/check_gx_geometry.py"]
 
-FILES += ["tools/metal-renderer-pins.json", "tools/fetch_metal_renderer.py", "tools/check_metal_renderer.py", "renderer-check/CMakeLists.txt", "renderer-check/link_check.cpp", "renderer-check/math_compat.cpp", "ci/check-metal-renderer.yml"]
+FILES += ["tools/metal-renderer-pins.json", "tools/fetch_metal_renderer.py", "tools/check_metal_renderer.py", "renderer-check/CMakeLists.txt", "renderer-check/link_check.cpp", "renderer-check/host_compat.cpp", "renderer-check/bundle_compat.h", "ci/check-metal-renderer.yml"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

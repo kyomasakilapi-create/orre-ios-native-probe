@@ -601,6 +601,10 @@
     "ext/sms_gx/third_party/KHR/khrplatform.h": {
       "SHA256": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83",
       "バイト数": 11131
+    },
+    "host/bundle.c": {
+      "SHA256": "1b64017ff00ba59b5b1e567c1986d22548cd3fb223bcce2ee11dfc9f775a2aa1",
+      "バイト数": 4528
     }
   },
   "依存アーカイブ": [

@@ -61,11 +61,12 @@ def check(source,output,adapt_only=False):
           '#if TARGET_OS_OSX\n    if (s_layer) s_layer.displaySyncEnabled = s_vsync != 0;\n#endif // iOSの表示周期はホストの画面側で制御する。')
     patch('ext/sms_gx/src/mtl/glmtl_shader.mm','        o.platform = spirv_cross::CompilerMSL::Options::macOS;',
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
+    patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     adapted,adapted_code=build('iOS適応')
     library=adapted/'renderer/libsms_gx.a'; executable=adapted/'OrreRendererLinkCheck'
     objects=[]
     if library.exists():
-        listing=subprocess.check_output(['xcrun','ar','-t',str(library)],text=True).splitlines(); objects=listing
+        listing=subprocess.check_output(['xcrun','ar','-t',str(library)],text=True).splitlines(); objects=[name for name in listing if name.endswith('.o')]
     if not adapted_code:
         data=executable.read_bytes(); assert struct.unpack_from('<II',data)==(0xfeedfacf,0x100000c)
         load_commands=subprocess.check_output(['xcrun','vtool','-show-build',str(executable)],text=True)
@@ -75,7 +76,7 @@ def check(source,output,adapt_only=False):
             'CPU':'arm64','対象':'iOS実機','最低OS':'17.4','変更前終了コード':baseline_code,'iOS適応後終了コード':adapted_code,
             '変更前の参照':'今回は再実行せず、同じ固定ソースの先行実行46421447333を参照' if adapt_only else '今回実行',
             '適応':patches,'工程結果':records,'ライブラリー生成':library.exists(),'オブジェクト数':len(objects),
-            'ホスト互換層':'既存host/sms_compat.cと同じsinf/cosfのホストlibm接続と、32bitポインター違反時の診断・停止。仮の成功や未解決の無視は使わない',
+            'ホスト互換層':'既存host/sms_compat.cと同じsinf/cosfのホストlibm接続と、32bitポインター違反時の診断・停止。GDのDCFlushRangeは実際の描画キャッシュ無効化へ接続。素材バンドルは上流host/bundle.cの実読取処理を使い、仮の成功や未解決の無視は使わない',
             'ライブラリーSHA256':hashlib.sha256(library.read_bytes()).hexdigest() if library.exists() else None,
             '厳格リンク成功':not adapted_code,'実機GPU実行':'未実施。ライブラリー/実行ファイルを配布せず、今回はビルド検証だけ',
             '未接続':'UIKit/CAMetalLayerへの表示、原作32bitメモリーとの接続、OS/音声/操作/保存と全ゲーム起動',
