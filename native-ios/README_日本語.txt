@@ -1,17 +1,17 @@
 Orre iOS ネイティブ移植：初期の技術検証
 作成：2026年11月30日
 
-現在の到達点（実機確認0.8.0・開発工程13・検証版0.10.0）
-  本人のiPhoneで0.8.0の全665項目を自動で2回実行し成功。XD固定版DOL一致・MEM1配置は0.7.0まで。
-  EFBの等倍コピー、色/深度クリア、非AAの縦フィルター、完了/トークン通知とVIへの表示経路を追加した。
-  Macで追加85項目、アプリと同じC入口の全882項目を2回実行し成功。Windowsでも追加60項目が成功。
-  0.10.0ビルド13のIPAとSDK基盤28オブジェクトを生成。ハッシュ・CPU/iOS形式・GPUライブラリー・許諾文・ソース対応を照合した。
-  0.9.0と0.10.0のiPhone表示は未確認。上部の色は自作合成パターンで、原作の画面ではない。
-  同期CPUバックエンドに対する完了/同期8関数を新たに提供。厳格リンクは未解決538から530件へ変化、その他エラー0件。全ゲームのリンクは未成功。
-  EFBコピーAPIの原作頂点/FIFO/TEVへの接続、3D描画、音声、操作、保存、原作初期化、日本語パックのiOS統合は未完成。
-  iPhoneのPC/USB接続は不要。標準Macクラウドでビルドする。PCスリープ時は、このPC上の編集は止まる。
-  最新ビルド：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46407586556
-  詳細はローカルreports/native-ios-stage13-status.jsonと「ネイティブ移植_現在の工程_日本語.txt」を参照。
+現在の到達点（実機確認0.10.0・開発工程14・検証版0.11.0）
+  本人のiPhoneで0.10.0の全882項目成功を確認。成功表示は全検証を2回実行した後。上部の合成画像は画面外。
+  NOPと基本プリミティブ、位置/色の直接値と配列参照を読み、三角形リストへ展開する処理を追加した。
+  Macの追加83項目と、アプリと同じ入口の全965項目を2回実行して成功。Windowsの追加67項目も成功。
+  0.11.0ビルド14のIPAとSDK基盤29オブジェクトを生成し、ハッシュ・形式・許諾文・ソース対応を照合した。
+  合成三角形の参照描画を実C処理からPNGへ出力して確認。0.11.0のiPhone表示は未確認。
+  全ゲームの厳格リンクは未解決530から522件へ変化、その他エラー0件。原作の行列/TEV/テクスチャー・3D描画・ゲーム起動は未完成。
+  参照描画は試験専用。原作GPUの代用品として全ゲームへ結合しない。CP/BP/XFやXDのFIFO制御も未対応。
+  次は取得済みsms_gxのMetal描画部をiPhone向けに再利用できるか調べる。iPhoneのPC/USB接続は不要。
+  最新ビルド：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46416952566
+  詳細はローカルreports/native-ios-stage14-status.jsonと「ネイティブ移植_現在の工程_日本語.txt」を参照。
 
 実装内容
   probes/guest_probe.c：原作素材を含まない検証用関数。
@@ -430,7 +430,7 @@ USA版XDの日本語化
   https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46407586556/artifacts/15373531437
   成果物はビルド後1日保存。期限後は同じコミットの無料ワークフローで再生成する。
 
-工程14・0.11.0準備：頂点列の読取と三角形への展開
+工程14・0.11.0：頂点列の読取と三角形への展開
   本人の0.10.0画面で全882項目の成功を確認。合成パターンの見た目は今回の画像に含まれない。
   NOPと基本プリミティブを分割入力から読み、位置・色の直接値/配列参照を三角形リストへ展開する。
   位置の整数/固定小数点/float、RGB565/RGB8/RGBX8/RGBA4/RGBA6/RGBA8を扱う。
@@ -443,3 +443,19 @@ USA版XDの日本語化
   Windowsの67項目は2回成功。変換済みコードとiPhoneビルドのクラウド検証をこれから行う。
   API宣言：https://github.com/devkitPro/libogc/blob/master/gc/ogc/gx.h
   命令値の参照：https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/OpcodeDecoding.h
+
+0.11.0ビルド結果
+  静的変換したvolatile書込から位置・色を読み、合成三角形/四角形を受信する83項目がMacで成功した。
+  アプリと同じC入口の全965項目を2回実行し、iPhone用IPAとSDK基盤29オブジェクトを生成・照合した。
+  Windowsの実C処理から画像を取得し、RGBの補間された合成三角形を目視確認。0.11.0実機表示は未確認。
+  未解決は522件、その他エラー0件。原作CP/BP/XF・行列・TEV・テクスチャーとゲーム全体は未完成。
+  ZIPをiPhoneで解凍し、SideStoreの＋からIPAを選んで上書きする。アプリは削除しない。
+  「静的コードとSDKを検証」を1回押すと2回検証し、頂点読取83項目と合成三角形の表示経路を確認する。
+  https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46416952566/artifacts/15378195561
+  成果物はビルド後1日保存。PC接続・ROMの再選択は不要。
+
+既存Metal描画部の再利用調査
+  固定版ext/sms_gx/src/mtlにMetal/QuartzCoreの描画部と、SDLなしの初期化APIがある。
+  CMakeのSMS_GX_METALはglslang/SPIRV-Crossを使う。iPhone SDKでのコンパイル・実行は未確認。
+  行列・TEV・テクスチャーを一から追加する前に、この既存描画部のiOS対応範囲を確認する。
+  上流移植本体の包括ライセンスが不明な点を保持し、ここにそのソースや全ゲーム生成物を同梱しない。
