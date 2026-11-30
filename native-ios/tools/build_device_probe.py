@@ -1,4 +1,4 @@
-"""本人専用0.12.0を厳格リンクし、診断だけを公開する。IPAをアップロードしない。"""
+"""本人専用0.12/0.13を厳格リンクし、診断だけを公開する。IPAをアップロードしない。"""
 import argparse
 import hashlib
 import json
@@ -97,8 +97,16 @@ def build(source,output,renderer_report,game=False):
     package=work/'package'; payload=package/'Payload'; payload.mkdir(parents=True,exist_ok=True); shutil.copytree(app,payload/app.name)
     ipa=work/('OrreNativeProbe-'+version+'-unsigned.ipa')
     run(['ditto','-c','-k','--keepParent',payload,ipa],'本人専用IPA生成',120)
-    with zipfile.ZipFile(ipa) as archive:
+    # dittoのUTF-8ファイル名にZIPフラグがない場合も、同梱物を厳密に照合する。
+    allowed={'Info.plist','OrreNativeProbe','PkgInfo','runtime_fixture.iso','LICENSE','PKMN_COLOSSEUM_LICENSE.txt','ZSTD_LICENSE.txt',
+             'orre_preview.metallib','DOLPHIN_SDK_LICENSE.txt','GLSLANG_LICENSE.txt','KHRONOS_GL_NOTICE.txt',
+             'PORT_HEADERS_LICENSE.txt','SPIRV_CROSS_LICENSE.txt','RENDERER_PROVENANCE_日本語.json'}
+    if game:allowed.add('GAME_GX_PROVENANCE_日本語.json')
+    with zipfile.ZipFile(ipa,metadata_encoding='utf-8') as archive:
         assert archive.testzip() is None
+        names=archive.namelist();assert len(names)==len(set(names)),'同名ZIP項目'
+        actual={name for name in names if not name.endswith('/') and not name.startswith('__MACOSX/')}
+        assert actual=={'Payload/OrreNativeProbe.app/'+name for name in allowed},'同梱物の過不足'
         assert not any(name.lower().endswith(('.mobileprovision','.p12','.mobiledevicepairing','.rvz')) or '/_CodeSignature/' in name for name in archive.namelist())
     report={'段階':'工程22。原作初期化とGX描画の本人専用iPhone検証' if game else '工程18。既存Metal描画部を本人専用iPhone検証アプリへ統合','成功':True,'版':version,'ビルド番号':build_number,'バンドルID':'dev.orre.nativeprobe',
             'CPU/対象':'arm64/iOS実機','署名':'未署名。Apple認証情報なし','書込実行兼用セグメント':False,
@@ -106,7 +114,8 @@ def build(source,output,renderer_report,game=False):
             '新規UI':'原作初期化とGX描画を検証。バックグラウンドの専用処理で検証後、Metalの実画素を表示する' if game else '既存Metalで描画を検証。画素検証後に独立したCAMetalLayerへ三角形を表示する',
             '原作初期化GX検査数':game_result['実行検査数'] if game else None,
             'IPAバイト数':ipa.stat().st_size,'IPA SHA256':hashlib.sha256(ipa.read_bytes()).hexdigest(),'実行ファイルSHA256':hashlib.sha256(data).hexdigest(),
-            '同梱許諾文':sorted(notices),'工程結果':records,'IPA公開':False,'配布':'未設定。診断だけを公開し、生成IPAを公開成果物へ含めない',
+            '同梱許諾文':sorted(name for name in allowed if name=='LICENSE' or name.endswith(('LICENSE.txt','NOTICE.txt'))),
+            '同梱ファイル数':len(allowed),'工程結果':records,'IPA公開':False,'配布':'未設定。診断だけを公開し、生成IPAを公開成果物へ含めない',
             '未確認':'iPhone実機での新規GPU試験とUIKit表示。原作GX/FIFO・タイトル/全ゲーム起動・音声・操作・保存・日本語パック統合'}
     (output/'device-build-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     print('本人専用'+version+'のビルドとIPA検査に成功しました。IPAは公開していません。',flush=True)

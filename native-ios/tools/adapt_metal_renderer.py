@@ -24,6 +24,16 @@ def adapt(source,pins,bridge=False):
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     if bridge:
+        # 終了時に破棄される実体を関数staticが借用し続けないようにする。
+        # 所有元のマップは既にキャッシュなので、毎回その寿命に従って取得する。
+        patch('ext/sms_gx/src/mtl/glmtl_draw.mm',
+              '    static LayoutKey lastKey{~0u, 0, 0, 0};\n    static const VertexLayout* last = nullptr;\n    if (last && key == lastKey) return last;\n    auto it = s_layouts.find(key);\n    if (it != s_layouts.end()) {\n        lastKey = key;\n        return last = it->second;\n    }',
+              '    auto it = s_layouts.find(key);\n    if (it != s_layouts.end()) return it->second;')
+        patch('ext/sms_gx/src/mtl/glmtl_draw.mm','    s_layouts[key] = L;\n    lastKey = key;\n    return last = L;',
+              '    s_layouts[key] = L;\n    return L;')
+        patch('ext/sms_gx/src/mtl/glmtl_draw.mm',
+              '    static PipeKey lastKey;\n    static Program* lastProgram = nullptr;\n    static __unsafe_unretained id<MTLRenderPipelineState> last = nil;\n    if (p == lastProgram && last && !memcmp(&k, &lastKey, sizeof k)) return last;\n', '')
+        patch('ext/sms_gx/src/mtl/glmtl_draw.mm','    lastKey = k;\n    lastProgram = p;\n    last = pipe;\n    return pipe;', '    return pipe;')
         patch('ext/sms_gx/src/gx_render.cpp','void shaderShutdown();','void shaderShutdown();\nvoid rendererContextShutdown();')
         patch('ext/sms_gx/src/gx_render.cpp','static bool s_xfDirty = true;','static bool s_xfDirty = true;\nstatic uint64_t s_contextGeneration = 1;')
         patch('ext/sms_gx/src/gx_render.cpp','        static uint32_t cur[3] = {~0u, ~0u, ~0u};',
