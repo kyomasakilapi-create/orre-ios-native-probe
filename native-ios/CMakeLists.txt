@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(OrreNativeProbe VERSION 0.6.0 LANGUAGES C)
+project(OrreNativeProbe VERSION 0.7.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -67,6 +67,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     VERBATIM)
   set_source_files_properties("${ORRE_RUNTIME_OBJECT}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
   set_source_files_properties("${ORRE_RUNTIME_REGISTRY}" PROPERTIES GENERATED TRUE)
+  set(ORRE_THREAD_PROBES)
+  foreach(kind thread os_threads)
+    string(REPLACE "_" "-" flag "${kind}")
+    set(obj "${CMAKE_CURRENT_BINARY_DIR}/${kind}-probe/extra.o")
+    set(registry "${CMAKE_CURRENT_BINARY_DIR}/${kind}-probe/registry.c")
+    add_custom_command(OUTPUT "${obj}" "${registry}"
+      COMMAND "${Python3_EXECUTABLE}" -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_extra_probe.py"
+        --clang "${ORRE_CLANG}" --port "${ORRE_PORT}" --native "${CMAKE_CURRENT_SOURCE_DIR}"
+        --target "${ORRE_PROBE_TARGET}" --output "${CMAKE_CURRENT_BINARY_DIR}/${kind}-probe" "--${flag}-probe"
+      DEPENDS "probes/${kind}_probe.c" tools/build_extra_probe.py tools/extra_data.py tools/rewrite_ios_ir.py "${ORRE_PORT}/tools/befix.py"
+      VERBATIM)
+    set_source_files_properties("${obj}" PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+    set_source_files_properties("${registry}" PROPERTIES GENERATED TRUE)
+    list(APPEND ORRE_THREAD_PROBES "${obj}" "${registry}")
+  endforeach()
   set(ORRE_RUNTIME_FIXTURE "${CMAKE_CURRENT_BINARY_DIR}/runtime_fixture.iso")
   add_custom_command(OUTPUT "${ORRE_RUNTIME_FIXTURE}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_runtime_fixture.py" --output "${ORRE_RUNTIME_FIXTURE}"
@@ -97,6 +112,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   target_sources(OrreNativeProbe PRIVATE core/guest_access.c core/runtime_core.c core/host_clock.c core/dvd_services.c core/function_dispatch.c
     tests/runtime_services_runner.c "${ORRE_RUNTIME_OBJECT}" "${ORRE_RUNTIME_REGISTRY}" "${ORRE_RUNTIME_FIXTURE}")
   target_compile_definitions(OrreNativeProbe PRIVATE ORRE_CONVERTED_RUNTIME_PROBE)
+  target_sources(OrreNativeProbe PRIVATE core/thread_stack.c core/native_thread.c core/os_threads.c
+    tests/thread_stacks_runner.c tests/os_threads_runner.c ${ORRE_THREAD_PROBES})
+  target_compile_definitions(OrreNativeProbe PRIVATE ORRE_CONVERTED_THREAD_PROBE ORRE_CONVERTED_OS_THREADS_PROBE)
   target_include_directories(OrreNativeProbe PRIVATE core)
   target_compile_options(OrreNativeProbe PRIVATE "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
   target_link_libraries(OrreNativeProbe PRIVATE orre_disc_reader "-framework UIKit" "-framework Foundation" "-framework CoreGraphics" "-framework Metal" "-framework MetalKit" "-framework UniformTypeIdentifiers")
@@ -124,4 +142,8 @@ else()
   target_include_directories(orre_stack_check PRIVATE core)
   target_compile_definitions(orre_stack_check PRIVATE ORRE_STACK_TEST_STANDALONE)
   add_test(NAME スタック状態の拒否試験 COMMAND orre_stack_check)
+  add_executable(orre_thread_memory_check core/guest_window.c core/guest_access.c core/thread_stack.c core/native_thread.c tests/thread_stacks_runner.c)
+  target_include_directories(orre_thread_memory_check PRIVATE core)
+  target_compile_definitions(orre_thread_memory_check PRIVATE ORRE_RUNTIME_BUILD ORRE_THREAD_TEST_STANDALONE)
+  add_test(NAME スレッド用メモリーの保護と解放 COMMAND orre_thread_memory_check)
 endif()

@@ -8,6 +8,8 @@
 #include "extra_image.h"
 #include "guest_stack.h"
 #include "runtime_test.h"
+#include "thread_test.h"
+#include "os_threads_test.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -136,6 +138,18 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
             if (!fixture) snprintf(runtimeMessage, sizeof(runtimeMessage), "合成試験ファイルが見つかりません。");
             size_t used = strlen(message);
             snprintf(message + used, sizeof(message) - used, "\n%s", runtimeMessage);
+        }
+        if (success) {
+            char threadMessage[1024];
+            success = orre_thread_stacks_self_test(threadMessage, sizeof(threadMessage));
+            size_t used = strlen(message);
+            snprintf(message + used, sizeof(message) - used, "\n%s", threadMessage);
+        }
+        if (success) {
+            char threadMessage[1024];
+            success = orre_os_threads_self_test(threadMessage, sizeof(threadMessage));
+            size_t used = strlen(message);
+            snprintf(message + used, sizeof(message) - used, "\n%s", threadMessage);
         }
         NSString *detail = [NSString stringWithUTF8String:message] ?: @"検証結果の文字列を読み取れませんでした。";
         NSString *result = [NSString stringWithFormat:@"%@\n%@", success ? @"成功" : @"確認が必要です", detail];

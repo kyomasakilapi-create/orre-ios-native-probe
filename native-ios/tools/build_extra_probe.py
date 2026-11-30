@@ -41,11 +41,19 @@ def build_probe(clang, port, output, target, native, source=None, unit='extra_pr
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['clang', 'port', 'output', 'target', 'native']: parser.add_argument('--' + name, required=True)
-    parser.add_argument('--variadic-probe', action='store_true')
-    parser.add_argument('--runtime-probe', action='store_true')
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--variadic-probe', action='store_true')
+    group.add_argument('--runtime-probe', action='store_true')
+    group.add_argument('--thread-probe', action='store_true')
+    group.add_argument('--os-threads-probe', action='store_true')
     args = parser.parse_args()
-    if args.runtime_probe and args.variadic_probe: parser.error('検証種別は一つだけ指定してください')
-    if args.runtime_probe:
+    if args.os_threads_probe:
+        build_probe(args.clang, args.port, args.output, args.target, args.native,
+                    Path(args.native) / 'probes/os_threads_probe.c', 'os_threads_probe', False, 'orre_threads_extra')
+    elif args.thread_probe:
+        build_probe(args.clang, args.port, args.output, args.target, args.native,
+                    Path(args.native) / 'probes/thread_probe.c', 'thread_probe', False, 'orre_thread_extra')
+    elif args.runtime_probe:
         build_probe(args.clang, args.port, args.output, args.target, args.native,
                     Path(args.native) / 'probes/runtime_probe.c', 'runtime_probe', False, 'orre_runtime_extra')
     elif args.variadic_probe:
