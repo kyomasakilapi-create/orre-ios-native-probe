@@ -94,6 +94,18 @@ static void done(void *context,int32_t result,uint32_t serial) {
         ((void (*)(int32_t,void *))function)(result,info);
     }
 }
+int orre_dvd_shutdown(OrreDvd *dvd) {
+    if(!active(dvd) || dvd!=current || dvd->runtime->polling) return 0;
+    for(size_t i=0;i<ORRE_DVD_HANDLES;++i) {
+        OrreDvdHandle *h=dvd->handles+i;
+        if(!h->pending) continue;
+        if(orre_runtime_remove_events(dvd->runtime,done,h)!=1) abort();
+        unsigned char *info=orre_guest_pointer(dvd->runtime->window,h->address,0x3c);
+        if(!info) abort();
+        orre_write_be32(info+0xc,10); h->pending=0; h->callback=0; --dvd->pending;
+    }
+    return orre_dvd_unbind(dvd);
+}
 static int callback_address(void *pointer,uint32_t *address) {
     *address=0; if(!pointer) return 1;
     return orre_guest_logical(current->runtime->window,pointer,address) && orre_dispatch_lookup(current->dispatch,(uintptr_t)pointer)!=NULL;

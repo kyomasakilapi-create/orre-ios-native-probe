@@ -1,8 +1,13 @@
 #include "dvd_services.h"
 #include "guest_stack.h"
+#include "runtime_test.h"
 #include <stdio.h>
 #include <string.h>
 #include <limits.h>
+#ifdef ORRE_CONVERTED_RUNTIME_PROBE
+#include <pthread.h>
+#include <stdlib.h>
+#endif
 static int read_at(void *context,uint64_t offset,void *target,size_t size) {
     if(offset>LONG_MAX) return 0;
     return !fseek((FILE *)context,(long)offset,SEEK_SET) && fread(target,1,size,(FILE *)context)==size;
@@ -32,15 +37,17 @@ extern const OrreExtraImage orre_runtime_extra;
 extern uint32_t orre_runtime_probe(void);
 static void *probe_body(void *context) { *(uint32_t *)context=orre_runtime_probe(); return context; }
 #endif
-int main(int argc,char **argv) {
-    if(argc!=2) return 2;
-    FILE *file=fopen(argv[1],"rb"); if(!file) return 2;
+int orre_runtime_services_self_test(const char *fixture_path,char *message,size_t capacity) {
+    if(!fixture_path || !message || !capacity) return 0;
+    FILE *file=fopen(fixture_path,"rb");
+    if(!file) { snprintf(message,capacity,"合成ディスクを開けませんでした。"); return 0; }
     fseek(file,0,SEEK_END); long length=ftell(file);
     OrreGuestWindow window={0}; OrreRuntime r={0}; OrreDvd dvd={0}; OrreDispatchState dispatch={0};
-    OrreDiscBoot boot; char error[512];
+    OrreDiscBoot boot; char error[512]={0};
     OrreDiscReader *reader=orre_disc_reader_open(read_at,file,(uint64_t)length,error,sizeof(error));
     int count=0,status=1; uint64_t now=1000; runtime=&r;
-#define CHECK(x) do { if(!(x)) { fprintf(stderr,"SDK基盤の検証失敗：行%d %s\n",__LINE__,error); goto done; } ++count; } while(0)
+    callback_count=callback_interrupts=0; callback_result=0; callback_pointer=NULL;
+#define CHECK(x) do { if(!(x)) { snprintf(message,capacity,"SDK基盤の検証失敗：行%d %s",__LINE__,error); goto done; } ++count; } while(0)
     CHECK(reader!=NULL); CHECK(orre_guest_window_open(&window));
     CHECK(orre_disc_reader_load_mem1(reader,window.mem1,ORRE_MEM1_SIZE,&boot));
     CHECK(orre_runtime_bind(&r,&window,&boot,clock_ns,&now));
@@ -109,16 +116,60 @@ int main(int argc,char **argv) {
     if(result!=0) snprintf(error,sizeof(error),"変換済みSDK試験の失敗コード=%u、未通知=%zu",result,dvd.pending);
     CHECK(result==0 && returned==&result && dvd.pending==0);
     CHECK(orre_read_be32(window.mem1+0x4040)==0x12345678);
+    pthread_attr_t attributes;
+    CHECK(pthread_attr_init(&attributes)==0);
+    int guard_error=pthread_attr_setguardsize(&attributes,0);
+    int stack_error=pthread_attr_setstack(&attributes,window.stack,ORRE_STACK_SIZE-2*ORRE_STACK_GUARD);
+    if(guard_error || stack_error) {
+        pthread_attr_destroy(&attributes);
+        snprintf(error,sizeof(error),"pthreadの独自スタック設定：guard=%d stack=%d",guard_error,stack_error);
+        CHECK(0);
+    }
+    pthread_t thread; window.stack_in_use=1; result=99; returned=NULL;
+    int create_error=pthread_create(&thread,&attributes,probe_body,&result);
+    pthread_attr_destroy(&attributes);
+    if(!create_error && pthread_join(thread,&returned)!=0) abort(); /* 未終了のスタックを解放しない */
+    window.stack_in_use=0;
+    if(create_error) snprintf(error,sizeof(error),"pthreadの開始エラー=%d",create_error);
+    CHECK(create_error==0);
+    CHECK(result==0 && returned==&result && dvd.pending==0);
+    CHECK(orre_read_be32(window.mem1+0x4060)==0x12345678);
     CHECK(orre_dvd_unbind(&dvd));
-    printf("Apple ARM64の変換済みSDK呼出し・同じゲストスタック上のDVD完了通知：成功。\n");
 #endif
+    CHECK(orre_dvd_bind(&dvd,&r,&dispatch,reader));
+    CHECK(DVDOpen(path,info));
+    CHECK(DVDReadAsyncPrio(info,buffer,8,0,NULL,2));
+    CHECK(dvd.pending==1 && r.pending==1);
+    CHECK(orre_dvd_shutdown(&dvd));
+    CHECK(r.pending==0 && r.dependents==0 && orre_read_be32(info+0xc)==10);
     CHECK(orre_runtime_unbind(&r)); CHECK(window.runtime_users==0);
     uint64_t real0=orre_host_monotonic_ns(NULL),real1=orre_host_monotonic_ns(NULL); CHECK(real1>=real0);
-    status=0; printf("時刻・アリーナ・割り込み・DVD同期/非同期通知：%d項目成功。\n",count);
+    status=0;
+    snprintf(message,capacity,"時刻・アリーナ・割り込み・DVD同期/非同期通知：%d項目成功。"
+#ifdef ORRE_CONVERTED_RUNTIME_PROBE
+             "\n独自スタックのpthreadと変換済みSDKコールバック：成功。ゲームのOSスレッド実装は未完成です。"
+#endif
+             ,count);
+#ifdef ORRE_CONVERTED_RUNTIME_PROBE
+    size_t used=strlen(message);
+    snprintf(message+used,capacity-used,"\nApple ARM64：変換済みSDK呼出し・完了通知・独自スタックのpthread実行に成功。ゲームのOSスレッド制御は未実装です。");
+#endif
 done:
+    if(dvd.runtime) orre_dvd_shutdown(&dvd);
+    if(orre_runtime_active(&r)) { orre_runtime_clear_events(&r); orre_runtime_unbind(&r); }
+    orre_dispatch_set_current(NULL); runtime=NULL;
     if(reader) orre_disc_reader_close(reader);
     if(file) fclose(file);
     if(!window.runtime_users) orre_guest_window_close(&window);
-    return status;
+    return status==0;
 #undef CHECK
 }
+#ifdef ORRE_RUNTIME_TEST_STANDALONE
+int main(int argc,char **argv) {
+    char message[2048]; if(argc!=2) return 2;
+    for(int repeat=0;repeat<2;++repeat) {
+        if(!orre_runtime_services_self_test(argv[1],message,sizeof(message))) { puts(message); return 1; }
+    }
+    puts(message); puts("同じプロセスで2回実行し、再初期化・解放も確認しました。"); return 0;
+}
+#endif

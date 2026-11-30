@@ -23,6 +23,8 @@ int orre_runtime_active(const OrreRuntime *runtime);
 int orre_runtime_unbind(OrreRuntime *runtime);
 int orre_runtime_enqueue(OrreRuntime *runtime, OrreEventFunction function, void *context, int32_t result, uint32_t token);
 size_t orre_runtime_poll(OrreRuntime *runtime);
+size_t orre_runtime_remove_events(OrreRuntime *runtime, OrreEventFunction function, void *context);
+int orre_runtime_clear_events(OrreRuntime *runtime);
 OrreRuntime *orre_runtime_current(void);
 uint64_t orre_host_monotonic_ns(void *context);
 void OSInit(void);

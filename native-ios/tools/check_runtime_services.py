@@ -24,7 +24,7 @@ def check(library,port=None):
     with tempfile.TemporaryDirectory(prefix='orre-runtime-') as directory:
         output=Path(directory); disc=output/'synthetic.iso'; disc.write_bytes(image())
         inputs=[native/'core'/f'{name}.c' for name in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image']]
-        defines=['-DORRE_RUNTIME_BUILD']
+        defines=['-DORRE_RUNTIME_BUILD','-DORRE_RUNTIME_TEST_STANDALONE']
         if port:
             if sys.platform!='darwin' or platform.machine()!='arm64': raise RuntimeError('変換済みSDK試験はApple ARM64 Mac専用です')
             obj,registry,_=build_probe(clang,port,output/'probe','arm64-apple-macos11.0',native,native/'probes/runtime_probe.c','runtime_probe',registry_name='orre_runtime_extra')

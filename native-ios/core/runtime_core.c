@@ -36,6 +36,20 @@ size_t orre_runtime_poll(OrreRuntime *r) {
     }
     r->polling=0; return count;
 }
+size_t orre_runtime_remove_events(OrreRuntime *r,OrreEventFunction fn,void *context) {
+    if(!orre_runtime_active(r) || r->polling || !fn) return 0;
+    size_t kept=0,removed=0,total=r->pending;
+    for(size_t i=0;i<total;++i) {
+        OrreRuntimeEvent event=r->events[(r->head+i)%ORRE_EVENT_LIMIT];
+        if(event.function==fn && event.context==context) ++removed;
+        else { r->events[(r->head+kept)%ORRE_EVENT_LIMIT]=event; ++kept; }
+    }
+    r->pending=kept; return removed;
+}
+int orre_runtime_clear_events(OrreRuntime *r) {
+    if(!orre_runtime_active(r) || r->polling || r->dependents) return 0;
+    r->head=r->pending=0; return 1;
+}
 void OSInit(void) { required()->initialized=1; }
 int64_t OSGetTime(void) {
     OrreRuntime *r=required(); uint64_t now=r->clock(r->clock_context);

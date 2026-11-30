@@ -15,7 +15,8 @@ def build_all(clang, upstream, subset, output, target, native):
         ("bridge", native / "probes/bridge_probe.c", True, True)]:
         obj = output / (name + ".o")
         build(clang, upstream, source, obj, target, symbols if registered else None,
-              [subset / "include"] if registered else [], dispatch)
+              [subset / "include"] if registered else [], dispatch,
+              {'OSGetTime': 'orre_subset_OSGetTime', 'colo_fn': 'orre_subset_fn'})
         objects.append(obj)
     return objects
 

@@ -13,7 +13,7 @@ def run(args):
         raise RuntimeError("コマンドに失敗しました:\n" + " ".join(map(str, args)) + "\n" + result.stdout + result.stderr)
 
 
-def build(clang, upstream, source, output, target, symbols_path=None, includes=(), allow_dispatch=False):
+def build(clang, upstream, source, output, target, symbols_path=None, includes=(), allow_dispatch=False, symbol_names=None):
     output = Path(output).absolute()
     output.parent.mkdir(parents=True, exist_ok=True)
     raw = output.with_suffix(".x32.ll")
@@ -28,7 +28,11 @@ def build(clang, upstream, source, output, target, symbols_path=None, includes=(
         ["-I" + str(path) for path in includes] + [source, "-o", raw])
     run([sys.executable, "-X", "utf8", "-I", Path(upstream) / "tools/befix.py", raw, arm,
          "--unit", Path(source).stem, "--syms", symbols, "--arm64"])
-    ios.write_text(rewrite(arm.read_text(encoding="utf-8"), symbol_data["data"], allow_dispatch), encoding="utf-8")
+    text = rewrite(arm.read_text(encoding="utf-8"), symbol_data["data"], allow_dispatch)
+    if symbol_names:
+        from extra_data import replace_symbols
+        text = replace_symbols(text, symbol_names)
+    ios.write_text(text, encoding="utf-8", newline='\n')
     run([clang, "--no-default-config", "--target=" + target, "-O2", "-ffp-contract=off", "-fno-stack-protector",
          "-Wno-override-module", "-c", ios, "-o", output])
 

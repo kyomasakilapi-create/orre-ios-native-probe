@@ -11,7 +11,7 @@ import re
 import subprocess
 
 
-def audit(root, prepared=None, bindings=None):
+def audit(root, prepared=None, bindings=None, runtime=None):
     root = Path(root).resolve()
     llvm = root / 'tools/windows/msys64/llvm-mingw/bin'
     native = Path(__file__).resolve().parents[1]
@@ -60,6 +60,16 @@ def audit(root, prepared=None, bindings=None):
             objects[unit] = obj
         binding_objects.append(directory / 'bindings.o')
         binding_objects.append(directory / 'function_registry.o')
+    runtime_args = []
+    if runtime:
+        if not bindings: raise ValueError('SDK基盤の診断には型付き接続コードも指定してください')
+        directory = Path(runtime).resolve()
+        if directory != root / 'build/native-ios-runtime-sdk': raise ValueError('固定のSDK基盤フォルダーを指定してください')
+        sdk = json.loads((directory / 'runtime-manifest.json').read_text(encoding='utf-8'))
+        library = directory / 'libOrreRuntime.a'
+        if (sdk['CPU'],sdk['プラットフォーム']) != ('arm64','iOS') or hashlib.sha256(library.read_bytes()).hexdigest()!=sdk['SHA256']:
+            raise ValueError('SDK基盤のCPU・形式・ハッシュが一致しません')
+        runtime_args = ['-force_load',str(library)]
     # 実際の上流リンク順で渡す。強い重複定義はエラーにする。
     order = []
     for line in (root / 'build/native-port-xd-pin/build/xd-game/build.ninja').read_text(encoding='utf-8').splitlines():
@@ -68,13 +78,13 @@ def audit(root, prepared=None, bindings=None):
             if name in objects: order.append(objects[name])
     args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', '18.5',
             '-e', '_colo_game_main', '--error-limit=0', '-undefined', 'error',
-            '-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects)]
+            '-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects), *runtime_args]
     response = output / 'link.rsp'
     response.write_text('\n'.join('"' + arg.replace('\\', '/').replace('"', '\\"') + '"' for arg in args) + '\n', encoding='utf-8')
     # lldのドライバー選択はレスポンスファイル展開より前に行われる。
     linked = subprocess.run([str(llvm / 'ld.lld.exe'), '-flavor', 'darwin', '@' + str(response)], capture_output=True)
     log = (linked.stdout + linked.stderr).decode('utf-8', errors='replace')
-    label = 'native-ios-xd-link-bound' if bindings else ('native-ios-xd-link-prepared' if prepared else 'native-ios-xd-link-diagnostic')
+    label = 'native-ios-xd-link-runtime' if runtime else ('native-ios-xd-link-bound' if bindings else ('native-ios-xd-link-prepared' if prepared else 'native-ios-xd-link-diagnostic'))
     (root / 'reports' / (label + '.log')).write_text(log, encoding='utf-8')
     if 'unknown argument' in log or 'unknown file type' in log:
         raise RuntimeError('リンク診断の引数または入力形式を処理できませんでした: ' + log[:600])
@@ -83,6 +93,7 @@ def audit(root, prepared=None, bindings=None):
     summary = {'段階': '既にコンパイル可能な単位と追加データ登録のリンク診断',
                '既知の提供元を明示': bool(prepared),
                '型付きの名称接続': bool(bindings),
+               '自作iOS SDK基盤を追加': bool(runtime),
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '未解決シンボル': undefined,
                'その他のエラー': dict(other), '制限': ('既知の重複は明示的に解決した。OS・描画等の接続が未完成。' if prepared else 'OS・描画等の接続と重複関数の選択が未完成。') + '未解決を隠すオプションやスタブは使わない。'}
@@ -95,4 +106,5 @@ if __name__ == '__main__':
     parser.add_argument('--root', required=True)
     parser.add_argument('--prepared', help='既知の提供元を明示したローカル生成フォルダー')
     parser.add_argument('--bindings', help='原作アドレスと型で確認した接続コードのフォルダー')
-    args = parser.parse_args(); audit(args.root, args.prepared, args.bindings)
+    parser.add_argument('--runtime', help='Macでビルドしハッシュを照合した自作SDK基盤')
+    args = parser.parse_args(); audit(args.root, args.prepared, args.bindings, args.runtime)

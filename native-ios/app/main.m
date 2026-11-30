@@ -7,6 +7,7 @@
 #include "disc_reader.h"
 #include "extra_image.h"
 #include "guest_stack.h"
+#include "runtime_test.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -72,10 +73,10 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     UILabel *description = [[UILabel alloc] init];
     description.numberOfLines = 0;
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
-    description.text = [NSString stringWithFormat:@"検証版%@。原作ROMは含みません。静的コードと、ISO／RVZ内部の読み取りを確認します。ゲーム全体の実行は、まだ実装していません。", version];
+    description.text = [NSString stringWithFormat:@"検証版%@。原作ROMは含みません。静的コード、ディスク読み取り、独自スタック上のSDK処理を確認します。ゲーム全体の実行は、まだ実装していません。", version];
     [stack addArrangedSubview:description];
     self.testButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.testButton setTitle:@"静的コードとメモリーを検証" forState:UIControlStateNormal];
+    [self.testButton setTitle:@"静的コードとSDKを検証" forState:UIControlStateNormal];
     [self.testButton addTarget:self action:@selector(runProbe) forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:self.testButton];
     UIButton *select = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -127,6 +128,14 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
             success = orre_guest_stack_self_test(stackMessage, sizeof(stackMessage));
             size_t used = strlen(message);
             snprintf(message + used, sizeof(message) - used, "\n%s", stackMessage);
+        }
+        if (success) {
+            char runtimeMessage[1024];
+            NSString *fixture = [NSBundle.mainBundle pathForResource:@"runtime_fixture" ofType:@"iso"];
+            success = orre_runtime_services_self_test(fixture.fileSystemRepresentation, runtimeMessage, sizeof(runtimeMessage));
+            if (!fixture) snprintf(runtimeMessage, sizeof(runtimeMessage), "合成試験ファイルが見つかりません。");
+            size_t used = strlen(message);
+            snprintf(message + used, sizeof(message) - used, "\n%s", runtimeMessage);
         }
         NSString *detail = [NSString stringWithUTF8String:message] ?: @"検証結果の文字列を読み取れませんでした。";
         NSString *result = [NSString stringWithFormat:@"%@\n%@", success ? @"成功" : @"確認が必要です", detail];

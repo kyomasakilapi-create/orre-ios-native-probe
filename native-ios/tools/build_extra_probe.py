@@ -42,8 +42,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['clang', 'port', 'output', 'target', 'native']: parser.add_argument('--' + name, required=True)
     parser.add_argument('--variadic-probe', action='store_true')
+    parser.add_argument('--runtime-probe', action='store_true')
     args = parser.parse_args()
-    if args.variadic_probe:
+    if args.runtime_probe and args.variadic_probe: parser.error('検証種別は一つだけ指定してください')
+    if args.runtime_probe:
+        build_probe(args.clang, args.port, args.output, args.target, args.native,
+                    Path(args.native) / 'probes/runtime_probe.c', 'runtime_probe', False, 'orre_runtime_extra')
+    elif args.variadic_probe:
         build_probe(args.clang, args.port, args.output, args.target, args.native,
                     Path(args.native) / 'probes/variadic_probe.c', 'variadic_probe', True, 'orre_variadic_extra')
     else:

@@ -43,6 +43,7 @@ jobs:
           python3 native-ios/tools/check_guest_stack.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/build_disc_library.py --native native-ios --zstd "${RUNNER_TEMP}/orre-zstd" --output build/disc-reader
           ORRE_DISC_LIBRARY="$PWD/build/disc-reader/libdisc_reader.dylib" python3 native-ios/tests/test_native_disc.py
+          python3 native-ios/tools/check_runtime_services.py --library "$PWD/build/disc-reader/libdisc_reader.dylib" --port "${RUNNER_TEMP}/orre-port"
       - name: Mac上でも静的変換とデータ領域を実行確認
         shell: bash
         run: |
@@ -76,5 +77,18 @@ jobs:
         with:
           name: OrreNativeProbe-unsigned
           path: OrreNativeProbe-*-unsigned.ipa
+          retention-days: 1
+          if-no-files-found: error
+      - name: 同じソースのSDK基盤を静的ライブラリーにも生成
+        run: python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "${RUNNER_TEMP}/orre-zstd" --output build/runtime-package
+      - name: 自作SDK基盤と許諾文だけを1日保存
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OrreRuntime-iOS-static
+          path: |
+            build/runtime-package/libOrreRuntime.a
+            build/runtime-package/runtime-manifest.json
+            build/runtime-package/LICENSE
+            build/runtime-package/ZSTD_LICENSE.txt
           retention-days: 1
           if-no-files-found: error

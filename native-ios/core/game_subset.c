@@ -23,7 +23,7 @@ static int released;
 static void *last_checked;
 
 /* 限定試験のためのホストサービス。ゲーム用OSの実装が完成したという意味ではない。 */
-uint64_t OSGetTime(void) { return UINT64_C(0x1234567889ABCDEF); }
+uint64_t orre_subset_OSGetTime(void) { return UINT64_C(0x1234567889ABCDEF); }
 int fn_801A6990(void *pointer) { last_checked = pointer; return released; }
 
 typedef void (*NativeFunction)(void);
@@ -44,7 +44,7 @@ static NativeFunction lookup(uint32_t address) {
     return NULL;
 }
 
-void *colo_fn(void *guest_pointer) {
+void *orre_subset_fn(void *guest_pointer) {
     uint32_t address = (uint32_t)(uintptr_t)guest_pointer;
     NativeFunction function = lookup(address);
     if (!function) {
