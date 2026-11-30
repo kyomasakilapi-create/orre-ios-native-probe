@@ -5,14 +5,17 @@ import json
 from pathlib import Path
 import re
 from extra_data import ExtraPool, BASE, FUNCTION_BASE
+from xd_symbol_refs import data_references
 
 
 def build(root, port):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'): raise ValueError('build内の作業用コピーを指定してください')
-    units = []
+    units, paths, current = [], {}, None
     for line in (port / 'build/xd-game/build.ninja').read_text(encoding='utf-8-sig').splitlines():
-        if line.startswith('  unit = '): units.append(line.split(' = ', 1)[1])
+        if line.startswith('  unit = '):
+            current = line.split(' = ', 1)[1]; units.append(current)
+        elif line.startswith('  srcpath = ') and current: paths[current] = line.split(' = ', 1)[1]
     syms = json.loads((port / 'build/xd-game/syms_main.json').read_text(encoding='utf-8'))
     pool = ExtraPool()
     inputs = {}
@@ -20,8 +23,8 @@ def build(root, port):
         work = root / 'build/native-ios-xd-audit' / unit
         text = (work / 'arm.ll').read_text(encoding='utf-8')
         report = json.loads((work / 'rewrite.json').read_text(encoding='utf-8'))
-        known = {**syms['data'], **syms['funcs'], **report.get('extern', {}),
-                 **report.get('cxxfn', {}), **report.get('localfn', {})}
+        known = {**syms['funcs'], **report.get('cxxfn', {}), **report.get('localfn', {}),
+                 **data_references(syms, report, paths[unit])}
         pool.collect(unit, text, known)
         inputs[unit] = hashlib.sha256(text.encode()).hexdigest()
     pool.finalize()

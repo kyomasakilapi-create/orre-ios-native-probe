@@ -12,9 +12,10 @@ import subprocess
 import sys
 
 from rewrite_ios_ir import rewrite
+from xd_symbol_refs import data_references
 
 
-def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None):
+def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'):
         raise ValueError('原本ではなく、開発環境のbuild内の作業用コピーを指定してください')
@@ -73,7 +74,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None):
             aliases = set()
             report = json.loads(metadata.read_text(encoding='utf-8'))
             syms = json.loads(Path(row['syms']).read_text(encoding='utf-8'))
-            known = {**syms['data'], **report.get('extern', {})}
+            known = data_references(syms, report, row['srcpath'])
             if plan:
                 if hashlib.sha256(text.encode()).hexdigest() != plan['inputs'][unit]:
                     raise ValueError('追加データ計画とIRのハッシュが一致しません: ' + unit)
@@ -102,7 +103,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None):
                                 ('section "colo_ctors"', 'コンストラクター登録'),
                                 ('@llvm.global_ctors', 'LLVM初期化関数'), ('thread_local', 'スレッドローカル'),
                                 ('blockaddress(', 'ラベルアドレス'), ('llvm.va_start', '可変引数')]:
-                if token in text: issues.append(name)
+                if token in text and not (token == 'llvm.va_start' and allow_variadic): issues.append(name)
             if unknown: issues.append('原作アドレス未登録の外部データ')
             if outside: issues.append('MEM1外のデータ配置')
             if definitions: issues.append('追加データの配置')
@@ -112,7 +113,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None):
             if issues:
                 result['状態'] = 'iOS適応の追加実装が必要'; return result
             try:
-                ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases), encoding='utf-8', newline='\n')
+                ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
+                                       allow_variadic=allow_variadic), encoding='utf-8', newline='\n')
             except ValueError as error:
                 result.update(状態='iOS適応失敗', 詳細=str(error)); return result
             backend = run(CLANG + ['--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
@@ -139,6 +141,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None):
               '注意': '550単位の原作リストに、上流の除外指定と追加単位を反映した対象。オブジェクト生成成功は実行成功を意味しない。',
               '既存IRの再利用': reuse_ir,
               '追加データ計画の適用': bool(plan),
+              '検証済みApple可変引数適応の許可': allow_variadic,
               '単位別': sorted(results, key=lambda r: r['単位'])}
     destination = root / 'reports/native-ios-xd-static-audit.json'
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
@@ -152,5 +155,6 @@ if __name__ == '__main__':
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--reuse-ir', action='store_true', help='同じ固定版ソース・設定の検査済みIRからiOS適応とバックエンドのみ再検査する')
     parser.add_argument('--extra-plan', help='build_extra_pool.pyが生成した計画フォルダー')
+    parser.add_argument('--allow-variadic', action='store_true', help='Apple ARM64の専用スタック上で実行する場合の可変引数変換を許可する')
     args = parser.parse_args()
-    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan)
+    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan, args.allow_variadic)

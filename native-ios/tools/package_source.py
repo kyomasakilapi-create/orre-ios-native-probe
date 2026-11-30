@@ -25,6 +25,8 @@ FILES += ["tools/audit_static_link.py"]
 FILES += ["tools/build_extra_probe.py"]
 FILES += ["core/guest_stack.h", "core/guest_stack.c", "core/guest_stack_arm64.S",
           "probes/variadic_probe.c", "tests/guest_stack_runner.c", "tools/check_guest_stack.py"]
+FILES += ["tools/xd_symbol_refs.py"]
+FILES += ["tests/test_xd_symbol_refs.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
