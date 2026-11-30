@@ -7,7 +7,6 @@
 #include <windows.h>
 #elif defined(__APPLE__)
 #include <mach/mach.h>
-#include <mach/mach_vm.h>
 #endif
 static int protected_as(void *pointer,int writable) {
 #ifdef _WIN32
@@ -16,10 +15,11 @@ static int protected_as(void *pointer,int writable) {
     return writable ? info.State==MEM_COMMIT && info.Protect==PAGE_READWRITE :
                       info.State==MEM_RESERVE || info.Protect==PAGE_NOACCESS;
 #elif defined(__APPLE__)
-    mach_vm_address_t address=(mach_vm_address_t)(uintptr_t)pointer; mach_vm_size_t size=0;
+    _Static_assert(sizeof(vm_address_t)==8,"64bitのDarwin VM APIが必要です");
+    vm_address_t address=(vm_address_t)(uintptr_t)pointer; vm_size_t size=0;
     vm_region_basic_info_data_64_t info; mach_msg_type_number_t count=VM_REGION_BASIC_INFO_COUNT_64;
     mach_port_t object=MACH_PORT_NULL;
-    kern_return_t code=mach_vm_region(mach_task_self(),&address,&size,VM_REGION_BASIC_INFO_64,
+    kern_return_t code=vm_region_64(mach_task_self(),&address,&size,VM_REGION_BASIC_INFO_64,
                                       (vm_region_info_t)&info,&count,&object);
     if(object!=MACH_PORT_NULL) mach_port_deallocate(mach_task_self(),object);
     if(code!=KERN_SUCCESS || address>(uintptr_t)pointer || (uintptr_t)pointer-address>=size) return 0;
