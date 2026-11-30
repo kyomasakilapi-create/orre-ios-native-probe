@@ -49,8 +49,12 @@ if __name__ == '__main__':
     group.add_argument('--idle-probe', action='store_true')
     group.add_argument('--video-probe', action='store_true')
     group.add_argument('--gx-copy-probe', action='store_true')
+    group.add_argument('--gx-geometry-probe', action='store_true')
     args = parser.parse_args()
-    if args.gx_copy_probe:
+    if args.gx_geometry_probe:
+        build_probe(args.clang, args.port, args.output, args.target, args.native,
+                    Path(args.native) / 'probes/gx_geometry_probe.c', 'gx_geometry_probe', False, 'orre_geometry_extra')
+    elif args.gx_copy_probe:
         build_probe(args.clang, args.port, args.output, args.target, args.native,
                     Path(args.native) / 'probes/gx_copy_probe.c', 'gx_copy_probe', False, 'orre_gx_extra')
     elif args.video_probe:

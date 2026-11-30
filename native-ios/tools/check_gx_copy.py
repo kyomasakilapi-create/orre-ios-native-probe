@@ -16,7 +16,7 @@ def check(port):
         if p.returncode: raise RuntimeError(p.stdout+p.stderr+f'\n終了コード: {p.returncode}')
         return p.stdout
     with tempfile.TemporaryDirectory(prefix='orre-gx-copy-') as directory:
-        output=Path(directory); inputs=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','extra_image','function_dispatch','os_context','os_threads','thread_stack','native_thread','video','xfb','gx_copy']]
+        output=Path(directory); inputs=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','extra_image','function_dispatch','os_context','os_threads','thread_stack','native_thread','video','xfb','gx_copy','gx_geometry']]
         defines=['-DORRE_RUNTIME_BUILD','-DORRE_GX_COPY_TEST_STANDALONE']
         if sys.platform=='darwin':
             if platform.machine()!='arm64': raise RuntimeError('Apple ARM64での実行が必要です')

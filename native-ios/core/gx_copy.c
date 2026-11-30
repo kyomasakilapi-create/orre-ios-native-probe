@@ -1,4 +1,5 @@
 #include "gx_copy.h"
+#include "gx_geometry.h"
 #include "os_context.h"
 #include <stdatomic.h>
 #include <stdio.h>
@@ -68,6 +69,7 @@ static unsigned char clip(int n) { return (unsigned char)(n<0 ? 0 : n>255 ? 255 
 static int luma(const int rgb[3]) { return (16829*rgb[0]+33039*rgb[1]+6416*rgb[2]+32768)/65536+16; }
 int orre_gx_copy_display(OrreGXCopy *g,void *destination,int clear,char *error,size_t capacity) {
     if(!valid(g) || (clear!=0 && clear!=1)) return fail(error,capacity,"EFBコピーの呼出条件が不正です。");
+    if(!orre_gx_geometry_ready()) return fail(error,capacity,"描画命令が未完了または読取に失敗しているためコピーできません。");
     if(g->aa || g->gamma || g->field || g->copy_height!=g->dst_height || g->copy_width>g->dst_width)
         return fail(error,capacity,"今回は等倍・非AA・ガンマ1.0・プログレッシブの表示コピーだけに対応しています。");
     uint32_t address; size_t stride=(size_t)g->dst_width*2,size=stride*g->dst_height;
@@ -135,7 +137,7 @@ static void *set_callback(uint32_t *slot,void *pointer) {
 }
 void *GXSetDrawDoneCallback(void *callback) { return set_callback(&required()->done_callback,callback); }
 void *GXSetDrawSyncCallback(void *callback) { return set_callback(&required()->sync_callback,callback); }
-static void marker(OrreGXCopy *g,int32_t kind,uint32_t token) { if(!orre_runtime_enqueue(g->runtime,completed,g,kind,token)) abort(); ++g->pending; }
+static void marker(OrreGXCopy *g,int32_t kind,uint32_t token) { if(!orre_gx_geometry_ready() || !orre_runtime_enqueue(g->runtime,completed,g,kind,token)) abort(); ++g->pending; }
 void GXSetDrawDone(void) { OrreGXCopy *g=required(); if(g->issued==UINT32_MAX) abort(); marker(g,1,++g->issued); }
 void GXSetDrawSync(uint16_t token) { OrreGXCopy *g=required(); marker(g,2,token); }
 uint16_t GXReadDrawSync(void) { return required()->token; }
@@ -144,8 +146,8 @@ void GXDrawDone(void) {
     GXSetDrawDone(); uint32_t target=g->issued;
     while(g->completed<target) if(!orre_runtime_wait(g->runtime)) abort();
 }
-void GXFlush(void) { OrreGXCopy *g=required(); atomic_thread_fence(memory_order_seq_cst); orre_runtime_poll(g->runtime); }
-void GXPixModeSync(void) { required(); atomic_thread_fence(memory_order_seq_cst); }
+void GXFlush(void) { OrreGXCopy *g=required(); if(!orre_gx_geometry_ready()) abort(); atomic_thread_fence(memory_order_seq_cst); orre_runtime_poll(g->runtime); }
+void GXPixModeSync(void) { required(); if(!orre_gx_geometry_ready()) abort(); atomic_thread_fence(memory_order_seq_cst); }
 int orre_gx_copy_shutdown(OrreGXCopy *g) {
     if(!valid(g) || g->runtime->polling) return 0;
     if(orre_runtime_remove_events(g->runtime,completed,g)!=g->pending) abort();

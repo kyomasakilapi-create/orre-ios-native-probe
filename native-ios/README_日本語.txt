@@ -429,3 +429,17 @@ USA版XDの日本語化
   表示は自作の合成カラーパターン。PC/USB接続・ROMの再選択は不要。
   https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46407586556/artifacts/15373531437
   成果物はビルド後1日保存。期限後は同じコミットの無料ワークフローで再生成する。
+
+工程14・0.11.0準備：頂点列の読取と三角形への展開
+  本人の0.10.0画面で全882項目の成功を確認。合成パターンの見た目は今回の画像に含まれない。
+  NOPと基本プリミティブを分割入力から読み、位置・色の直接値/配列参照を三角形リストへ展開する。
+  位置の整数/固定小数点/float、RGB565/RGB8/RGBX8/RGBA4/RGBA6/RGBA8を扱う。
+  頂点列をすべて検証してから、一つの三角形リストを受信側へ渡す。非有限値や領域外参照は拒否する。
+  未完の頂点列が残る間は、EFBコピーと描画完了通知の成功を拒否する。
+  受信側はモデル座標を受け取り、原作の行列/クリップ/TEV等を実装する責任を持つ。今回そこは未完成。
+  試験専用の画面座標による参照描画で、合成三角形をEFB→XFB→VI→Metalの表示画像へ渡す。
+  参照描画を原作GPUの代用品として全ゲームへ結合しない。CP/BP/XF・法線・UV・TEV・テクスチャーは未対応。
+  原作のvolatileな書込と同じ形の自作コードをbefixで変換し、実際のcolo_wgpipe_i8/i16/i32へ接続して検証する。
+  Windowsの67項目は2回成功。変換済みコードとiPhoneビルドのクラウド検証をこれから行う。
+  API宣言：https://github.com/devkitPro/libogc/blob/master/gc/ogc/gx.h
+  命令値の参照：https://github.com/dolphin-emu/dolphin/blob/master/Source/Core/VideoCommon/OpcodeDecoding.h

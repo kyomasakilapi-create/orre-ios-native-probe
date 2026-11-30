@@ -11,6 +11,7 @@
 #include "full_test.h"
 #include "video_test.h"
 #include "gx_copy_test.h"
+#include "gx_geometry_test.h"
 #include "thread_test.h"
 #include "os_threads_test.h"
 #include <string.h>
@@ -94,7 +95,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     }
     UILabel *previewDescription = [[UILabel alloc] init]; previewDescription.numberOfLines = 0;
     previewDescription.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
-    previewDescription.text = @"検証後に合成カラーパターンを表示します。ゲーム画面ではありません。";
+    previewDescription.text = @"検証後に合成三角形を表示します。ゲーム画面ではありません。";
     [stack addArrangedSubview:previewDescription];
     UILabel *description = [[UILabel alloc] init];
     description.numberOfLines = 0;
@@ -154,7 +155,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         id<MTLTexture> texture = nil;
         if (success) {
             OrrePreviewImage preview;
-            if (self.previewPipeline && orre_gx_copy_test_image(&preview)) {
+            if (self.previewPipeline && orre_gx_geometry_test_image(&preview)) {
                 MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:preview.width height:preview.height mipmapped:NO];
                 descriptor.usage = MTLTextureUsageShaderRead; descriptor.storageMode = MTLStorageModeShared;
                 texture = [self.queue.device newTextureWithDescriptor:descriptor];

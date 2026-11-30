@@ -47,6 +47,8 @@ FILES += ["core/video.h", "core/video.c", "core/xfb.h", "core/xfb.c", "core/vide
 FILES += ["app/preview.metal"]
 FILES += ["core/gx_copy.h", "core/gx_copy.c", "core/gx_copy_test.h", "probes/gx_copy_probe.c", "tests/gx_copy_runner.c", "tools/check_gx_copy.py"]
 
+FILES += ["core/gx_geometry.h", "core/gx_geometry.c", "core/gx_geometry_test.h", "probes/gx_geometry_probe.c", "tests/gx_geometry_runner.c", "tools/check_gx_geometry.py"]
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True)
