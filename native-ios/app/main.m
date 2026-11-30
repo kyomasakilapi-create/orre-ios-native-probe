@@ -16,6 +16,10 @@
 #include "os_threads_test.h"
 #include <string.h>
 #include <stdio.h>
+#ifdef ORRE_INTEGRATED_RENDERER
+#import "renderer_view.h"
+#include "gpu_probe.h"
+#endif
 
 static int OrreReadFile(void *context, uint64_t offset, void *destination, size_t size) {
     @autoreleasepool {
@@ -38,9 +42,17 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 @property(nonatomic, strong) id<MTLTexture> previewTexture;
 @property(nonatomic, strong) NSString *rendererError;
 @property(nonatomic, strong) NSURL *storage;
+#ifdef ORRE_INTEGRATED_RENDERER
+@property(nonatomic, strong) UIButton *gpuButton;
+@property(nonatomic, strong) OrreExistingRendererView *existingRenderer;
+#endif
 @end
 
-@implementation OrreViewController
+@implementation OrreViewController {
+#ifdef ORRE_INTEGRATED_RENDERER
+    OrreGuestWindow _existingWindow;
+#endif
+}
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
@@ -106,6 +118,16 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     [self.testButton setTitle:@"静的コードとSDKを検証" forState:UIControlStateNormal];
     [self.testButton addTarget:self action:@selector(runProbe) forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:self.testButton];
+#ifdef ORRE_INTEGRATED_RENDERER
+    self.gpuButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    [self.gpuButton setTitle:@"既存Metalで描画を検証" forState:UIControlStateNormal];
+    [self.gpuButton addTarget:self action:@selector(runExistingGPU) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:self.gpuButton];
+    self.existingRenderer=[[OrreExistingRendererView alloc] initWithFrame:CGRectZero];
+    self.existingRenderer.hidden=YES;
+    [self.existingRenderer.heightAnchor constraintEqualToConstant:180].active=YES;
+    [stack addArrangedSubview:self.existingRenderer];
+#endif
     UIButton *select = [UIButton buttonWithType:UIButtonTypeSystem];
     self.selectButton = select;
     [select setTitle:@"ディスクファイルを確認" forState:UIControlStateNormal];
@@ -143,7 +165,44 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 }
 - (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size {}
 
+- (void)stopExistingRenderer {
+#ifdef ORRE_INTEGRATED_RENDERER
+    [self.existingRenderer stopRenderer];
+    self.existingRenderer.hidden=YES;
+    orre_guest_window_close(&_existingWindow);
+#endif
+}
+#ifdef ORRE_INTEGRATED_RENDERER
+- (void)runExistingGPU {
+    [self stopExistingRenderer];
+    self.gpuButton.enabled=NO; self.testButton.enabled=NO; self.selectButton.enabled=NO;
+    self.status.text=@"既存Metal描画部で合成画像を検証しています…";
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.05*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
+        NSURL *output=[self.storage URLByAppendingPathComponent:@"gpu" isDirectory:YES];
+        NSError *error=nil;
+        BOOL directory=[NSFileManager.defaultManager createDirectoryAtURL:output withIntermediateDirectories:YES attributes:nil error:&error];
+        char message[2048]={0};
+        int code=directory ? orre_existing_gpu_test(output.fileSystemRepresentation,message,sizeof(message)) : 2;
+        NSString *detail=directory ? [NSString stringWithUTF8String:message] : error.localizedDescription;
+        BOOL visible=NO;
+        if(code==0 && orre_guest_window_open(&self->_existingWindow)) {
+            visible=[self.existingRenderer startWithWindow:&self->_existingWindow];
+            if(!visible) orre_guest_window_close(&self->_existingWindow);
+            self.existingRenderer.hidden=!visible;
+        }
+        self.status.text=[NSString stringWithFormat:@"%@\n%@\n%@",code==0&&visible?@"既存Metalの検証：成功":@"既存Metalの検証：確認が必要です",detail?:@"結果を取得できませんでした。",visible?@"追加された三角形は既存Metal描画部の表示です。ゲーム画面ではありません。":@"画面への接続は未確認です。"];
+        [self.status.text writeToURL:[self.storage URLByAppendingPathComponent:@"gpu-result.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        self.gpuButton.enabled=YES; self.testButton.enabled=YES; self.selectButton.enabled=YES;
+    });
+}
+#endif
+- (void)dealloc { [self stopExistingRenderer]; }
+
 - (void)runProbe {
+    [self stopExistingRenderer];
+#ifdef ORRE_INTEGRATED_RENDERER
+    self.gpuButton.enabled=NO;
+#endif
     self.testButton.enabled = NO;
     self.selectButton.enabled = NO;
     self.previewTexture = nil;
@@ -176,6 +235,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
             self.status.text = result;
             self.testButton.enabled = YES;
             self.selectButton.enabled = YES;
+#ifdef ORRE_INTEGRATED_RENDERER
+            self.gpuButton.enabled=YES;
+#endif
         });
     });
 }
@@ -190,6 +252,10 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *url = urls.firstObject;
     if (!url) return;
+    [self stopExistingRenderer];
+#ifdef ORRE_INTEGRATED_RENDERER
+    self.gpuButton.enabled=NO;
+#endif
     self.testButton.enabled = NO;
     self.selectButton.enabled = NO;
     self.status.text = @"ディスクの内部を読み取っています…\nクラウド上のファイルは、ダウンロードに時間がかかる場合があります。";
@@ -294,6 +360,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
             self.status.text = result;
             self.testButton.enabled = YES;
             self.selectButton.enabled = YES;
+#ifdef ORRE_INTEGRATED_RENDERER
+            self.gpuButton.enabled=YES;
+#endif
         });
     });
 }

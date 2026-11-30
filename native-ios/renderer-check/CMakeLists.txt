@@ -54,9 +54,9 @@ if(ORRE_RENDERER_BRIDGE)
     target_link_libraries(OrreRendererBridgeCheck PRIVATE sms_gx "-framework CoreGraphics")
     target_link_options(OrreRendererBridgeCheck PRIVATE "LINKER:-force_load,$<TARGET_FILE:sms_gx>" "LINKER:-undefined,error")
     if(ORRE_RENDERER_GPU)
-      add_executable(OrreRendererGPUCheck gpu_runner.mm synthetic_scene.cpp guest_bridge.cpp host_compat.cpp
+      add_executable(OrreRendererGPUCheck gpu_runner.mm gpu_probe.mm synthetic_scene.cpp guest_bridge.cpp host_compat.cpp
         ../core/guest_window.c "${ORRE_RENDERER_SOURCE}/host/bundle.c")
-      set_source_files_properties(gpu_runner.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+      set_source_files_properties(gpu_runner.mm gpu_probe.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
       target_compile_features(OrreRendererGPUCheck PRIVATE cxx_std_17)
       target_compile_definitions(OrreRendererGPUCheck PRIVATE ORRE_RUNTIME_BUILD=1)
       target_compile_options(OrreRendererGPUCheck PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/renderer_namespace.h")

@@ -55,6 +55,7 @@ FILES += ["tools/adapt_metal_renderer.py", "tools/check_renderer_bridge.py", "re
           "renderer-check/guest_bridge.h", "renderer-check/guest_bridge.cpp", "renderer-check/renderer_view.h",
           "renderer-check/renderer_view.mm", "renderer-check/bridge_runner.cpp"]
 FILES += ["renderer-check/synthetic_scene.h", "renderer-check/synthetic_scene.cpp", "renderer-check/gpu_runner.mm", "tools/renderer_pixels.py"]
+FILES += ["renderer-check/gpu_probe.h", "renderer-check/gpu_probe.mm", "app/Info-renderer.plist.in", "tools/build_device_probe.py", "ci/build-device.yml"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -75,6 +76,7 @@ if __name__ == "__main__":
         archive.write(native / "ci/build-ios.yml", ".github/workflows/build-ios.yml")
         archive.write(native / "ci/check-disc-reference.yml", ".github/workflows/check-disc-reference.yml")
         archive.write(native / "ci/check-metal-renderer.yml", ".github/workflows/check-metal-renderer.yml")
+        archive.write(native / "ci/build-device.yml", ".github/workflows/build-device.yml")
         archive.write(root / "scripts/build-native-ios-macos.sh", "scripts/build-native-ios-macos.sh")
         archive.writestr("README_日本語.txt", "新規の技術検証コードです。native-ios/README_日本語.txtを参照してください。\nROM・SDK・署名情報は含みません。\n")
     with zipfile.ZipFile(package) as archive:
@@ -83,7 +85,7 @@ if __name__ == "__main__":
             raise RuntimeError("パッケージへ含めないファイルが見つかりました")
     metadata = {"相対パス": str(package.relative_to(root)), "バイト数": package.stat().st_size,
                 "SHA256": hashlib.sha256(package.read_bytes()).hexdigest(), "許可一覧ソース数": len(FILES),
-                "ZIP項目数": len(FILES) + 5}
+                "ZIP項目数": len(FILES) + 6}
     status_path = root / "reports/native-ios-stage1-status.json"
     status = json.loads(status_path.read_text(encoding="utf-8-sig")) if status_path.exists() else {}
     status["検証ツールソースパッケージ" if args.label else "ソースパッケージ"] = metadata

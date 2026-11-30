@@ -1,0 +1,36 @@
+name: 本人専用iPhone描画検証アプリのビルド
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: 指定コミットの独自コードを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 既存Metal描画とメモリーをMac GPUで実行確認
+        run: python3 native-ios/tools/check_renderer_bridge.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --gpu
+      - name: 本人専用の未署名アプリを生成し整合性を確認
+        run: python3 native-ios/tools/build_device_probe.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --renderer-report build/device-report/metal-renderer-report.json
+      - name: アプリを含まない診断と自作画像だけを保存
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OrreDeviceBuild-report
+          path: |
+            build/device-report/metal-renderer-report.json
+            build/device-report/device-build-report.json
+            build/device-report/検証結果_日本語.txt
+            build/device-report/gpu-triangle.png
+            build/device-report/gpu-texture.png
+          retention-days: 1
+          if-no-files-found: warn

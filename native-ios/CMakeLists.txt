@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 project(OrreNativeProbe VERSION 0.11.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+option(ORRE_INTEGRATED_RENDERER "既存Metal描画部を本人専用の実機検証アプリへ組み込む" OFF)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 get_filename_component(ORRE_WORKSPACE_DEFAULT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(ORRE_WORKSPACE "${ORRE_WORKSPACE_DEFAULT}" CACHE PATH "取得済みOrre開発環境のルート")
@@ -130,11 +131,33 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
   target_include_directories(OrreNativeProbe PRIVATE core)
   target_compile_options(OrreNativeProbe PRIVATE "$<$<COMPILE_LANGUAGE:OBJC>:-fobjc-arc>")
   target_link_libraries(OrreNativeProbe PRIVATE orre_disc_reader "-framework UIKit" "-framework Foundation" "-framework CoreGraphics" "-framework Metal" "-framework MetalKit" "-framework UniformTypeIdentifiers")
+  if(ORRE_INTEGRATED_RENDERER)
+    enable_language(CXX)
+    if(NOT DEFINED ORRE_RENDERER_SOURCE)
+      message(FATAL_ERROR "照合・適応済みの既存描画ソースを指定してください")
+    endif()
+    set(ORRE_RENDERER_BRIDGE ON CACHE BOOL "" FORCE)
+    add_subdirectory(renderer-check renderer-private EXCLUDE_FROM_ALL)
+    target_sources(OrreNativeProbe PRIVATE renderer-check/renderer_view.mm renderer-check/gpu_probe.mm
+      renderer-check/synthetic_scene.cpp renderer-check/guest_bridge.cpp renderer-check/host_compat.cpp
+      "${ORRE_RENDERER_SOURCE}/host/bundle.c")
+    set_source_files_properties(renderer-check/renderer_view.mm renderer-check/gpu_probe.mm
+      PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+    target_compile_features(OrreNativeProbe PRIVATE cxx_std_17)
+    target_compile_definitions(OrreNativeProbe PRIVATE ORRE_INTEGRATED_RENDERER=1)
+    target_include_directories(OrreNativeProbe PRIVATE renderer-check "${ORRE_RENDERER_SOURCE}/ext/sms_gx/src"
+      "${ORRE_RENDERER_SOURCE}/ext/sms_gx/third_party")
+    target_link_libraries(OrreNativeProbe PRIVATE sms_gx)
+    target_link_options(OrreNativeProbe PRIVATE "LINKER:-force_load,$<TARGET_FILE:sms_gx>" "LINKER:-undefined,error")
+  endif()
   set_target_properties(OrreNativeProbe PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/app/Info.plist.in"
     XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "dev.orre.nativeprobe"
     XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"
     XCODE_ATTRIBUTE_ENABLE_BITCODE "NO")
+  if(ORRE_INTEGRATED_RENDERER)
+    set_target_properties(OrreNativeProbe PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/app/Info-renderer.plist.in")
+  endif()
 else()
   add_executable(orre_native_host_check tests/game_subset_runner.c core/guest_window.c core/extra_image.c core/game_subset.c core/disc_header.c ${ORRE_PROBE_OBJECTS})
   target_include_directories(orre_native_host_check PRIVATE core)
