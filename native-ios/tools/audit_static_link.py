@@ -3,6 +3,7 @@
 未解決シンボルをスタブやdynamic_lookupで回避しない。アプリを生成・配布する処理ではない。
 """
 import argparse
+import hashlib
 from collections import Counter
 import json
 from pathlib import Path
@@ -10,7 +11,7 @@ import re
 import subprocess
 
 
-def audit(root):
+def audit(root, prepared=None):
     root = Path(root).resolve()
     llvm = root / 'tools/windows/msys64/llvm-mingw/bin'
     native = Path(__file__).resolve().parents[1]
@@ -26,6 +27,21 @@ def audit(root):
     report = json.loads((root / 'reports/native-ios-xd-static-audit.json').read_text(encoding='utf-8'))
     objects = {r['単位']: root / 'build/native-ios-xd-audit' / r['単位'] / 'ios.o'
                for r in report['単位別'] if r['状態'] == 'iOSオブジェクト生成成功'}
+    if prepared:
+        directory = Path(prepared).resolve()
+        if directory != root / 'build/native-ios-xd-link-prepared': raise ValueError('固定のローカル生成フォルダーを指定してください')
+        plan = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+        if len(plan['単位別']) != len(objects) or {row['単位'] for row in plan['単位別']} != objects.keys():
+            raise ValueError('準備済みの単位一覧が一致しません')
+        for row in plan['単位別']:
+            unit = row['単位']; obj = (root / row['オブジェクト']).resolve()
+            if not obj.is_relative_to(root / 'build'): raise ValueError('build外のオブジェクトは使用しません')
+            original = root / 'build/native-ios-xd-audit' / unit
+            checks = [(obj, row['SHA256']), (original / 'ios.ll', row['元IRのSHA256']),
+                      (original / 'ios.o', row['元オブジェクトのSHA256'])]
+            if any(hashlib.sha256(path.read_bytes()).hexdigest() != expected for path, expected in checks):
+                raise ValueError('準備済みの入力ハッシュが一致しません: ' + unit)
+            objects[unit] = obj
     # 実際の上流リンク順で渡す。強い重複定義はエラーにする。
     order = []
     for line in (root / 'build/native-port-xd-pin/build/xd-game/build.ninja').read_text(encoding='utf-8').splitlines():
@@ -40,20 +56,23 @@ def audit(root):
     # lldのドライバー選択はレスポンスファイル展開より前に行われる。
     linked = subprocess.run([str(llvm / 'ld.lld.exe'), '-flavor', 'darwin', '@' + str(response)], capture_output=True)
     log = (linked.stdout + linked.stderr).decode('utf-8', errors='replace')
-    (root / 'reports/native-ios-xd-link-diagnostic.log').write_text(log, encoding='utf-8')
+    label = 'native-ios-xd-link-prepared' if prepared else 'native-ios-xd-link-diagnostic'
+    (root / 'reports' / (label + '.log')).write_text(log, encoding='utf-8')
     if 'unknown argument' in log or 'unknown file type' in log:
         raise RuntimeError('リンク診断の引数または入力形式を処理できませんでした: ' + log[:600])
     undefined = sorted({name.strip() for name in re.findall(r'error: undefined symbol: (.+)', log)})
     other = Counter(line.split('error: ', 1)[1] for line in log.splitlines() if 'error: ' in line and 'undefined symbol:' not in line)
     summary = {'段階': '既にコンパイル可能な単位と追加データ登録のリンク診断',
+               '既知の提供元を明示': bool(prepared),
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '未解決シンボル': undefined,
-               'その他のエラー': dict(other), '制限': '全552単位のコード生成後も、OS・描画等の接続と重複関数の選択が未完成。未解決を隠すオプションやスタブは使わない。'}
-    (root / 'reports/native-ios-xd-link-diagnostic.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+               'その他のエラー': dict(other), '制限': ('既知の重複は明示的に解決した。OS・描画等の接続が未完成。' if prepared else 'OS・描画等の接続と重複関数の選択が未完成。') + '未解決を隠すオプションやスタブは使わない。'}
+    (root / 'reports' / (label + '.json')).write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({k: v for k, v in summary.items() if k != '未解決シンボル'}, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True)
-    audit(parser.parse_args().root)
+    parser.add_argument('--prepared', help='既知の提供元を明示したローカル生成フォルダー')
+    args = parser.parse_args(); audit(args.root, args.prepared)

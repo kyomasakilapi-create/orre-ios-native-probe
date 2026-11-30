@@ -26,6 +26,7 @@ jobs:
           python3 native-ios/tests/test_ir_adaptation.py
           python3 native-ios/tests/test_extra_data.py
           python3 native-ios/tests/test_xd_symbol_refs.py
+          python3 native-ios/tests/test_function_providers.py
       - name: 固定版の圧縮展開ライブラリーを検証して取得
         run: python3 native-ios/tools/fetch_zstd.py --output "${RUNNER_TEMP}/orre-zstd"
       - name: C読み取り器とMEM1配置を合成データで確認
