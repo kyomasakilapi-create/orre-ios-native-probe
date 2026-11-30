@@ -43,12 +43,12 @@ def audit(root):
     (root / 'reports/native-ios-xd-link-diagnostic.log').write_text(log, encoding='utf-8')
     if 'unknown argument' in log or 'unknown file type' in log:
         raise RuntimeError('リンク診断の引数または入力形式を処理できませんでした: ' + log[:600])
-    undefined = sorted(set(re.findall(r'error: undefined symbol: (.+)', log)))
+    undefined = sorted({name.strip() for name in re.findall(r'error: undefined symbol: (.+)', log)})
     other = Counter(line.split('error: ', 1)[1] for line in log.splitlines() if 'error: ' in line and 'undefined symbol:' not in line)
     summary = {'段階': '既にコンパイル可能な単位と追加データ登録のリンク診断',
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '未解決シンボル': undefined,
-               'その他のエラー': dict(other), '制限': '未対応単位・OS・描画等を含む最終リンクは未完成。未解決を隠すオプションやスタブは使わない。'}
+               'その他のエラー': dict(other), '制限': '全552単位のコード生成後も、OS・描画等の接続と重複関数の選択が未完成。未解決を隠すオプションやスタブは使わない。'}
     (root / 'reports/native-ios-xd-link-diagnostic.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({k: v for k, v in summary.items() if k != '未解決シンボル'}, ensure_ascii=False, indent=2))
 
