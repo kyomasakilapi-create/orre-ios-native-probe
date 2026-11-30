@@ -154,7 +154,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
       if(NOT DEFINED ORRE_DEVICE_GX_ABI OR NOT DEFINED ORRE_DEVICE_GAME_GX)
         message(FATAL_ERROR "原作GX検証はクラウドで照合済みのiPhone用生成物を指定してください")
       endif()
-      target_sources(OrreNativeProbe PRIVATE renderer-check/game_gx_probe.mm renderer-check/game_gx_bridge.cpp renderer-check/gx_abi_bridge.cpp
+      target_sources(OrreNativeProbe PRIVATE renderer-check/game_gx_probe.mm renderer-check/game_gx_core.cpp renderer-check/game_gx_bridge.cpp renderer-check/gx_abi_bridge.cpp
         "${ORRE_DEVICE_GX_ABI}/gx_wrappers.cpp" "${ORRE_DEVICE_GAME_GX}/matrix_host.cpp" "${ORRE_DEVICE_GAME_GX}/original_gsmtx.o"
         "${ORRE_DEVICE_GAME_GX}/game_gx_probe.o" "${ORRE_DEVICE_GAME_GX}/game_registry.c")
       set_source_files_properties(renderer-check/game_gx_probe.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")

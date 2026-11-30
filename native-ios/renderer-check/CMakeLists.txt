@@ -11,7 +11,7 @@ if(ORRE_GAME_GX)
   if(NOT ORRE_RENDERER_ABI OR NOT DEFINED ORRE_GAME_GX_DIR)
     message(FATAL_ERROR "原作GX検証には行列ABIと固定ソースの静的生成物が必要です")
   endif()
-  add_executable(OrreGameGXCheck game_gx_runner.mm game_gx_probe.mm game_gx_bridge.cpp gx_abi_bridge.cpp guest_bridge.cpp host_compat.cpp
+  add_executable(OrreGameGXCheck game_gx_runner.mm game_gx_probe.mm game_gx_core.cpp game_gx_bridge.cpp gx_abi_bridge.cpp guest_bridge.cpp host_compat.cpp
     "${ORRE_GX_ABI_DIR}/gx_wrappers.cpp" "${ORRE_GAME_GX_DIR}/matrix_host.cpp" "${ORRE_GAME_GX_DIR}/original_gsmtx.o"
     "${ORRE_GAME_GX_DIR}/game_gx_probe.o" "${ORRE_GAME_GX_DIR}/game_registry.c"
     ../core/guest_window.c ../core/guest_access.c ../core/guest_stack.c ../core/guest_stack_arm64.S ../core/extra_image.c

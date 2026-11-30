@@ -62,6 +62,7 @@ FILES += ["tools/gx-abi-pins.json", "tools/prepare_gx_abi.py", "renderer-check/g
 FILES += ["tools/game-matrix-pins.json", "tools/prepare_game_gx.py", "probes/game_gx_probe.c", "renderer-check/game_gx_probe.h",
           "renderer-check/game_gx_probe.mm", "renderer-check/game_gx_bridge.cpp", "renderer-check/game_gx_runner.mm"]
 FILES += ["app/Info-game-gx.plist.in"]
+FILES += ["renderer-check/game_gx_core.cpp"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
