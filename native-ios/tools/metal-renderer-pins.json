@@ -1,0 +1,620 @@
+{
+  "リポジトリ": "https://git.softwareauralabs.com/chase/pokemon-colosseum",
+  "固定コミット": "8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316",
+  "ファイル": {
+    "ext/dolphin_sdk/LICENSE": {
+      "SHA256": "36ffd9dc085d529a7e60e1276d73ae5a030b020313e6c5408593a6ae2af39673",
+      "バイト数": 6555
+    },
+    "ext/dolphin_sdk/README.md": {
+      "SHA256": "7967f922b0458b08bb79307236ddf9c5644c49f045acb95f63849a5e7eda2d16",
+      "バイト数": 521
+    },
+    "ext/dolphin_sdk/include/dolphin/base/PPCArch.h": {
+      "SHA256": "708472d9c838eefaccb5e630cdcf3bca5b8bf971135201a6861f6fe4ce5d3550",
+      "バイト数": 22373
+    },
+    "ext/dolphin_sdk/include/dolphin/dvd.h": {
+      "SHA256": "68f9f7e9115b67e4e7347f1b5ed8782e51b9f576c715190eeaef9406031b545b",
+      "バイト数": 7564
+    },
+    "ext/dolphin_sdk/include/dolphin/gd/GDBase.h": {
+      "SHA256": "8c37c666a42b53603bd5a4d4d0ae7a3c2eb8d226a99bb2f1c96ffbe829b5789f",
+      "バイト数": 2474
+    },
+    "ext/dolphin_sdk/include/dolphin/gd/GDGeometry.h": {
+      "SHA256": "82a3bac6020b8ce672dad5247b41ce15a44eae106cf7fde9a6c533b52cd62c1e",
+      "バイト数": 6509
+    },
+    "ext/dolphin_sdk/include/dolphin/gd/GDLight.h": {
+      "SHA256": "02e5b76a7593862cb1ea11d2794913d389fae1bfdfb0a666db828f3f0ca92047",
+      "バイト数": 2439
+    },
+    "ext/dolphin_sdk/include/dolphin/gd/GDPixel.h": {
+      "SHA256": "938646fcda28943908c1c56085055edcb9b2b6208f9b33b25019607aec1b040e",
+      "バイト数": 2604
+    },
+    "ext/dolphin_sdk/include/dolphin/gd/GDTev.h": {
+      "SHA256": "63ead03d2fb26655029f9ddcc13451fbbfe0c3a3671980e4b861aa6e7c78cbea",
+      "バイト数": 4130
+    },
+    "ext/dolphin_sdk/include/dolphin/gd/GDTransform.h": {
+      "SHA256": "042772a4a8578e9b9e3d9049bcef2114d24c9d7569736ef84fa00d3cd6721479",
+      "バイト数": 1223
+    },
+    "ext/dolphin_sdk/include/dolphin/gx.h": {
+      "SHA256": "c3a388d4ad63ffbc9c148dda809f1d45ff106a32acb6ac3e5f0778691d905d0a",
+      "バイト数": 938
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXBump.h": {
+      "SHA256": "790efe736290f2c6f80a9523389c969311f6c4ef30bab6f6446f8963d900e3c2",
+      "バイト数": 1717
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXCommandList.h": {
+      "SHA256": "57b4d3b2437a7e0790c87dc6937abcd83fd9ba8d3cb85f0ccd53c9f15b38aa4e",
+      "バイト数": 845
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXCpu2Efb.h": {
+      "SHA256": "1f68cd858cc29a66cc9076392462491dfc76521dc20d16ced0257fe6b5ce6437",
+      "バイト数": 894
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXCull.h": {
+      "SHA256": "e3f8d5ffd3af07fcf601e90dcff8652c53916253d5bda22e844228eaa2a89dc0",
+      "バイト数": 296
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXDispList.h": {
+      "SHA256": "a9ca1122d7cab58c79c670e456fe274e10551b0b4bd486be51986bd68537f303",
+      "バイト数": 297
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXDraw.h": {
+      "SHA256": "1543da936c3050b9995813c2a2ffdb1d4ffa75b8a61c6acd87352afb48364f99",
+      "バイト数": 470
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXEnum.h": {
+      "SHA256": "e42d06208e37363146fd2b8061c5fed2a827e72b06c643227eb5dec392411e77",
+      "バイト数": 15555
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXFifo.h": {
+      "SHA256": "287be3fe891c1e5f79bd9b2a8a867717c7a6dfe0d65f2c26f2ad32c04b7db718",
+      "バイト数": 1563
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXFrameBuffer.h": {
+      "SHA256": "2b09693670bfbcfff5afebea675a3c73182c014b96b72058a3f796f1bfad1301",
+      "バイト数": 2085
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXGeometry.h": {
+      "SHA256": "113dccf8f6f75f676235e77ab7facdb7a2fcc733058db7aa46c89605b3c75de3",
+      "バイト数": 1565
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXGet.h": {
+      "SHA256": "6b75be74ce9cb97ee6c429be67bd130115abdc036da8710f31b186680df51c1a",
+      "バイト数": 3005
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXLighting.h": {
+      "SHA256": "ec99f8b37c7e8e84ad35b5c333dac1fce2dac16bed96596a5dca38fd7042592d",
+      "バイト数": 2578
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXManage.h": {
+      "SHA256": "00a8a5e0cc136df5ff774f8540968295f4ad6f484cc08ea27c1b330187236fde",
+      "バイト数": 798
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXPerf.h": {
+      "SHA256": "bdce37434b90e4b5e7ecb68033bb34d2a178cc131e8b92fd099d2bf724f243cf",
+      "バイト数": 1091
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXPixel.h": {
+      "SHA256": "f4d9c70126f97ff025ba259dd65f608028f2b72c3ef2c264b269a568a9eaacbc",
+      "バイト数": 1011
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXStruct.h": {
+      "SHA256": "88565347287e58a0c4a740a8fca194000e3cda53380e2978ae35e5931be7fbb1",
+      "バイト数": 1264
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXTev.h": {
+      "SHA256": "575d02d244ce8d38b938cf2462d2934a67ed383a4fa49f1c3a32d4401a330f99",
+      "バイト数": 1733
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXTexture.h": {
+      "SHA256": "2e6dec9d353394765db459e723703b8a03ff939c23074ae85d938dcaaa2dc07d",
+      "バイト数": 2581
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXTransform.h": {
+      "SHA256": "12f85723597b777079bc2aca318440bda6f05c5ada1542ad187cd6220b9d8589",
+      "バイト数": 1109
+    },
+    "ext/dolphin_sdk/include/dolphin/gx/GXVerify.h": {
+      "SHA256": "b2155db9fdfbe33ab7566bba5daf11ec486553dbea67284197b893f16405835a",
+      "バイト数": 349
+    },
+    "ext/dolphin_sdk/include/dolphin/hw_regs.h": {
+      "SHA256": "c303db0fb79ed57d849db60087c37097fa7cc47e1531b7cbb74ca082aa1650d0",
+      "バイト数": 3945
+    },
+    "ext/dolphin_sdk/include/dolphin/mtx.h": {
+      "SHA256": "c4343ea5aaaadec9e8a5d2308b1da75c83565faa01986756a89bc79feba30a9a",
+      "バイト数": 7202
+    },
+    "ext/dolphin_sdk/include/dolphin/os.h": {
+      "SHA256": "40b080bf3ff3b305183305d8ea13e7a8a57eb4fc248bb0943c989ae1950fae58",
+      "バイト数": 7091
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSAlarm.h": {
+      "SHA256": "f0075d6fe72295771e178dc0960d939c9eefce94c2e0f6fda026a6712e152c2b",
+      "バイト数": 833
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSAlloc.h": {
+      "SHA256": "2e563b236d22ef96b9f330999cb210c8dd0f836608b2a17158792fcae595a5ae",
+      "バイト数": 801
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSCache.h": {
+      "SHA256": "faeb856795d0b411295126505fc86b761fed4ed4874336d646765c8edb5fe6bc",
+      "バイト数": 1039
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSContext.h": {
+      "SHA256": "a5a22552867df903eb2a5fac8dc8f0347e8395710cc0752a77a2a66c55291954",
+      "バイト数": 4522
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSDC.h": {
+      "SHA256": "4e7127f8fabf9e7757e184ff5f95725ec9781b74b1b8a1f9e0d3d5abd9591639",
+      "バイト数": 403
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSError.h": {
+      "SHA256": "a339470fc1ca1ef25166ac2579573fb7630eeffd7efc4260ab5b15338ed991b6",
+      "バイト数": 1173
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSException.h": {
+      "SHA256": "383425617948b1ccef3d0684f4b8c7440df9ffc1ef1e39fd0372302aee8ebb20",
+      "バイト数": 2657
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSFont.h": {
+      "SHA256": "f12e43a8aa1c00f9cbda94e8b289c5bed1ea1ac324eb66c1e5ae3e6829d9d6d3",
+      "バイト数": 1222
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSIC.h": {
+      "SHA256": "1ce9b4c8267c3e0ffcf2d5d6b4de96491854f83f9a790c0c70972f77829a65e3",
+      "バイト数": 300
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSInterrupt.h": {
+      "SHA256": "5ee85f419faef28c6861802bcf755389ee30f26965d775e6cb8072a8ce022624",
+      "バイト数": 6506
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSL2.h": {
+      "SHA256": "06bd75428f213713c6e387387c032a6dd1972e90f54b637561169e849160c4aa",
+      "バイト数": 308
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSLC.h": {
+      "SHA256": "192f4038dfdc9b1231ecc66e44e474b7087245cb47e2c7caced5c0a82e948a3f",
+      "バイト数": 358
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSMemory.h": {
+      "SHA256": "270cd7a3f8dc3a71ccae62255a38b12bc7880cdc002688d5a2966207a39a378b",
+      "バイト数": 643
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSMessage.h": {
+      "SHA256": "924a7ef8f111bcc242119961545593d7cd339eaa3fcd08347bcaa24b94f1e170",
+      "バイト数": 809
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSModule.h": {
+      "SHA256": "b4a47c2eb1977c4fe7f02b7d95acd07163d720792ae32765bd1a1dd61d5d04ac",
+      "バイト数": 3022
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSMutex.h": {
+      "SHA256": "a94a3551d7f2e05d2401f35c1809413c8e8a2a098e7c58070d3e04f38e2ffff6",
+      "バイト数": 663
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSReset.h": {
+      "SHA256": "a48dce0b9d584cbf191f46e14afd13f1eb5e40eb34fa4c43875ca5eb68c2cdda",
+      "バイト数": 784
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSResetSW.h": {
+      "SHA256": "4f23b1efcefe0dfa982b577b454b717ad1645e9a4a3afaf8ecfd8aa71baaf6f9",
+      "バイト数": 336
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSRtc.h": {
+      "SHA256": "d964b2c181b6353b90fd9ca4bb864c2ae52f74577a36deaf62766334086f6d0a",
+      "バイト数": 1165
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSSerial.h": {
+      "SHA256": "ba12b1e86cc98e47d0b11870c7a43a6892cb898bddc6a8f94bf78282151bee3c",
+      "バイト数": 1987
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSStopwatch.h": {
+      "SHA256": "f505a302d076b010505ec1ef4039e897ad1ce4884d4f6bbf07c031aa41338ca9",
+      "バイト数": 618
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSThread.h": {
+      "SHA256": "f60bcd949385e8dd6b5ac9087f16509a97449e50902ae49e962a8436a609f600",
+      "バイト数": 2285
+    },
+    "ext/dolphin_sdk/include/dolphin/os/OSTime.h": {
+      "SHA256": "96366870aca83b0c9943960590c88f4d73a24ae33dea28875f20414996859e8c",
+      "バイト数": 1070
+    },
+    "ext/dolphin_sdk/include/dolphin/thp.h": {
+      "SHA256": "ea3743082e69ec085ebf6c676645f2ec05639167696bc52fe65256a3eb164741",
+      "バイト数": 2786
+    },
+    "ext/dolphin_sdk/include/dolphin/vi/vitypes.h": {
+      "SHA256": "bb9921fe21cb1a67f0e14da27d9871e97b599d59a2c8cf8f3d4e8fd1943740a6",
+      "バイト数": 1326
+    },
+    "ext/dolphin_sdk/include/macros.h": {
+      "SHA256": "cdf2e51b5547eea8eb0c9b851fe67c253695d946403db7a519384b541bf148f2",
+      "バイト数": 1962
+    },
+    "ext/dolphin_sdk/src/gd/GDBase.c": {
+      "SHA256": "bb92604e2c38e6d0530b60d2c6e882419168b91091492c66f9d002efc0676051",
+      "バイト数": 783
+    },
+    "ext/dolphin_sdk/src/gd/GDGeometry.c": {
+      "SHA256": "b0c15ebeef7ee0566a90dfd7603218673ba08cf68c874617f57b6870c01d14ff",
+      "バイト数": 7829
+    },
+    "ext/dolphin_sdk/src/gd/GDLight.c": {
+      "SHA256": "2fd0af117360c8d6d8d7a490e69870e7b0210efb9271595909862357c8ced09f",
+      "バイト数": 1704
+    },
+    "ext/dolphin_sdk/src/gd/GDPixel.c": {
+      "SHA256": "508a3c9f90b8270f8f9de24f591b4540aa3e31d6c78b08e7b51cb155f31b82d5",
+      "バイト数": 1133
+    },
+    "ext/dolphin_sdk/src/gd/GDTev.c": {
+      "SHA256": "2eb6645baee1051463c29d203a91cbc7d72b71320c13c80d0d5b5d2d92297dc1",
+      "バイト数": 4351
+    },
+    "ext/dolphin_sdk/src/gd/GDTransform.c": {
+      "SHA256": "deca6cfa4c79106ba3cf82b37c9e35c4a259e7f0f79ceda15fa9377035e301f2",
+      "バイト数": 451
+    },
+    "ext/port_headers/LICENSE": {
+      "SHA256": "b5b8cd641483a926cb5f4f4bf85d5bd4c75899b89f7cb01dc4b8f22c15b007b4",
+      "バイト数": 1073
+    },
+    "ext/port_headers/README.md": {
+      "SHA256": "ccb045b6aab8aae9fa21c47798c5d9abdded556769e370c1ee83ce9ae622f15d",
+      "バイト数": 367
+    },
+    "ext/port_headers/msl_math.h": {
+      "SHA256": "eae293ffdc9981b8ce6c64f3fb59f23a29206c7c1ba907853a23bedf4ece7460",
+      "バイト数": 1427
+    },
+    "ext/port_headers/port_compat.h": {
+      "SHA256": "7b00d27ebdae907508027de7ce4e8c8a0204b3d732479c35245a2530a505cea8",
+      "バイト数": 9187
+    },
+    "ext/port_headers/port_fpu.h": {
+      "SHA256": "d58a17765642a39a78d5d9675f61f4aea5fff157874fcb5a31eb4554ec8a259b",
+      "バイト数": 8086
+    },
+    "ext/port_headers/port_include/dlfcn.h": {
+      "SHA256": "a980b4c795c07e0d34bf106090f9148c8488a62f848011a3b90bbb4644ae4445",
+      "バイト数": 491
+    },
+    "ext/port_headers/port_include/dolphin/types.h": {
+      "SHA256": "9fdbd4194061854bfcb3c22bb6ec58ef883a5b43d9d54b967f6c874073c5783e",
+      "バイト数": 5559
+    },
+    "ext/port_headers/port_include/execinfo.h": {
+      "SHA256": "cbbe6e316c3e471a88a78f60a072f795cb06dd4fdcfb9e1c2acc335db75f42fd",
+      "バイト数": 1495
+    },
+    "ext/port_headers/port_include/port_cheats.h": {
+      "SHA256": "5733ca8b0040a61a8d816b150bbab0c492c3d09292bcb8847daadbef6720b0ef",
+      "バイト数": 1169
+    },
+    "ext/port_headers/port_include/port_savestate.h": {
+      "SHA256": "fd17fce067ba5309fd506c35648a126b1f9c881fc150338ff24e3eb7a0a0f3a7",
+      "バイト数": 7825
+    },
+    "ext/port_headers/port_include/port_settings.h": {
+      "SHA256": "24df77a0cd570f5af03789ffcb5de8008f12711f3429527b9cdfce0fe6a8e31d",
+      "バイト数": 4595
+    },
+    "ext/port_headers/port_include/port_warp.h": {
+      "SHA256": "cb73b860e8a679059d21df71eada60479a3291e06ca3b89b35d7f412fde53f11",
+      "バイト数": 1751
+    },
+    "ext/port_headers/port_ps.h": {
+      "SHA256": "1fe3160fecc04a44905a731c24f33aeb1438462c1a33750658c2e5c9afc23c4b",
+      "バイト数": 1602
+    },
+    "ext/sms_gx/CMakeLists.txt": {
+      "SHA256": "c23138d639bf48ecb49a53cc76bf313b1479fa21f0a4ba81efd31fb4e57729a6",
+      "バイト数": 19460
+    },
+    "ext/sms_gx/README.md": {
+      "SHA256": "58dd48dc3141071e7b4ff7486c076dbf31e23a44da0eb6a74bbe306497937146",
+      "バイト数": 26475
+    },
+    "ext/sms_gx/include/sms_gx/gx_pc.h": {
+      "SHA256": "e74469350798285ce77528787b8652c3176b9ed90bee92b563261b397ee1b26e",
+      "バイト数": 28884
+    },
+    "ext/sms_gx/include/sms_gx/gxvert_pc.h": {
+      "SHA256": "28bf2d1ba9e61ba564ca2b204585ebf3540ddacdd3c6d88ff47e89dd4c051745",
+      "バイト数": 2191
+    },
+    "ext/sms_gx/port_include/dolphin/gx/GXVert.h": {
+      "SHA256": "5e0440bf94f7856d056dec03fadf11782a040934ce0575f533d8dab5dc2df0f9",
+      "バイト数": 330
+    },
+    "ext/sms_gx/src/gd_host_prefix.h": {
+      "SHA256": "14984cb9a2750f27728ff97536fc6a3ead1fe7ce9d8ff992e07ef1b1d4d25f0a",
+      "バイト数": 794
+    },
+    "ext/sms_gx/src/gl_funcs.h": {
+      "SHA256": "4781d8c188d1bf8f9715c1513374f32b2c4e7b3ea05cae07ab8a9cfe97860bfa",
+      "バイト数": 12892
+    },
+    "ext/sms_gx/src/gl_loader.cpp": {
+      "SHA256": "29dffeb19c676859d5aa5d20ee74ca209f3979cc4b570ced02f549ba638f0c29",
+      "バイト数": 15883
+    },
+    "ext/sms_gx/src/gx_api.cpp": {
+      "SHA256": "67abe2f36a35f97f44141e833aa119a5b0994bf2a07b34445e77603d4549ac3e",
+      "バイト数": 77401
+    },
+    "ext/sms_gx/src/gx_autosave_overlay.cpp": {
+      "SHA256": "409d967e9daabcf0392728cd5e0829019f8e82ea0a72d1ba1282ddee1ee4d92a",
+      "バイト数": 6700
+    },
+    "ext/sms_gx/src/gx_autosave_overlay.h": {
+      "SHA256": "3e8dc7b6d28864fd2051cc9ffafd17aca559fa7b089c324d1bcfa3c905934a70",
+      "バイト数": 545
+    },
+    "ext/sms_gx/src/gx_bcenc.cpp": {
+      "SHA256": "e782110586ddad42c6cdb6ef48beabf3117aa8762f092ad78253ebe9701af0c1",
+      "バイト数": 13036
+    },
+    "ext/sms_gx/src/gx_borderless_window.h": {
+      "SHA256": "0934c6c005ab219904d68f0e059ada8e196e0ff72833ed5970e50106a59b292d",
+      "バイト数": 1751
+    },
+    "ext/sms_gx/src/gx_cheat_menu.cpp": {
+      "SHA256": "2c103d13d7cbb74d6e7ba0ed0dd528ee72cceb438cbbeaa33e6014db800cb0b5",
+      "バイト数": 12653
+    },
+    "ext/sms_gx/src/gx_cheat_menu.h": {
+      "SHA256": "ef44eb1e2f2aad9e6f29ee5b491f1ce81dfb20252d99cc11e2ab2c42df502678",
+      "バイト数": 770
+    },
+    "ext/sms_gx/src/gx_ext_overlay.cpp": {
+      "SHA256": "6face3cd080803d39d296d883c0590a30d0383a7628a30fab1aaed284c52a257",
+      "バイト数": 16014
+    },
+    "ext/sms_gx/src/gx_ext_overlay.h": {
+      "SHA256": "d373b1ed74c35328b1a81899cddfe80f376df04539aeae3010f1c4127cb481d1",
+      "バイト数": 683
+    },
+    "ext/sms_gx/src/gx_fifo.cpp": {
+      "SHA256": "71110f4af21b4150e09845d424e0c0c71599e88d874633ff16e0f8480ba9aeaf",
+      "バイト数": 63739
+    },
+    "ext/sms_gx/src/gx_game_panel.cpp": {
+      "SHA256": "ddb8dde461709c74ee2d21535cf905774b79046973cd2c44cb3b4b010c31917b",
+      "バイト数": 3346
+    },
+    "ext/sms_gx/src/gx_game_panel.h": {
+      "SHA256": "5950d0b2df11a23df164f93af408ca6af278e328db135fe46eb68c795383373a",
+      "バイト数": 488
+    },
+    "ext/sms_gx/src/gx_gba_overlay.cpp": {
+      "SHA256": "594c9a1b8e1bb2e69b4d87ee96b12a2d726ee5f151feb2684f1d8d2e58db40a5",
+      "バイト数": 4964
+    },
+    "ext/sms_gx/src/gx_gba_overlay.h": {
+      "SHA256": "60cb1a4d34589356905e8ac76a21951451a9dd6910c3affc9c608107f0d47b12",
+      "バイト数": 575
+    },
+    "ext/sms_gx/src/gx_glcache.h": {
+      "SHA256": "a2aba3f9777424324ead7e9a545e4a47b6bb2a88ae5d216d9f820319c9edca5d",
+      "バイト数": 2897
+    },
+    "ext/sms_gx/src/gx_glthread.cpp": {
+      "SHA256": "3b6a1296c6c8d4b5f68dd7a285cc935645dffbf88e337ae8172fa8cd99291089",
+      "バイト数": 7535
+    },
+    "ext/sms_gx/src/gx_glthread.h": {
+      "SHA256": "4b45df41e1c2d22f162efb282d8cb6bdc80ddc0b558765854ce8d1e0b519874d",
+      "バイト数": 3816
+    },
+    "ext/sms_gx/src/gx_hdr.cpp": {
+      "SHA256": "52bf6952e15d156b3664194f8407238bda70143ad4477f2011af4325ffb26303",
+      "バイト数": 43088
+    },
+    "ext/sms_gx/src/gx_hires.cpp": {
+      "SHA256": "22d7290493ce6fcaef02791b32da00800f42e8ddb9030870dbdbddf4ed86a6db",
+      "バイト数": 80574
+    },
+    "ext/sms_gx/src/gx_internal.h": {
+      "SHA256": "e40ae0c68627b9368d3f4b3434af55e2cb3f8eb91508d1520d385b31e496064e",
+      "バイト数": 21821
+    },
+    "ext/sms_gx/src/gx_mod_layer.cpp": {
+      "SHA256": "7e51d0a0afcbae3c8873b1b70f80da8a2d7d4d2a6b349af717b0b0edfaef7b54",
+      "バイト数": 12768
+    },
+    "ext/sms_gx/src/gx_nis_coef.h": {
+      "SHA256": "041287851fe0fba1d94c4d963f7189b80cd8df6ac1ddf16e241727c4d7f67335",
+      "バイト数": 9441
+    },
+    "ext/sms_gx/src/gx_overlay.cpp": {
+      "SHA256": "30e73e35238559082da20fc8803bfa74fc341470e0f7fa16348f25e5c50bb7b5",
+      "バイト数": 12448
+    },
+    "ext/sms_gx/src/gx_path.cpp": {
+      "SHA256": "a2137b7d4984905e49497ad328188fba535a9a5ff74df042fbd998af37987cec",
+      "バイト数": 1125
+    },
+    "ext/sms_gx/src/gx_path.h": {
+      "SHA256": "29d548701b668cb4148b15cb09e02861916bb28da2d10e8ffdd2f830efabb67a",
+      "バイト数": 923
+    },
+    "ext/sms_gx/src/gx_platform.cpp": {
+      "SHA256": "95d9b46a100aecebaf6fe258cbc256cb234c108211e4e679b2c77764166ca641",
+      "バイト数": 89073
+    },
+    "ext/sms_gx/src/gx_prompts.cpp": {
+      "SHA256": "ab24b0ec95232ddccd69d4dba426eddd7098ffbf0da6d09afa4eade3d4bbd6b0",
+      "バイト数": 12801
+    },
+    "ext/sms_gx/src/gx_quit_prompt.cpp": {
+      "SHA256": "f250da6adf4018455439296698620c9f7e0b8b8e8cb9f38384114e4ffcd74fbc",
+      "バイト数": 9256
+    },
+    "ext/sms_gx/src/gx_quit_prompt.h": {
+      "SHA256": "b6b407ed9d6792c67a3128df085387a925ed04dd82ed114362fa3485095a3e2d",
+      "バイト数": 973
+    },
+    "ext/sms_gx/src/gx_radar_maps.cpp": {
+      "SHA256": "37f22431249c7eb26fa7ad3f886d7fde5b22dcb5d282fe478ff78b6ae7916d30",
+      "バイト数": 7340
+    },
+    "ext/sms_gx/src/gx_render.cpp": {
+      "SHA256": "a18e0ba02bdf931e16ac57807928a4f19ef13477e4f5ba0fe36d89db8b26c08c",
+      "バイト数": 204374
+    },
+    "ext/sms_gx/src/gx_savestate_overlay.cpp": {
+      "SHA256": "f99a8f1101dfda26cac4bc6ad9521e68dcfd9f3bcfb63f3df25f900ade3c8ca1",
+      "バイト数": 4115
+    },
+    "ext/sms_gx/src/gx_savestate_overlay.h": {
+      "SHA256": "3e440a9396f11593b681f28e1b4f0c4537b8d309fe16aac5e28a59fb73bb1a6e",
+      "バイト数": 428
+    },
+    "ext/sms_gx/src/gx_sdk_math.h": {
+      "SHA256": "80d5460407b7cf131f32ab7b923ffab30beed79151633a3d67794889df5c0661",
+      "バイト数": 5470
+    },
+    "ext/sms_gx/src/gx_settings.cpp": {
+      "SHA256": "8514d71f41cde619e9e982b977b8048859d474be82ab903fc411cf4ef45c1765",
+      "バイト数": 20435
+    },
+    "ext/sms_gx/src/gx_settings_extra.cpp": {
+      "SHA256": "9ff5b0173521f30cba293b945fbb75482bb0a85d15160be31c0390364328eac3",
+      "バイト数": 15851
+    },
+    "ext/sms_gx/src/gx_settings_extra.h": {
+      "SHA256": "d7e5d333a3b71961f0060ee51605b8a7eaecb609bfdb27e4abb092f7c8944ae2",
+      "バイト数": 2844
+    },
+    "ext/sms_gx/src/gx_shader.cpp": {
+      "SHA256": "fda64c90727dfb7d7e9d5d3b183651aa047b901d0bc26e8d0faa0060bbde0529",
+      "バイト数": 61025
+    },
+    "ext/sms_gx/src/gx_texture.cpp": {
+      "SHA256": "02125c6912b9883d9b5b6aae838b7268cb753f8b19d5b81fd2b35c1cb85aab07",
+      "バイト数": 44390
+    },
+    "ext/sms_gx/src/gx_trace.cpp": {
+      "SHA256": "67ee04c5f674e0b1e003c657acfd37de5512b9493683b54a5541d9f20a5543e0",
+      "バイト数": 16807
+    },
+    "ext/sms_gx/src/gx_vert.cpp": {
+      "SHA256": "96df0b0fe6a3e5a123eca99e1026b6fe7cfb1d8671f3f72dd5b253db6a89657b",
+      "バイト数": 3340
+    },
+    "ext/sms_gx/src/gx_warp_menu.cpp": {
+      "SHA256": "f30d7cfc0db1ce6bcf4e09d7c96dd0136d8cc8cc2004bd31665346ee6b7d3093",
+      "バイト数": 16240
+    },
+    "ext/sms_gx/src/gx_warp_menu.h": {
+      "SHA256": "4cfcf013b0dca4d9cb4ca6683d8d8956d38d4b9034f6a0a336f2a2eec4e7a525",
+      "バイト数": 990
+    },
+    "ext/sms_gx/src/gx_window_layout.h": {
+      "SHA256": "b9999e781bae60c985cc899c397e726db0c1d1a88fc927653827186441a6c5ef",
+      "バイト数": 1408
+    },
+    "ext/sms_gx/src/mtl/glmtl.h": {
+      "SHA256": "aaed54e92d052dd0ab995de1df2ccbbf60bdf9c0d798f9764335c0f5faea7bb4",
+      "バイト数": 1530
+    },
+    "ext/sms_gx/src/mtl/glmtl_device.mm": {
+      "SHA256": "f07645b8bb11147be5c9b829e78c5b35545f897b8cd7f06f35de4c0be80fb42e",
+      "バイト数": 13194
+    },
+    "ext/sms_gx/src/mtl/glmtl_draw.mm": {
+      "SHA256": "cffbabfa893ba953e1fdb14f7c96050d91b61052433eb067313cd940c793ae9b",
+      "バイト数": 65827
+    },
+    "ext/sms_gx/src/mtl/glmtl_impl.h": {
+      "SHA256": "0f1006bbf51a3790f90483c8baff9dd95861b48642dbacf47ae1edf10bca1040",
+      "バイト数": 17323
+    },
+    "ext/sms_gx/src/mtl/glmtl_objects.mm": {
+      "SHA256": "257b7d88ebe809cc7b32698588ad355e4807717ac2335bcb389621f20e5c62ed",
+      "バイト数": 40636
+    },
+    "ext/sms_gx/src/mtl/glmtl_shader.mm": {
+      "SHA256": "5417a9937734b6c43ee75dc8383abbd06659177e270a1d222d16759c5ca74258",
+      "バイト数": 31898
+    },
+    "ext/sms_gx/src/third_party/bcdec.h": {
+      "SHA256": "134520764d96f70a27db814173616c89ad85db95fbd3328417c7a8c77e7ca189",
+      "バイト数": 79434
+    },
+    "ext/sms_gx/src/third_party/stb_easy_font.h": {
+      "SHA256": "7b48b52a316477766c0a7a096b33a29bcbd847b6fab4fabd32bb3fdb7cea1a60",
+      "バイト数": 12813
+    },
+    "ext/sms_gx/src/third_party/stb_image.h": {
+      "SHA256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+      "バイト数": 283010
+    },
+    "ext/sms_gx/src/third_party/stb_image_write.h": {
+      "SHA256": "cbd5f0ad7a9cf4468affb36354a1d2338034f2c12473cf1a8e32053cb6914a05",
+      "バイト数": 71221
+    },
+    "ext/sms_gx/src/vk/glvk.h": {
+      "SHA256": "374877a46772be177eb4b434b95737d2ad2882a21d12c3400f94ed510a21d95b",
+      "バイト数": 2212
+    },
+    "ext/sms_gx/src/vk/glvk_device.cpp": {
+      "SHA256": "25458cda20c0dbe60cafe4893f4f511d658b6aa2675c9a98fdfc1e2b1b9b405c",
+      "バイト数": 65059
+    },
+    "ext/sms_gx/src/vk/glvk_draw.cpp": {
+      "SHA256": "e0fffed4f7ce62178135d9fc1a1ce12ad04ca13d9228a1402625ef20f4e8a67b",
+      "バイト数": 78672
+    },
+    "ext/sms_gx/src/vk/glvk_impl.h": {
+      "SHA256": "31ae10954660cdb8cb99e13b253170f3fc77a0db071bf6be073129cc4dbb0a26",
+      "バイト数": 21063
+    },
+    "ext/sms_gx/src/vk/glvk_objects.cpp": {
+      "SHA256": "39aeef2adb16a1cec04a264e979efc7549f108646739af4ef6854fc9507e71f9",
+      "バイト数": 53601
+    },
+    "ext/sms_gx/src/vk/glvk_shader.cpp": {
+      "SHA256": "821692dd5290e5863a550785ce721da5ab73a8c73147ca6a5235c5613b2b21c5",
+      "バイト数": 34635
+    },
+    "ext/sms_gx/src/vk/glvk_vma.cpp": {
+      "SHA256": "3869fe6024f5fc63b5939be2b0335ba5a424e5b6bf2ac991ab3debbf9f53ec58",
+      "バイト数": 221
+    },
+    "ext/sms_gx/third_party/GL/glcorearb.h": {
+      "SHA256": "65fae555a8b3b5709099837001e0c14228b3e45651e2d0fa2ad22649833921e1",
+      "バイト数": 434366
+    },
+    "ext/sms_gx/third_party/KHR/khrplatform.h": {
+      "SHA256": "7b1e01aaa7ad8f6fc34b5c7bdf79ebf5189bb09e2c4d2e79fc5d350623d11e83",
+      "バイト数": 11131
+    }
+  },
+  "依存アーカイブ": [
+    {
+      "名前": "glslang-15.0.0.tar.gz",
+      "URL": "https://github.com/KhronosGroup/glslang/archive/refs/tags/15.0.0.tar.gz",
+      "SHA256": "c31c8c2e89af907507c0631273989526ee7d5cdf7df95ececd628fd7b811e064"
+    },
+    {
+      "名前": "spirv-cross-1.3.296.0.tar.gz",
+      "URL": "https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.3.296.0.tar.gz",
+      "SHA256": "4f7f9a8a643e6694f155712016b9b572c13a9444e65b3f43b27bb464c0ab76e0"
+    }
+  ],
+  "公開範囲": "このファイルは取得元とハッシュだけ。元ソース・生成ライブラリー・ゲーム素材は公開パッケージへ含めない。",
+  "ライセンス": "上流移植本体とsms_gxの包括許諾は未確認。依存と内包ヘッダーは各許諾を維持する。今回のクラウド成果物は独自の診断結果だけ。"
+}
