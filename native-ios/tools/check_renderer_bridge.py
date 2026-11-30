@@ -123,6 +123,10 @@ def check(source,output,gpu=False,abi=False,game=False):
         pixels=source/'private-game-gx-pixels';pixels.mkdir(exist_ok=True)
         p=run([executable,pixels],'原作初期化とGX描画',180)
         text=p.stdout.decode('utf-8',errors='replace');print(text,flush=True)
+        print('原作初期化/GXの終了コード：'+str(p.returncode),flush=True)
+        if p.returncode in (-signal.SIGSEGV,-signal.SIGABRT):
+            debug=run(['xcrun','lldb','--batch','-o','run','-o','thread backtrace all','--',executable,pixels],'原作GX停止位置の診断',120)
+            print('\n'.join(debug.stdout.decode('utf-8',errors='replace').splitlines()[-100:]),flush=True)
         match=re.search(r'原作初期化とGX描画：(\d+)項目成功',text)
         if p.returncode==0 and match:
             game_tests=int(match.group(1));game_success=True
