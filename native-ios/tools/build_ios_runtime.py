@@ -1,0 +1,50 @@
+"""自作SDK基盤と固定版Zstandardだけを、iPhone向け静的ライブラリーへまとめる。"""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+
+def build(native,zstd,output):
+    if sys.platform!='darwin': raise RuntimeError('iPhone SDKがあるMacで実行してください')
+    native,zstd,output=map(lambda p:Path(p).resolve(),(native,zstd,output)); output.mkdir(parents=True,exist_ok=True)
+    objects=output/'objects'; objects.mkdir(exist_ok=True)
+    sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip()
+    clang=subprocess.check_output(['xcrun','--sdk','iphoneos','--find','clang'],text=True).strip()
+    sources=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image','disc_reader']]
+    sources += sorted((zstd/'lib/common').glob('*.c'))+sorted((zstd/'lib/decompress').glob('*.c'))
+    rows=[]; files=[]
+    def run(command):
+        r=subprocess.run(list(map(str,command)),capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=90)
+        if r.returncode: raise RuntimeError(r.stdout+r.stderr)
+        return r.stdout
+    for source in sources:
+        name=source.parent.name+'_'+source.stem+'.o'; obj=objects/name
+        flags=['-Wall','-Wextra','-Werror'] if source.parent.name=='core' else []
+        run([clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-std=c11','-O2',
+             '-DORRE_RUNTIME_BUILD','-DZSTD_DISABLE_ASM','-DZSTD_LEGACY_SUPPORT=0','-Wno-deprecated-declarations',
+             *flags,'-I'+str(native/'core'),'-I'+str(zstd/'lib'),'-c',source,'-o',obj])
+        files.append(obj)
+        rows.append({'名前':name,'SHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
+                     'ソース':('core/'+source.name if source.parent.name=='core' else 'zstd/lib/'+source.parent.name+'/'+source.name),
+                     'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
+    library=output/'libOrreRuntime.a'
+    run(['xcrun','libtool','-static','-o',library,*files])
+    symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
+    report={'対象':'自作の単一スレッドSDK基盤と固定版Zstandard。ゲーム本体とROMは含まない',
+            'CPU':'arm64','プラットフォーム':'iOS','最低OS':'17.4','SHA256':hashlib.sha256(library.read_bytes()).hexdigest(),
+            'バイト数':library.stat().st_size,'オブジェクト':rows,'定義シンボル':symbols,
+            '制限':'OSスレッド切替・描画・音声・入力・保存・全体起動は未実装。SDK標準ライブラリーの動的参照は最終アプリのリンクで解決する'}
+    (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
+    print(json.dumps({k:v for k,v in report.items() if k not in ('オブジェクト','定義シンボル')},ensure_ascii=False,indent=2))
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser(description=__doc__)
+    for name in ['native','zstd','output']:p.add_argument('--'+name,required=True)
+    a=p.parse_args();build(a.native,a.zstd,a.output)

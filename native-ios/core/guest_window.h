@@ -19,6 +19,7 @@ typedef struct {
     uint64_t generation;
     unsigned char *stack;
     int stack_in_use;
+    uint32_t runtime_users;
 } OrreGuestWindow;
 
 /* 単一ゲーム・単一インスタンスの技術検証用。ゲームの途中で変更しない。 */

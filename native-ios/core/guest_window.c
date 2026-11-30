@@ -132,8 +132,8 @@ int orre_guest_window_open(OrreGuestWindow *window) {
 
 void orre_guest_window_close(OrreGuestWindow *window) {
     if (!window || !window->reservation) return;
-    if (window->stack_in_use) {
-        snprintf(window_error, sizeof(window_error), "使用中のゲストスタックを解放できません。");
+    if (window->stack_in_use || window->runtime_users) {
+        snprintf(window_error, sizeof(window_error), "スタックまたはランタイムが使用中のゲスト領域を解放できません。");
         return;
     }
     if (orre_guest_base == (uint64_t)(uintptr_t)window->reservation) orre_guest_base = 0;
@@ -163,6 +163,7 @@ void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length) 
     return window->extra + offset;
 }
 
+#ifndef ORRE_RUNTIME_BUILD
 extern uint32_t orre_probe_add(uint32_t *, uint32_t);
 extern uint32_t orre_probe_guest_address(void *);
 extern uint32_t *orre_probe_next(uint32_t *);
@@ -201,3 +202,4 @@ done:
     return passed == 11;
 #undef CHECK
 }
+#endif

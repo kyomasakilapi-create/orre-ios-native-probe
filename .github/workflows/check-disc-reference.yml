@@ -37,9 +37,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/ios-runtime-check
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-          for SOURCE in disc_reader function_dispatch; do
+          for SOURCE in disc_reader function_dispatch guest_access runtime_core host_clock dvd_services guest_window extra_image; do
             xcrun --sdk iphoneos clang -arch arm64 -isysroot "$IOS_SDK" -miphoneos-version-min=17.4 \
-              -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations \
+              -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations -DORRE_RUNTIME_BUILD \
               -I native-ios/core -I "${RUNNER_TEMP}/orre-zstd/lib" \
               -c "native-ios/core/${SOURCE}.c" -o "build/ios-runtime-check/${SOURCE}.o"
           done
@@ -57,6 +57,7 @@ jobs:
           python3 native-ios/tools/fetch_game_subset.py --output "${RUNNER_TEMP}/orre-game-subset"
           python3 native-ios/tools/check_extra_image.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_guest_stack.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
+          python3 native-ios/tools/check_runtime_services.py --library "$PWD/build/disc-reader/libdisc_reader.dylib" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/build_game_objects.py --clang "$(xcrun --find clang)" \
             --upstream "${RUNNER_TEMP}/orre-port" --subset "${RUNNER_TEMP}/orre-game-subset" \
             --output build/mac-probe --target "$(uname -m)-apple-macos11.0"
@@ -64,3 +65,16 @@ jobs:
             native-ios/core/guest_window.c native-ios/core/game_subset.c native-ios/core/disc_header.c native-ios/tests/game_subset_runner.c \
             build/mac-probe/basic.o build/mac-probe/hsd_random.o build/mac-probe/gs_random.o build/mac-probe/bridge.o -o build/mac-probe/run
           build/mac-probe/run
+      - name: ゲームを含まないSDK基盤をiPhone用静的ライブラリーへビルド
+        run: python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "${RUNNER_TEMP}/orre-zstd" --output build/runtime-package
+      - name: 自作SDK基盤と許諾文だけを1日保存
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OrreRuntime-iOS-static
+          path: |
+            build/runtime-package/libOrreRuntime.a
+            build/runtime-package/runtime-manifest.json
+            build/runtime-package/LICENSE
+            build/runtime-package/ZSTD_LICENSE.txt
+          retention-days: 1
+          if-no-files-found: error

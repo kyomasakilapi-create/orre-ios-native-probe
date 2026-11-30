@@ -30,6 +30,9 @@ FILES += ["tests/test_xd_symbol_refs.py"]
 FILES += ["tools/function_providers.py", "tools/prepare_static_link.py", "tests/test_function_providers.py"]
 FILES += ["tools/symbol_bindings.py", "tools/build_symbol_bindings.py", "tests/native_test_support.py", "tests/test_symbol_bindings.py"]
 FILES += ["core/function_dispatch.c", "core/function_dispatch.h", "tests/function_dispatch_runner.c", "tools/check_function_dispatch.py"]
+FILES += ["core/guest_access.h", "core/guest_access.c", "core/runtime_core.h", "core/runtime_core.c",
+          "core/host_clock.c", "core/dvd_services.h", "core/dvd_services.c", "probes/runtime_probe.c",
+          "tests/runtime_services_runner.c", "tools/check_runtime_services.py", "tools/build_ios_runtime.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
