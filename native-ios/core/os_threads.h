@@ -4,8 +4,9 @@
 #include "function_dispatch.h"
 typedef struct OrreThreads OrreThreads;
 /* Apple ARM64用の協調スケジューラー。ゲームコードの実行権は常に一つ。
- * main_threadは呼出側で確保した0x318バイトのゲストTCB。bind/unbindはその同じスレッドで行う。
- * タイマー割り込み、OSCancelThread、ミューテックスの優先度継承は未実装。 */
+ * main_threadは呼出側で確保した0x318バイトのゲストTCB。idle_contextは別の0x2c8バイト。
+ * 両方をshutdownまで保持し、bind/shutdownは同じスレッドで行う。
+ * タイマー通知は安全な地点で受ける。非協調の割り込み、OSCancelThread、優先度継承は未実装。 */
 OrreThreads *orre_threads_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,void *main_thread,
                                void *idle_context,char *error,size_t capacity);
 /* ホスト側終了専用。SDK待機中の子を停止してjoinする。実行中の子を外から止めるAPIではない。 */

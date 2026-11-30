@@ -31,7 +31,7 @@ int orre_os_threads_self_test(char *message,size_t capacity) {
     CHECK(OSGetCurrentThread()==NULL); CHECK(orre_runtime_unbind(&runtime));
     ok=1; snprintf(message,capacity,"OSスレッド作成・優先度・待機/起床・割り込み後の切替・終了待ち：%u項目成功。",(unsigned)count+converted);
     size_t used=0; while(used<capacity && message[used]) ++used;
-    if(used<capacity) snprintf(message+used,capacity-used,"\n4KiBの要求スタックを受け取り、保護付きの別スタック上で変換コードを実行。タイマー割り込み・全員待機時の処理・ゲーム起動は未実装です。");
+    if(used<capacity) snprintf(message+used,capacity-used,"\n4KiBの要求スタックを受け取り、保護付きの別スタック上で変換コードを実行。ゲーム全体の起動は未実装です。");
 done:
     if(threads && !orre_threads_shutdown(threads,error,sizeof(error))) return 0;
     if(orre_runtime_active(&runtime)) orre_runtime_unbind(&runtime);

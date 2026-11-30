@@ -97,7 +97,7 @@ int orre_thread_stacks_self_test(char *message,size_t capacity) {
     snprintf(message,capacity,"拡張32MiB窓・スレッド用16枠・両端保護・使用中の解放拒否：%d項目成功。",count);
 #ifdef ORRE_CONVERTED_THREAD_PROBE
     size_t used=strlen(message);
-    snprintf(message+used,capacity-used,"\n独立したpthread上の32bit変換コードを2回実行し、自動変数のアドレスとバイト順も確認。ゲーム用の優先度・待機制御は未実装です。");
+    snprintf(message+used,capacity-used,"\n独立したpthread上の32bit変換コードを2回実行し、自動変数のアドレスとバイト順も確認。この項目はスレッド用メモリーの検証です。");
 #endif
 done:
     if(thread && !orre_native_thread_join(&thread,&returned,error,sizeof(error))) return 0;

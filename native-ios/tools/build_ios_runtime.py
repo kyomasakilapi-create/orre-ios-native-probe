@@ -35,10 +35,10 @@ def build(native,zstd,output):
     library=output/'libOrreRuntime.a'
     run(['xcrun','libtool','-static','-o',library,*files])
     symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
-    report={'対象':'自作の協調OSスレッド・SDK基盤と固定版Zstandard。ゲーム処理の実行権は常に一つ。ゲーム本体とROMは含まない',
+    report={'対象':'自作の協調OSスレッド・アラーム・文脈情報・SDK基盤と固定版Zstandard。ゲーム処理の実行権は常に一つ。ゲーム本体とROMは含まない',
             'CPU':'arm64','プラットフォーム':'iOS','最低OS':'17.4','SHA256':hashlib.sha256(library.read_bytes()).hexdigest(),
             'バイト数':library.stat().st_size,'オブジェクト':rows,'定義シンボル':symbols,
-            '制限':'協調方式の作成・切替・待機/起床・終了待ちまで。タイマー割り込み、全員待機時の処理、OSCancelThread、優先度継承、描画・音声・入力・保存・全体起動は未実装。標準SDK/libCの動的参照は最終アプリのリンクで解決する'}
+            '制限':'通知はpoll/wait地点で処理する。非協調の割り込み、PowerPC機械レジスターの再現、OSCancelThread、優先度継承、VI・描画・音声・入力・保存・全体起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
     print(json.dumps({k:v for k,v in report.items() if k not in ('オブジェクト','定義シンボル')},ensure_ascii=False,indent=2))

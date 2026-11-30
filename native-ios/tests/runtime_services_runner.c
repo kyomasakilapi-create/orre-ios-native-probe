@@ -158,7 +158,7 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     status=0;
     snprintf(message,capacity,"時刻・アリーナ・割り込み・DVD同期/非同期通知：%d項目成功。"
 #ifdef ORRE_CONVERTED_RUNTIME_PROBE
-             "\n独自スタックのpthreadと変換済みSDKコールバック：成功。ゲームのOSスレッド実装は未完成です。"
+             "\n独自スタックのpthreadと変換済みSDKコールバック：成功。この項目は時刻・アリーナ・DVD APIの検証です。"
 #endif
              ,count);
 done:

@@ -46,8 +46,12 @@ if __name__ == '__main__':
     group.add_argument('--runtime-probe', action='store_true')
     group.add_argument('--thread-probe', action='store_true')
     group.add_argument('--os-threads-probe', action='store_true')
+    group.add_argument('--idle-probe', action='store_true')
     args = parser.parse_args()
-    if args.os_threads_probe:
+    if args.idle_probe:
+        build_probe(args.clang, args.port, args.output, args.target, args.native,
+                    Path(args.native) / 'probes/idle_probe.c', 'idle_probe', False, 'orre_idle_extra')
+    elif args.os_threads_probe:
         build_probe(args.clang, args.port, args.output, args.target, args.native,
                     Path(args.native) / 'probes/os_threads_probe.c', 'os_threads_probe', False, 'orre_threads_extra')
     elif args.thread_probe:
