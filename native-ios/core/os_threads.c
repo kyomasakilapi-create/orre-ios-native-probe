@@ -26,7 +26,7 @@ struct OrreThreads {
     pthread_mutex_t lock;
     Thread threads[THREADS],*running;
     uint64_t sequence;
-    uint32_t idle_context,previous_context;
+    uint32_t idle_context,previous_context,previous_thread;
     int stopping,idling;
 };
 static _Thread_local Thread *self;
@@ -108,6 +108,7 @@ static void select_thread(OrreThreads *m,int rotate) {
     }
     if(!next) {
         uint32_t saved=logical(m,OSGetCurrentContext()); m->idling=1;
+        orre_write_be32(m->runtime->window->mem1+0xe4,0);
         orre_context_switch(m->runtime,m->idle_context);
         while(!(next=best(m))) {
             pthread_mutex_unlock(&m->lock); int progress=orre_runtime_wait(m->runtime); pthread_mutex_lock(&m->lock);
@@ -115,9 +116,10 @@ static void select_thread(OrreThreads *m,int rotate) {
         }
         m->idling=0; orre_context_switch(m->runtime,saved);
     }
-    if(next==old) { old->state=RUNNING; update(old); return; }
+    if(next==old) { old->state=RUNNING; update(old); orre_write_be32(m->runtime->window->mem1+0xe4,old->guest); return; }
     old->interrupts=m->runtime->interrupts; old->context=logical(m,OSGetCurrentContext());
     m->running=next; next->state=RUNNING; update(next); orre_context_switch(m->runtime,next->context);
+    orre_write_be32(m->runtime->window->mem1+0xe4,next->guest);
     m->runtime->interrupts=next->interrupts;
     pthread_cond_signal(&next->condition); wait_turn(m,old);
 }
@@ -134,6 +136,7 @@ static void *worker(void *context) {
     Thread *next=best(m);
     if(!next) {
         m->idling=1; orre_context_switch(m->runtime,m->idle_context);
+        orre_write_be32(m->runtime->window->mem1+0xe4,0);
         while(!(next=best(m))) {
             pthread_mutex_unlock(&m->lock); int progress=orre_runtime_wait(m->runtime); pthread_mutex_lock(&m->lock);
             if(!progress) abort();
@@ -141,6 +144,7 @@ static void *worker(void *context) {
         m->idling=0;
     }
     m->running=next; next->state=RUNNING; update(next); orre_context_switch(m->runtime,next->context);
+    orre_write_be32(m->runtime->window->mem1+0xe4,next->guest);
     m->runtime->interrupts=next->interrupts;
     pthread_cond_signal(&next->condition); pthread_mutex_unlock(&m->lock); self=NULL; return NULL;
 }
@@ -165,10 +169,11 @@ OrreThreads *orre_threads_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,
         pthread_mutex_destroy(&m->lock); free(m); goto invalid;
     }
     m->runtime=runtime; m->dispatch=dispatch; m->idle_context=idle;
+    m->previous_thread=orre_read_be32(runtime->window->mem1+0xe4);
     m->previous_context=logical(m,OSGetCurrentContext()); memset(memory(m,idle,ORRE_CONTEXT_SIZE),0,ORRE_CONTEXT_SIZE);
     Thread *t=m->threads; t->owner=m; t->guest=address; t->state=RUNNING; t->priority=16; t->interrupts=runtime->interrupts;
     memset(memory(m,address,0x318),0,0x318); update(t);
-    t->context=address; orre_context_switch(runtime,address);
+    t->context=address; orre_context_switch(runtime,address); orre_write_be32(runtime->window->mem1+0xe4,address);
     m->running=t; self=t; ++runtime->dependents;
     runtime->safepoint=safe; runtime->safepoint_context=m; return m;
 invalid:
@@ -186,7 +191,8 @@ int orre_threads_shutdown(OrreThreads *m,char *error,size_t capacity) {
         if(t->guest) { t->state=FINISHED; t->attribute=1; t->queue=0; update(t); }
     }
     m->runtime->safepoint=NULL; m->runtime->safepoint_context=NULL; --m->runtime->dependents;
-    orre_context_switch(m->runtime,m->previous_context); self=NULL;
+    orre_context_switch(m->runtime,m->previous_context);
+    orre_write_be32(m->runtime->window->mem1+0xe4,m->previous_thread); self=NULL;
     for(unsigned i=0;i<THREADS;++i) pthread_cond_destroy(&m->threads[i].condition);
     pthread_mutex_destroy(&m->lock); free(m); return 1;
 }

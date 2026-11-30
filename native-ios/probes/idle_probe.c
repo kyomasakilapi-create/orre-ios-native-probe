@@ -16,6 +16,7 @@ static u32 check(u32 condition,u32 line) { ++checks; if(!condition && !failure) 
 static void verify_callback(void *a,void *interrupted) {
     check(a==(void *)alarm,__LINE__);
     check(OSGetCurrentThread()==(void *)0,__LINE__);
+    check(*(volatile u32 *)0x800000e4u==0,__LINE__);
     check((u32)interrupted==0x80010800u,__LINE__);
     check(OSGetCurrentContext()!=interrupted,__LINE__);
     check((u32)OSGetCurrentContext()==0x80010400u,__LINE__);
@@ -31,6 +32,7 @@ static void periodic(void *a,void *interrupted) {
 static void *worker(void *parameter) {
     check(parameter==(void *)0x42,__LINE__);
     check(OSGetCurrentThread()==(void *)tcb,__LINE__);
+    check(*(volatile u32 *)0x800000e4u==(u32)tcb,__LINE__);
     check(OSGetCurrentContext()==(void *)tcb,__LINE__);
     phase=1; OSSetAlarm(alarm,81000,once); return (void *)0;
 }
@@ -38,6 +40,7 @@ u32 orre_idle_probe(void) {
     checks=failure=calls=phase=0;
     void *main_thread=OSGetCurrentThread(),*original=OSGetCurrentContext();
     ASSERT(main_thread!=0 && original==main_thread);
+    ASSERT(*(volatile u32 *)0x800000e4u==(u32)main_thread);
     OSSetCurrentContext(context); ASSERT(OSGetCurrentContext()==(void *)context && OSGetCurrentThread()==main_thread);
     OSInitThreadQueue(queue); OSCreateAlarm(alarm);
     u64 start=OSGetTime(); s32 saved=OSDisableInterrupts(); ASSERT(saved==1);
@@ -53,7 +56,7 @@ u32 orre_idle_probe(void) {
     OSSleepThread(queue);
     ASSERT(phase==1 && calls==1);
     ASSERT(OSGetCurrentThread()==main_thread && OSGetCurrentContext()==(void *)context);
-    OSSetCurrentContext(original); ASSERT(OSGetCurrentContext()==original);
+    OSSetCurrentContext(original); ASSERT(OSGetCurrentContext()==original && *(volatile u32 *)0x800000e4u==(u32)main_thread);
     return failure;
 }
 u32 orre_idle_checks(void) { return checks; }
