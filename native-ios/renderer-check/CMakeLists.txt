@@ -18,7 +18,9 @@ if(ORRE_RENDERER_ABI)
   target_compile_features(OrreGXABICheck PRIVATE cxx_std_17)
   target_compile_definitions(OrreGXABICheck PRIVATE ORRE_RUNTIME_BUILD=1)
   target_compile_options(OrreGXABICheck PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/renderer_namespace.h")
-  target_include_directories(OrreGXABICheck PRIVATE "../core" "${CMAKE_CURRENT_SOURCE_DIR}" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/src")
+  target_include_directories(OrreGXABICheck PRIVATE "../core" "${CMAKE_CURRENT_SOURCE_DIR}" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/src"
+    "${ORRE_RENDERER_SOURCE}/ext/port_headers/port_include" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/port_include"
+    "${ORRE_RENDERER_SOURCE}/ext/dolphin_sdk/include")
   target_link_libraries(OrreGXABICheck PRIVATE sms_gx "-framework CoreGraphics")
   target_link_options(OrreGXABICheck PRIVATE "LINKER:-force_load,$<TARGET_FILE:sms_gx>" "LINKER:-undefined,error")
   set_target_properties(OrreGXABICheck PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
