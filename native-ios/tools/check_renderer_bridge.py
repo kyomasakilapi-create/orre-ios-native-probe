@@ -13,7 +13,8 @@ import sys
 from adapt_metal_renderer import adapt
 from fetch_metal_renderer import fetch
 
-def check(source,output,gpu=False,abi=False):
+def check(source,output,gpu=False,abi=False,game=False):
+    if game: gpu=abi=True
     if sys.platform!='darwin': raise RuntimeError('MacとApple SDKで実行してください')
     native=Path(__file__).resolve().parents[1]
     source=Path(source).resolve(); output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=True)
@@ -31,7 +32,7 @@ def check(source,output,gpu=False,abi=False):
         for line in list(dict.fromkeys(diagnostic))[:100]: print(line[:500],flush=True)
         records.append({'工程':name,'終了コード':p.returncode,'診断':list(dict.fromkeys(diagnostic))[:100]})
         return p
-    abi_preparations=[]
+    abi_preparations=[];game_preparations=[]
     if abi:
         p=run([sys.executable,native/'tools/fetch_befix.py','--port-root',source/'abi-port'],'GX-固定変換器取得',120)
         if p.returncode: raise RuntimeError('GX ABI検証用の固定変換器を取得できませんでした')
@@ -48,6 +49,11 @@ def check(source,output,gpu=False,abi=False):
             compiler=subprocess.check_output(['xcrun','--sdk',sdk,'--find','clang'],text=True).strip()
             abi_preparations.append(prepare(source,abi_directory,compiler,'arm64-apple-ios17.4.0' if ios else 'arm64-apple-macos15.0',source/'abi-port'))
             args+=['-DORRE_RENDERER_ABI=ON','-DORRE_GX_ABI_DIR='+str(abi_directory)]
+            if game:
+                from prepare_game_gx import prepare as prepare_game
+                game_directory=source/('game-'+label)
+                game_preparations.append(prepare_game(source,game_directory,compiler,'arm64-apple-ios17.4.0' if ios else 'arm64-apple-macos15.0',source/'abi-port'))
+                args+=['-DORRE_GAME_GX=ON','-DORRE_GAME_GX_DIR='+str(game_directory)]
         for lang,compiler in [('C','clang'),('CXX','clang++')]:
             args+=['-DCMAKE_'+lang+'_COMPILER='+subprocess.check_output(['xcrun','--sdk',sdk,'--find',compiler],text=True).strip()]
         p=run(args,label+'-構成',180)
@@ -110,8 +116,29 @@ def check(source,output,gpu=False,abi=False):
                     '未対応':'全ゲーム関数登録表は未切替。原作GX/FIFO・TEV・頂点/テクスチャーのゲーム描画、タイトル起動は未完成',
                     '公開':'独自診断だけ。元の行列ラッパーと抽出ソース/生成バイナリーは公開成果物へ含めない'}
         (output/'gx-abi-report.json').write_text(json.dumps(abi_report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+    game_success=False;game_tests=None;game_images={}
+    if game and mac_code==0:
+        executable=Path(json.loads((mac/'game-gx-target.json').read_text())['executable'])
+        if not executable.resolve().is_relative_to(mac):raise RuntimeError('原作GX検証の実行ファイルが領域外です')
+        pixels=source/'private-game-gx-pixels';pixels.mkdir(exist_ok=True)
+        p=run([executable,pixels],'原作初期化とGX描画',180)
+        text=p.stdout.decode('utf-8',errors='replace');print(text,flush=True)
+        match=re.search(r'原作初期化とGX描画：(\d+)項目成功',text)
+        if p.returncode==0 and match:
+            game_tests=int(match.group(1));game_success=True
+            from renderer_pixels import write_png
+            for name in ('game-gx-triangle','game-gx-shifted'):
+                target=output/(name+'.png');write_png(pixels/(name+'.rgba'),target);game_images[target.name]=hashlib.sha256(target.read_bytes()).hexdigest()
+        game_report={'段階':'工程21。原作GSmtx初期化からGX/FIFO/TEVとMetal実画素へ接続','成功':game_success,'実行検査数':game_tests,
+                     '実行終了コード':p.returncode,'固定生成':game_preparations,'自作合成画像SHA256':game_images,
+                     '原作関数':'固定版GSmtx.cppの初期化を静的変換。データを独自追加領域に再配置し、原作SDKの実際のPSMTXIdentityへ接続',
+                     '描画':'自作頂点を変換CのMMIO書込からGX/FIFO/TEV/Metalへ渡す。行列を8px変更した結果、EFB実画素・XFBコピー・クリアと終了/再初期化を照合',
+                     'iPhone':'iPhone SDKのコンパイル/厳格リンクまで。新規試験のiPhone実行は未確認',
+                     '未完成':'原作ゲーム全体の関数登録表/FIFO切替、実際のゲーム頂点/アセット、タイトル起動、音声・操作・保存・日本語パック統合',
+                     '公開':'自作ツール・独自診断・自作合成画像だけ。原作ソース/抽出関数/生成バイナリー・ROMは公開成果物へ含めない'}
+        (output/'game-gx-report.json').write_text(json.dumps(game_report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     base_success=ios_verified and namespace_verified and tests is not None and rejected
-    success=base_success and (not gpu or gpu_tests is not None) and (not abi or abi_success)
+    success=base_success and (not gpu or gpu_tests is not None) and (not abi or abi_success) and (not game or game_success)
     report={'段階':'工程17。既存Metal描画部の合成三角形/テクスチャー・実画素・終了と再初期化' if gpu else '工程16。既存Metal描画部のUIKit入口・動的メモリー接続・限定GXとの名前分離',
             '固定コミット':pins['固定コミット'],'固定ソースファイル数':len(pins['ファイル']),'適応':patches,
             'iPhoneビルド終了コード':ios_code,'Macビルド終了コード':mac_code,'Mac CPU':platform.machine(),
@@ -119,6 +146,7 @@ def check(source,output,gpu=False,abi=False):
             '領域外ポインター拒否':rejected,'工程結果':records,'基盤検証成功':base_success,'成功':success,
             'GPU実行終了コード':gpu_code,'GPUデバイス':device,'GPU実行検査数':gpu_tests,'合成画像SHA256':previews,
             'GX行列ABI検証数':abi_tests,'GX行列ABI拒否検証':abi_rejections,
+            '原作初期化GX検証数':game_tests,'原作初期化GX合成画像SHA256':game_images,
             'GPUなしの扱い':'終了77の場合は未実施。画素検証の成功には数えない',
             'UIKit入口':'別のCAMetalLayerを渡す。メインスレッドのCADisplayLinkから同じ自作三角形とpresentを実行する構成。元の検証用MTKViewと共有しない',
             '寿命':'描画中は既存guest_windowのruntime_usersを保持し、終了後に解放。取得/解放は同じスレッド',
@@ -127,10 +155,11 @@ def check(source,output,gpu=False,abi=False):
     (output/'metal-renderer-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     text='既存Metal描画部の接続/描画検証\n成功：'+str(success)+'\niPhoneビルド：'+str(ios_code)+'\nMacメモリー実行検査数：'+str(tests)+'\n領域外ポインター拒否：'+str(rejected)+'\nGPU実行終了コード：'+str(gpu_code)+'\nGPU画素等検査数：'+str(gpu_tests)+'\niPhone実機GPU実行とゲーム起動は未検証。元ソース/生成バイナリーは配布しません。\n'
     (output/'検証結果_日本語.txt').write_text(text,encoding='utf-8'); print(text,flush=True)
-    return success or (base_success and gpu_code==77 and (not abi or abi_success))
+    return success or (base_success and gpu_code==77 and (not abi or abi_success) and not game)
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--source',required=True); parser.add_argument('--output',required=True)
     parser.add_argument('--gpu',action='store_true')
     parser.add_argument('--abi',action='store_true')
-    args=parser.parse_args(); sys.exit(0 if check(args.source,args.output,args.gpu,args.abi) else 1)
+    parser.add_argument('--game-gx',action='store_true')
+    args=parser.parse_args(); sys.exit(0 if check(args.source,args.output,args.gpu,args.abi,args.game_gx) else 1)

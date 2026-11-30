@@ -1,0 +1,66 @@
+{
+  "リポジトリ": "https://github.com/chasem-dev/Pokemon-XD-Decomp",
+  "固定コミット": "919b71308ac76bf788b5ad8b67c8f7830793eaf1",
+  "ソース": "src/game/pxdvs/GSAPI/GSmath/GSmtx.cpp",
+  "ファイル": {
+    "include/cmath.h": {
+      "SHA256": "8e6260cd070f2b6b50553fb0422df078a02ee7b3e109d80254ad4e7be003129d",
+      "バイト数": 246
+    },
+    "include/dolphin/mtx.h": {
+      "SHA256": "5e59486b0d8d1eeb7b0e50c8113a42615b2e407e1bc2ed2a80fd2eba491cc4f6",
+      "バイト数": 14355
+    },
+    "include/dolphin/types.h": {
+      "SHA256": "b8c11058f25b72bccec27b298637c3733ced657a6b0a4974edc02410ff7fe1ad",
+      "バイト数": 1344
+    },
+    "include/game/gcdata.h": {
+      "SHA256": "8c1a3c2b0c70a727fcdfe66c08204711d0df24b6ac6e6988ecac7c9e2abe927f",
+      "バイト数": 11591
+    },
+    "include/libc/ctype.h": {
+      "SHA256": "24c188a206d41040c37526dd97cc00d06773fe57e4f46e0cf25e720f5f6d186d",
+      "バイト数": 117
+    },
+    "include/libc/stdarg.h": {
+      "SHA256": "11807dcf97c007da7302cdbe529da394e77e6cae769e845d1670d44c82b62c57",
+      "バイト数": 739
+    },
+    "include/libc/stddef.h": {
+      "SHA256": "8e47b94a0ff0b80fff634ebf23317a6c903f20e49c616e73a03c4935e6110eee",
+      "バイト数": 181
+    },
+    "include/libc/stdio.h": {
+      "SHA256": "af55b8609974b09a3146ba0831b33e2748c8ccbe620b7b0f710f6397aaeaf674",
+      "バイト数": 784
+    },
+    "include/libc/string.h": {
+      "SHA256": "32c15447719e8675170844ae143c87bbee0646207012c59ffc7352b50c561956",
+      "バイト数": 677
+    },
+    "src/game/pxdvs/GSAPI/GSmath/GSmtx.cpp": {
+      "SHA256": "baaaf874052ed778be7f5c101d3a13bcd60398f67f01af00477796abbf18b7af",
+      "バイト数": 267
+    }
+  },
+  "範囲": "GSmtxの原作C++初期化を固定ソースから変換する。出力データを動的窓に配置し、原作全体の起動とは区別する。元ソースと生成物はCI一時領域だけ",
+  "移植側": {
+    "リポジトリ": "https://git.softwareauralabs.com/chase/pokemon-colosseum",
+    "固定コミット": "8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316",
+    "ファイル": {
+      "port_include/colo_compat.h": {
+        "SHA256": "a41b40f053912a36d54c40476e9397f910759d91c28fc39433e066c392900ef4",
+        "バイト数": 3693
+      },
+      "port_include/xd_compat.h": {
+        "SHA256": "a0abea4ea026ce53d96bead56cbe9f99f0d039756af16d46e8c2ae45a7c417b0",
+        "バイト数": 560
+      },
+      "host/mtx.c": {
+        "SHA256": "068cc2e0d5f61e6d46cd03cc3b896fe78842cd5809dcdfbd55c395fb464c1c8a",
+        "バイト数": 17498
+      }
+    }
+  }
+}

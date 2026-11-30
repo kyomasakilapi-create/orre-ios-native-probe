@@ -59,6 +59,8 @@ FILES += ["renderer-check/gpu_probe.h", "renderer-check/gpu_probe.mm", "app/Info
 FILES += ["tools/publish_device_build.py", "ci/delivery-known-hosts.txt"]
 FILES += ["tools/gx-abi-pins.json", "tools/prepare_gx_abi.py", "renderer-check/gx_abi_compat.h",
           "renderer-check/gx_abi_bridge.cpp", "renderer-check/gx_abi_runner.cpp", "probes/gx_abi_probe.c"]
+FILES += ["tools/game-matrix-pins.json", "tools/prepare_game_gx.py", "probes/game_gx_probe.c", "renderer-check/game_gx_probe.h",
+          "renderer-check/game_gx_probe.mm", "renderer-check/game_gx_bridge.cpp", "renderer-check/game_gx_runner.mm"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
