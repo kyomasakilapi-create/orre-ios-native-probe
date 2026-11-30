@@ -26,3 +26,5 @@ target_include_directories(OrreRendererLinkCheck PRIVATE "${ORRE_RENDERER_SOURCE
 target_link_libraries(OrreRendererLinkCheck PRIVATE sms_gx "-framework CoreGraphics")
 target_link_options(OrreRendererLinkCheck PRIVATE "LINKER:-force_load,$<TARGET_FILE:sms_gx>" "LINKER:-undefined,error")
 set_target_properties(OrreRendererLinkCheck PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/renderer-targets.json"
+  CONTENT "{\"executable\":\"$<TARGET_FILE:OrreRendererLinkCheck>\",\"library\":\"$<TARGET_FILE:sms_gx>\"}\n")

@@ -63,7 +63,9 @@ def check(source,output,adapt_only=False):
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     adapted,adapted_code=build('iOS適応')
-    library=adapted/'renderer/libsms_gx.a'; executable=adapted/'OrreRendererLinkCheck'
+    targets=json.loads((adapted/'renderer-targets.json').read_text(encoding='utf-8'))
+    library=Path(targets['library']).resolve(); executable=Path(targets['executable']).resolve()
+    if not library.is_relative_to(adapted) or not executable.is_relative_to(adapted): raise RuntimeError('生成物の場所がビルド領域外です')
     objects=[]
     if library.exists():
         listing=subprocess.check_output(['xcrun','ar','-t',str(library)],text=True).splitlines(); objects=[name for name in listing if name.endswith('.o')]
@@ -78,6 +80,8 @@ def check(source,output,adapt_only=False):
             '適応':patches,'工程結果':records,'ライブラリー生成':library.exists(),'オブジェクト数':len(objects),
             'ホスト互換層':'既存host/sms_compat.cと同じsinf/cosfのホストlibm接続と、32bitポインター違反時の診断・停止。GDのDCFlushRangeは実際の描画キャッシュ無効化へ接続。素材バンドルは上流host/bundle.cの実読取処理を使い、仮の成功や未解決の無視は使わない',
             'ライブラリーSHA256':hashlib.sha256(library.read_bytes()).hexdigest() if library.exists() else None,
+            '実行ファイルSHA256':hashlib.sha256(executable.read_bytes()).hexdigest() if executable.exists() else None,
+            '生成物配置':'CMakeのTARGET_FILEから取得。.app内の実行ファイルにも対応',
             '厳格リンク成功':not adapted_code,'実機GPU実行':'未実施。ライブラリー/実行ファイルを配布せず、今回はビルド検証だけ',
             '未接続':'UIKit/CAMetalLayerへの表示、原作32bitメモリーとの接続、OS/音声/操作/保存と全ゲーム起動',
             'ライセンス':'上流移植本体とsms_gxの包括許諾は未確認。今回の公開成果物は独自の診断JSONと説明のみ。元ソース・生成バイナリー・ROM・Apple SDKは含めない'}
