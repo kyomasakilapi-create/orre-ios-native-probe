@@ -37,6 +37,8 @@ jobs:
           python3 native-ios/tests/test_extra_data.py
           python3 native-ios/tests/test_xd_symbol_refs.py
           python3 native-ios/tests/test_function_providers.py
+          python3 native-ios/tests/test_symbol_bindings.py
+          python3 native-ios/tools/check_function_dispatch.py
           python3 native-ios/tools/check_extra_image.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_guest_stack.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/build_disc_library.py --native native-ios --zstd "${RUNNER_TEMP}/orre-zstd" --output build/disc-reader

@@ -1,0 +1,98 @@
+"""型付き接続と資源ポインターの引数復元を、自作コードだけで実行検証する。"""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from symbol_bindings import Scalar, Signature, binding_ir, parse_signature, restore_unload_arguments, retain_functions
+from native_test_support import native_tools
+
+
+class BindingTests(unittest.TestCase):
+    def test_argument_extension_attributes(self):
+        _, sig = parse_signature('declare zeroext i8 @example(i16 noundef zeroext, ptr noundef) #2')
+        self.assertEqual(sig.declaration('target'), 'declare zeroext i8 @target(i16 zeroext, ptr)')
+
+    def test_argument_count_and_pointer_conversion_are_rejected(self):
+        for a, b in [(Signature(Scalar('void'), ()), Signature(Scalar('void'), (Scalar('ptr'),))),
+                     (Signature(Scalar('ptr'), (Scalar('ptr'),)), Signature(Scalar('i32'), (Scalar('ptr'),)))]:
+            with self.subTest(source=a), self.assertRaises(ValueError): binding_ir('a', a, 'b', b, True)
+
+    def test_unknown_signedness_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, '符号'):
+            binding_ir('a', Signature(Scalar('i32'), ()), 'b', Signature(Scalar('i8'), ()), True)
+
+    def test_varargs_and_byval_are_rejected(self):
+        for line in ['declare void @a(i32, ...)', 'declare void @a(ptr byval(i32))']:
+            with self.subTest(line=line), self.assertRaises(ValueError): parse_signature(line)
+
+    def test_missing_resource_callback_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, '不足'): restore_unload_arguments('', {'missing': 'old'})
+
+    def test_missing_retained_definition_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, '保持対象'): retain_functions('', ['missing'])
+
+    def test_typed_calls_and_resource_pointer_execute(self):
+        clang, cc, flags, host_flags, env, suffix = native_tools()
+        def run(command):
+            r = subprocess.run(list(map(str, command)), env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+        target = '''void *seen;
+_Bool native_bool(int x){return x!=0;}
+signed char native_signed(void){return -7;}
+unsigned char native_byte(void){return 250;}
+int native_low(void){return 0x1234;}
+int native_flag(_Bool x){return x?91:8;}
+double native_float(double x,float y){return x+y;}
+void native_release(void *p){seen=p;}
+'''
+        main = '''extern void *seen;
+unsigned char old_bool(int); int old_signed(void); unsigned old_byte(void);
+unsigned char old_low(void); int old_flag(unsigned char); double old_float(double,float);
+int cb(void*,unsigned,unsigned);
+int retained(int);
+int main(void){int resource=42;
+ if(old_bool(-3)!=1 || old_bool(0)!=0 || old_signed()!=-7 || old_byte()!=250) return 1;
+ if(old_low()!=0x34 || old_flag(2)!=91 || old_flag(0)!=8 || old_float(1.25,2.5f)!=3.75) return 2;
+ if(cb(&resource,3,4)!=1 || seen!=&resource || retained(7)!=12) return 3;
+ return 0;}
+'''
+        callback = 'void bad_release(void); int cb(void *p,unsigned a,unsigned b){bad_release();return 1;}'
+        with tempfile.TemporaryDirectory(prefix='orre-bindings-') as directory:
+            folder = Path(directory); texts = {}
+            for name, text in [('target', target), ('main', main), ('callback', callback)]:
+                c = folder / (name + '.c'); ll = folder / (name + '.ll')
+                c.write_text(text, encoding='utf-8')
+                run([clang, '--no-default-config', *flags, '-fno-discard-value-names', '-O0', '-S', '-emit-llvm', c, '-o', ll])
+                texts[name] = ll.read_text(encoding='utf-8')
+            # Windows C ABIで省略される小整数の拡張属性を、自作calleeの契約として明記する。
+            for name, extension in [('native_signed', 'signext'), ('native_byte', 'zeroext')]:
+                line = next(line for line in texts['target'].splitlines() if line.startswith('define ') and '@' + name + '(' in line)
+                if not parse_signature(line)[1].result.extension:
+                    texts['target'] = texts['target'].replace(line, line.replace('i8 @' + name, extension + ' i8 @' + name))
+            texts['callback'] = restore_unload_arguments(texts['callback'], {'cb': 'bad_release'})
+            signatures = {}
+            for text in texts.values():
+                for line in text.splitlines():
+                    if line.startswith(('define ', 'declare ')):
+                        try: name, sig = parse_signature(line); signatures[name] = sig
+                        except ValueError: pass
+            wrappers = []; declarations = []
+            for stem in ['bool', 'signed', 'byte', 'low', 'flag', 'float', 'release']:
+                a = 'old_' + stem if stem != 'release' else 'bad_release'; b = 'native_' + stem
+                wrappers.append(binding_ir(a, signatures[a], b, signatures[b], True))
+                declarations.append(signatures[b].declaration(b))
+            texts['bindings'] = '\n'.join(declarations + wrappers)
+            texts['retained'] = retain_functions('define linkonce_odr i32 @retained(i32 %x) {\nentry:\n %v = add i32 %x, 5\n ret i32 %v\n}\n', ['retained'])
+            objects = []
+            for name, text in texts.items():
+                ll = folder / (name + '.ll'); obj = folder / (name + '.o')
+                ll.write_text(text, encoding='utf-8')
+                run([clang, '--no-default-config', *flags, '-O2', '-c', ll, '-o', obj]); objects.append(obj)
+            executable = folder / ('check' + suffix)
+            run([cc, *host_flags, *objects, '-o', executable]); run([executable])
+
+
+if __name__ == '__main__': unittest.main(verbosity=2)

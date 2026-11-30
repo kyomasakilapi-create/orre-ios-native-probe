@@ -1,0 +1,131 @@
+"""ゲーム由来の静的接続・登録コードをローカルbuildへ生成する。公開・実行はしない。"""
+import argparse
+from collections import defaultdict
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+from symbol_bindings import parse_signature, binding_ir, restore_unload_arguments, retain_functions
+from function_providers import NAME, resolve
+
+
+INTEGER_ADAPTATIONS = {
+    'Load__12WazaSequenceFPUcUlUl', 'deletePokemon__4HeroFl', 'getFollowerID__4HeroFv',
+    'getLegendPokemonSize__4HeroCFv', 'isPokemonFull__5PCBOXFv',
+    'isReliveReadyDarkLugiaExist__11CReliveHallFv', 'isReliveReadyPokemonExist__11CReliveHallFv',
+    'itemQuantity__4HeroFUs', 'setHeroStyle__4HeroFUcb',
+}
+RETAIN = {
+    'game_menuHologram': ['_ZN9CMetaMenu16tutorialExitKickEv', '_ZN9CMetaMenu20isAnimationStateNoneEv'],
+    'game_pxdvs_GSAPI_GSScript_tiga': ['_ZN8GSscript4Tiga7mappingEv', '_ZN8GSscript4Tiga9unmappingEv'],
+}
+
+
+def build(root):
+    root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
+    prepared = root / 'build/native-ios-xd-link-prepared'
+    output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
+    plan = json.loads((prepared / 'manifest.json').read_text(encoding='utf-8'))
+    syms = json.loads((root / 'build/native-port-xd-pin/build/xd-game/syms_main.json').read_text(encoding='utf-8'))
+    undefined = json.loads((root / 'reports/native-ios-xd-link-prepared.json').read_text(encoding='utf-8'))['未解決シンボル']
+    raw_inputs = {}
+    for row in plan['単位別']:
+        path = original / row['単位'] / 'ios.ll'
+        if hashlib.sha256(path.read_bytes()).hexdigest() != row['元IRのSHA256']: raise ValueError('元IRのハッシュが一致しません')
+        raw_inputs[row['単位']] = path.read_text(encoding='utf-8')
+    expected, _ = resolve(raw_inputs.items())
+    texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}; rows = []
+    for row in plan['単位別']:
+        unit = row['単位']; obj = root / row['オブジェクト']
+        if hashlib.sha256(obj.read_bytes()).hexdigest() != row['SHA256']: raise ValueError('オブジェクトのハッシュが一致しません: ' + unit)
+        path = prepared / unit / 'ios.ll' if row['変更あり'] else original / unit / 'ios.ll'
+        text = path.read_text(encoding='utf-8')
+        if text != expected[unit]: raise ValueError('準備済みIRが提供元の選択規則と一致しません: ' + unit)
+        if unit == 'game_floorRead': text = restore_unload_arguments(text)
+        if unit in RETAIN: text = retain_functions(text, RETAIN[unit])
+        texts[unit] = text; local = set()
+        for line in text.splitlines():
+            if not line.startswith(('define ', 'declare ')): continue
+            named = NAME.search(line)
+            if not named: continue
+            name = named[1].strip('"')
+            try: _, signature = parse_signature(line); signatures[name].add(signature)
+            except ValueError: signature = None
+            if line.startswith('define ') and not re.search(r'\b(internal|private|available_externally)\b', line[:line.index('@')]):
+                local.add(name); definitions.setdefault(name, signature)
+        report = json.loads((original / unit / 'rewrite.json').read_text(encoding='utf-8'))
+        addresses = {**syms['funcs'], **report['funcaddr'], **report['localfn'], **report['cxxfn']}
+        for name in local:
+            if name in addresses: byaddr[addresses[name]].add(name)
+    bindings = []; declarations = {}; wrappers = []
+    for symbol in undefined:
+        name = symbol[1:]; address = syms['funcs'].get(name); candidates = byaddr.get(address, set())
+        if not candidates: continue
+        if len(candidates) != 1: raise ValueError('同じ原作アドレスの提供元を一意に決められません: ' + name)
+        target = next(iter(candidates)); destination = definitions[target]
+        if destination is None: raise ValueError('接続先に未対応の呼出型があります: ' + target)
+        if len(signatures[name]) != 1: raise ValueError('呼出側の型が単位間で異なります: ' + name)
+        source = next(iter(signatures[name]))
+        wrappers.append(binding_ir(name, source, target, destination, name in INTEGER_ADAPTATIONS))
+        declarations[target] = destination.declaration(target)
+        bindings.append({'元の名前': name, '接続先': target, '原作アドレス': f'{address:08X}', '整数の型適応': name in INTEGER_ADAPTATIONS})
+    clang = root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe'
+    def compile(source, obj):
+        result = subprocess.run([str(clang), '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+                                 '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module', '-c', str(source), '-o', str(obj)], capture_output=True)
+        obj.with_suffix('.log').write_bytes(result.stdout + result.stderr)
+        if result.returncode: raise RuntimeError(result.stderr.decode('utf-8', errors='replace')[-2000:])
+    path = output / 'bindings.ll'
+    path.write_text('\n'.join(declarations.values()) + '\n\n' + '\n'.join(wrappers), encoding='utf-8', newline='\n')
+    compile(path, output / 'bindings.o')
+    replacements = {}; replacement_hashes = {}
+    for unit in ['game_floorRead', *RETAIN]:
+        source = output / (unit + '.ll'); obj = output / (unit + '.o')
+        source.write_text(texts[unit], encoding='utf-8', newline='\n'); compile(source, obj)
+        replacements[unit] = obj.relative_to(root).as_posix()
+        replacement_hashes[unit] = hashlib.sha256(obj.read_bytes()).hexdigest()
+    # 一意に決まる静的関数だけを登録する。デストラクター等の曖昧な36か所を推測で選ばない。
+    native = Path(__file__).resolve().parents[1]
+    table = ['#include "function_dispatch.h"', '#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n',
+             '#else', '#define ORRE_LABEL(n) n', '#endif']
+    entries = []; ambiguous = []
+    for address, names in sorted(byaddr.items()):
+        if not 0x80003100 <= address < 0x81800000 or address & 3: continue
+        if len(names) != 1:
+            ambiguous.append({'原作アドレス': f'{address:08X}', '候補': sorted(names)}); continue
+        name = next(iter(names)); identifier = 'f_' + hashlib.sha256(name.encode()).hexdigest()[:24]
+        table.append('extern void ' + identifier + '(void) __asm__(ORRE_LABEL(' + json.dumps(name) + '));')
+        signature = definitions[name]; floating = 'NULL'
+        if signature and any(arg.kind in ('float', 'double') for arg in signature.arguments):
+            floating = json.dumps(''.join({'float': 'f', 'double': 'd'}.get(arg.kind, 'i') for arg in signature.arguments))
+        entries.append(f'  {{ UINT32_C({address}), {identifier}, {json.dumps(name)}, {floating} }},')
+    table += ['const OrreFunctionEntry orre_retail_functions[] = {', *entries, '};',
+              'const size_t orre_retail_function_count = sizeof(orre_retail_functions) / sizeof(orre_retail_functions[0]);']
+    registry = output / 'function_registry.c'
+    registry.write_text('\n'.join(table) + '\n', encoding='utf-8', newline='\n')
+    resource = subprocess.check_output([str(clang), '--no-default-config', '-print-resource-dir'], text=True).strip()
+    command = [str(clang), '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
+               '-isystem', str(Path(resource) / 'include'), '-I' + str(native / 'core'), '-O2', '-c']
+    for source in [registry, native / 'core/function_dispatch.c']:
+        obj = output / (source.stem + '.o')
+        r = subprocess.run([*command, str(source), '-o', str(obj)], capture_output=True)
+        obj.with_suffix('.log').write_bytes(r.stdout + r.stderr)
+        if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', errors='replace')[-2000:])
+    result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2,
+              '追加オブジェクト': 'build/native-ios-xd-bindings/bindings.o',
+              '追加SHA256': hashlib.sha256((output / 'bindings.o').read_bytes()).hexdigest(),
+              '置換単位': replacements, '置換ハッシュ': replacement_hashes, 'ODR保持関数': 4,
+              '静的関数表': len(entries), '曖昧で登録しないアドレス': ambiguous,
+              '関数表SHA256': hashlib.sha256((output / 'function_registry.o').read_bytes()).hexdigest(),
+              'ディスパッチャSHA256': hashlib.sha256((output / 'function_dispatch.o').read_bytes()).hexdigest(),
+              'ディスパッチャの全体リンク': '起動時の状態設定とOS統合が未完了のため、今回の全体診断には未追加',
+              '入力マニフェストSHA256': hashlib.sha256((prepared / 'manifest.json').read_bytes()).hexdigest(),
+              'ゲーム起動': '未実装'}
+    (output / 'manifest.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
+    print(json.dumps({k: v for k, v in result.items() if k not in ('接続', '曖昧で登録しないアドレス')}, ensure_ascii=False, indent=2))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--root', required=True)
+    build(parser.parse_args().root)

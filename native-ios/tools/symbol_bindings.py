@@ -1,0 +1,118 @@
+"""固定版の関数アドレスと、LLVMのスカラー呼出型に基づく静的な接続コード。"""
+from dataclasses import dataclass
+import re
+from extra_data import split_top
+from function_providers import FUNCTION, NAME
+
+
+@dataclass(frozen=True)
+class Scalar:
+    kind: str
+    extension: str = ''
+
+    def llvm(self): return (self.extension + ' ' if self.extension else '') + self.kind
+    def argument(self): return self.kind + (' ' + self.extension if self.extension else '')
+
+
+@dataclass(frozen=True)
+class Signature:
+    result: Scalar
+    arguments: tuple
+
+    def declaration(self, name):
+        return 'declare ' + self.result.llvm() + ' @' + name + '(' + ', '.join(arg.argument() for arg in self.arguments) + ')'
+
+
+def parse_signature(line):
+    name = NAME.search(line)
+    if not name: raise ValueError('関数名を解析できません')
+    prefix = line[:name.start()]
+    if re.search(r'\b(?!(?:ccc)\b)[A-Za-z0-9_]*cc\b|\bcc\s+\d+\b', prefix): raise ValueError('未対応の呼出規約です')
+    match = re.search(r'\b(void|ptr|i\d+|float|double)\s*$', prefix)
+    if not match: raise ValueError('戻り値はスカラー型に限定します')
+    extension = re.findall(r'\b(zeroext|signext)\b', prefix)
+    result = Scalar(match[1], extension[-1] if extension else '')
+    begin = name.end(); depth = 1; end = begin
+    while depth and end < len(line):
+        depth += (line[end] == '(') - (line[end] == ')'); end += 1
+    if depth: raise ValueError('引数の括弧が閉じていません')
+    arguments = []
+    for arg in split_top(line[begin:end - 1]):
+        if not arg: continue
+        if re.search(r'\b(?:byval|sret|inalloca|inreg|nest|swiftself|swifterror|preallocated)\b', arg):
+            raise ValueError('未対応の引数属性です')
+        kind = re.match(r'(ptr|i\d+|float|double)\b', arg)
+        if not kind or 'addrspace' in arg: raise ValueError('可変引数・集約型の接続はまだ扱いません')
+        ext = re.findall(r'\b(zeroext|signext)\b', arg)
+        arguments.append(Scalar(kind[1], ext[-1] if ext else ''))
+    return name[1].strip('"'), Signature(result, tuple(arguments))
+
+
+def binding_ir(name, source, target, destination, integer_adaptation=False):
+    """引数と戻り値を明示したwrapper。集約型・引数数不一致・暗黙のptr変換は拒否する。"""
+    if len(source.arguments) != len(destination.arguments): raise ValueError('引数数が一致しません: ' + name)
+    lines = ['define ' + source.result.llvm() + ' @' + name + '(' +
+             ', '.join(arg.argument() + ' %a' + str(i) for i, arg in enumerate(source.arguments)) + ') {', 'entry:']
+
+    def convert(value, old, new, label, result=False):
+        if old.kind == new.kind: return value
+        if not integer_adaptation or not re.fullmatch(r'i\d+', old.kind) or not re.fullmatch(r'i\d+', new.kind):
+            raise ValueError('型の接続は明示的な整数適応だけです: ' + name)
+        a, b = int(old.kind[1:]), int(new.kind[1:])
+        if b == 1 and not result: instruction = 'icmp ne ' + old.kind + ' ' + value + ', 0'
+        elif b < a: instruction = 'trunc ' + old.kind + ' ' + value + ' to ' + new.kind
+        else:
+            if a != 1 and old.extension not in ('zeroext', 'signext'): raise ValueError('整数拡張の符号が未指定です: ' + name)
+            instruction = ('sext' if old.extension == 'signext' else 'zext') + ' ' + old.kind + ' ' + value + ' to ' + new.kind
+        lines.append('  %' + label + ' = ' + instruction); return '%' + label
+
+    args = []
+    for i, (old, new) in enumerate(zip(source.arguments, destination.arguments)):
+        value = convert('%a' + str(i), old, new, 'v' + str(i))
+        args.append(new.argument() + ' ' + value)
+    call = 'call ' + destination.result.llvm() + ' @' + target + '(' + ', '.join(args) + ')'
+    if source.result.kind == destination.result.kind == 'void': lines.extend(['  ' + call, '  ret void'])
+    elif 'void' in (source.result.kind, destination.result.kind): raise ValueError('voidと非voidの戻り値は接続しません')
+    else:
+        lines.append('  %r = ' + call)
+        value = convert('%r', destination.result, source.result, 'returned', result=True)
+        lines.append('  ret ' + source.result.kind + ' ' + value)
+    lines.append('}'); return '\n'.join(lines) + '\n'
+
+
+UNLOADS = {
+    'colo.game_floorRead._ZL10_unloadWZXPvmm': 'Unload__12WazaSequenceFPUc',
+    'colo.game_floorRead._ZL10_unloadPKXPvmm': 'Unload__13ModelSequenceFPUc',
+}
+
+
+def restore_unload_arguments(text, mapping=UNLOADS):
+    """元のコールバックが受け取る資源ptrをUnloadへ渡す。引数を捏造しない。"""
+    found = set(); result = []; previous = 0
+    for match in FUNCTION.finditer(text):
+        name = NAME.search(match[0].splitlines()[0])
+        if not name or name[1].strip('"') not in mapping: continue
+        caller = name[1].strip('"'); target = mapping[caller]; body = match[0]
+        if not re.search(r'@' + re.escape(name[1]) + r'\(ptr noundef %p,', body.splitlines()[0]):
+            raise ValueError('固定版のUnloadコールバックの型が変わりました')
+        old = 'call void @' + target + '()'
+        if body.count(old) != 1: raise ValueError('固定版のUnload呼出し数が一致しません')
+        body = body.replace(old, 'call void @' + target + '(ptr noundef %p)')
+        result.extend([text[previous:match.start()], body]); previous = match.end(); found.add(caller)
+    if found != mapping.keys(): raise ValueError('固定版のUnloadコールバックが不足しています')
+    result.append(text[previous:]); output = ''.join(result)
+    for target in mapping.values():
+        pattern = r'^(declare [^\n]*?@' + re.escape(target) + r')\(\)'
+        output, count = re.subn(pattern, r'\1(ptr noundef)', output, flags=re.M)
+        if count != 1: raise ValueError('固定版のUnload宣言数が一致しません')
+    return output
+
+
+def retain_functions(text, names):
+    """別の単位にある静的関数表から参照するODR関数を、最適化による消去から保持する。"""
+    names = sorted(set(names))
+    defined = {NAME.search(m[0].splitlines()[0])[1].strip('"') for m in FUNCTION.finditer(text)}
+    if not set(names) <= defined: raise ValueError('保持対象の定義がありません')
+    if '@llvm.compiler.used =' in text: raise ValueError('既存のcompiler.usedとの統合は未対応です')
+    pointers = ', '.join('ptr @' + name for name in names)
+    return text + f'\n@llvm.compiler.used = appending global [{len(names)} x ptr] [{pointers}], section "llvm.metadata"\n'

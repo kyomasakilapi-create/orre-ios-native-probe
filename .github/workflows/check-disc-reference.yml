@@ -27,8 +27,22 @@ jobs:
           python3 native-ios/tests/test_extra_data.py
           python3 native-ios/tests/test_xd_symbol_refs.py
           python3 native-ios/tests/test_function_providers.py
+          python3 native-ios/tests/test_symbol_bindings.py
+          python3 native-ios/tools/check_function_dispatch.py
       - name: 固定版の圧縮展開ライブラリーを検証して取得
         run: python3 native-ios/tools/fetch_zstd.py --output "${RUNNER_TEMP}/orre-zstd"
+      - name: 新しい読み取り器と関数表をiPhone SDKでもコンパイル
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/ios-runtime-check
+          IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          for SOURCE in disc_reader function_dispatch; do
+            xcrun --sdk iphoneos clang -arch arm64 -isysroot "$IOS_SDK" -miphoneos-version-min=17.4 \
+              -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations \
+              -I native-ios/core -I "${RUNNER_TEMP}/orre-zstd/lib" \
+              -c "native-ios/core/${SOURCE}.c" -o "build/ios-runtime-check/${SOURCE}.o"
+          done
       - name: C読み取り器とMEM1配置を合成データで確認
         shell: bash
         run: |

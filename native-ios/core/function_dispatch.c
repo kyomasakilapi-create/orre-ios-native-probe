@@ -1,0 +1,66 @@
+#include "function_dispatch.h"
+/* 不明なアドレスをデータ領域の実行や仮関数へ逃がさない。起動側で設定してから使う。 */
+extern void abort(void) __attribute__((noreturn));
+static OrreDispatchState *current;
+
+static int active(const OrreDispatchState *state) {
+    return state && state->window && state->window->reservation && state->window->mem1 &&
+        state->generation == state->window->generation &&
+        orre_guest_base == (uint64_t)(uintptr_t)state->window->reservation;
+}
+static int logical(const OrreDispatchState *state, uintptr_t pointer, uint32_t *address) {
+    if (!active(state)) return 0;
+    if (pointer > UINT32_MAX && ((uint64_t)pointer >> 32) != (orre_guest_base >> 32)) return 0;
+    *address = (uint32_t)pointer; return 1;
+}
+static const OrreFunctionEntry *entry(const OrreDispatchState *state, uint32_t address) {
+    size_t low = 0, high = state->count;
+    while (low < high) {
+        size_t mid = low + (high - low) / 2;
+        if (state->functions[mid].address < address) low = mid + 1; else high = mid;
+    }
+    return low < state->count && state->functions[low].address == address ? state->functions + low : NULL;
+}
+int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,
+                       const OrreFunctionEntry *functions, size_t count, const OrreExtraState *extra) {
+    if (!state || !window || !window->reservation || !window->mem1 || !window->generation ||
+        orre_guest_base != (uint64_t)(uintptr_t)window->reservation || count > 0x40000 || (count && !functions)) return 0;
+    if (extra && (extra->window != window || extra->generation != window->generation || extra->phase < 1)) return 0;
+    for (size_t i = 0; i < count; ++i) {
+        const OrreFunctionEntry *f = functions + i;
+        if (!f->native || !f->name || f->address < 0x80003100 || f->address >= 0x81800000 || (f->address & 3) ||
+            (i && functions[i - 1].address >= f->address)) return 0;
+        if (f->floating_parameters) {
+            size_t n = 0;
+            for (; n < 64 && f->floating_parameters[n]; ++n)
+                if (f->floating_parameters[n] != 'i' && f->floating_parameters[n] != 'f' && f->floating_parameters[n] != 'd') return 0;
+            if (n == 64) return 0;
+        }
+    }
+    state->window = window; state->generation = window->generation;
+    state->functions = functions; state->count = count; state->extra = extra; return 1;
+}
+OrreNativeFunction orre_dispatch_lookup(const OrreDispatchState *state, uintptr_t pointer) {
+    uint32_t address;
+    if (!logical(state, pointer, &address)) return NULL;
+    const OrreFunctionEntry *f = entry(state, address);
+    return f ? f->native : (state->extra ? orre_extra_lookup(state->extra, address) : NULL);
+}
+int orre_dispatch_set_current(OrreDispatchState *state) {
+    if (state && !active(state)) return 0;
+    current = state; return 1;
+}
+void *colo_fn(void *pointer) {
+    OrreNativeFunction f = orre_dispatch_lookup(current, (uintptr_t)pointer);
+    if (!f) abort();
+    return (void *)f;
+}
+void *colo_fn_host(uint32_t address) { return colo_fn((void *)(uintptr_t)address); }
+const char *colo_fn_name(uint32_t address) {
+    const OrreFunctionEntry *f = active(current) ? entry(current, address) : NULL;
+    return f ? f->name : "?";
+}
+const char *colo_fn_sig(uint32_t address) {
+    const OrreFunctionEntry *f = active(current) ? entry(current, address) : NULL;
+    return f ? f->floating_parameters : NULL;
+}

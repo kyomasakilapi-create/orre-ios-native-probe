@@ -29,6 +29,8 @@ struct OrreDiscReader {
     uint32_t cache_index;
     size_t cache_size;
     uint64_t cache_offset;
+    unsigned char *fst;
+    uint32_t fst_size, fst_count;
     char error[256];
 };
 
@@ -221,7 +223,7 @@ failed:
 }
 void orre_disc_reader_close(OrreDiscReader *r) {
     if (!r) return;
-    free(r->raw); free(r->groups); free(r->cache); free(r);
+    free(r->raw); free(r->groups); free(r->cache); free(r->fst); free(r);
 }
 const char *orre_disc_reader_error(const OrreDiscReader *r) { return r->error; }
 
@@ -279,6 +281,7 @@ int orre_disc_reader_read(OrreDiscReader *r, uint64_t offset, void *destination,
 
 static int mem1(uint32_t address, uint32_t size) { return address >= 0x80000000 && address < 0x81800000 && size <= 0x81800000 - address; }
 int orre_disc_reader_inspect(OrreDiscReader *r, OrreDiscLayout *layout) {
+    free(r->fst); r->fst = NULL; r->fst_count = r->fst_size = 0;
     unsigned char header[0x440], dol[256], scratch[16384];
     memset(layout, 0, sizeof(*layout));
     if (!orre_disc_reader_read(r, 0, header, sizeof(header))) return 0;
@@ -345,8 +348,72 @@ int orre_disc_reader_inspect(OrreDiscReader *r, OrreDiscLayout *layout) {
         }
     }
     layout->fst_entries = count; success = 1;
+    r->fst = fst; r->fst_count = count; r->fst_size = fst_size; fst = NULL;
 done:
     free(fst); free(parents); free(ends); return success;
+}
+
+static int ensure_fst(OrreDiscReader *r) {
+    OrreDiscLayout layout;
+    return r->fst != NULL || orre_disc_reader_inspect(r, &layout);
+}
+int orre_disc_reader_entry(OrreDiscReader *r, uint32_t entry, OrreDiscFile *file) {
+    if (!file) return fail(r, "ファイル情報の出力先がありません");
+    memset(file, 0, sizeof(*file));
+    if (!ensure_fst(r)) return 0;
+    if (entry >= r->fst_count) return fail(r, "FSTの項目番号が範囲外です");
+    const unsigned char *p = r->fst + (size_t)entry * 12;
+    file->entry = entry; file->directory = p[0] != 0;
+    if (!file->directory) { file->offset = be32(p + 4); file->size = be32(p + 8); }
+    return 1;
+}
+static int sjis_lead(unsigned char c) { return (c >= 0x81 && c <= 0x9f) || (c >= 0xe0 && c <= 0xfc); }
+static unsigned char ascii_lower(unsigned char c) { return c >= 'A' && c <= 'Z' ? (unsigned char)(c + 32) : c; }
+static int same_component(const unsigned char *a, const unsigned char *b, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+        if (sjis_lead(a[i]) || sjis_lead(b[i])) {
+            if (a[i] != b[i] || i + 1 >= length || a[i + 1] != b[i + 1]) return 0;
+            ++i;
+        } else if (ascii_lower(a[i]) != ascii_lower(b[i])) return 0;
+    }
+    return 1;
+}
+int orre_disc_reader_find(OrreDiscReader *r, const char *path, OrreDiscFile *file) {
+    if (!path || !file) return fail(r, "ファイル名または出力先がありません");
+    memset(file, 0, sizeof(*file));
+    size_t total = 0;
+    while (total < 4096 && path[total]) ++total;
+    if (total == 4096) return fail(r, "ディスク内パスが長すぎます");
+    if (!ensure_fst(r)) return 0;
+    uint32_t current_entry = 0; const unsigned char *cursor = (const unsigned char *)path;
+    while (*cursor) {
+        while (*cursor == '/') ++cursor;
+        if (!*cursor) break;
+        if (!r->fst[(size_t)current_entry * 12]) return fail(r, "ファイルの中をディレクトリーとして探索できません");
+        const unsigned char *end = cursor; while (*end && *end != '/') ++end;
+        size_t length = (size_t)(end - cursor);
+        if (length == 1 && cursor[0] == '.') { cursor = end; continue; }
+        if (length == 2 && cursor[0] == '.' && cursor[1] == '.') {
+            current_entry = be32(r->fst + (size_t)current_entry * 12 + 4); cursor = end; continue;
+        }
+        uint32_t stop = be32(r->fst + (size_t)current_entry * 12 + 8), found = 0;
+        for (uint32_t i = current_entry + 1; i < stop;) {
+            const unsigned char *p = r->fst + (size_t)i * 12;
+            uint32_t name = be32(p) & 0xffffff;
+            const unsigned char *candidate = r->fst + (size_t)r->fst_count * 12 + name;
+            if (strlen((const char *)candidate) == length && same_component(candidate, cursor, length)) { found = i; break; }
+            i = p[0] ? be32(p + 8) : i + 1;
+        }
+        if (!found) return fail(r, "ディスク内に指定した項目がありません");
+        current_entry = found; cursor = end;
+    }
+    return orre_disc_reader_entry(r, current_entry, file);
+}
+int orre_disc_reader_read_file(OrreDiscReader *r, uint32_t entry, uint64_t offset, void *destination, size_t size) {
+    OrreDiscFile file;
+    if (!orre_disc_reader_entry(r, entry, &file)) return 0;
+    if (file.directory || offset > file.size || size > file.size - offset) return fail(r, "ディスク内ファイルの読み取り範囲外です");
+    return orre_disc_reader_read(r, (uint64_t)file.offset + offset, destination, size);
 }
 
 static void write_be32(unsigned char *memory, size_t offset, uint32_t value) {

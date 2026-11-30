@@ -29,6 +29,10 @@ class Revision(c.Structure):
                 ('dol_sha1', c.c_uint8 * 20), ('dol_size', c.c_uint64)]
 
 
+class File(c.Structure):
+    _fields_ = [('entry', c.c_uint32), ('offset', c.c_uint32), ('size', c.c_uint32), ('directory', c.c_int)]
+
+
 class NativeReader:
     library = None
 
@@ -91,6 +95,9 @@ def configure(path):
     lib.orre_disc_reader_load_mem1.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.POINTER(Boot)]
     lib.orre_disc_reader_revision.argtypes = [c.c_void_p, c.POINTER(Revision)]
     lib.orre_disc_revision_is_pinned_xd.argtypes = [c.POINTER(Revision)]
+    lib.orre_disc_reader_find.argtypes = [c.c_void_p, c.c_char_p, c.POINTER(File)]
+    lib.orre_disc_reader_entry.argtypes = [c.c_void_p, c.c_uint32, c.POINTER(File)]
+    lib.orre_disc_reader_read_file.argtypes = [c.c_void_p, c.c_uint32, c.c_uint64, c.c_void_p, c.c_size_t]
     NativeReader.library = lib
 
 
@@ -326,6 +333,56 @@ class NativeDiscTests(unittest.TestCase):
         revision.dol_sha1[19] ^= 1
         self.assertFalse(check(c.byref(revision)))
         self.assertFalse(check(None))
+
+
+    def test_named_file_reads_iso_and_rvz(self):
+        for encoded in [image(), rvz(image()), rvz(image(), 5)]:
+            with NativeReader(encoded) as reader:
+                info = File()
+                self.assertTrue(reader.library.orre_disc_reader_find(reader.handle, b'/folder/sample.bin', c.byref(info)))
+                self.assertEqual((info.entry, info.offset, info.size, info.directory), (2, 0x5000, 8, 0))
+                data = c.create_string_buffer(8)
+                self.assertTrue(reader.library.orre_disc_reader_read_file(reader.handle, info.entry, 0, data, 8))
+                self.assertEqual(data.raw, b'example!')
+
+    def test_path_traversal_within_disc(self):
+        with NativeReader(rvz(image())) as reader:
+            for path, entry in [(b'/', 0), (b'//folder/./SAMPLE.BIN', 2), (b'/folder/../ROOT.BIN', 3), (b'/../../root.bin', 3)]:
+                info = File()
+                self.assertTrue(reader.library.orre_disc_reader_find(reader.handle, path, c.byref(info)), path)
+                self.assertEqual(info.entry, entry)
+
+    def test_file_read_bounds(self):
+        with NativeReader(rvz(image())) as reader:
+            data = c.create_string_buffer(b'guard')
+            for entry, offset, length in [(2, 7, 2), (2, 9, 0), (0, 0, 0), (99, 0, 1)]:
+                self.assertFalse(reader.library.orre_disc_reader_read_file(reader.handle, entry, offset, data, length))
+                self.assertEqual(data.value, b'guard')
+            self.assertTrue(reader.library.orre_disc_reader_read_file(reader.handle, 2, 8, None, 0))
+
+    def test_missing_and_invalid_paths(self):
+        with NativeReader(image()) as reader:
+            for path in [b'/missing', b'/root.bin/child', b'x' * 4096]:
+                info = File(entry=100)
+                self.assertFalse(reader.library.orre_disc_reader_find(reader.handle, path, c.byref(info)))
+                self.assertEqual(info.entry, 0)
+
+    def test_sjis_component_preserves_trailing_ascii_byte(self):
+        data = bytearray(image()); data[0x3000 + 48:0x3000 + 51] = b'\x83A\0'
+        with NativeReader(rvz(data)) as reader:
+            info = File()
+            self.assertTrue(reader.library.orre_disc_reader_find(reader.handle, b'/\x83A/sample.bin', c.byref(info)))
+            self.assertEqual(info.entry, 2)
+            self.assertFalse(reader.library.orre_disc_reader_find(reader.handle, b'/\x83a/sample.bin', c.byref(info)))
+
+    def test_entry_metadata_and_reload(self):
+        with NativeReader(image()) as reader:
+            info = File()
+            self.assertTrue(reader.library.orre_disc_reader_entry(reader.handle, 1, c.byref(info)))
+            self.assertEqual((info.entry, info.directory, info.size), (1, 1, 0))
+            reader.inspect()
+            self.assertTrue(reader.library.orre_disc_reader_entry(reader.handle, 3, c.byref(info)))
+            self.assertEqual((info.offset, info.size, info.directory), (0x6000, 4, 0))
 
 
 if __name__ == '__main__':

@@ -22,6 +22,7 @@ typedef struct {
     uint8_t disc_number, revision, dol_sha1[20];
     uint64_t dol_size;
 } OrreDiscRevision;
+typedef struct { uint32_t entry, offset, size; int directory; } OrreDiscFile;
 
 OrreDiscReader *orre_disc_reader_open(OrreReadAt read_at, void *context, uint64_t size, char *error, size_t capacity);
 void orre_disc_reader_close(OrreDiscReader *reader);
@@ -32,6 +33,13 @@ int orre_disc_reader_inspect(OrreDiscReader *reader, OrreDiscLayout *layout);
  * 全ディスク・全アセットの同一性を保証するAPIではない。 */
 int orre_disc_reader_revision(OrreDiscReader *reader, OrreDiscRevision *revision);
 int orre_disc_revision_is_pinned_xd(const OrreDiscRevision *revision);
+/* 検査済みFSTをreader内に保持して探索する。相対パスもルートを基準とする。
+ * ASCIIの大文字小文字は区別せず、Shift-JISの2バイト文字は同じバイト列だけに一致する。
+ * '/'、'.'、'..'を扱う。ホストのファイルシステムへのパス変換は行わない。 */
+int orre_disc_reader_find(OrreDiscReader *reader, const char *path, OrreDiscFile *file);
+int orre_disc_reader_entry(OrreDiscReader *reader, uint32_t entry, OrreDiscFile *file);
+/* ファイルの末尾を越える読取りは拒否する。非同期SDK APIの実装ではない。 */
+int orre_disc_reader_read_file(OrreDiscReader *reader, uint32_t entry, uint64_t offset, void *destination, size_t size);
 /* 初回配置専用。呼出側が新規に確保した24MiBの読み書き領域を初期化する。
  * 元のPowerPC命令もデータとしてのみ配置し、実行しない。失敗時は領域をゼロに戻す。
  * スタック・OS・関数テーブル等の起動処理を完成させるAPIではない。 */
