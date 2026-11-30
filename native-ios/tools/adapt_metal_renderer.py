@@ -24,6 +24,8 @@ def adapt(source,pins,bridge=False):
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     if bridge:
+        patch('ext/sms_gx/src/mtl/glmtl_device.mm','    @autoreleasepool {\n        D = Device();',
+              '    @autoreleasepool {\n        S = State{}; // 新しい文脈へ前回の書込マスクや結合状態を持ち越さない。\n        for (auto& attribute : S.attrib) attribute[3] = 1.0f;\n        D = Device();')
         # 終了時に破棄される実体を関数staticが借用し続けないようにする。
         # 所有元のマップは既にキャッシュなので、毎回その寿命に従って取得する。
         patch('ext/sms_gx/src/mtl/glmtl_draw.mm',

@@ -56,6 +56,9 @@ static int cycle(const char *directory,unsigned char *preview,int round) {
     for(int i=0;i<12;++i)CHECK(orre_read_be32(identity+i*4)==bits(i==0||i==5||i==10?1.f:0.f));
     init.result=1;CHECK(orre_guest_stack_call(&window,initialize,&init,&returned,error,sizeof(error)) && !init.result && orre_game_identity_calls()==1);
     glmtl::InitInfo info{};CHECK(glmtl::init(info));lifetime.renderer=true;CHECK(GXPC_Init(glmtl::getProc,1));
+    GLint masks[4]={};glGetIntegerv(GL_COLOR_WRITEMASK,masks);
+    for(int i=0;i<4;++i)CHECK(masks[i]==GL_TRUE);
+    GLint depthMask=-1;glGetIntegerv(GL_DEPTH_WRITEMASK,&depthMask);CHECK(depthMask==GL_TRUE);
     CHECK(GXInit(window.mem1+0x20000,0x10000));
     GXPC_SetAutoPresent(0); // この試験は画面を持たず、EFB/XFBの実画素を直接読む。
     GXSetViewport(0,0,64,64,0,1);GXSetScissor(0,0,64,64);GXSetCullMode(GX_CULL_NONE);
