@@ -21,6 +21,8 @@ FILES += ["tools/audit_xd_static.py"]
 FILES += ["tests/test_ir_adaptation.py"]
 FILES += ["tools/extra_data.py", "tools/build_extra_pool.py", "tools/check_extra_image.py",
           "core/extra_image.c", "core/extra_image.h", "probes/extra_probe.c", "tests/extra_image_runner.c", "tests/test_extra_data.py"]
+FILES += ["tools/audit_static_link.py"]
+FILES += ["tools/build_extra_probe.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -1,0 +1,35 @@
+"""原作素材を含まない追加データ検証コードを、静的オブジェクトと登録Cへ変換する。"""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+from extra_data import ExtraPool
+from rewrite_ios_ir import rewrite
+
+
+def build_probe(clang, port, output, target, native):
+    port, output, native = map(Path, (port, output, native))
+    output.mkdir(parents=True, exist_ok=True)
+    def run(command):
+        result = subprocess.run(list(map(str, command)), capture_output=True, text=True, encoding='utf-8', errors='replace')
+        if result.returncode: raise RuntimeError(result.stdout + result.stderr)
+    raw, arm, ios, obj = [output / name for name in ['raw.ll', 'arm.ll', 'ios.ll', 'extra.o']]
+    syms = output / 'syms.json'; syms.write_text(json.dumps({'data': {}, 'funcs': {}, 'locals': {}}), encoding='utf-8')
+    run([clang, '--no-default-config', '--target=x86_64-linux-gnux32', '-ffreestanding', '-fno-builtin', '-fno-pic',
+         '-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', native / 'probes/extra_probe.c', '-o', raw])
+    run([sys.executable, '-X', 'utf8', '-I', port / 'tools/befix.py', raw, arm, '--unit', 'extra_probe', '--syms', syms, '--arm64'])
+    pool = ExtraPool(); pool.collect('extra_probe', arm.read_text(encoding='utf-8'), {}); pool.finalize()
+    text, addresses, aliases = pool.prepare('extra_probe')
+    # 自作試験専用の関数表で検証し、既存ゲーム実装のcolo_fnと混在させない。
+    text = text.replace('@colo_fn(', '@orre_extra_probe_fn(')
+    ios.write_text(rewrite(text, addresses, allow_dispatch=True, allow_extra=True, function_aliases=aliases), encoding='utf-8', newline='\n')
+    run([clang, '--no-default-config', '--target=' + target, '-O2', '-Wno-override-module', '-c', ios, '-o', obj])
+    registry = output / 'registry.c'; registry.write_text(pool.registry_c(), encoding='utf-8', newline='\n')
+    return obj, registry, pool
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ['clang', 'port', 'output', 'target', 'native']: parser.add_argument('--' + name, required=True)
+    args = parser.parse_args(); build_probe(args.clang, args.port, args.output, args.target, args.native)

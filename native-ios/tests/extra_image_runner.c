@@ -6,16 +6,17 @@ extern const OrreExtraImage orre_compiled_extra;
 extern uint32_t orre_extra_probe_read(void), orre_extra_probe_char(void), orre_extra_probe_pointer(void);
 extern uint32_t orre_extra_probe_callback(uint32_t);
 static OrreExtraState state;
-void *colo_fn(void *guest) {
+void *orre_extra_probe_fn(void *guest) {
     OrreNativeFunction fn = orre_extra_lookup(&state, (uint32_t)(uintptr_t)guest);
     if (!fn) abort();
     return (void *)fn;
 }
-int main(void) {
-    OrreGuestWindow window;
+int orre_extra_runtime_self_test(char *message, size_t capacity) {
+    OrreGuestWindow window = {0};
     char error[512];
-    int count = 0;
-#define CHECK(x) do { if (!(x)) { fprintf(stderr, "追加配置の実行試験に失敗しました（行%d）：%s\n", __LINE__, error); return 1; } ++count; } while (0)
+    int count = 0, success = 0;
+    memset(&state, 0, sizeof(state));
+#define CHECK(x) do { if (!(x)) { snprintf(message, capacity, "追加配置の実行試験に失敗しました（行%d）：%s", __LINE__, error); goto done; } ++count; } while (0)
     error[0] = 0;
     CHECK(!orre_extra_initialize(&state, error, sizeof(error)));
     CHECK(orre_guest_window_open(&window));
@@ -46,7 +47,19 @@ int main(void) {
     bad = orre_compiled_extra; bad.functions = duplicate; bad.function_count = 2;
     CHECK(!orre_extra_load(&window, &bad, &invalid, error, sizeof(error)));
     orre_guest_window_close(&window);
-    printf("追加データ・ポインター再配置・関数表・初期化の実行：%d項目成功。\n", count);
-    return 0;
+    snprintf(message, capacity, "追加データ・ポインター再配置・関数表・初期化の実行：%d項目成功。", count);
+    success = 1;
+done:
+    orre_guest_window_close(&window);
+    memset(&state, 0, sizeof(state));
+    return success;
 #undef CHECK
 }
+#ifdef ORRE_EXTRA_TEST_STANDALONE
+int main(void) {
+    char message[1024];
+    int success = orre_extra_runtime_self_test(message, sizeof(message));
+    puts(message);
+    return success ? 0 : 1;
+}
+#endif

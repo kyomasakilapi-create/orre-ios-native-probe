@@ -359,7 +359,7 @@ int orre_disc_reader_load_mem1(OrreDiscReader *r, void *memory, size_t size, Orr
     const uint32_t base = UINT32_C(0x80000000), mem_size = UINT32_C(0x01800000);
     if (!boot) return fail(r, "配置結果の出力先がありません");
     memset(boot, 0, sizeof(*boot));
-    if (!memory || size != mem_size) return fail(r, "新規配置先には24MiBの読書可能な領域が必要です");
+    if (!memory || size != mem_size) return fail(r, "新規配置先には24MiBの読み書き可能な領域が必要です");
     unsigned char *bytes = memory;
     OrreDiscLayout layout;
     unsigned char header[0x440], dol[256];

@@ -8,6 +8,7 @@ import sys
 from extra_data import ExtraPool
 from rewrite_ios_ir import rewrite
 from build_guest_probe import build
+from build_extra_probe import build_probe
 
 
 def check(root, port):
@@ -37,19 +38,10 @@ def check(root, port):
         if result.returncode: raise RuntimeError(result.stdout + result.stderr)
         return result.stdout
 
-    raw, arm, ios, obj = [output / name for name in ['raw.ll', 'arm.ll', 'ios.ll', 'extra.o']]
-    syms = output / 'syms.json'; syms.write_text(json.dumps({'data': {}, 'funcs': {}, 'locals': {}}), encoding='utf-8')
-    run([clang, '--no-default-config', '--target=x86_64-linux-gnux32', '-ffreestanding', '-fno-builtin', '-fno-pic',
-         '-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', native / 'probes/extra_probe.c', '-o', raw])
-    run([sys.executable, '-X', 'utf8', '-I', port / 'tools/befix.py', raw, arm, '--unit', 'extra_probe', '--syms', syms, '--arm64'])
-    pool = ExtraPool(); pool.collect('extra_probe', arm.read_text(encoding='utf-8'), {}); pool.finalize()
-    text, addresses, aliases = pool.prepare('extra_probe')
-    ios.write_text(rewrite(text, addresses, allow_dispatch=True, allow_extra=True, function_aliases=aliases), encoding='utf-8', newline='\n')
-    run([clang, '--no-default-config', '--target=' + target, '-O2', '-Wno-override-module', '-c', ios, '-o', obj])
-    registry = output / 'registry.c'; registry.write_text(pool.registry_c(), encoding='utf-8', newline='\n')
+    obj, registry, pool = build_probe(clang, port, output, target, native)
     build(clang, port, native / 'probes/guest_probe.c', output / 'basic.o', target)
     executable = output / ('run' + suffix)
-    run([compiler, *platform_flags, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + str(native / 'core'),
+    run([compiler, *platform_flags, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-DORRE_EXTRA_TEST_STANDALONE', '-I' + str(native / 'core'),
          native / 'core/guest_window.c', native / 'core/extra_image.c', native / 'tests/extra_image_runner.c',
          registry, obj, output / 'basic.o', '-o', executable])
     result = run([executable]); print(result.strip())
