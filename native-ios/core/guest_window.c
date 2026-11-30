@@ -106,7 +106,22 @@ int orre_guest_window_open(OrreGuestWindow *window) {
         else snprintf(window_error, sizeof(window_error), "mprotect追加データ: %s (%d)", strerror(errno), errno);
 #endif
     }
-    if (!window->mem1 || !window->extra) {
+    if (window->mem1 && window->extra) {
+        unsigned char *stack = (unsigned char *)window->reservation + ORRE_STACK_BASE + ORRE_STACK_GUARD;
+        size_t size = ORRE_STACK_SIZE - 2 * ORRE_STACK_GUARD;
+#ifdef _WIN32
+        window->stack = VirtualAlloc(stack, size, MEM_COMMIT, PAGE_READWRITE);
+        if (!window->stack) snprintf(window_error, sizeof(window_error), "VirtualAllocスタック: error=%lu", GetLastError());
+#elif defined(__APPLE__)
+        result = vm_protect(mach_task_self(), (vm_address_t)(uintptr_t)stack, size, FALSE, VM_PROT_READ | VM_PROT_WRITE);
+        if (result == KERN_SUCCESS) window->stack = stack;
+        else snprintf(window_error, sizeof(window_error), "vm_protectスタック: %s (%d)", mach_error_string(result), result);
+#else
+        if (mprotect(stack, size, PROT_READ | PROT_WRITE) == 0) window->stack = stack;
+        else snprintf(window_error, sizeof(window_error), "mprotectスタック: %s (%d)", strerror(errno), errno);
+#endif
+    }
+    if (!window->mem1 || !window->extra || !window->stack) {
         orre_guest_window_close(window);
         return 0;
     }
@@ -117,6 +132,10 @@ int orre_guest_window_open(OrreGuestWindow *window) {
 
 void orre_guest_window_close(OrreGuestWindow *window) {
     if (!window || !window->reservation) return;
+    if (window->stack_in_use) {
+        snprintf(window_error, sizeof(window_error), "使用中のゲストスタックを解放できません。");
+        return;
+    }
     if (orre_guest_base == (uint64_t)(uintptr_t)window->reservation) orre_guest_base = 0;
 #ifdef _WIN32
     VirtualFree(window->reservation, 0, MEM_RELEASE);

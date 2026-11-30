@@ -12,7 +12,7 @@ IOS_TRIPLE = "arm64-apple-ios17.4.0"
 IOS_LAYOUT = "e-m:o-i64:64-i128:128-n32:64-S128-Fn32"
 
 
-def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=()):
+def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False):
     data_symbols = data_symbols or {}
     for name, address in data_symbols.items():
         if not isinstance(address, int) or not (0x80000000 <= address < 0x81800000 or
@@ -20,8 +20,9 @@ def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, fu
             raise ValueError("未対応のデータ配置です: " + name)
     if "@orre_guest_base" in text:
         raise ValueError("入力に予約済みシンボルorre_guest_baseが存在します")
-    for token in ('section "colo_fixups"', 'section "colo_ctors"', '@llvm.global_ctors',
-                  'thread_local', 'blockaddress(', 'llvm.va_start'):
+    rejected = ['section "colo_fixups"', 'section "colo_ctors"', '@llvm.global_ctors', 'thread_local', 'blockaddress(']
+    if not allow_variadic: rejected.append('llvm.va_start')
+    for token in rejected:
         if token in text:
             raise ValueError("この検証では未対応の再配置または初期化です: " + token)
     if '@colo_fn(' in text and not allow_dispatch:

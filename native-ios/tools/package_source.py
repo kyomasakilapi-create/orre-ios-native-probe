@@ -23,6 +23,8 @@ FILES += ["tools/extra_data.py", "tools/build_extra_pool.py", "tools/check_extra
           "core/extra_image.c", "core/extra_image.h", "probes/extra_probe.c", "tests/extra_image_runner.c", "tests/test_extra_data.py"]
 FILES += ["tools/audit_static_link.py"]
 FILES += ["tools/build_extra_probe.py"]
+FILES += ["core/guest_stack.h", "core/guest_stack.c", "core/guest_stack_arm64.S",
+          "probes/variadic_probe.c", "tests/guest_stack_runner.c", "tools/check_guest_stack.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

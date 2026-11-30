@@ -7,6 +7,9 @@
 #define ORRE_MEM1_SIZE UINT32_C(0x01800000)
 #define ORRE_EXTRA_BASE UINT32_C(0x10000000)
 #define ORRE_EXTRA_SIZE UINT32_C(0x01000000)
+#define ORRE_STACK_BASE UINT32_C(0x20000000)
+#define ORRE_STACK_SIZE UINT32_C(0x00400000)
+#define ORRE_STACK_GUARD UINT32_C(0x00004000)
 
 typedef struct {
     void *reservation;
@@ -14,6 +17,8 @@ typedef struct {
     unsigned char *mem1;
     unsigned char *extra;
     uint64_t generation;
+    unsigned char *stack;
+    int stack_in_use;
 } OrreGuestWindow;
 
 /* 単一ゲーム・単一インスタンスの技術検証用。ゲームの途中で変更しない。 */
