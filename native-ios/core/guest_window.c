@@ -46,24 +46,24 @@ int orre_guest_window_open(OrreGuestWindow *window) {
     }
     window->reservation_size = (size_t)WINDOW_SIZE;
     window->mem1 = VirtualAlloc((unsigned char *)window->reservation + ORRE_MEM1_BASE,
-                               ORRE_MEM1_SIZE, MEM_COMMIT, PAGE_READWRITE);
+                               ORRE_MAIN_SIZE, MEM_COMMIT, PAGE_READWRITE);
     if (!window->mem1) snprintf(window_error, sizeof(window_error), "VirtualAlloc MEM1: error=%lu", GetLastError());
 #elif defined(__APPLE__)
     /* 8GiBの仮予約で位置合わせしない。カーネルへ境界を直接指定する。
-     * この段階で必要なのは基点からMEM1末尾まで（2GiB+24MiB）。
+     * 移植版の32MiB窓の末尾まで（2GiB+32MiB）を予約する。
      * 既存領域を上書きせず、実行権限も要求しない。 */
     vm_address_t address = 0;
-    vm_size_t reserve = (vm_size_t)ORRE_MEM1_BASE + ORRE_MEM1_SIZE;
+    vm_size_t reserve = (vm_size_t)ORRE_MEM1_BASE + ORRE_MAIN_SIZE;
     kern_return_t result = vm_map(mach_task_self(), &address, reserve, WINDOW_SIZE - 1,
                                       VM_FLAGS_ANYWHERE, MEMORY_OBJECT_NULL, 0, FALSE,
                                       VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE);
     if (result != KERN_SUCCESS) {
-        snprintf(window_error, sizeof(window_error), "vm_map（2GiB+24MiB、4GiB境界）: %s (%d)", mach_error_string(result), result);
+        snprintf(window_error, sizeof(window_error), "vm_map（2GiB+32MiB、4GiB境界）: %s (%d)", mach_error_string(result), result);
         return 0;
     }
     window->reservation = (void *)(uintptr_t)address;
     window->reservation_size = (size_t)reserve;
-    result = vm_protect(mach_task_self(), address + ORRE_MEM1_BASE, ORRE_MEM1_SIZE,
+    result = vm_protect(mach_task_self(), address + ORRE_MEM1_BASE, ORRE_MAIN_SIZE,
                              FALSE, VM_PROT_READ | VM_PROT_WRITE);
     if (result == KERN_SUCCESS) {
         window->mem1 = (unsigned char *)(uintptr_t)(address + ORRE_MEM1_BASE);
@@ -71,7 +71,7 @@ int orre_guest_window_open(OrreGuestWindow *window) {
         snprintf(window_error, sizeof(window_error), "vm_protect MEM1: %s (%d)", mach_error_string(result), result);
     }
 #else
-    /* 実行権限は付与しない。仮想領域だけを予約し、MEM1の24MiBのみ読み書き可能にする。 */
+    /* 実行権限は付与しない。32MiBの移植版データ窓を読み書き可能にする。 */
     size_t reserve = (size_t)(2 * WINDOW_SIZE);
     void *candidate = mmap(NULL, reserve, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (candidate == MAP_FAILED) {
@@ -87,7 +87,7 @@ int orre_guest_window_open(OrreGuestWindow *window) {
     window->reservation = (void *)aligned;
     window->reservation_size = (size_t)WINDOW_SIZE;
     unsigned char *mem1 = (unsigned char *)window->reservation + ORRE_MEM1_BASE;
-    if (mprotect(mem1, ORRE_MEM1_SIZE, PROT_READ | PROT_WRITE) == 0) window->mem1 = mem1;
+    if (mprotect(mem1, ORRE_MAIN_SIZE, PROT_READ | PROT_WRITE) == 0) window->mem1 = mem1;
     else snprintf(window_error, sizeof(window_error), "mprotect MEM1: %s (%d)", strerror(errno), errno);
 #endif
     if (window->mem1) {
@@ -132,7 +132,7 @@ int orre_guest_window_open(OrreGuestWindow *window) {
 
 void orre_guest_window_close(OrreGuestWindow *window) {
     if (!window || !window->reservation) return;
-    if (window->stack_in_use || window->runtime_users) {
+    if (window->stack_in_use || window->runtime_users || window->thread_stack_leases) {
         snprintf(window_error, sizeof(window_error), "スタックまたはランタイムが使用中のゲスト領域を解放できません。");
         return;
     }
@@ -156,11 +156,17 @@ void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length) 
 
 void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length) {
     if (!window) return NULL;
-    if (address >= ORRE_MEM1_BASE) return orre_guest_mem1(window, address, length);
+    if (address >= ORRE_MEM1_BASE) return orre_guest_main(window, address, length);
     if (!window->extra || address < ORRE_EXTRA_BASE) return NULL;
     uint32_t offset = address - ORRE_EXTRA_BASE;
     if (offset > ORRE_EXTRA_SIZE || length > ORRE_EXTRA_SIZE - offset) return NULL;
     return window->extra + offset;
+}
+void *orre_guest_main(OrreGuestWindow *window,uint32_t address,size_t length) {
+    if(!window || !window->mem1 || address<ORRE_MEM1_BASE) return NULL;
+    uint32_t offset=address-ORRE_MEM1_BASE;
+    if(offset>ORRE_MAIN_SIZE || length>ORRE_MAIN_SIZE-offset) return NULL;
+    return window->mem1+offset;
 }
 
 #ifndef ORRE_RUNTIME_BUILD

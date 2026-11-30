@@ -16,6 +16,14 @@ void *orre_guest_pointer(OrreGuestWindow *window, uint32_t address, size_t lengt
         if (!window->stack || length > size - offset) return NULL;
         return window->stack + offset;
     }
+    if(address>=ORRE_THREAD_STACK_BASE && address<ORRE_THREAD_STACK_BASE+ORRE_THREAD_STACK_COUNT*ORRE_THREAD_STACK_SLOT) {
+        uint32_t relative=address-ORRE_THREAD_STACK_BASE,slot=relative/ORRE_THREAD_STACK_SLOT;
+        uint32_t offset=relative%ORRE_THREAD_STACK_SLOT;
+        if(!(window->thread_stack_leases&(UINT32_C(1)<<slot)) || offset<ORRE_STACK_GUARD ||
+           offset>ORRE_THREAD_STACK_SLOT-ORRE_STACK_GUARD ||
+           length>ORRE_THREAD_STACK_SLOT-ORRE_STACK_GUARD-offset) return NULL;
+        return (unsigned char *)window->reservation+address;
+    }
     return orre_guest_data(window, address, length);
 }
 void *orre_guest_checked(OrreGuestWindow *window, const void *pointer, size_t length, uint32_t *address) {

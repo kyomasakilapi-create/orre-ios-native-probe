@@ -5,11 +5,15 @@
 
 #define ORRE_MEM1_BASE UINT32_C(0x80000000)
 #define ORRE_MEM1_SIZE UINT32_C(0x01800000)
+#define ORRE_MAIN_SIZE UINT32_C(0x02000000)
 #define ORRE_EXTRA_BASE UINT32_C(0x10000000)
 #define ORRE_EXTRA_SIZE UINT32_C(0x01000000)
 #define ORRE_STACK_BASE UINT32_C(0x20000000)
 #define ORRE_STACK_SIZE UINT32_C(0x00400000)
 #define ORRE_STACK_GUARD UINT32_C(0x00004000)
+#define ORRE_THREAD_STACK_BASE UINT32_C(0x22000000)
+#define ORRE_THREAD_STACK_SLOT UINT32_C(0x00100000)
+#define ORRE_THREAD_STACK_COUNT 16u
 
 typedef struct {
     void *reservation;
@@ -20,6 +24,7 @@ typedef struct {
     unsigned char *stack;
     int stack_in_use;
     uint32_t runtime_users;
+    uint32_t thread_stack_leases;
 } OrreGuestWindow;
 
 /* 単一ゲーム・単一インスタンスの技術検証用。ゲームの途中で変更しない。 */
@@ -28,6 +33,8 @@ int orre_guest_window_open(OrreGuestWindow *window);
 const char *orre_guest_window_error(void);
 void orre_guest_window_close(OrreGuestWindow *window);
 void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length);
+/* 移植版用の32MiB窓。ディスク配置のMEM1検査は引き続き24MiBに限定する。 */
+void *orre_guest_main(OrreGuestWindow *window, uint32_t address, size_t length);
 void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length);
 /* 実際にbefixを通した静的関数を呼び、メモリー表現とABIを確認する。 */
 int orre_native_self_test(char *message, size_t message_size);

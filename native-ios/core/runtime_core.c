@@ -76,7 +76,7 @@ void OSSetArenaLo(void *p) {
 }
 void OSSetArenaHi(void *p) {
     OrreRuntime *r=required(); uint32_t a;
-    if(!orre_guest_checked(r->window,p,0,&a) || a>ORRE_MEM1_BASE+ORRE_MEM1_SIZE || a<arena(0x30)) abort();
+    if(!orre_guest_checked(r->window,p,0,&a) || a>ORRE_MEM1_BASE+ORRE_MAIN_SIZE || a<arena(0x30)) abort();
     orre_write_be32(r->window->mem1+0x34,a);
 }
 static int alignment_ok(uint32_t a) { return a && !(a&(a-1)) && a<=0x1000000; }

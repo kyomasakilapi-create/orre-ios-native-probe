@@ -34,6 +34,8 @@ FILES += ["core/guest_access.h", "core/guest_access.c", "core/runtime_core.h", "
           "core/host_clock.c", "core/dvd_services.h", "core/dvd_services.c", "probes/runtime_probe.c",
           "tests/runtime_services_runner.c", "tools/check_runtime_services.py", "tools/build_ios_runtime.py"]
 FILES += ["core/runtime_test.h", "tools/generate_runtime_fixture.py"]
+FILES += ["core/thread_stack.h", "core/thread_stack.c", "core/native_thread.h", "core/native_thread.c",
+          "core/thread_test.h", "probes/thread_probe.c", "tests/thread_stacks_runner.c", "tools/check_thread_stacks.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

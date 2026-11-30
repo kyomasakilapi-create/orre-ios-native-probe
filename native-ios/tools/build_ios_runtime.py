@@ -15,7 +15,7 @@ def build(native,zstd,output):
     objects=output/'objects'; objects.mkdir(exist_ok=True)
     sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip()
     clang=subprocess.check_output(['xcrun','--sdk','iphoneos','--find','clang'],text=True).strip()
-    sources=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image','disc_reader']]
+    sources=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image','disc_reader','thread_stack','native_thread']]
     sources += sorted((zstd/'lib/common').glob('*.c'))+sorted((zstd/'lib/decompress').glob('*.c'))
     rows=[]; files=[]
     def run(command):

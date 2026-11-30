@@ -57,6 +57,7 @@ jobs:
           python3 native-ios/tools/fetch_game_subset.py --output "${RUNNER_TEMP}/orre-game-subset"
           python3 native-ios/tools/check_extra_image.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_guest_stack.py --root "$PWD" --port "${RUNNER_TEMP}/orre-port"
+          python3 native-ios/tools/check_thread_stacks.py --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/check_runtime_services.py --library "$PWD/build/disc-reader/libdisc_reader.dylib" --port "${RUNNER_TEMP}/orre-port"
           python3 native-ios/tools/build_game_objects.py --clang "$(xcrun --find clang)" \
             --upstream "${RUNNER_TEMP}/orre-port" --subset "${RUNNER_TEMP}/orre-game-subset" \

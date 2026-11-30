@@ -61,6 +61,15 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     CHECK(orre_read_be32(window.mem1+0x30)==0x80004040);
     CHECK(OSAllocFromArenaHi(17,32)==orre_guest_pointer(&window,0x816fffe0,17));
     CHECK(OSAllocFromArenaLo(16,3)==NULL); CHECK(OSAllocFromArenaLo(UINT32_MAX,32)==NULL);
+    CHECK(orre_guest_mem1(&window,ORRE_MEM1_BASE+ORRE_MEM1_SIZE,1)==NULL);
+    CHECK(orre_guest_main(&window,ORRE_MEM1_BASE+ORRE_MEM1_SIZE,1)!=NULL);
+    CHECK(orre_guest_main(&window,ORRE_MEM1_BASE+ORRE_MAIN_SIZE-1,2)==NULL);
+    CHECK(orre_guest_pointer(&window,ORRE_MEM1_BASE+ORRE_MAIN_SIZE,1)==NULL);
+    void *old_high=OSGetArenaHi();
+    OSSetArenaHi(orre_guest_pointer(&window,0x81c00000,0));
+    CHECK(OSAllocFromArenaHi(17,32)==orre_guest_pointer(&window,0x81bfffe0,17));
+    CHECK(orre_read_be32(window.mem1+0x34)==0x81bfffe0);
+    OSSetArenaHi(old_high); CHECK(OSGetArenaHi()==old_high);
     CHECK(OSGetPhysicalMemSize()==ORRE_MEM1_SIZE && OSGetConsoleType()==0x10000005);
     CHECK(OSGetFontEncode()==0 && OSGetLanguage()==0); CHECK(OSGetSoundMode()==1);
     OSSetSoundMode(0); CHECK(OSGetSoundMode()==0); OSSetSoundMode(1);
@@ -152,10 +161,6 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
              "\n独自スタックのpthreadと変換済みSDKコールバック：成功。ゲームのOSスレッド実装は未完成です。"
 #endif
              ,count);
-#ifdef ORRE_CONVERTED_RUNTIME_PROBE
-    size_t used=strlen(message);
-    snprintf(message+used,capacity-used,"\nApple ARM64：変換済みSDK呼出し・完了通知・独自スタックのpthread実行に成功。ゲームのOSスレッド制御は未実装です。");
-#endif
 done:
     if(dvd.runtime) orre_dvd_shutdown(&dvd);
     if(orre_runtime_active(&r)) { orre_runtime_clear_events(&r); orre_runtime_unbind(&r); }
