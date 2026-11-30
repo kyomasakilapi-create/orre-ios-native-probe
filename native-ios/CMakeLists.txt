@@ -157,7 +157,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1"
     XCODE_ATTRIBUTE_ENABLE_BITCODE "NO")
   if(ORRE_INTEGRATED_RENDERER)
-    set_target_properties(OrreNativeProbe PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/app/Info-renderer.plist.in")
+    set_target_properties(OrreNativeProbe PROPERTIES
+      MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/app/Info-renderer.plist.in"
+      XCODE_ATTRIBUTE_DEAD_CODE_STRIPPING "NO"
+      XCODE_ATTRIBUTE_STRIP_INSTALLED_PRODUCT "NO")
   endif()
 else()
   add_executable(orre_native_host_check tests/game_subset_runner.c core/guest_window.c core/extra_image.c core/game_subset.c core/disc_header.c ${ORRE_PROBE_OBJECTS})

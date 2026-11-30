@@ -27,7 +27,7 @@ def publish(ipa,report):
     hosts=Path(__file__).resolve().parents[1]/'ci/delivery-known-hosts.txt'
     if not hosts.exists() or not all(line.startswith('github.com ssh-') or line.startswith('github.com ecdsa-') for line in hosts.read_text().splitlines()): raise RuntimeError('GitHub公開ホスト鍵が不正です')
     with tempfile.TemporaryDirectory(prefix='orre-device-delivery-') as temporary:
-        directory=Path(temporary); private_key=directory/'key'; private_key.write_text(key,encoding='utf-8'); private_key.chmod(0o600)
+        directory=Path(temporary); private_key=directory/'key'; private_key.write_text(key.rstrip()+'\n',encoding='utf-8'); private_key.chmod(0o600)
         env=os.environ.copy(); env.pop('ORRE_DEVICE_DEPLOY_KEY',None)
         env['GIT_SSH_COMMAND']='ssh -i '+shlex.quote(str(private_key))+' -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='+shlex.quote(str(hosts))
         checkout=directory/'destination'

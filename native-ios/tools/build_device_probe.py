@@ -64,6 +64,13 @@ def build(source,output,renderer_report):
     symbols=subprocess.check_output(['xcrun','nm','-gUj',str(app/info['CFBundleExecutable'])],text=True).splitlines()
     for name in ['_orre_existing_gpu_test','_orre_sms_GXBegin','_GXBegin','_orre_guest_base','_OBJC_CLASS_$_OrreExistingRendererView']: assert name in symbols,name
     notices={'DOLPHIN_SDK_LICENSE.txt':source/'ext/dolphin_sdk/LICENSE','PORT_HEADERS_LICENSE.txt':source/'ext/port_headers/LICENSE'}
+    khronos=work/'KHRONOS_GL_NOTICE.txt'
+    blocks=[]
+    for name in ('GL/glcorearb.h','KHR/khrplatform.h'):
+        header=(source/'ext/sms_gx/third_party'/name).read_text(encoding='utf-8')
+        blocks.append('/*'+header.split('/*',1)[1].split('*/',1)[0]+'*/\n')
+    khronos.write_text('\n'.join(blocks),encoding='utf-8')
+    notices['KHRONOS_GL_NOTICE.txt']=khronos
     for name,pattern in [('GLSLANG_LICENSE.txt','_vkdeps/glslang-15.0.0.tar.gz.d/*/LICENSE.txt'),('SPIRV_CROSS_LICENSE.txt','_vkdeps/spirv-cross-1.3.296.0.tar.gz.d/*/LICENSE')]:
         matches=list(directory.glob(pattern)); assert len(matches)==1; notices[name]=matches[0]
     for name,path in notices.items(): shutil.copyfile(path,app/name)
