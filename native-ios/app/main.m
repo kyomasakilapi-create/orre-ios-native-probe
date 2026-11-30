@@ -112,44 +112,51 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     self.status.text = @"静的変換とデータ領域を検証しています…";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         char message[4096];
-        int success = orre_native_full_self_test(message, sizeof(message));
-        if (success) {
-            char readerMessage[512];
-            success = orre_disc_reader_self_test(readerMessage, sizeof(readerMessage));
-            size_t used = strlen(message);
-            snprintf(message + used, sizeof(message) - used, "\n%s", readerMessage);
+        int success = 1;
+        for (unsigned repeat = 0; repeat < 2 && success; ++repeat) {
+            success = orre_native_full_self_test(message, sizeof(message));
+            if (success) {
+                char readerMessage[512];
+                success = orre_disc_reader_self_test(readerMessage, sizeof(readerMessage));
+                size_t used = strlen(message);
+                snprintf(message + used, sizeof(message) - used, "\n%s", readerMessage);
+            }
+            if (success) {
+                char extraMessage[1024];
+                success = orre_extra_runtime_self_test(extraMessage, sizeof(extraMessage));
+                size_t used = strlen(message);
+                snprintf(message + used, sizeof(message) - used, "\n%s", extraMessage);
+            }
+            if (success) {
+                char stackMessage[1024];
+                success = orre_guest_stack_self_test(stackMessage, sizeof(stackMessage));
+                size_t used = strlen(message);
+                snprintf(message + used, sizeof(message) - used, "\n%s", stackMessage);
+            }
+            if (success) {
+                char runtimeMessage[1024];
+                NSString *fixture = [NSBundle.mainBundle pathForResource:@"runtime_fixture" ofType:@"iso"];
+                success = orre_runtime_services_self_test(fixture.fileSystemRepresentation, runtimeMessage, sizeof(runtimeMessage));
+                if (!fixture) snprintf(runtimeMessage, sizeof(runtimeMessage), "合成試験ファイルが見つかりません。");
+                size_t used = strlen(message);
+                snprintf(message + used, sizeof(message) - used, "\n%s", runtimeMessage);
+            }
+            if (success) {
+                char threadMessage[1024];
+                success = orre_thread_stacks_self_test(threadMessage, sizeof(threadMessage));
+                size_t used = strlen(message);
+                snprintf(message + used, sizeof(message) - used, "\n%s", threadMessage);
+            }
+            if (success) {
+                char threadMessage[1024];
+                success = orre_os_threads_self_test(threadMessage, sizeof(threadMessage));
+                size_t used = strlen(message);
+                snprintf(message + used, sizeof(message) - used, "\n%s", threadMessage);
+            }
         }
         if (success) {
-            char extraMessage[1024];
-            success = orre_extra_runtime_self_test(extraMessage, sizeof(extraMessage));
             size_t used = strlen(message);
-            snprintf(message + used, sizeof(message) - used, "\n%s", extraMessage);
-        }
-        if (success) {
-            char stackMessage[1024];
-            success = orre_guest_stack_self_test(stackMessage, sizeof(stackMessage));
-            size_t used = strlen(message);
-            snprintf(message + used, sizeof(message) - used, "\n%s", stackMessage);
-        }
-        if (success) {
-            char runtimeMessage[1024];
-            NSString *fixture = [NSBundle.mainBundle pathForResource:@"runtime_fixture" ofType:@"iso"];
-            success = orre_runtime_services_self_test(fixture.fileSystemRepresentation, runtimeMessage, sizeof(runtimeMessage));
-            if (!fixture) snprintf(runtimeMessage, sizeof(runtimeMessage), "合成試験ファイルが見つかりません。");
-            size_t used = strlen(message);
-            snprintf(message + used, sizeof(message) - used, "\n%s", runtimeMessage);
-        }
-        if (success) {
-            char threadMessage[1024];
-            success = orre_thread_stacks_self_test(threadMessage, sizeof(threadMessage));
-            size_t used = strlen(message);
-            snprintf(message + used, sizeof(message) - used, "\n%s", threadMessage);
-        }
-        if (success) {
-            char threadMessage[1024];
-            success = orre_os_threads_self_test(threadMessage, sizeof(threadMessage));
-            size_t used = strlen(message);
-            snprintf(message + used, sizeof(message) - used, "\n%s", threadMessage);
+            snprintf(message + used, sizeof(message) - used, "\n全検証を2回実行し、再初期化と解放も確認しました。");
         }
         NSString *detail = [NSString stringWithUTF8String:message] ?: @"検証結果の文字列を読み取れませんでした。";
         NSString *result = [NSString stringWithFormat:@"%@\n%@", success ? @"成功" : @"確認が必要です", detail];
