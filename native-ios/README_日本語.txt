@@ -379,3 +379,16 @@ Windowsだけの場合の候補
   今回の全員待機試験は77項目、従来OSスレッド試験は62項目へ増えた。
   文脈/アラームのOS関数6件を提供し、追加された標準SDK参照2件も検証IPAでリンク済み。
   全ゲームの厳格リンクとゲーム起動は未成功。本人の0.8.0実機確認も未実施。
+
+工程12・0.9.0準備：画面更新待機と合成XFBの表示経路
+  本人の画面で0.8.0固有のアラーム・全員待機試験を含む全665項目の自動2回成功を確認した。
+  VIの更新前/後通知、フラッシュ後のバッファー切替、黒表示、NTSC/PALの公称周期を実装。
+  SDKの設定構造体は原作ヘッダーのコンパイルで60バイト、主要配列オフセット26/50を照合した。
+  Y0/Cb/Y1/Cr形式のXFBをRGBAへ変換し、合成カラーバーと白黒の帯をMetalで表示する経路を追加した。
+  画像は通知中にコピーして保持し、ゲスト領域を解放した後は借用ポインターを表示側で読まない。
+  VIWaitForRetraceの待機フレームが残る間は基盤の解放を拒否し、子の停止時に待機を後始末する。
+  Macの変換コード試験と統合試験が成功。Windowsの画面更新・色変換65項目、CTest全7試験も成功。
+  iPhone用GPUシェーダーは事前コンパイルし、アプリに同梱する。ゲームのGX/3D描画やゲーム起動は未実装。
+  シェーダーのビルド方法：Apple公式「Building a shader library by precompiling source files」
+  https://developer.apple.com/documentation/metal/building-a-shader-library-by-precompiling-source-files
+  iOS最低版の指定：Apple担当者の説明 https://developer.apple.com/forums/thread/105719

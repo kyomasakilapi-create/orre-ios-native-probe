@@ -70,10 +70,10 @@ jobs:
           set -euo pipefail
           IOS_SDK=$(xcrun --sdk iphoneos --show-sdk-path)
           mkdir -p build/ios-test-check
-          for SOURCE in thread_stacks_runner os_threads_runner runtime_services_runner alarms_runner idle_runner full_probe_runner; do
+          for SOURCE in thread_stacks_runner os_threads_runner runtime_services_runner alarms_runner idle_runner video_runner full_probe_runner; do
             xcrun --sdk iphoneos clang -arch arm64 -isysroot "$IOS_SDK" -miphoneos-version-min=17.4 \
               -std=c11 -O2 -Wall -Wextra -Werror -DORRE_CONVERTED_THREAD_PROBE \
-              -DORRE_CONVERTED_OS_THREADS_PROBE -DORRE_CONVERTED_RUNTIME_PROBE -DORRE_CONVERTED_IDLE_PROBE -I native-ios/core \
+              -DORRE_CONVERTED_OS_THREADS_PROBE -DORRE_CONVERTED_RUNTIME_PROBE -DORRE_CONVERTED_IDLE_PROBE -DORRE_CONVERTED_VIDEO_PROBE -I native-ios/core \
               -c "native-ios/tests/${SOURCE}.c" -o "build/ios-test-check/${SOURCE}.o"
           done
           cmake -S native-ios -B build/ios -G Xcode \

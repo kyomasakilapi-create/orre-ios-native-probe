@@ -39,6 +39,7 @@ static void pattern(unsigned char *p) {
     for(unsigned y=0;y<32;++y) for(unsigned x=0;x<64;x+=2) {
         const unsigned char *c=bars[x/8]; unsigned char *q=p+y*128+x*2;
         q[0]=q[2]=c[0]; q[1]=c[1]; q[3]=c[2];
+        if(y>=24) { q[0]=q[2]=(unsigned char)(16+x*219/62); q[1]=q[3]=128; }
     }
 }
 #ifdef ORRE_CONVERTED_VIDEO_PROBE
@@ -107,6 +108,12 @@ int orre_video_self_test(char *message,size_t capacity) {
     preview.width=64; preview.height=32; memcpy(preview.rgba,s.rgba,sizeof(preview.rgba));
     CHECK(orre_video_shutdown(video)); video=NULL; CHECK(runtime.source_count==0 && runtime.dependents==0);
     CHECK(orre_runtime_unbind(&runtime)); orre_dispatch_set_current(NULL); orre_guest_window_close(&window);
+    CHECK(orre_guest_window_open(&window)); CHECK(orre_runtime_bind(&runtime,&window,&boot,orre_host_monotonic_ns,NULL));
+    CHECK(orre_dispatch_bind(&table,&window,NULL,0,NULL));
+    video=orre_video_bind(&runtime,&table,orre_guest_main(&window,0x80010c00,8),orre_guest_main(&window,0x80010400,0x2c8),0,NULL,NULL,error,sizeof(error)); CHECK(video!=NULL);
+    uint64_t real_start=orre_host_monotonic_ns(NULL); VIInit(); CHECK(orre_runtime_wait(&runtime));
+    CHECK(VIGetRetraceCount()==1 && orre_host_monotonic_ns(NULL)-real_start>=16000000);
+    CHECK(orre_video_shutdown(video)); video=NULL; CHECK(orre_runtime_unbind(&runtime)); orre_guest_window_close(&window);
 #ifdef ORRE_CONVERTED_VIDEO_PROBE
     s.now=s.waits=s.last_wait=0; s.events=s.frames=0; OrreExtraState extra={0};
     CHECK(orre_guest_window_open(&window)); CHECK(orre_runtime_bind(&runtime,&window,&boot,clock_ns,&s));

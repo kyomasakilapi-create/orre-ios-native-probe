@@ -44,6 +44,7 @@ FILES += ["core/os_context.h", "core/os_context.c", "core/os_alarm.h", "core/os_
 FILES += ["core/full_test.h", "tests/full_probe_runner.c", "tools/check_complete_probe.py"]
 FILES += ["core/video.h", "core/video.c", "core/xfb.h", "core/xfb.c", "core/video_test.h",
           "probes/video_probe.c", "tests/video_runner.c", "tools/check_video.py"]
+FILES += ["app/preview.metal"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

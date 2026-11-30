@@ -9,6 +9,7 @@
 #include "guest_stack.h"
 #include "runtime_test.h"
 #include "full_test.h"
+#include "video_test.h"
 #include "thread_test.h"
 #include "os_threads_test.h"
 #include <string.h>
@@ -31,6 +32,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 @property(nonatomic, strong) UIButton *testButton;
 @property(nonatomic, strong) UIButton *selectButton;
 @property(nonatomic, strong) id<MTLCommandQueue> queue;
+@property(nonatomic, strong) id<MTLRenderPipelineState> previewPipeline;
+@property(nonatomic, strong) id<MTLTexture> previewTexture;
+@property(nonatomic, strong) NSString *rendererError;
 @property(nonatomic, strong) NSURL *storage;
 @end
 
@@ -72,11 +76,29 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         metal.clearColor = MTLClearColorMake(0.04, 0.22, 0.28, 1.0);
         [metal.heightAnchor constraintEqualToConstant:120].active = YES;
         [stack addArrangedSubview:metal];
+        NSError *error = nil;
+        NSURL *libraryURL = [NSBundle.mainBundle URLForResource:@"orre_preview" withExtension:@"metallib"];
+        id<MTLLibrary> library = libraryURL ? [device newLibraryWithURL:libraryURL error:&error] : nil;
+        id<MTLFunction> vertex = [library newFunctionWithName:@"orre_preview_vertex"];
+        id<MTLFunction> fragment = [library newFunctionWithName:@"orre_preview_fragment"];
+        if (vertex && fragment) {
+            MTLRenderPipelineDescriptor *pipeline = [[MTLRenderPipelineDescriptor alloc] init];
+            pipeline.vertexFunction = vertex; pipeline.fragmentFunction = fragment;
+            pipeline.colorAttachments[0].pixelFormat = metal.colorPixelFormat;
+            self.previewPipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+        }
+        if (!self.previewPipeline) self.rendererError = error.localizedDescription ?: @"表示用シェーダーを読み込めませんでした。";
+    } else {
+        self.rendererError = @"Metalの表示機能を利用できません。";
     }
+    UILabel *previewDescription = [[UILabel alloc] init]; previewDescription.numberOfLines = 0;
+    previewDescription.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+    previewDescription.text = @"検証後に合成カラーパターンを表示します。ゲーム画面ではありません。";
+    [stack addArrangedSubview:previewDescription];
     UILabel *description = [[UILabel alloc] init];
     description.numberOfLines = 0;
     NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"";
-    description.text = [NSString stringWithFormat:@"検証版%@。原作ROMは含みません。静的コード、ディスク読み取り、OSスレッドとタイマー通知を確認します。ゲーム全体の実行は、まだ実装していません。", version];
+    description.text = [NSString stringWithFormat:@"検証版%@。原作ROMは含みません。静的コード、ディスク読み取り、OS処理と画面出力の経路を確認します。ゲーム全体の実行は、まだ実装していません。", version];
     [stack addArrangedSubview:description];
     self.testButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.testButton setTitle:@"静的コードとSDKを検証" forState:UIControlStateNormal];
@@ -101,6 +123,18 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     if (!pass || !drawable || !self.queue) return;
     id<MTLCommandBuffer> buffer = [self.queue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [buffer renderCommandEncoderWithDescriptor:pass];
+    id<MTLTexture> texture = self.previewTexture;
+    if (self.previewPipeline && texture && view.drawableSize.width > 0 && view.drawableSize.height > 0) {
+        float imageAspect = (float)texture.width / (float)texture.height;
+        float viewAspect = (float)(view.drawableSize.width / view.drawableSize.height);
+        float scale[2] = {1, 1};
+        if (viewAspect > imageAspect) scale[0] = imageAspect / viewAspect;
+        else scale[1] = viewAspect / imageAspect;
+        [encoder setRenderPipelineState:self.previewPipeline];
+        [encoder setVertexBytes:scale length:sizeof(scale) atIndex:0];
+        [encoder setFragmentTexture:texture atIndex:0];
+        [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+    }
     [encoder endEncoding];
     [buffer presentDrawable:drawable];
     [buffer commit];
@@ -110,16 +144,33 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 - (void)runProbe {
     self.testButton.enabled = NO;
     self.selectButton.enabled = NO;
+    self.previewTexture = nil;
     self.status.text = @"静的変換とデータ領域を検証しています…";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         char message[8192];
         NSString *fixture = [NSBundle.mainBundle pathForResource:@"runtime_fixture" ofType:@"iso"];
         int success = orre_probe_run_all(fixture.fileSystemRepresentation, message, sizeof(message));
+        id<MTLTexture> texture = nil;
+        if (success) {
+            OrrePreviewImage preview;
+            if (self.previewPipeline && orre_video_test_image(&preview)) {
+                MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:preview.width height:preview.height mipmapped:NO];
+                descriptor.usage = MTLTextureUsageShaderRead; descriptor.storageMode = MTLStorageModeShared;
+                texture = [self.queue.device newTextureWithDescriptor:descriptor];
+                if (texture) [texture replaceRegion:MTLRegionMake2D(0, 0, preview.width, preview.height) mipmapLevel:0 withBytes:preview.rgba bytesPerRow:preview.width * 4];
+            }
+            if (!texture) {
+                success = 0;
+                size_t used = strlen(message);
+                snprintf(message + used, sizeof(message) - used, "\n画面表示の準備に失敗しました：%s", (self.rendererError ?: @"合成フレームを表示できませんでした。").UTF8String);
+            }
+        }
         NSString *detail = [NSString stringWithUTF8String:message] ?: @"検証結果の文字列を読み取れませんでした。";
         NSString *result = [NSString stringWithFormat:@"%@\n%@", success ? @"成功" : @"確認が必要です", detail];
         NSData *log = [result dataUsingEncoding:NSUTF8StringEncoding];
         [log writeToURL:[self.storage URLByAppendingPathComponent:@"probe-result.txt"] options:NSDataWritingAtomic error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
+            self.previewTexture = texture;
             self.status.text = result;
             self.testButton.enabled = YES;
             self.selectButton.enabled = YES;
