@@ -137,6 +137,8 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     CHECK(orre_dvd_unbind(&dvd));
 #endif
     CHECK(orre_dvd_bind(&dvd,&r,&dispatch,reader));
+    /* 追加データの再配置で消去されるため、終了試験用のパスを改めて置く。 */
+    memcpy(path,"folder/sample.bin",18);
     CHECK(DVDOpen(path,info));
     CHECK(DVDReadAsyncPrio(info,buffer,8,0,NULL,2));
     CHECK(dvd.pending==1 && r.pending==1);
