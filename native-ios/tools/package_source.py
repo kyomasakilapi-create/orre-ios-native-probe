@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import plistlib
+import re
 from pathlib import Path
 import zipfile
 
@@ -57,12 +58,18 @@ FILES += ["tools/adapt_metal_renderer.py", "tools/check_renderer_bridge.py", "re
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True)
-    root = Path(parser.parse_args().root).absolute()
+    parser.add_argument("--label", help="アプリの版とは別の検証ツール用ラベル。例：stage16-tools")
+    args = parser.parse_args()
+    root = Path(args.root).absolute()
     native = root / "native-ios"
     version = plistlib.loads((native / "app/Info.plist.in").read_bytes())["CFBundleShortVersionString"]
-    package = root / ("downloads/native-ios/OrreNativeProbe-source-" + version + ".zip")
+    label = args.label or version
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,60}", label):
+        raise ValueError("ソースパッケージのラベルが不正です")
+    package = root / ("downloads/native-ios/OrreNativeProbe-source-" + label + ".zip")
     package.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    # 過去の検証済みパッケージを新しいツールで上書きしない。
+    with zipfile.ZipFile(package, "x", compression=zipfile.ZIP_DEFLATED) as archive:
         for name in FILES: archive.write(native / name, "native-ios/" + name)
         archive.write(native / "ci/build-ios.yml", ".github/workflows/build-ios.yml")
         archive.write(native / "ci/check-disc-reference.yml", ".github/workflows/check-disc-reference.yml")
@@ -74,9 +81,10 @@ if __name__ == "__main__":
         if any(name.lower().endswith((".rvz", ".iso", ".mobiledevicepairing", ".p12", ".mobileprovision")) for name in archive.namelist()):
             raise RuntimeError("パッケージへ含めないファイルが見つかりました")
     metadata = {"相対パス": str(package.relative_to(root)), "バイト数": package.stat().st_size,
-                "SHA256": hashlib.sha256(package.read_bytes()).hexdigest()}
+                "SHA256": hashlib.sha256(package.read_bytes()).hexdigest(), "許可一覧ソース数": len(FILES),
+                "ZIP項目数": len(FILES) + 5}
     status_path = root / "reports/native-ios-stage1-status.json"
     status = json.loads(status_path.read_text(encoding="utf-8-sig")) if status_path.exists() else {}
-    status["ソースパッケージ"] = metadata
+    status["検証ツールソースパッケージ" if args.label else "ソースパッケージ"] = metadata
     status_path.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metadata, ensure_ascii=False, indent=2))
