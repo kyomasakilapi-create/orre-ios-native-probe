@@ -282,3 +282,7 @@ Windowsだけの場合の候補
     python native-ios/tests/test_function_providers.py
     python native-ios/tools/prepare_static_link.py --root O:/
     python native-ios/tools/audit_static_link.py --root O:/ --prepared O:/build/native-ios-xd-link-prepared
+
+  工程7のMac確認：提供元選択の6件が成功。参照26件、IR回帰12件、初期値11件、単位参照3件、
+  読み取り/配置/版照合29件、追加配置22項目、スタック18項目、既存45項目×2も成功した。
+  記録：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46350650822
