@@ -34,6 +34,7 @@ def prepare(source,output,clang,target,port,local=None):
     obj,registry,pool=build_probe(clang,port,output,target,native,native/'probes/gx_abi_probe.c','gx_abi_probe',False,'orre_gx_abi_extra')
     report={'上流ファイル':pins['ファイル'],'固定コミット':pins['固定コミット'],'SHA256':pins['SHA256'],
             '抽出関数SHA256':hashes,'対象':target,'自作変換コードSHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
+            '行列ラッパー生成SHA256':hashlib.sha256((output/'gx_wrappers.cpp').read_bytes()).hexdigest(),
             '自作追加データバイト数':len(pool.blob),'原作ゲーム関数':'原作全体/関数登録表は切替しない。今回は自作32bit Cから実際の上流GX行列ラッパーを呼ぶ'}
     (output/'prepare-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report

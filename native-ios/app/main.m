@@ -19,6 +19,9 @@
 #ifdef ORRE_INTEGRATED_RENDERER
 #import "renderer_view.h"
 #include "gpu_probe.h"
+#ifdef ORRE_INTEGRATED_GAME_GX
+#include "game_gx_probe.h"
+#endif
 #endif
 
 static int OrreReadFile(void *context, uint64_t offset, void *destination, size_t size) {
@@ -44,6 +47,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 @property(nonatomic, strong) NSURL *storage;
 #ifdef ORRE_INTEGRATED_RENDERER
 @property(nonatomic, strong) UIButton *gpuButton;
+#ifdef ORRE_INTEGRATED_GAME_GX
+@property(nonatomic, strong) UIButton *gameButton;
+#endif
 @property(nonatomic, strong) OrreExistingRendererView *existingRenderer;
 #endif
 @end
@@ -128,6 +134,12 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     [self.existingRenderer.heightAnchor constraintEqualToConstant:180].active=YES;
     [stack addArrangedSubview:self.existingRenderer];
 #endif
+#ifdef ORRE_INTEGRATED_GAME_GX
+    self.gameButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    [self.gameButton setTitle:@"原作初期化とGX描画を検証" forState:UIControlStateNormal];
+    [self.gameButton addTarget:self action:@selector(runGameGX) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:self.gameButton];
+#endif
     UIButton *select = [UIButton buttonWithType:UIButtonTypeSystem];
     self.selectButton = select;
     [select setTitle:@"ディスクファイルを確認" forState:UIControlStateNormal];
@@ -176,6 +188,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 - (void)runExistingGPU {
     [self stopExistingRenderer];
     self.gpuButton.enabled=NO; self.testButton.enabled=NO; self.selectButton.enabled=NO;
+#ifdef ORRE_INTEGRATED_GAME_GX
+    self.gameButton.enabled=NO;
+#endif
     self.status.text=@"既存Metal描画部で合成画像を検証しています…";
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.05*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
         NSURL *output=[self.storage URLByAppendingPathComponent:@"gpu" isDirectory:YES];
@@ -193,15 +208,50 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         self.status.text=[NSString stringWithFormat:@"%@\n%@\n%@",code==0&&visible?@"既存Metalの検証：成功":@"既存Metalの検証：確認が必要です",detail?:@"結果を取得できませんでした。",visible?@"追加された三角形は既存Metal描画部の表示です。ゲーム画面ではありません。":@"画面への接続は未確認です。"];
         [self.status.text writeToURL:[self.storage URLByAppendingPathComponent:@"gpu-result.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
         self.gpuButton.enabled=YES; self.testButton.enabled=YES; self.selectButton.enabled=YES;
+#ifdef ORRE_INTEGRATED_GAME_GX
+        self.gameButton.enabled=YES;
+#endif
     });
 }
 #endif
 - (void)dealloc { [self stopExistingRenderer]; }
 
+#ifdef ORRE_INTEGRATED_GAME_GX
+- (void)runGameGX {
+    [self stopExistingRenderer];
+    self.gameButton.enabled=NO;self.gpuButton.enabled=NO;self.testButton.enabled=NO;self.selectButton.enabled=NO;
+    self.previewTexture=nil;self.status.text=@"原作の行列初期化と、GXからMetalへの描画を検証しています…";
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        NSURL *output=[self.storage URLByAppendingPathComponent:@"game-gx" isDirectory:YES];
+        NSError *error=nil;BOOL directory=[NSFileManager.defaultManager createDirectoryAtURL:output withIntermediateDirectories:YES attributes:nil error:&error];
+        NSMutableData *pixels=[NSMutableData dataWithLength:64*64*4];char message[2048]={0};
+        int code=directory?orre_game_gx_test(output.fileSystemRepresentation,pixels.mutableBytes,pixels.length,message,sizeof(message)):2;
+        NSString *detail=directory?[NSString stringWithUTF8String:message]:error.localizedDescription;
+        id<MTLTexture> texture=nil;
+        if(code==0 && self.previewPipeline) {
+            MTLTextureDescriptor *descriptor=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:64 height:64 mipmapped:NO];
+            descriptor.usage=MTLTextureUsageShaderRead;descriptor.storageMode=MTLStorageModeShared;
+            texture=[self.queue.device newTextureWithDescriptor:descriptor];
+            if(texture)[texture replaceRegion:MTLRegionMake2D(0,0,64,64) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:64*4];
+        }
+        BOOL success=code==0 && texture!=nil;
+        NSString *result=[NSString stringWithFormat:@"%@\n%@\n%@",success?@"原作初期化とGX描画：成功":@"原作初期化とGX描画：確認が必要です",detail?:@"結果を取得できませんでした。",@"表示は自作の合成頂点です。原作の行列初期化とGX/FIFO/Metalを通しています。ゲーム全体の起動は未実装です。"];
+        [result writeToURL:[self.storage URLByAppendingPathComponent:@"game-gx-result.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        dispatch_async(dispatch_get_main_queue(),^{
+            self.previewTexture=texture;self.status.text=result;
+            self.gameButton.enabled=YES;self.gpuButton.enabled=YES;self.testButton.enabled=YES;self.selectButton.enabled=YES;
+        });
+    });
+}
+#endif
+
 - (void)runProbe {
     [self stopExistingRenderer];
 #ifdef ORRE_INTEGRATED_RENDERER
     self.gpuButton.enabled=NO;
+#endif
+#ifdef ORRE_INTEGRATED_GAME_GX
+    self.gameButton.enabled=NO;
 #endif
     self.testButton.enabled = NO;
     self.selectButton.enabled = NO;
@@ -238,6 +288,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 #ifdef ORRE_INTEGRATED_RENDERER
             self.gpuButton.enabled=YES;
 #endif
+#ifdef ORRE_INTEGRATED_GAME_GX
+            self.gameButton.enabled=YES;
+#endif
         });
     });
 }
@@ -255,6 +308,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     [self stopExistingRenderer];
 #ifdef ORRE_INTEGRATED_RENDERER
     self.gpuButton.enabled=NO;
+#endif
+#ifdef ORRE_INTEGRATED_GAME_GX
+    self.gameButton.enabled=NO;
 #endif
     self.testButton.enabled = NO;
     self.selectButton.enabled = NO;
@@ -362,6 +418,9 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
             self.selectButton.enabled = YES;
 #ifdef ORRE_INTEGRATED_RENDERER
             self.gpuButton.enabled=YES;
+#endif
+#ifdef ORRE_INTEGRATED_GAME_GX
+            self.gameButton.enabled=YES;
 #endif
         });
     });

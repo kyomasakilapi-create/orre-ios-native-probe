@@ -17,13 +17,14 @@ def publish(ipa,report):
     key=os.environ.get('ORRE_DEVICE_DEPLOY_KEY','')
     if not key: raise RuntimeError('承認済みの本人専用配置鍵が未設定です。配置は実行しません')
     ipa=Path(ipa).resolve(); report=Path(report).resolve(); value=json.loads(report.read_text(encoding='utf-8'))
-    if not value['成功'] or value['版']!='0.12.0' or value['バンドルID']!='dev.orre.nativeprobe': raise RuntimeError('検証済みアプリではありません')
+    version=value['版']
+    if not value['成功'] or version not in ('0.12.0','0.13.0') or value['バンドルID']!='dev.orre.nativeprobe': raise RuntimeError('検証済みアプリではありません')
     if ipa.stat().st_size!=value['IPAバイト数'] or hashlib.sha256(ipa.read_bytes()).hexdigest()!=value['IPA SHA256']: raise RuntimeError('検証後にIPAが変わりました')
     if ipa.stat().st_size>90*1024*1024: raise RuntimeError('本人専用配置のサイズ上限を超えています')
     with zipfile.ZipFile(ipa) as archive:
         if archive.testzip() is not None: raise RuntimeError('IPAのCRCが不一致です')
         info=plistlib.loads(archive.read('Payload/OrreNativeProbe.app/Info.plist'))
-        if info['CFBundleShortVersionString']!='0.12.0' or info['CFBundleIdentifier']!='dev.orre.nativeprobe': raise RuntimeError('IPAの版とIDが不一致です')
+        if info['CFBundleShortVersionString']!=version or info['CFBundleIdentifier']!='dev.orre.nativeprobe': raise RuntimeError('IPAの版とIDが不一致です')
     hosts=Path(__file__).resolve().parents[1]/'ci/delivery-known-hosts.txt'
     if not hosts.exists() or not all(line.startswith('github.com ssh-') or line.startswith('github.com ecdsa-') for line in hosts.read_text().splitlines()): raise RuntimeError('GitHub公開ホスト鍵が不正です')
     with tempfile.TemporaryDirectory(prefix='orre-device-delivery-') as temporary:
@@ -38,13 +39,15 @@ def publish(ipa,report):
         builds=checkout/'builds'; builds.mkdir(exist_ok=True); shutil.copyfile(ipa,builds/ipa.name)
         value['配置済みファイル']=ipa.name; value['ソースコミット']=os.environ.get('GITHUB_SHA','')
         (builds/'検証記録_日本語.json').write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-        (checkout/'README.md').write_text('# 本人専用Orre検証アプリ\n\n[0.12.0のIPA](builds/OrreNativeProbe-0.12.0-unsigned.ipa)をダウンロードし、SideStoreの＋から既存Orre Native Probeへ上書きしてください。アプリは削除しません。\n\n「既存Metalで描画を検証」を押します。原作ゲーム全体の起動は未完成です。ROM・Apple認証情報・署名情報は含みません。\n',encoding='utf-8')
+        (builds/('検証記録_'+version+'_日本語.json')).write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        button='原作初期化とGX描画を検証' if version=='0.13.0' else '既存Metalで描画を検証'
+        (checkout/'README.md').write_text('# 本人専用Orre検証アプリ\n\n['+version+'のIPA](builds/'+ipa.name+')をダウンロードし、SideStoreの＋から既存Orre Native Probeへ上書きしてください。アプリは削除しません。\n\n「'+button+'」を押します。頂点は自作の試験用データです。原作ゲーム全体の起動は未完成です。ROM・Apple認証情報・署名情報は含みません。\n',encoding='utf-8')
         run(['-C',checkout,'config','user.name','Orre Build'])
         run(['-C',checkout,'config','user.email','orre-build@users.noreply.github.com'])
         run(['-C',checkout,'add','--','README.md','builds'])
         changed=subprocess.run(['git','-C',str(checkout),'diff','--cached','--quiet'],env=env).returncode
         if changed:
-            run(['-C',checkout,'commit','-m','本人専用0.12.0の検証済みIPAを配置'])
+            run(['-C',checkout,'commit','-m','本人専用'+version+'の検証済みIPAを配置'])
             run(['-C',checkout,'push','origin','HEAD:main'])
     print('本人専用の非公開リポジトリへ検証済みIPAを配置しました。',flush=True)
 

@@ -65,6 +65,7 @@ def prepare(source,output,clang,target,port,local_game=None,local_port=None):
     report={'原作固定コミット':pins['固定コミット'],'原作ソース':pins['ソース'],'原作ファイル数':len(pins['ファイル']),
             '原作ソースSHA256':pins['ファイル'][pins['ソース']]['SHA256'],'原作初期化関数数':len(pool.constructors),'追加データバイト数':len(pool.blob),
             '行列配置アドレス':identity,'対象':target,'生成オブジェクトSHA256':{unit:hashlib.sha256((output/(unit+'.o')).read_bytes()).hexdigest() for unit in modules},
+            '生成ファイルSHA256':{name:hashlib.sha256((output/name).read_bytes()).hexdigest() for name in ('original_gsmtx.o','game_gx_probe.o','game_registry.c','matrix_host.cpp')},
             '範囲':'原作GSmtx初期化を静的変換。行列は独自追加領域へ再配置する。合成頂点は自作で、原作ゲーム全体の実行や描画ではない'}
     (output/'game-prepare-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return report
