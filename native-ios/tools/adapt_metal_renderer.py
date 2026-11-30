@@ -3,6 +3,7 @@ import hashlib
 from pathlib import Path
 
 def adapt(source,pins,bridge=False,fifo=False):
+    if fifo and not bridge:raise ValueError('FIFOには動的メモリー接続が必要です')
     source=Path(source)
     patches=[]
     def patch(relative,old,new):

@@ -70,21 +70,32 @@ static int cycle(const char *directory,int round) {
     auto *b0=w.mem1+0x30000,*b1=w.mem1+0x31000,*b2=w.mem1+0x32000;
     CHECK(!orre_xd_fifo_init(s,o0,b0,63));CHECK(!orre_xd_fifo_init(s,o0+1,b0,1024));CHECK(!orre_xd_fifo_init(s,o0,o0,1024));
     CHECK(orre_xd_fifo_init(s,o0,b0,1024));CHECK(orre_xd_fifo_init(s,o1,b1,1024));CHECK(orre_xd_fifo_init(s,o2,b2,1024));
+    CHECK(orre_xd_fifo_init(s,w.mem1+0x1300,w.mem1+0x40000,0x10000));
+    CHECK(orre_read_be32(w.mem1+0x130c)==0xc000&&orre_read_be32(w.mem1+0x1310)==0x8000);
     CHECK(!orre_xd_fifo_init(s,o0,b0,1024));CHECK(!orre_xd_fifo_init(s,w.mem1+0x1300,b2+512,1024));
     CHECK(orre_xd_fifo_cpu(s,o0));CHECK(orre_xd_fifo_gpu(s,o0));CHECK(!orre_sms_fifo_recording());
+    uint32_t correctBase=orre_read_be32(o1);orre_write_be32(o1,correctBase+32);
+    CHECK(!orre_xd_fifo_cpu(s,o1)&&o0[32]==1&&!orre_xd_fifo_fault(s));orre_write_be32(o1,correctBase);
     Callback callback{s,&w,&runtime,w.mem1+0x6000};
     for(int wrap=0;wrap<2;++wrap) {
         auto *object=wrap?o2:o1,*buffer=wrap?b2:b1;
         if(wrap) {CHECK(orre_xd_fifo_cpu(s,o1));GXCopyDisp(w.mem1+0x10000,GX_TRUE);CHECK(orre_xd_fifo_pointers(s,object,buffer+992,buffer+992));
             orre_write_be32(static_cast<unsigned char*>(orre_guest_pointer(&w,orre_game_identity_address+12,4)),0x41000000);}
+        CHECK(orre_guest_stack_call(&w,draw,&w,&returned,error,sizeof(error))&&returned==&w);GXDrawDone();auto reference=readback();
+        GXCopyDisp(w.mem1+0x10000,GX_TRUE);float wrong[3][4]={{1,0,0,200},{0,1,0,0},{0,0,1,0}};GXLoadPosMtxImm(wrong,0);GXClearVtxDesc();
         CHECK(orre_xd_fifo_cpu(s,object));CHECK(orre_sms_fifo_recording());
         auto before=readback();CHECK(pixel(before,20,12,8,16,32,0));uint32_t gpuMtx=gx::g.xfMem[3];
         CHECK(orre_guest_stack_call(&w,draw,&w,&returned,error,sizeof(error))&&returned==&w);CHECK(gx::g.xfMem[3]==gpuMtx);
         CHECK(orre_xd_fifo_flush(s));uint32_t count=orre_read_be32(object+28),write=orre_read_be32(object+24);
         CHECK(count>32&&count<992&&!(count&31));CHECK((orre_xd_fifo_pi_write(s)&(1u<<26))==(wrap?1u<<26:0));
+        CHECK((orre_xd_fifo_pi_write(s)&0x03ffffffu)==(write&0x03ffffffu));
+        CHECK(orre_xd_fifo_gpu(s,wrap?o1:o0));CHECK((orre_xd_fifo_pi_write(s)&(1u<<26))==(wrap?1u<<26:0));
         CHECK(readback()==before);
         CHECK(orre_xd_fifo_cpu(s,wrap?o1:o0));CHECK(orre_xd_fifo_gpu(s,object));
-        void *stop=orre_guest_pointer(&w,write,0);CHECK(orre_xd_fifo_breakpoint(s,stop,notified,&callback,0x1000+wrap));
+        void *stop=orre_guest_pointer(&w,write,0);
+        CHECK(!orre_xd_fifo_breakpoint(s,static_cast<unsigned char*>(stop)+1,notified,&callback,0));
+        CHECK(orre_xd_fifo_breakpoint(s,b0,notified,&callback,0));CHECK(!orre_xd_fifo_run(s)&&orre_read_be32(object+28)==count&&readback()==before);
+        CHECK(orre_xd_fifo_breakpoint(s,stop,notified,&callback,0x1000+wrap));
         if(!wrap) {
             int ignored=0;bool filled=true;for(int i=0;i<ORRE_EVENT_LIMIT;++i)filled&=orre_runtime_enqueue(&runtime,noop,&ignored,0,0)!=0;CHECK(filled);
             CHECK(!orre_xd_fifo_run(s));CHECK(orre_read_be32(object+28)==count);CHECK(readback()==before);CHECK(orre_runtime_poll(&runtime)==ORRE_EVENT_LIMIT&&ignored==ORRE_EVENT_LIMIT);
@@ -92,7 +103,7 @@ static int cycle(const char *directory,int round) {
         CHECK(orre_xd_fifo_run(s));CHECK(orre_read_be32(object+28)==0);CHECK(orre_read_be32(object+20)==write);CHECK(callback.calls==wrap);
         runtime.interrupts=0;CHECK(orre_runtime_poll(&runtime)==0&&runtime.pending==1);runtime.interrupts=1;
         CHECK(orre_runtime_poll(&runtime)==1&&callback.calls==wrap+1&&callback.valid);CHECK(orre_xd_fifo_run(s)&&runtime.pending==0);
-        auto actual=readback();CHECK(pixel(actual,60,60,8,16,32,0));CHECK(pixel(actual,12+wrap*8,12,207,24,24));CHECK(pixel(actual,44+wrap*8,12,37,194,24));CHECK(pixel(actual,12+wrap*8,44,37,24,194));
+        auto actual=readback();CHECK(actual==reference);CHECK(pixel(actual,60,60,8,16,32,0));CHECK(pixel(actual,12+wrap*8,12,207,24,24));CHECK(pixel(actual,44+wrap*8,12,37,194,24));CHECK(pixel(actual,12+wrap*8,44,37,24,194));
         if(wrap)CHECK(pixel(actual,12,12,8,16,32,0));
         if(round==0)CHECK(save(directory,wrap?"fifo-wrapped":"fifo-recorded",actual));
     }

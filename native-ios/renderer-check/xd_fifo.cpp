@@ -85,7 +85,8 @@ void recording(OrreXdFifo *s) {
         GXPC_FifoRecord(mem(s,position(b,b.produced),0),mem(s,b.base,b.size),b.size);
     } else if(s->recording) GXPC_FifoRecordEnd();
     s->recording=enabled;
-    if(s->cpu) {const Buffer& b=s->buffers.at(s->cpu);s->pi=position(b,b.produced)&0x03ffffffu;}
+    if(s->cpu) {const Buffer& b=s->buffers.at(s->cpu);bool wrapped=(b.origin+b.produced)/b.size>s->wrapOrigin;
+        s->pi=(position(b,b.produced)&0x03ffffffu)|(wrapped?1u<<26:0);}
     else s->pi=0;
 }
 void notification(void *context,int32_t result,uint32_t token) {
@@ -118,7 +119,7 @@ extern "C" int orre_xd_fifo_init(OrreXdFifo *s,void *object,void *buffer,uint32_
     try {s->buffers.emplace(o,b);}catch(const std::bad_alloc&){return fail(s,"FIFO記述子の記憶領域を確保できません");}
     auto *p=mem(s,o,128);std::memset(p,0,128);
     orre_write_be32(p+BASE,a);orre_write_be32(p+TOP,a+size-4);orre_write_be32(p+SIZE,size);
-    orre_write_be32(p+HI,size-32);orre_write_be32(p+LO,(size/2)&~31u);store(s,b);
+    orre_write_be32(p+HI,size>=0x4000?size-0x4000:size-32);orre_write_be32(p+LO,(size/2)&~31u);store(s,b);
     s->error="";return 1;
 }
 extern "C" int orre_xd_fifo_pointers(OrreXdFifo *s,void *object,void *read,void *write) {
