@@ -10,6 +10,11 @@ uint64_t generation;
 pthread_t owner;
 }
 extern "C" int orre_renderer_memory_active(void) { return held != nullptr; }
+extern "C" OrreGuestWindow *orre_renderer_memory_window(void) {
+    if(!held || !pthread_equal(owner,pthread_self()) || held->generation!=generation ||
+       orre_guest_base!=reinterpret_cast<uintptr_t>(held->reservation)) return nullptr;
+    return held;
+}
 extern "C" int orre_renderer_memory_acquire(OrreGuestWindow *window) {
     if(held || !window || !window->generation || !window->reservation || !window->mem1) return 0;
     const uintptr_t base=reinterpret_cast<uintptr_t>(window->reservation);

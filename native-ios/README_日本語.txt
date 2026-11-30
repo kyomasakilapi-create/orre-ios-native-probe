@@ -9,7 +9,7 @@ Orre iOS ネイティブ移植：初期の技術検証
   配置鍵は本人承認済み。非公開リポジトリ1件だけのGit読取/書込。Windows一時秘密鍵は登録後に削除した。
   Apple認証/署名情報はCIへ渡さず、iPhoneのSideStoreから既存Orre Native Probeへ上書きする。
   上流本体/sms_gxの包括許諾は未確認。個別許諾文の一致を包括確認済みとは扱わない。
-  0.11.0の実機基盤965×2と合成三角形は本人確認済み。0.12.0の新規GPU試験/表示は実機未確認。
+  0.11.0の実機基盤965×2と合成三角形は本人確認済み。0.12.0も本人の提出画面でGPU42項目成功と新しい三角形表示を確認した。
   原作GX/FIFO、タイトル・全ゲーム起動は未完成。工程14の全体未解決522件を今回解消したとは扱わない。
   検証：https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46448375398
   詳細はローカルreports/native-ios-stage19-status.jsonと「ネイティブ移植_現在の工程_日本語.txt」。
@@ -508,13 +508,21 @@ USA版XDの日本語化
   本人専用の非公開配置は初期状態では無効。deliverを明示し、限定された専用鍵を構成した場合だけpublish_device_build.pyを実行する。
   工程18当時は配置鍵が未設定。鍵なしで配置開始前に停止することを確認した。工程19で本人承認後に設定済み。Apple認証情報や署名鍵はCIへ渡さない。
   個別依存の許諾文を同梱。元ソース・生成バイナリー・ROM・言語パック・SDK・署名情報は公開しない。
-  0.12.0の実機GPU/表示と、原作GX/FIFO・タイトル/全ゲーム起動は未確認。
+  0.12.0のGPU/表示は工程19で本人確認済み。原作GX/FIFO・タイトル/全ゲーム起動は未確認。
   https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46436301015
 
 工程19：本人専用の非公開受渡し
   限定配置鍵の生成・GitHub Actions Secret保存について本人のOK後に設定し、deliver=trueで実行した。
   非公開置き場へ0.12.0を保存し、GitHub APIから取得した実体とCIのSHA256/CRC/版/ID/依存許諾原文を照合した。
   Windows一時秘密鍵は登録後に削除。Appleの署名/認証情報を扱わず、Macは標準公開ランナーだけ。
-  既存アプリを削除せず、SideStoreから同じdev.orre.nativeprobeへ上書きする。新規GPU試験/表示のiPhone実行は本人確認待ち。
+  既存アプリを削除せず、SideStoreから同じdev.orre.nativeprobeへ上書きする。新規GPU42項目と追加UIViewの三角形を本人提出画面で確認済み。
   原作のタイトル/ゲーム全体の起動とは別工程。配置・取得だけで完成扱いにしない。
   https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46448375398
+
+工程20：変換コードから既存GX行列ラッパーへの接続検証
+  host/gx_wrap.cppを固定コミット/サイズ/SHA256で照合し、行列と出力floatの8関数だけをCIの一時領域へ抽出する。
+  自作の32bit Cをbefixで静的変換し、Apple ARM64の独自スタックから位置・法線・2x4/3x4テクスチャー行列と投影を渡す。
+  既存のXF状態、BEの出力メモリー、領域末端の32バイト入力、終了/再初期化、境界/型/所有スレッドの拒否を検証する構成。
+  WindowsでiPhone用静的オブジェクトの生成とC++構文確認に成功。Macの実行結果は別途記録する。
+  全ゲーム登録表は未切替。この試験の変換Cは自作であり、原作ゲーム関数の実行や全体起動の証拠とは扱わない。
+  iPhoneへ新たに入れ直す操作は不要。原作行列/FIFOの本接続・頂点/TEVの描画は引き続き別工程。

@@ -1,0 +1,18 @@
+{
+  "固定コミット": "8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316",
+  "リポジトリ": "https://git.softwareauralabs.com/chase/pokemon-colosseum",
+  "ファイル": "host/gx_wrap.cpp",
+  "SHA256": "4347d7fb9c409ae70b3c68f7ec6335a07ba424b2f5b31dd3b84609fd1dc87973",
+  "バイト数": 4554,
+  "抽出関数": [
+    "ldf",
+    "stf",
+    "colo_GXLoadPosMtxImm",
+    "colo_GXLoadNrmMtxImm",
+    "colo_GXLoadTexMtxImm",
+    "colo_GXSetProjection",
+    "colo_GXGetProjectionv",
+    "colo_GXProject"
+  ],
+  "範囲": "行列と出力floatの既存ラッパーだけ。原作ソースや生成物は非公開のCI一時領域へ置く"
+}

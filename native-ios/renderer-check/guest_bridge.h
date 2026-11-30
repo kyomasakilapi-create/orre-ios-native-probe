@@ -8,6 +8,8 @@ extern "C" {
 int orre_renderer_memory_acquire(OrreGuestWindow *window);
 int orre_renderer_memory_release(void);
 int orre_renderer_memory_active(void);
+/* 同じ所有スレッドでだけ借用する。保持中の範囲検査用。 */
+OrreGuestWindow *orre_renderer_memory_window(void);
 #ifdef __cplusplus
 }
 #endif

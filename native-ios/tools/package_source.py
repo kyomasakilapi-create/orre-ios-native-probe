@@ -57,6 +57,8 @@ FILES += ["tools/adapt_metal_renderer.py", "tools/check_renderer_bridge.py", "re
 FILES += ["renderer-check/synthetic_scene.h", "renderer-check/synthetic_scene.cpp", "renderer-check/gpu_runner.mm", "tools/renderer_pixels.py"]
 FILES += ["renderer-check/gpu_probe.h", "renderer-check/gpu_probe.mm", "app/Info-renderer.plist.in", "tools/build_device_probe.py", "ci/build-device.yml"]
 FILES += ["tools/publish_device_build.py", "ci/delivery-known-hosts.txt"]
+FILES += ["tools/gx-abi-pins.json", "tools/prepare_gx_abi.py", "renderer-check/gx_abi_compat.h",
+          "renderer-check/gx_abi_bridge.cpp", "renderer-check/gx_abi_runner.cpp", "probes/gx_abi_probe.c"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -13,7 +13,7 @@ import sys
 from adapt_metal_renderer import adapt
 from fetch_metal_renderer import fetch
 
-def check(source,output,gpu=False):
+def check(source,output,gpu=False,abi=False):
     if sys.platform!='darwin': raise RuntimeError('MacとApple SDKで実行してください')
     native=Path(__file__).resolve().parents[1]
     source=Path(source).resolve(); output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=True)
@@ -31,6 +31,10 @@ def check(source,output,gpu=False):
         for line in list(dict.fromkeys(diagnostic))[:100]: print(line[:500],flush=True)
         records.append({'工程':name,'終了コード':p.returncode,'診断':list(dict.fromkeys(diagnostic))[:100]})
         return p
+    abi_preparations=[]
+    if abi:
+        p=run([sys.executable,native/'tools/fetch_befix.py','--port-root',source/'abi-port'],'GX-固定変換器取得',120)
+        if p.returncode: raise RuntimeError('GX ABI検証用の固定変換器を取得できませんでした')
     def build(label,ios):
         directory=source/('build-'+label); sdk='iphoneos' if ios else 'macosx'
         args=['cmake','-S',native/'renderer-check','-B',directory,'-G','Ninja' if shutil.which('ninja') else 'Unix Makefiles',
@@ -38,6 +42,12 @@ def check(source,output,gpu=False):
               '-DCMAKE_OSX_SYSROOT='+sdk,'-DCMAKE_OSX_ARCHITECTURES='+('arm64' if ios else platform.machine()),
               '-DCMAKE_OSX_DEPLOYMENT_TARGET='+('17.4' if ios else '15.0'),'-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO']
         if ios: args+=['-DCMAKE_SYSTEM_NAME=iOS']
+        if abi:
+            from prepare_gx_abi import prepare
+            abi_directory=source/('abi-'+label)
+            compiler=subprocess.check_output(['xcrun','--sdk',sdk,'--find','clang'],text=True).strip()
+            abi_preparations.append(prepare(source,abi_directory,compiler,'arm64-apple-ios17.4.0' if ios else 'arm64-apple-macos15.0',source/'abi-port'))
+            args+=['-DORRE_RENDERER_ABI=ON','-DORRE_GX_ABI_DIR='+str(abi_directory)]
         for lang,compiler in [('C','clang'),('CXX','clang++')]:
             args+=['-DCMAKE_'+lang+'_COMPILER='+subprocess.check_output(['xcrun','--sdk',sdk,'--find',compiler],text=True).strip()]
         p=run(args,label+'-構成',180)
@@ -81,14 +91,34 @@ def check(source,output,gpu=False):
             for name in ('gpu-triangle','gpu-texture'):
                 target=output/(name+'.png'); write_png(pixels/(name+'.rgba'),target)
                 previews[target.name]=hashlib.sha256(target.read_bytes()).hexdigest()
+    abi_success=False; abi_tests=None; abi_rejections={}
+    if abi and mac_code==0:
+        executable=Path(json.loads((mac/'gx-abi-target.json').read_text())['executable'])
+        if not executable.resolve().is_relative_to(mac): raise RuntimeError('GX ABI実行ファイルが領域外です')
+        p=run([executable],'変換コードと既存GX行列',90)
+        text=p.stdout.decode('utf-8',errors='replace');print(text,flush=True)
+        match=re.search(r'変換コードと既存GX行列：(\d+)項目成功',text)
+        if p.returncode==0 and match:abi_tests=int(match.group(1))
+        for case in ('range','align','type','output','stale','thread'):
+            p=run([executable,case],'GX-拒否-'+case,30)
+            abi_rejections[case]=p.returncode==-signal.SIGABRT and 'GX ABI境界'.encode('utf-8') in p.stdout
+        abi_success=abi_tests is not None and all(abi_rejections.values())
+        abi_report={'段階':'工程20。変換コードと既存GX行列ラッパーの型・バイト順・実XF状態',
+                    '成功':abi_success,'実行検査数':abi_tests,'拒否条件':abi_rejections,'固定取得と生成':abi_preparations,
+                    'iOS': 'arm64/iPhone SDKの厳格リンクを確認。新規ABI試験のiPhone実行は未確認',
+                    '範囲':'自作32bit Cをbefixで静的変換し、独自スタックから上流行列ラッパーを呼ぶ。位置/法線/2x4と3x4テクスチャー/投影/出力floatを実XF状態とBEメモリーで照合',
+                    '未対応':'全ゲーム関数登録表は未切替。原作GX/FIFO・TEV・頂点/テクスチャーのゲーム描画、タイトル起動は未完成',
+                    '公開':'独自診断だけ。元の行列ラッパーと抽出ソース/生成バイナリーは公開成果物へ含めない'}
+        (output/'gx-abi-report.json').write_text(json.dumps(abi_report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     base_success=ios_verified and namespace_verified and tests is not None and rejected
-    success=base_success and (not gpu or gpu_tests is not None)
+    success=base_success and (not gpu or gpu_tests is not None) and (not abi or abi_success)
     report={'段階':'工程17。既存Metal描画部の合成三角形/テクスチャー・実画素・終了と再初期化' if gpu else '工程16。既存Metal描画部のUIKit入口・動的メモリー接続・限定GXとの名前分離',
             '固定コミット':pins['固定コミット'],'固定ソースファイル数':len(pins['ファイル']),'適応':patches,
             'iPhoneビルド終了コード':ios_code,'Macビルド終了コード':mac_code,'Mac CPU':platform.machine(),
             'iOS実機arm64形式':ios_verified,'名前分離確認':namespace_verified,'実行したメモリー検査数':tests,
             '領域外ポインター拒否':rejected,'工程結果':records,'基盤検証成功':base_success,'成功':success,
             'GPU実行終了コード':gpu_code,'GPUデバイス':device,'GPU実行検査数':gpu_tests,'合成画像SHA256':previews,
+            'GX行列ABI検証数':abi_tests,'GX行列ABI拒否検証':abi_rejections,
             'GPUなしの扱い':'終了77の場合は未実施。画素検証の成功には数えない',
             'UIKit入口':'別のCAMetalLayerを渡す。メインスレッドのCADisplayLinkから同じ自作三角形とpresentを実行する構成。元の検証用MTKViewと共有しない',
             '寿命':'描画中は既存guest_windowのruntime_usersを保持し、終了後に解放。取得/解放は同じスレッド',
@@ -97,9 +127,10 @@ def check(source,output,gpu=False):
     (output/'metal-renderer-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     text='既存Metal描画部の接続/描画検証\n成功：'+str(success)+'\niPhoneビルド：'+str(ios_code)+'\nMacメモリー実行検査数：'+str(tests)+'\n領域外ポインター拒否：'+str(rejected)+'\nGPU実行終了コード：'+str(gpu_code)+'\nGPU画素等検査数：'+str(gpu_tests)+'\niPhone実機GPU実行とゲーム起動は未検証。元ソース/生成バイナリーは配布しません。\n'
     (output/'検証結果_日本語.txt').write_text(text,encoding='utf-8'); print(text,flush=True)
-    return success or (base_success and gpu_code==77)
+    return success or (base_success and gpu_code==77 and (not abi or abi_success))
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--source',required=True); parser.add_argument('--output',required=True)
     parser.add_argument('--gpu',action='store_true')
-    args=parser.parse_args(); sys.exit(0 if check(args.source,args.output,args.gpu) else 1)
+    parser.add_argument('--abi',action='store_true')
+    args=parser.parse_args(); sys.exit(0 if check(args.source,args.output,args.gpu,args.abi) else 1)

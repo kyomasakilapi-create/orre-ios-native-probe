@@ -18,7 +18,7 @@ jobs:
           git fetch --depth=1 origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
       - name: 既存描画部のUIKit入口と動的メモリーを検証
-        run: python3 native-ios/tools/check_renderer_bridge.py --source "${RUNNER_TEMP}/orre-metal-source" --output build/metal-report --gpu
+        run: python3 native-ios/tools/check_renderer_bridge.py --source "${RUNNER_TEMP}/orre-metal-source" --output build/metal-report --gpu --abi
       - name: 元ソースや生成バイナリーを含まない診断結果だけを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -29,5 +29,6 @@ jobs:
             build/metal-report/検証結果_日本語.txt
             build/metal-report/gpu-triangle.png
             build/metal-report/gpu-texture.png
+            build/metal-report/gx-abi-report.json
           retention-days: 1
           if-no-files-found: warn
