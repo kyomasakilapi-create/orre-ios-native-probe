@@ -77,7 +77,7 @@ def build(source,output,renderer_report,game=False):
     symbols=subprocess.check_output(['xcrun','nm','-gUj',str(app/info['CFBundleExecutable'])],text=True).splitlines()
     for name in ['_orre_existing_gpu_test','_orre_sms_GXBegin','_GXBegin','_orre_guest_base','_OBJC_CLASS_$_OrreExistingRendererView']: assert name in symbols,name
     if game:
-        for name in ('_orre_game_gx_test','_orre_game_gx_draw','_PSMTXIdentity','_orre_game_gx_extra','_orre_game_identity_address'):assert name in symbols,name
+        for name in ('_orre_game_gx_test','_orre_game_gx_draw','_PSMTXIdentity','_orre_game_gx_extra','_orre_game_identity_address','_orre_sms_renderer_context_released'):assert name in symbols,name
     notices={'DOLPHIN_SDK_LICENSE.txt':source/'ext/dolphin_sdk/LICENSE','PORT_HEADERS_LICENSE.txt':source/'ext/port_headers/LICENSE'}
     khronos=work/'KHRONOS_GL_NOTICE.txt'
     blocks=[]

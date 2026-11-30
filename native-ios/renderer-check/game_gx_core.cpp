@@ -10,6 +10,7 @@ extern const OrreExtraImage orre_game_gx_extra;
 extern const uint32_t orre_game_identity_address;
 void orre_game_gx_draw(void),orre_game_identity_reset(void);
 unsigned orre_game_identity_calls(void);
+int orre_sms_renderer_context_released(void);
 }
 #include <vector>
 static int checks;
@@ -37,6 +38,7 @@ static int cycle(const char *directory,unsigned char *preview,int round) {
         bool renderer=false;
         ~Lifetime() {
             if(renderer)GXPC_Shutdown();
+            GXPC_SetAutoPresent(1);
             if(glmtl::active())glmtl::shutdown();
             if(orre_renderer_memory_active())orre_renderer_memory_release();
             orre_guest_window_close(&window);
@@ -53,8 +55,9 @@ static int cycle(const char *directory,unsigned char *preview,int round) {
     CHECK(orre_game_identity_calls()==1 && extra.phase==2);
     for(int i=0;i<12;++i)CHECK(orre_read_be32(identity+i*4)==bits(i==0||i==5||i==10?1.f:0.f));
     init.result=1;CHECK(orre_guest_stack_call(&window,initialize,&init,&returned,error,sizeof(error)) && !init.result && orre_game_identity_calls()==1);
-    glmtl::InitInfo info{};CHECK(glmtl::init(info));CHECK(GXPC_Init(glmtl::getProc,1));lifetime.renderer=true;
+    glmtl::InitInfo info{};CHECK(glmtl::init(info));lifetime.renderer=true;CHECK(GXPC_Init(glmtl::getProc,1));
     CHECK(GXInit(window.mem1+0x20000,0x10000));
+    GXPC_SetAutoPresent(0); // この試験は画面を持たず、EFB/XFBの実画素を直接読む。
     GXSetViewport(0,0,64,64,0,1);GXSetScissor(0,0,64,64);GXSetCullMode(GX_CULL_NONE);
     GXSetZMode(GX_FALSE,GX_ALWAYS,GX_FALSE);GXSetDither(GX_FALSE);
     GXSetNumChans(1);GXSetChanCtrl(GX_COLOR0A0,GX_FALSE,GX_SRC_REG,GX_SRC_VTX,GX_LIGHT_NULL,GX_DF_NONE,GX_AF_NONE);
@@ -82,7 +85,7 @@ static int cycle(const char *directory,unsigned char *preview,int round) {
         GXPC_ReadEFB(efb.data(),&width,&height);CHECK(efb[0]==8 && efb[1]==16 && efb[2]==32 && efb[3]==255);
         if(!move && round==0)std::memcpy(preview,crop.data(),crop.size());
     }
-    GXPC_Shutdown();lifetime.renderer=false;glmtl::shutdown();CHECK(!glmtl::active());
+    GXPC_Shutdown();lifetime.renderer=false;CHECK(orre_sms_renderer_context_released());GXPC_SetAutoPresent(1);glmtl::shutdown();CHECK(!glmtl::active());
     CHECK(orre_renderer_memory_release());orre_guest_window_close(&window);CHECK(!orre_guest_base && !window.reservation);
     return 0;
 }

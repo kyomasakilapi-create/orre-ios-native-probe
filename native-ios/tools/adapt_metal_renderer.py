@@ -24,6 +24,16 @@ def adapt(source,pins,bridge=False):
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     if bridge:
+        patch('ext/sms_gx/src/gx_render.cpp','void shaderShutdown();','void shaderShutdown();\nvoid rendererContextShutdown();')
+        patch('ext/sms_gx/src/gx_render.cpp','static bool s_xfDirty = true;','static bool s_xfDirty = true;\nstatic uint64_t s_contextGeneration = 1;')
+        patch('ext/sms_gx/src/gx_render.cpp','        static uint32_t cur[3] = {~0u, ~0u, ~0u};',
+              '        static uint32_t cur[3] = {~0u, ~0u, ~0u};\n        static uint64_t generation = 0;\n        if (generation != s_contextGeneration) { cur[0]=cur[1]=cur[2]=~0u; generation=s_contextGeneration; }')
+        patch('ext/sms_gx/src/gx_render.cpp','void GXPC_Shutdown(void) {\n    if (!s_ready) return;',
+              'void GXPC_Shutdown(void) {\n    if (!s_ready) return;\n    flushBatch();\n    glFinish();')
+        patch('ext/sms_gx/src/gx_render.cpp','    s_xfbs.clear();\n    s_ready = false;',
+              '    s_xfbs.clear();\n    rendererContextShutdown();\n    s_ready = false;')
+        patch('ext/sms_gx/src/gx_render.cpp','void GXPC_GetStats(GXPCStats* out) {\n    *out = s_stats;\n    out->shaderCompiles = g_statShaderCompiles;\n    out->textureUploads = g_statTexUploads;\n}\n\n}  // extern "C"',
+              'void GXPC_GetStats(GXPCStats* out) {\n    *out = s_stats;\n    out->shaderCompiles = g_statShaderCompiles;\n    out->textureUploads = g_statTexUploads;\n}\n\n}  // extern "C"\n#include "renderer_cleanup.inc"')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','bool s_active = false;',
               'bool s_active = false;\nbool s_externalLayer = false;')
         patch('ext/port_headers/port_include/dolphin/types.h',

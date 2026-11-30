@@ -74,6 +74,7 @@ target_link_libraries(OrreRendererLinkCheck PRIVATE sms_gx "-framework CoreGraph
 target_link_options(OrreRendererLinkCheck PRIVATE "LINKER:-force_load,$<TARGET_FILE:sms_gx>" "LINKER:-undefined,error")
 set_target_properties(OrreRendererLinkCheck PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
 if(ORRE_RENDERER_BRIDGE)
+  target_include_directories(sms_gx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_compile_options(sms_gx PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/renderer_namespace.h")
   target_compile_options(OrreRendererLinkCheck PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/renderer_namespace.h")
   target_compile_definitions(OrreRendererLinkCheck PRIVATE ORRE_RUNTIME_BUILD=1)
