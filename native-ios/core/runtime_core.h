@@ -3,7 +3,14 @@
 #include "disc_reader.h"
 #include "guest_access.h"
 #define ORRE_EVENT_LIMIT 128
+#define ORRE_SOURCE_LIMIT 4
 typedef uint64_t (*OrreClockNanoseconds)(void *context);
+typedef void (*OrreWaitNanoseconds)(void *context,uint64_t nanoseconds);
+typedef struct {
+    void *context;
+    uint64_t (*deadline)(void *context); /* 有効な予定がない場合はUINT64_MAX */
+    size_t (*dispatch)(void *context,uint64_t ticks);
+} OrreRuntimeSource;
 typedef void (*OrreEventFunction)(void *context, int32_t result, uint32_t token);
 typedef struct { OrreEventFunction function; void *context; int32_t result; uint32_t token; } OrreRuntimeEvent;
 typedef struct {
@@ -16,6 +23,10 @@ typedef struct {
     int interrupts, polling, initialized, sound_mode, progressive_mode;
     void (*safepoint)(void *context);
     void *safepoint_context;
+    OrreRuntimeSource sources[ORRE_SOURCE_LIMIT];
+    size_t source_count;
+    OrreWaitNanoseconds wait;
+    void *wait_context;
 } OrreRuntime;
 /* 同時実行は一つ。協調OSスレッドの実行権はos_threads側で制御する。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */
@@ -29,6 +40,13 @@ size_t orre_runtime_remove_events(OrreRuntime *runtime, OrreEventFunction functi
 int orre_runtime_clear_events(OrreRuntime *runtime);
 OrreRuntime *orre_runtime_current(void);
 uint64_t orre_host_monotonic_ns(void *context);
+void orre_host_wait_ns(void *context,uint64_t nanoseconds);
+uint64_t orre_runtime_ticks(OrreRuntime *runtime);
+int orre_runtime_add_source(OrreRuntime *runtime,const OrreRuntimeSource *source);
+int orre_runtime_remove_source(OrreRuntime *runtime,void *context);
+int orre_runtime_set_wait(OrreRuntime *runtime,OrreWaitNanoseconds wait,void *context);
+/* 待機中の実行スレッドだけが呼ぶ。通知処理中の再入を拒否し、予定がなければ0。 */
+int orre_runtime_wait(OrreRuntime *runtime);
 void OSInit(void);
 int64_t OSGetTime(void);
 uint32_t OSGetTick(void);

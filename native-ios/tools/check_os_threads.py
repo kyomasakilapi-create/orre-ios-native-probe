@@ -19,7 +19,7 @@ def check(port):
         return p.stdout
     with tempfile.TemporaryDirectory(prefix='orre-os-threads-') as directory:
         output=Path(directory)
-        inputs=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','extra_image','function_dispatch','thread_stack','native_thread','os_threads']]
+        inputs=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','extra_image','function_dispatch','thread_stack','native_thread','os_context','os_threads']]
         defines=['-DORRE_RUNTIME_BUILD','-DORRE_OS_THREADS_TEST_STANDALONE']
         if sys.platform=='darwin':
             if platform.machine()!='arm64': raise RuntimeError('Apple ARM64での実行が必要です')

@@ -19,7 +19,7 @@ int orre_os_threads_self_test(char *message,size_t capacity) {
     CHECK(orre_extra_load(&window,&orre_threads_extra,&extra,error,sizeof(error)));
     CHECK(orre_dispatch_bind(&dispatch,&window,NULL,0,&extra));
     CHECK(orre_dispatch_set_current(&dispatch));
-    threads=orre_threads_bind(&runtime,&dispatch,orre_guest_main(&window,0x80010000,0x318),error,sizeof(error));
+    threads=orre_threads_bind(&runtime,&dispatch,orre_guest_main(&window,0x80010000,0x318),orre_guest_main(&window,0x80010800,0x2c8),error,sizeof(error));
     CHECK(threads!=NULL); CHECK(!orre_runtime_unbind(&runtime));
     CHECK(OSGetCurrentThread()==orre_guest_main(&window,0x80010000,0x318));
     CHECK(orre_guest_stack_call(&window,body,&result,&returned,error,sizeof(error)));
@@ -39,7 +39,7 @@ done:
 #undef CHECK
 #else
     char error[256];
-    if(orre_threads_bind(NULL,NULL,NULL,error,sizeof(error))) return 0;
+    if(orre_threads_bind(NULL,NULL,NULL,NULL,error,sizeof(error))) return 0;
     snprintf(message,capacity,"Apple ARM64以外でのOSスレッド実行を拒否しました。実行成功の検証ではありません。"); return 1;
 #endif
 }

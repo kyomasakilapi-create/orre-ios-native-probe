@@ -6,7 +6,8 @@ typedef struct OrreThreads OrreThreads;
 /* Apple ARM64用の協調スケジューラー。ゲームコードの実行権は常に一つ。
  * main_threadは呼出側で確保した0x318バイトのゲストTCB。bind/unbindはその同じスレッドで行う。
  * タイマー割り込み、OSCancelThread、ミューテックスの優先度継承は未実装。 */
-OrreThreads *orre_threads_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,void *main_thread,char *error,size_t capacity);
+OrreThreads *orre_threads_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,void *main_thread,
+                               void *idle_context,char *error,size_t capacity);
 /* ホスト側終了専用。SDK待機中の子を停止してjoinする。実行中の子を外から止めるAPIではない。 */
 int orre_threads_shutdown(OrreThreads *threads,char *error,size_t capacity);
 int32_t OSCreateThread(void *thread,void *entry,void *parameter,void *stack,uint32_t size,int32_t priority,uint16_t attribute);

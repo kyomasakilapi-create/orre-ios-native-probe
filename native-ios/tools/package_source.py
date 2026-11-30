@@ -38,6 +38,9 @@ FILES += ["core/thread_stack.h", "core/thread_stack.c", "core/native_thread.h", 
           "core/thread_test.h", "probes/thread_probe.c", "tests/thread_stacks_runner.c", "tools/check_thread_stacks.py"]
 FILES += ["core/os_threads.h", "core/os_threads.c", "core/os_threads_test.h",
           "probes/os_threads_probe.c", "tests/os_threads_runner.c", "tools/check_os_threads.py"]
+FILES += ["core/os_context.h", "core/os_context.c", "core/os_alarm.h", "core/os_alarm.c",
+          "core/alarm_test.h", "tests/alarms_runner.c", "tools/check_alarms.py",
+          "probes/idle_probe.c", "core/idle_test.h", "tests/idle_runner.c", "tools/check_idle.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

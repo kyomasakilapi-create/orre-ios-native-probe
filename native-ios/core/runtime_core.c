@@ -15,6 +15,7 @@ int orre_runtime_bind(OrreRuntime *r, OrreGuestWindow *window, const OrreDiscBoo
         boot->arena_low>=boot->arena_high || (boot->arena_low&31) || (boot->arena_high&31)) return 0;
     *r=(OrreRuntime){0}; r->window=window; r->generation=window->generation; r->clock=clock; r->clock_context=context;
     r->start_ns=r->last_ns=clock(context); r->interrupts=1; r->sound_mode=1;
+    r->wait=orre_host_wait_ns;
     orre_write_be32(window->mem1+0x30,boot->arena_low); orre_write_be32(window->mem1+0x34,boot->arena_high);
     ++window->runtime_users; current=r; return 1;
 }
@@ -30,6 +31,10 @@ int orre_runtime_enqueue(OrreRuntime *r, OrreEventFunction fn, void *context, in
 size_t orre_runtime_poll(OrreRuntime *r) {
     if (!orre_runtime_active(r) || !r->interrupts || r->polling) return 0;
     r->polling=1; size_t count=0, budget=r->pending;
+    uint64_t now=orre_runtime_ticks(r);
+    for(size_t i=0;i<r->source_count;++i) {
+        r->interrupts=0; count+=r->sources[i].dispatch(r->sources[i].context,now); r->interrupts=1;
+    }
     while (budget-- && r->pending) {
         OrreRuntimeEvent event=r->events[r->head]; r->head=(r->head+1)%ORRE_EVENT_LIMIT; --r->pending;
         r->interrupts=0; event.function(event.context,event.result,event.token); r->interrupts=1; ++count;
@@ -51,12 +56,50 @@ int orre_runtime_clear_events(OrreRuntime *r) {
     r->head=r->pending=0; return 1;
 }
 void OSInit(void) { required()->initialized=1; }
-int64_t OSGetTime(void) {
-    OrreRuntime *r=required(); uint64_t now=r->clock(r->clock_context);
+uint64_t orre_runtime_ticks(OrreRuntime *r) {
+    if(!orre_runtime_active(r)) abort();
+    uint64_t now=r->clock(r->clock_context);
     if(now<r->last_ns) now=r->last_ns;
     r->last_ns=now;
     uint64_t ns=now-r->start_ns;
-    return (int64_t)(UINT64_C(0x100000)+(ns/1000000000)*40500000+(ns%1000000000)*40500000/1000000000);
+    return UINT64_C(0x100000)+(ns/1000000000)*40500000+(ns%1000000000)*40500000/1000000000;
+}
+int64_t OSGetTime(void) { return (int64_t)orre_runtime_ticks(required()); }
+int orre_runtime_add_source(OrreRuntime *r,const OrreRuntimeSource *source) {
+    if(!orre_runtime_active(r) || r->polling || !source || !source->context || !source->deadline ||
+       !source->dispatch || r->source_count==ORRE_SOURCE_LIMIT) return 0;
+    for(size_t i=0;i<r->source_count;++i) if(r->sources[i].context==source->context) return 0;
+    r->sources[r->source_count++]=*source; ++r->dependents; return 1;
+}
+int orre_runtime_remove_source(OrreRuntime *r,void *context) {
+    if(!orre_runtime_active(r) || r->polling || !context) return 0;
+    for(size_t i=0;i<r->source_count;++i) if(r->sources[i].context==context) {
+        for(size_t j=i+1;j<r->source_count;++j) r->sources[j-1]=r->sources[j];
+        --r->source_count; --r->dependents; return 1;
+    }
+    return 0;
+}
+int orre_runtime_set_wait(OrreRuntime *r,OrreWaitNanoseconds wait,void *context) {
+    if(!orre_runtime_active(r) || r->polling || !wait) return 0;
+    r->wait=wait; r->wait_context=context; return 1;
+}
+int orre_runtime_wait(OrreRuntime *r) {
+    if(!orre_runtime_active(r) || r->polling || !r->wait) return 0;
+    int saved=r->interrupts; r->interrupts=1;
+    if(orre_runtime_poll(r)) { r->interrupts=saved; return 1; }
+    uint64_t deadline=UINT64_MAX;
+    for(size_t i=0;i<r->source_count;++i) {
+        uint64_t next=r->sources[i].deadline(r->sources[i].context);
+        if(next<deadline) deadline=next;
+    }
+    uint64_t now=orre_runtime_ticks(r);
+    if(deadline==UINT64_MAX) { r->interrupts=saved; return 0; }
+    if(deadline<=now) {
+        size_t count=orre_runtime_poll(r); r->interrupts=saved; return count!=0;
+    }
+    uint64_t delta=deadline-now;
+    uint64_t ns=delta>=2025000 ? 50000000 : (delta*1000000000+40499999)/40500000;
+    r->wait(r->wait_context,ns); orre_runtime_poll(r); r->interrupts=saved; return 1;
 }
 uint32_t OSGetTick(void) { return (uint32_t)OSGetTime(); }
 int32_t OSDisableInterrupts(void) { OrreRuntime *r=required(); int old=r->interrupts; r->interrupts=0; return old; }
