@@ -111,7 +111,7 @@ extern "C" int orre_xd_fifo_close(OrreXdFifo *s) {
 }
 extern "C" int orre_xd_fifo_init(OrreXdFifo *s,void *object,void *buffer,uint32_t size) {
     if(!ready(s))return 0;uint32_t o,a;
-    if(size<64 || (size&31) || !address(s,object,128,o) || (o&31) || !address(s,buffer,size,a) || (a&31) ||
+    if(size<64 || (size&31) || !address(s,object,128,o) || (o&3) || !address(s,buffer,size,a) || (a&31) ||
        s->buffers.count(o) || overlaps(o,128,a,size))return fail(s,"FIFOの配置・サイズ・整列が不正です");
     for(const auto& item:s->buffers){const Buffer& b=item.second;
         if(overlaps(o,128,b.object,128)||overlaps(o,128,b.base,b.size)||overlaps(a,size,b.object,128)||overlaps(a,size,b.base,b.size))return fail(s,"FIFOの配置が他のFIFOと重複しています");}
@@ -119,7 +119,7 @@ extern "C" int orre_xd_fifo_init(OrreXdFifo *s,void *object,void *buffer,uint32_
     try {s->buffers.emplace(o,b);}catch(const std::bad_alloc&){return fail(s,"FIFO記述子の記憶領域を確保できません");}
     auto *p=mem(s,o,128);std::memset(p,0,128);
     orre_write_be32(p+BASE,a);orre_write_be32(p+TOP,a+size-4);orre_write_be32(p+SIZE,size);
-    orre_write_be32(p+HI,size>=0x4000?size-0x4000:size-32);orre_write_be32(p+LO,(size/2)&~31u);store(s,b);
+    orre_write_be32(p+HI,size>=0x8000?size-0x4000:size-32);orre_write_be32(p+LO,(size/2)&~31u);store(s,b);
     s->error="";return 1;
 }
 extern "C" int orre_xd_fifo_pointers(OrreXdFifo *s,void *object,void *read,void *write) {

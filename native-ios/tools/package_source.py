@@ -65,6 +65,7 @@ FILES += ["app/Info-game-gx.plist.in"]
 FILES += ["renderer-check/game_gx_core.cpp"]
 FILES += ["renderer-check/renderer_cleanup.inc"]
 FILES += ["renderer-check/xd_fifo.h", "renderer-check/xd_fifo.cpp", "renderer-check/fifo_runner.mm", "renderer-check/fifo_test.cpp", "probes/fifo_callback_probe.c"]
+FILES += ["tools/audit_fifo_calls.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

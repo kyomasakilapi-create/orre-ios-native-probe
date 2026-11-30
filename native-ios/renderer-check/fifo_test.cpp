@@ -70,8 +70,8 @@ static int cycle(const char *directory,int round) {
     auto *b0=w.mem1+0x30000,*b1=w.mem1+0x31000,*b2=w.mem1+0x32000;
     CHECK(!orre_xd_fifo_init(s,o0,b0,63));CHECK(!orre_xd_fifo_init(s,o0+1,b0,1024));CHECK(!orre_xd_fifo_init(s,o0,o0,1024));
     CHECK(orre_xd_fifo_init(s,o0,b0,1024));CHECK(orre_xd_fifo_init(s,o1,b1,1024));CHECK(orre_xd_fifo_init(s,o2,b2,1024));
-    CHECK(orre_xd_fifo_init(s,w.mem1+0x1300,w.mem1+0x40000,0x10000));
-    CHECK(orre_read_be32(w.mem1+0x130c)==0xc000&&orre_read_be32(w.mem1+0x1310)==0x8000);
+    CHECK(orre_xd_fifo_init(s,w.mem1+0x1304,w.mem1+0x40000,0x10000));
+    CHECK(orre_read_be32(w.mem1+0x1310)==0xc000&&orre_read_be32(w.mem1+0x1314)==0x8000);
     CHECK(!orre_xd_fifo_init(s,o0,b0,1024));CHECK(!orre_xd_fifo_init(s,w.mem1+0x1300,b2+512,1024));
     CHECK(orre_xd_fifo_cpu(s,o0));CHECK(orre_xd_fifo_gpu(s,o0));CHECK(!orre_sms_fifo_recording());
     uint32_t correctBase=orre_read_be32(o1);orre_write_be32(o1,correctBase+32);
