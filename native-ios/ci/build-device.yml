@@ -2,6 +2,13 @@ name: 本人専用iPhone描画検証アプリのビルド
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: 無料の標準Mac環境
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+        default: macos-15
       deliver:
         description: 承認済みの専用配置鍵で本人専用の非公開置き場へ保存する
         type: boolean
@@ -10,8 +17,8 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: github.event.repository.private == false
-    runs-on: macos-15
+    if: github.event.repository.private == false && (inputs.runner == 'macos-15' || inputs.runner == 'macos-26')
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 25
     steps:
       - name: 指定コミットの独自コードを取得
