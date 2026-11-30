@@ -1,0 +1,37 @@
+#ifndef ORRE_SMS_RENDERER_NAMESPACE_H
+#define ORRE_SMS_RENDERER_NAMESPACE_H
+/* 限定GX試験と共存させるため、重複するAPIだけを既存描画部側で分離する。
+ * 全ゲームの呼出先を切り替える作業は別途必要。強い重複定義は無視しない。 */
+#define GXBegin orre_sms_GXBegin
+#define GXEnd orre_sms_GXEnd
+#define GXClearVtxDesc orre_sms_GXClearVtxDesc
+#define GXSetVtxDesc orre_sms_GXSetVtxDesc
+#define GXSetVtxAttrFmt orre_sms_GXSetVtxAttrFmt
+#define GXSetArray orre_sms_GXSetArray
+#define GXCallDisplayList orre_sms_GXCallDisplayList
+#define GXSetDispCopySrc orre_sms_GXSetDispCopySrc
+#define GXSetDispCopyDst orre_sms_GXSetDispCopyDst
+#define GXSetDispCopyYScale orre_sms_GXSetDispCopyYScale
+#define GXSetDispCopyGamma orre_sms_GXSetDispCopyGamma
+#define GXSetDispCopyFrame2Field orre_sms_GXSetDispCopyFrame2Field
+#define GXSetCopyClamp orre_sms_GXSetCopyClamp
+#define GXSetCopyFilter orre_sms_GXSetCopyFilter
+#define GXSetCopyClear orre_sms_GXSetCopyClear
+#define GXCopyDisp orre_sms_GXCopyDisp
+#define GXPokeARGB orre_sms_GXPokeARGB
+#define GXPeekARGB orre_sms_GXPeekARGB
+#define GXPokeZ orre_sms_GXPokeZ
+#define GXPeekZ orre_sms_GXPeekZ
+#define GXSetDrawDone orre_sms_GXSetDrawDone
+#define GXSetDrawSync orre_sms_GXSetDrawSync
+#define GXReadDrawSync orre_sms_GXReadDrawSync
+#define GXSetDrawDoneCallback orre_sms_GXSetDrawDoneCallback
+#define GXSetDrawSyncCallback orre_sms_GXSetDrawSyncCallback
+#define GXDrawDone orre_sms_GXDrawDone
+#define GXFlush orre_sms_GXFlush
+#define GXPixModeSync orre_sms_GXPixModeSync
+#define colo_wgpipe_i8 orre_sms_colo_wgpipe_i8
+#define colo_wgpipe_i16 orre_sms_colo_wgpipe_i16
+#define colo_wgpipe_i32 orre_sms_colo_wgpipe_i32
+#define colo_wgpipe_i64 orre_sms_colo_wgpipe_i64
+#endif

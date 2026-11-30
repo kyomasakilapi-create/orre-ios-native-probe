@@ -43,25 +43,8 @@ def check(source,output,adapt_only=False):
         return directory,result
     baseline_code=None
     if not adapt_only: _,baseline_code=build('変更前')
-    patches=[]
-    def patch(relative,old,new):
-        path=source/relative; text=path.read_text(encoding='utf-8')
-        previous=next((row for row in patches if row['ファイル']==relative),None)
-        expected=previous['変更後SHA256'] if previous else pins['ファイル'][relative]['SHA256']
-        if hashlib.sha256(path.read_bytes()).hexdigest()!=expected or text.count(old)!=1: raise ValueError('固定ソースの変更位置が一致しません: '+relative)
-        path.write_text(text.replace(old,new),encoding='utf-8',newline='\n')
-        if previous: previous['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
-        else: patches.append({'ファイル':relative,'変更前SHA256':expected,'変更後SHA256':hashlib.sha256(path.read_bytes()).hexdigest()})
-    patch('ext/sms_gx/src/gx_platform.cpp','#include <SDL_metal.h>','#ifdef SMS_GX_HAVE_SDL2\n#include <SDL_metal.h>\n#endif')
-    patch('ext/sms_gx/src/gx_platform.cpp','int GXPC_GameInputBlocked(void) { return menuVisible(); }',
-          'int GXPC_GameInputBlocked(void) {\n#ifdef SMS_GX_HAVE_SDL2\n    return menuVisible();\n#else\n    return 0; // SDLなしではデスクトップメニューは存在しない。\n#endif\n}')
-    patch('ext/sms_gx/src/mtl/glmtl_impl.h','#include <GL/glcorearb.h>','#include <GL/glcorearb.h>\n#include <TargetConditionals.h>')
-    patch('ext/sms_gx/src/mtl/glmtl_device.mm','#include <objc/objc-runtime.h>','#include <objc/runtime.h>')
-    patch('ext/sms_gx/src/mtl/glmtl_device.mm','    if (s_layer) s_layer.displaySyncEnabled = s_vsync != 0;',
-          '#if TARGET_OS_OSX\n    if (s_layer) s_layer.displaySyncEnabled = s_vsync != 0;\n#endif // iOSの表示周期はホストの画面側で制御する。')
-    patch('ext/sms_gx/src/mtl/glmtl_shader.mm','        o.platform = spirv_cross::CompilerMSL::Options::macOS;',
-          '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
-    patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
+    from adapt_metal_renderer import adapt
+    patches=adapt(source,pins)
     adapted,adapted_code=build('iOS適応')
     targets=json.loads((adapted/'renderer-targets.json').read_text(encoding='utf-8'))
     library=Path(targets['library']).resolve(); executable=Path(targets['executable']).resolve()

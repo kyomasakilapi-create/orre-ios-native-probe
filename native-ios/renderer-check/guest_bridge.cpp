@@ -1,0 +1,33 @@
+#include "renderer_namespace.h"
+#include "guest_bridge.h"
+#include "sms_gx/gx_pc.h"
+#include <pthread.h>
+#include <stdint.h>
+
+namespace {
+OrreGuestWindow *held;
+uint64_t generation;
+pthread_t owner;
+}
+extern "C" int orre_renderer_memory_active(void) { return held != nullptr; }
+extern "C" int orre_renderer_memory_acquire(OrreGuestWindow *window) {
+    if(held || !window || !window->generation || !window->reservation || !window->mem1) return 0;
+    const uintptr_t base=reinterpret_cast<uintptr_t>(window->reservation);
+    if(!base || (base & UINT64_C(0xffffffff)) || orre_guest_base!=base ||
+       reinterpret_cast<uintptr_t>(window->mem1)!=base+ORRE_MEM1_BASE ||
+       window->reservation_size<static_cast<size_t>(ORRE_MEM1_BASE)+ORRE_MAIN_SIZE ||
+       window->runtime_users==UINT32_MAX) return 0;
+    held=window; generation=window->generation; owner=pthread_self(); ++window->runtime_users;
+    GXPC_SetMemoryWindow(window->mem1,ORRE_MAIN_SIZE);
+    GXPC_SetDefaultArrayBigEndian(1);
+    return 1;
+}
+extern "C" int orre_renderer_memory_release(void) {
+    if(!held || !pthread_equal(owner,pthread_self()) || held->generation!=generation ||
+       orre_guest_base!=reinterpret_cast<uintptr_t>(held->reservation) || !held->runtime_users) return 0;
+    /* GPU終了/資源破棄は呼出側が先に完了する。以降に古いMEM1を参照させない。 */
+    GXPC_SetMemoryWindow(nullptr,0);
+    GXPC_SetDefaultArrayBigEndian(0);
+    --held->runtime_users; held=nullptr; generation=0;
+    return 1;
+}

@@ -1,0 +1,42 @@
+"""固定ソースの一致を確認して、一時取得先だけへiOS適応を適用する。"""
+import hashlib
+from pathlib import Path
+
+def adapt(source,pins,bridge=False):
+    source=Path(source)
+    patches=[]
+    def patch(relative,old,new):
+        path=source/relative; text=path.read_text(encoding='utf-8')
+        previous=next((row for row in patches if row['ファイル']==relative),None)
+        expected=previous['変更後SHA256'] if previous else pins['ファイル'][relative]['SHA256']
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=expected or text.count(old)!=1: raise ValueError('固定ソースの変更位置が一致しません: '+relative)
+        path.write_text(text.replace(old,new),encoding='utf-8',newline='\n')
+        if previous: previous['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
+        else: patches.append({'ファイル':relative,'変更前SHA256':expected,'変更後SHA256':hashlib.sha256(path.read_bytes()).hexdigest()})
+    patch('ext/sms_gx/src/gx_platform.cpp','#include <SDL_metal.h>','#ifdef SMS_GX_HAVE_SDL2\n#include <SDL_metal.h>\n#endif')
+    patch('ext/sms_gx/src/gx_platform.cpp','int GXPC_GameInputBlocked(void) { return menuVisible(); }',
+          'int GXPC_GameInputBlocked(void) {\n#ifdef SMS_GX_HAVE_SDL2\n    return menuVisible();\n#else\n    return 0; // SDLなしではデスクトップメニューは存在しない。\n#endif\n}')
+    patch('ext/sms_gx/src/mtl/glmtl_impl.h','#include <GL/glcorearb.h>','#include <GL/glcorearb.h>\n#include <TargetConditionals.h>')
+    patch('ext/sms_gx/src/mtl/glmtl_device.mm','#include <objc/objc-runtime.h>','#include <objc/runtime.h>')
+    patch('ext/sms_gx/src/mtl/glmtl_device.mm','    if (s_layer) s_layer.displaySyncEnabled = s_vsync != 0;',
+          '#if TARGET_OS_OSX\n    if (s_layer) s_layer.displaySyncEnabled = s_vsync != 0;\n#endif // iOSの表示周期はホストの画面側で制御する。')
+    patch('ext/sms_gx/src/mtl/glmtl_shader.mm','        o.platform = spirv_cross::CompilerMSL::Options::macOS;',
+          '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
+    patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
+    if bridge:
+        patch('ext/port_headers/port_include/dolphin/types.h',
+              '#if defined(__APPLE__) && defined(__aarch64__)\n/* (Pokémon Colosseum: one window, host/colo.h\'s COLO_BASE, for both halves) */\n#define PORT_GAME_LO 0x10000000000ull\n#define PORT_GAME_HI 0x10000000000ull\n#else\n#define PORT_GAME_LO 0ull\n#define PORT_GAME_HI 0ull\n#endif',
+              '#include <stdint.h>\n#ifdef __cplusplus\nextern "C" {\n#endif\nextern uint64_t orre_guest_base;\n#ifdef __cplusplus\n}\n#endif\n#define PORT_GAME_LO orre_guest_base\n#define PORT_GAME_HI orre_guest_base')
+        patch('ext/sms_gx/src/gx_fifo.cpp',
+              'static uint8_t* s_memBase = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(PORT_GAME_HI + 0x80000000u));',
+              'static uint8_t* s_memBase = nullptr; // 初期化後に実際のiPhone用MEM1を接続する。')
+        patch('ext/sms_gx/src/gx_fifo.cpp','static uint32_t s_memSize = 0x02000000;', 'static uint32_t s_memSize = 0;')
+        patch('ext/sms_gx/src/gx_fifo.cpp','    if (!phys) return nullptr;\n    return s_memBase + phys;',
+              '    if (!phys || !s_memBase || phys >= s_memSize) return nullptr;\n    return s_memBase + phys;')
+        patch('ext/sms_gx/src/mtl/glmtl.h','    int vsync = 0;',
+              '    void* metalLayer = nullptr; // UIKitが所有するCAMetalLayer。SDLとの同時指定は禁止。\n    int vsync = 0;')
+        patch('ext/sms_gx/src/mtl/glmtl_device.mm','    if (s_active) return true;',
+              '    if (s_active) return !info.sdlWindow && info.metalLayer == (__bridge void*)s_layer;\n    if (info.sdlWindow && info.metalLayer) return false;')
+        patch('ext/sms_gx/src/mtl/glmtl_device.mm','        s_active = true;',
+              '        if (info.metalLayer) {\n            CAMetalLayer* layer = (__bridge CAMetalLayer*)info.metalLayer;\n            if (![layer isKindOfClass:[CAMetalLayer class]]) return false;\n            s_layer = layer; // ARCで描画終了まで保持する。\n            s_layer.device = D.dev;\n            s_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;\n            s_layer.framebufferOnly = YES;\n            s_layer.maximumDrawableCount = 3;\n            CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);\n            s_layer.colorspace = srgb;\n            CGColorSpaceRelease(srgb);\n            applyVsync();\n        }\n        s_active = true;')
+    return patches
