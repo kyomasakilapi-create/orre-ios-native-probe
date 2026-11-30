@@ -23,9 +23,19 @@ static bool save(const char *directory,const char *name,const std::vector<unsign
     const bool ok=std::fwrite(data.data(),1,data.size(),file)==data.size(); return std::fclose(file)==0 && ok;
 }
 static int cycle(const char *directory,int round) {
-    OrreGuestWindow window{}; CHECK(orre_guest_window_open(&window)); CHECK(orre_renderer_memory_acquire(&window));
+    struct Lifetime {
+        OrreGuestWindow window{};
+        OrreSyntheticScene scene;
+        ~Lifetime() {
+            if(glmtl::active()) { scene.close(); glmtl::shutdown(); }
+            if(orre_renderer_memory_active()) orre_renderer_memory_release();
+            orre_guest_window_close(&window);
+        }
+    } lifetime;
+    auto& window=lifetime.window; auto& scene=lifetime.scene;
+    CHECK(orre_guest_window_open(&window)); CHECK(orre_renderer_memory_acquire(&window));
     glmtl::InitInfo info{}; CHECK(glmtl::init(info)); CHECK(glmtl::active());
-    OrreSyntheticScene scene; CHECK(scene.open());
+    CHECK(scene.open());
     std::vector<unsigned char> rgba(64*64*4);
     CHECK(scene.draw(64,64,false)); CHECK(scene.read(rgba.data(),rgba.size(),64,64));
     CHECK(pixel(rgba,60,60,8,16,32,1));

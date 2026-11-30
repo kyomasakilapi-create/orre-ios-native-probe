@@ -9,7 +9,7 @@ namespace {
  X(PFNGLCREATESHADERPROC,CreateShader) X(PFNGLSHADERSOURCEPROC,ShaderSource) \
  X(PFNGLCOMPILESHADERPROC,CompileShader) X(PFNGLGETSHADERIVPROC,GetShaderiv) \
  X(PFNGLCREATEPROGRAMPROC,CreateProgram) X(PFNGLATTACHSHADERPROC,AttachShader) \
- X(PFNGLLINKPROGRAMPROC,LinkProgram) X(PFNGLGETPROGRAMIVPROC,GetProgramiv) \
+ X(PFNGLLINKPROGRAMPROC,LinkProgram) X(PFNGLGETPROGRAMIVPROC,GetProgramiv) X(PFNGLBINDATTRIBLOCATIONPROC,BindAttribLocation) \
  X(PFNGLGETPROGRAMINFOLOGPROC,GetProgramInfoLog) X(PFNGLUSEPROGRAMPROC,UseProgram) \
  X(PFNGLDELETESHADERPROC,DeleteShader) X(PFNGLDELETEPROGRAMPROC,DeleteProgram) \
  X(PFNGLGENVERTEXARRAYSPROC,GenVertexArrays) X(PFNGLBINDVERTEXARRAYPROC,BindVertexArray) \
@@ -36,6 +36,7 @@ unsigned program(const char *vertex,const char *fragment,char *error,size_t capa
     gl.ShaderSource(vs,1,&vertex,nullptr); gl.ShaderSource(fs,1,&fragment,nullptr);
     gl.CompileShader(vs); gl.CompileShader(fs);
     const unsigned result=gl.CreateProgram(); gl.AttachShader(result,vs); gl.AttachShader(result,fs);
+    gl.BindAttribLocation(result,0,"p"); gl.BindAttribLocation(result,1,"c"); gl.BindAttribLocation(result,1,"uv");
     gl.LinkProgram(result);
     int linked=0; gl.GetProgramiv(result,GL_LINK_STATUS,&linked);
     gl.DeleteShader(vs); gl.DeleteShader(fs);
