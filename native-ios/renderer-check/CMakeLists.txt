@@ -21,6 +21,7 @@ if(ORRE_GAME_GX)
   target_compile_definitions(OrreGameGXCheck PRIVATE ORRE_RUNTIME_BUILD=1)
   target_compile_options(OrreGameGXCheck PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/renderer_namespace.h")
   target_include_directories(OrreGameGXCheck PRIVATE "../core" "${CMAKE_CURRENT_SOURCE_DIR}" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/src"
+    "${ORRE_RENDERER_SOURCE}/ext/sms_gx/third_party"
     "${ORRE_RENDERER_SOURCE}/ext/port_headers/port_include" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/port_include" "${ORRE_RENDERER_SOURCE}/ext/dolphin_sdk/include")
   target_link_libraries(OrreGameGXCheck PRIVATE sms_gx "-framework CoreGraphics")
   target_link_options(OrreGameGXCheck PRIVATE "LINKER:-force_load,$<TARGET_FILE:sms_gx>" "LINKER:-undefined,error")
