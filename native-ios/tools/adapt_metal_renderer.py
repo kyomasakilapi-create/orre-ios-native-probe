@@ -2,7 +2,7 @@
 import hashlib
 from pathlib import Path
 
-def adapt(source,pins,bridge=False):
+def adapt(source,pins,bridge=False,fifo=False):
     source=Path(source)
     patches=[]
     def patch(relative,old,new):
@@ -24,6 +24,18 @@ def adapt(source,pins,bridge=False):
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     if bridge:
+        if fifo:
+            patch('ext/sms_gx/src/gx_fifo.cpp','static uint8_t* s_redirect = nullptr;',
+                  'static uint8_t* s_redirect = nullptr;\nstatic int (*s_orreFifoGuard)(uint32_t) = nullptr;')
+            patch('ext/sms_gx/src/gx_fifo.cpp','    if (s_redirect) {\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)',
+                  '    if (s_redirect) {\n        if (s_orreFifoGuard && !s_orreFifoGuard(n)) return;\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)')
+            path=source/'ext/sms_gx/src/gx_fifo.cpp'
+            with path.open('a',encoding='utf-8',newline='\n') as f:
+                f.write('\nextern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t)) { gx::s_orreFifoGuard = guard; }\n')
+                f.write('extern "C" int orre_sms_fifo_guard_active(void) { return gx::s_orreFifoGuard != nullptr; }\n')
+            next(row for row in patches if row['ファイル']=='ext/sms_gx/src/gx_fifo.cpp')['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
+            patch('ext/sms_gx/src/gx_api.cpp','static bool s_recording = false;',
+                  'static bool s_recording = false;\nextern "C" int orre_sms_fifo_recording(void) { return s_recording; }')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    @autoreleasepool {\n        D = Device();',
               '    @autoreleasepool {\n        S = State{}; // 新しい文脈へ前回の書込マスクや結合状態を持ち越さない。\n        for (auto& attribute : S.attrib) attribute[3] = 1.0f;\n        D = Device();')
         # 終了時に破棄される実体を関数staticが借用し続けないようにする。

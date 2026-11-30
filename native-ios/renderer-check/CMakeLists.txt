@@ -4,8 +4,30 @@ option(ORRE_RENDERER_BRIDGE "UIKitと動的メモリーへの接続を検証す�
 option(ORRE_RENDERER_GPU "既存Metal描画部で合成画像を描いて画素を照合する" OFF)
 option(ORRE_RENDERER_ABI "変換済み32bit Cと既存GX行列ラッパーを接続する" OFF)
 option(ORRE_GAME_GX "原作GSmtx初期化からGX/FIFO/TEVとMetalへ通す" OFF)
+option(ORRE_GAME_FIFO "XDの分離CPU/GP FIFOを実画素で検証する" OFF)
 if(NOT APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT CMAKE_OSX_ARCHITECTURES STREQUAL "arm64"))
   message(FATAL_ERROR "Apple SDK専用。iPhoneはarm64で検証します")
+endif()
+if(ORRE_GAME_FIFO)
+  if(NOT ORRE_GAME_GX OR NOT DEFINED ORRE_FIFO_PROBE_DIR)
+    message(FATAL_ERROR "XD FIFO検証には原作初期化と変換コールバックが必要です")
+  endif()
+  add_executable(OrreFifoCheck fifo_runner.mm fifo_test.cpp xd_fifo.cpp game_gx_bridge.cpp gx_abi_bridge.cpp guest_bridge.cpp host_compat.cpp
+    "${ORRE_GX_ABI_DIR}/gx_wrappers.cpp" "${ORRE_GAME_GX_DIR}/matrix_host.cpp" "${ORRE_GAME_GX_DIR}/original_gsmtx.o"
+    "${ORRE_GAME_GX_DIR}/game_gx_probe.o" "${ORRE_GAME_GX_DIR}/game_registry.c" "${ORRE_FIFO_PROBE_DIR}/extra.o"
+    ../core/guest_window.c ../core/guest_access.c ../core/guest_stack.c ../core/guest_stack_arm64.S ../core/extra_image.c
+    ../core/runtime_core.c ../core/host_clock.c "${ORRE_RENDERER_SOURCE}/host/bundle.c")
+  set_source_files_properties(fifo_runner.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
+  target_compile_features(OrreFifoCheck PRIVATE cxx_std_17)
+  target_compile_definitions(OrreFifoCheck PRIVATE ORRE_RUNTIME_BUILD=1)
+  target_compile_options(OrreFifoCheck PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/renderer_namespace.h")
+  target_include_directories(OrreFifoCheck PRIVATE "../core" "${CMAKE_CURRENT_SOURCE_DIR}" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/src"
+    "${ORRE_RENDERER_SOURCE}/ext/sms_gx/third_party" "${ORRE_RENDERER_SOURCE}/ext/port_headers/port_include"
+    "${ORRE_RENDERER_SOURCE}/ext/sms_gx/port_include" "${ORRE_RENDERER_SOURCE}/ext/dolphin_sdk/include")
+  target_link_libraries(OrreFifoCheck PRIVATE sms_gx "-framework CoreGraphics")
+  target_link_options(OrreFifoCheck PRIVATE "LINKER:-force_load,$<TARGET_FILE:sms_gx>" "LINKER:-undefined,error")
+  set_target_properties(OrreFifoCheck PROPERTIES XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO)
+  file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/fifo-target.json" CONTENT "{\"executable\":\"$<TARGET_FILE:OrreFifoCheck>\"}\n")
 endif()
 if(ORRE_GAME_GX)
   if(NOT ORRE_RENDERER_ABI OR NOT DEFINED ORRE_GAME_GX_DIR)
