@@ -17,7 +17,7 @@ typedef struct {
     void (*safepoint)(void *context);
     void *safepoint_context;
 } OrreRuntime;
-/* 単一の実行スレッド専用。ゲームのOSThread実装ではない。
+/* 同時実行は一つ。協調OSスレッドの実行権はos_threads側で制御する。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */
 int orre_runtime_bind(OrreRuntime *runtime, OrreGuestWindow *window, const OrreDiscBoot *boot,
                       OrreClockNanoseconds clock, void *context);
