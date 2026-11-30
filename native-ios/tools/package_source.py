@@ -54,6 +54,7 @@ FILES += ["tools/metal-renderer-pins.json", "tools/fetch_metal_renderer.py", "to
 FILES += ["tools/adapt_metal_renderer.py", "tools/check_renderer_bridge.py", "renderer-check/renderer_namespace.h",
           "renderer-check/guest_bridge.h", "renderer-check/guest_bridge.cpp", "renderer-check/renderer_view.h",
           "renderer-check/renderer_view.mm", "renderer-check/bridge_runner.cpp"]
+FILES += ["renderer-check/synthetic_scene.h", "renderer-check/synthetic_scene.cpp", "renderer-check/gpu_runner.mm", "tools/renderer_pixels.py"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -39,4 +39,6 @@ def adapt(source,pins,bridge=False):
               '    if (s_active) return !info.sdlWindow && info.metalLayer == (__bridge void*)s_layer;\n    if (info.sdlWindow && info.metalLayer) return false;')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','        s_active = true;',
               '        if (info.metalLayer) {\n            CAMetalLayer* layer = (__bridge CAMetalLayer*)info.metalLayer;\n            if (![layer isKindOfClass:[CAMetalLayer class]]) return false;\n            s_layer = layer; // ARCで描画終了まで保持する。\n            s_layer.device = D.dev;\n            s_layer.pixelFormat = MTLPixelFormatBGRA8Unorm;\n            s_layer.framebufferOnly = YES;\n            s_layer.maximumDrawableCount = 3;\n            CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);\n            s_layer.colorspace = srgb;\n            CGColorSpaceRelease(srgb);\n            applyVsync();\n        }\n        s_active = true;')
+        patch('ext/sms_gx/src/mtl/glmtl_device.mm','    s_active = false;\n}',
+              '    if (s_pool) { objc_autoreleasePoolPop(s_pool); s_pool = nullptr; }\n    s_frame = 0;\n    for (auto& serial : s_frameSerial) serial = 0;\n    s_active = false;\n}')
     return patches
