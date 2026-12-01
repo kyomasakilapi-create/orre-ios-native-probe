@@ -32,7 +32,7 @@ PACK_UNITS = {
          'colo_fst_find', 'colo_fsys_forget', 'colo_log', 'colo_pokemon_packs_generation_species',
          'colo_pokemon_packs_open', 'colo_pokemon_packs_species', 'esabaGetPokemonID', 'esabaGetPokemonRnd',
          'floorGetCurrentGroupID', 'floorReadCharacter', 'free', 'getenv', 'malloc', 'peopleGetHumanID',
-         'peopleSetDisp', 'pokemonGetAnnonKatati', 'snprintf', 'strncmp', 'strnlen', 'memcpy', 'memset',
+         'peopleSetDisp', 'pokemonGetAnnonKatati', 'snprintf', 'strncmp', 'strnlen', 'memcmp', 'memcpy', 'memset',
          '__memcpy_chk', 'orre_rules_pack_model', 'orre_rules_low_alloc',
          'orre_rules_read16', 'orre_rules_read32', 'orre_rules_read8', 'orre_rules_write8'} |
         {'orre_rules_' + name for name in PACK_POINTER_ADAPTERS},
@@ -44,7 +44,7 @@ PACK_UNITS = {
         {'calloc', 'colo_disc_add_file', 'colo_disc_rebuild', 'colo_log', 'free', 'memcpy', 'snprintf'}, {},
     ),
     'packanims.c': (
-        {'colo_pack_model_hold_tracks'}, {'bcmp', 'calloc', 'free', 'malloc', 'memcpy', 'memset', 'realloc'}, {},
+        {'colo_pack_model_hold_tracks'}, {'bcmp', 'calloc', 'free', 'malloc', 'memcmp', 'memcpy', 'memset', 'realloc'}, {},
     ),
     'xd/cries.c': (
         {'colo_xd_cries_load', 'colo_xd_cries_init', 'colo_xd_cries_archive', 'colo_xd_cries_sync', 'colo_xd_cry_voice'},
