@@ -113,6 +113,13 @@ extern "C" void orre_xd_GXAbortFrame(void) {
     if(!orre_xd_fifo_discard_gp(s))rejected();
     if(hasGp)orre_sms_gx_restore_revision_state();
 }
+extern "C" uint32_t colo_xd_layer_fifo_size(int32_t layer, int32_t pass, uint32_t size) {
+    // 戦闘の不透明なメインレイヤーだけ、固定版の2.5倍の容量を使う。
+    if (layer != 2 || pass != 0 || size < 0x80000) return size;
+    const uint64_t capacity = static_cast<uint64_t>(size / 2) * 5;
+    if (capacity > UINT32_MAX) rejected();
+    return static_cast<uint32_t>(capacity);
+}
 extern "C" void orre_xd_GXInitFifoBase(void *o,void *base,uint32_t size) {if(!orre_xd_fifo_init(state(),o,base,size))rejected();}
 extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {if(!orre_xd_fifo_pointers(state(),o,read,write))rejected();}
 extern "C" void orre_xd_GXInitFifoLimits(void *o,uint32_t hi,uint32_t lo) {if(!orre_xd_fifo_limits(state(),o,hi,lo))rejected();}

@@ -101,8 +101,9 @@ jobs:
           assert len(gameplay) == 8 and gameplay.issubset(runtime['定義シンボル'])
           assert not missing.intersection(gameplay)
           matrices = {'_' + name for name in runtime['行列・ベクトルの型照合済み関数']}
-          assert len(matrices) == 32 and matrices.issubset(runtime['定義シンボル'])
+          assert len(matrices) == 35 and matrices.issubset(runtime['定義シンボル'])
           assert not missing.intersection(matrices)
+          assert '_colo_xd_layer_fifo_size' in runtime['定義シンボル'] and '_colo_xd_layer_fifo_size' not in missing
           rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
           assert len(rules) == 21 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)

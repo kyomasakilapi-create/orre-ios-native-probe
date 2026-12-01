@@ -77,6 +77,9 @@ BRIDGE_2F(PSVECScale, VEC, VEC)
 BRIDGE_3(PSQUATMultiply, QUAT, QUAT, QUAT)
 BRIDGE_2F(C_QUATRotAxisRad, QUAT, VEC)
 BRIDGE_3F(C_QUATSlerp, QUAT, QUAT, QUAT)
+BRIDGE_3F(C_QUATLerp, QUAT, QUAT, QUAT)
+BRIDGE_2(C_QUATMtx, QUAT, MTX)
+BRIDGE_2(PSQUATInverse, QUAT, QUAT)
 
 void orre_mtx_C_MTXLookAt(uint32_t, uint32_t, uint32_t, uint32_t);
 void C_MTXLookAt(void *matrix, void *eye, void *up, void *target) {
