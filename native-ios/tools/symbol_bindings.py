@@ -172,6 +172,20 @@ def bind_font_hooks(text):
     return text + '\ndeclare void @orre_xd_font_opened(ptr)\ndeclare void @orre_xd_font_closing(ptr)\n'
 
 
+def bind_deck_hooks(text):
+    registered = re.compile(
+        r'^(define [^\n]*\bvoid @deckRegister\(i32 noundef %kind, i32 noundef %id\)[^\n]*\{\n[^}]*?)(^  ret void$)',
+        re.M | re.S)
+    unregistering = re.compile(
+        r'^(define [^\n]*\bvoid @deckUnRegister\(i32 noundef %kind, i32 noundef %id\)[^\n]*\{\nentry:\n)', re.M)
+    text, loaded = registered.subn(r'\1  call void @orre_rules_deck_registered(i32 %kind, i32 %id)\n\2', text)
+    text, removed = unregistering.subn(r'\1  call void @orre_rules_deck_unregistering(i32 %kind, i32 %id)\n', text)
+    if (loaded, removed) != (1, 1):
+        raise ValueError('原作のデッキ登録・解除箇所が一致しません')
+    return (text + '\ndeclare void @orre_rules_deck_registered(i32, i32)\n'
+                   'declare void @orre_rules_deck_unregistering(i32, i32)\n')
+
+
 def normalize_ppc_sync(text):
     """引数のない同期命令に残った、旧コンパイラー由来の可変引数表記を外す。"""
     if '@PPCSync(' not in text:

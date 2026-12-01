@@ -7,7 +7,8 @@ from pathlib import Path
 import re
 import subprocess
 from symbol_bindings import (CAMERA_ENTRY_POINTS, Scalar, Signature, parse_signature, word_signature, binding_ir,
-                             bind_font_hooks, bind_player_hook, bind_quick_menu_tick, bind_rel_hooks, isolate_camera_entries,
+                             bind_deck_hooks, bind_font_hooks, bind_player_hook, bind_quick_menu_tick, bind_rel_hooks,
+                             isolate_camera_entries,
                              normalize_idle_registration, normalize_matrix_abi, normalize_ppc_sync,
                              restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
@@ -119,7 +120,8 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     return aliases, dict(writes)
 
 
-def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=False, xd_player=False, xd_text=False):
+def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=False, xd_player=False, xd_text=False,
+          xd_deck=False):
     root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
     prepared = root / 'build/native-ios-xd-link-prepared'
     output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
@@ -242,6 +244,10 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         unit = 'game_pxdvs_GSAPI_GSmsg_GSmsg'
         texts[unit] = bind_font_hooks(texts[unit])
         replacement_units.add(unit)
+    if xd_deck:
+        unit = 'game_pxdvs_app_deck_deck'
+        texts[unit] = bind_deck_hooks(texts[unit])
+        replacement_units.add(unit)
     if fifo:
         unit = 'game_pxdvs_GSAPI_GSgapp_GSgapp'
         normalized = normalize_idle_registration(texts[unit])
@@ -312,6 +318,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
               'メニュー周期接続': xd_menu,
               '主人公選択フックの接続': 2 if xd_player else 0,
               'フォント帳の開閉フックの接続': 2 if xd_text else 0,
+              'デッキの登録・解除フックの接続': 2 if xd_deck else 0,
               'FIFO直接書込数': fifo_writes,
               '追加オブジェクト': 'build/native-ios-xd-bindings/bindings.o',
               '追加SHA256': hashlib.sha256((output / 'bindings.o').read_bytes()).hexdigest(),
@@ -336,5 +343,7 @@ if __name__ == '__main__':
     parser.add_argument('--xd-menu', action='store_true', help='XDのメニュー周期を接続する')
     parser.add_argument('--xd-player', action='store_true', help='XDの主人公の選択・保存フックを接続する')
     parser.add_argument('--xd-text', action='store_true', help='XDのフォント帳を接続する')
+    parser.add_argument('--xd-deck', action='store_true', help='XDのデッキ登録を接続する')
     args = parser.parse_args()
-    build(args.root, args.clang, args.fifo_sdk, args.matrix_abi, args.xd_rel, args.xd_menu, args.xd_player, args.xd_text)
+    build(args.root, args.clang, args.fifo_sdk, args.matrix_abi, args.xd_rel, args.xd_menu, args.xd_player,
+          args.xd_text, args.xd_deck)
