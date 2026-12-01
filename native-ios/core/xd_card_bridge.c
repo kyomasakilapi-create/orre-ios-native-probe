@@ -5,7 +5,8 @@
 #include <string.h>
 
 void DCFlushRangeNoSync(void *, uint32_t);
-enum { CARD_BUSY = -1, CARD_NOCARD = -3, CARD_IO_ERROR = -5, CARD_FILE_INFO = 0x14, CARD_STAT_SIZE = 0x6c };
+enum { CARD_BUSY = -1, CARD_NOCARD = -3, CARD_IO_ERROR = -5, CARD_BAD_NAME = -12,
+       CARD_FILE_INFO = 0x14, CARD_STAT_SIZE = 0x6c };
 
 static uint32_t card_address_or_zero(const void *pointer, size_t size) {
     if (!pointer) return 0;
@@ -84,6 +85,13 @@ int32_t orre_rules_CARDGetStatus(int32_t, int32_t, uint32_t);
 int32_t orre_rules_CARDGetResultCode(int32_t);
 int32_t orre_rules_CARDGetSerialNo(int32_t, uint32_t);
 int32_t orre_rules_CARDGetAttributes(int32_t, int32_t, uint32_t);
+int32_t orre_rules_CARDCreateAsync(int32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_CARDWriteAsync(uint32_t, uint32_t, int32_t, int32_t, uint32_t);
+int32_t orre_rules_CARDSetStatusAsync(int32_t, int32_t, uint32_t, uint32_t);
+int32_t orre_rules_CARDSetAttributesAsync(int32_t, int32_t, uint8_t, uint32_t);
+int32_t orre_rules_CARDDeleteAsync(int32_t, uint32_t, uint32_t);
+int32_t orre_rules_CARDFormatAsync(int32_t, uint32_t);
+int32_t orre_rules_CARDCancel(uint32_t);
 
 int32_t CARDProbeEx(int32_t channel, void *capacity, void *sector) {
     if (channel != 0) return CARD_NOCARD;
@@ -147,4 +155,62 @@ int32_t CARDGetSerialNo(int32_t channel, void *serial) {
 int32_t CARDGetAttributes(int32_t channel, int32_t file, void *attributes) {
     if (channel != 0) return CARD_NOCARD;
     return orre_rules_CARDGetAttributes(channel, file, card_address_or_zero(attributes, 1));
+}
+
+static uint32_t card_name(const void *name) {
+    OrreRuntime *runtime = orre_runtime_current();
+    char bytes[33];
+    if (!runtime || !orre_guest_string(runtime->window, name, bytes, sizeof bytes) ||
+        !bytes[0] || strchr(bytes, '/') || strchr(bytes, '\\')) return 0;
+    return card_address_or_zero(name, strlen(bytes) + 1);
+}
+
+int32_t CARDCreateAsync(int32_t channel, const void *name, uint32_t length, void *info, void *callback) {
+    uint32_t address;
+    if (!callback_available(callback, &address)) return CARD_BUSY;
+    if (channel != 0) return orre_rules_CARDCreateAsync(channel, 0, 0, 0, address);
+    if (!info) return CARD_IO_ERROR;
+    uint32_t filename = card_name(name);
+    if (!filename) return CARD_BAD_NAME;
+    return orre_rules_CARDCreateAsync(channel, filename, length, card_address_or_zero(info, CARD_FILE_INFO), address);
+}
+
+int32_t CARDWriteAsync(void *info, const void *buffer, int32_t length, int32_t offset, void *callback) {
+    if (!info || !buffer || length < 0 || offset < 0) return CARD_IO_ERROR;
+    uint32_t address;
+    if (!callback_available(callback, &address)) return CARD_BUSY;
+    return orre_rules_CARDWriteAsync(card_address_or_zero(info, CARD_FILE_INFO),
+                                    card_address_or_zero(buffer, (size_t)length), length, offset, address);
+}
+
+int32_t CARDSetStatusAsync(int32_t channel, int32_t file, const void *status, void *callback) {
+    uint32_t address;
+    if (!callback_available(callback, &address)) return CARD_BUSY;
+    if (channel != 0) return orre_rules_CARDSetStatusAsync(channel, file, 0, address);
+    if (!status) return CARD_IO_ERROR;
+    return orre_rules_CARDSetStatusAsync(channel, file, card_address_or_zero(status, CARD_STAT_SIZE), address);
+}
+
+int32_t CARDSetAttributesAsync(int32_t channel, int32_t file, uint8_t attributes, void *callback) {
+    uint32_t address;
+    if (!callback_available(callback, &address)) return CARD_BUSY;
+    return orre_rules_CARDSetAttributesAsync(channel, file, attributes, address);
+}
+
+int32_t CARDDeleteAsync(int32_t channel, const void *name, void *callback) {
+    uint32_t address;
+    if (!callback_available(callback, &address)) return CARD_BUSY;
+    if (channel != 0) return orre_rules_CARDDeleteAsync(channel, 0, address);
+    uint32_t filename = card_name(name);
+    return filename ? orre_rules_CARDDeleteAsync(channel, filename, address) : CARD_BAD_NAME;
+}
+
+int32_t CARDFormatAsync(int32_t channel, void *callback) {
+    uint32_t address;
+    if (!callback_available(callback, &address)) return CARD_BUSY;
+    return orre_rules_CARDFormatAsync(channel, address);
+}
+
+int32_t CARDCancel(void *info) {
+    return info ? orre_rules_CARDCancel(card_address_or_zero(info, CARD_FILE_INFO)) : CARD_IO_ERROR;
 }
