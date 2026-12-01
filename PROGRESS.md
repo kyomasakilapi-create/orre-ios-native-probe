@@ -155,3 +155,10 @@
 - 未解決件数 **221件**（227件から6件減、作業開始時の335件から114件減）。原作552単位と固定 Metal で実測。技終了、拘束・交代制限、技吸収・ひるみ後の各2件を接続し、拘束ターンのABI照合も通過した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619303623)
 - 分類別内訳は戦闘拡張51、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - **次にやること**。技終了のみの独立検証 `fcb589a` と、防御側の検索・急所後の特性 `58c49da` の Mac 診断結果を記録する。狭い整数引数の再発防止テストは `cd7d17f` に保存し、クラウドで型付き接続の13項目が合格した。続いて、`colo_ws_extended` に必要な原作コールバックのABIを照合し、原作 `HSD_Rand` と対戦・協力プレイの固定版乱数を接続する。 [技終了の独立検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342) [防御側接続](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619487592)
+
+## 2026年12月1日（日本時間） — 防御側の検索と急所後の特性
+
+- コミット `58c49da1a7e08c70aec2d218d4484f3a049ab2f2`
+- 未解決件数 **220件**（221件から1件減、作業開始時の335件から115件減）。原作552単位と固定 Metal で実測。防御側を取得する種別 `0x12` を照合し、急所後の攻撃段階とスクリプトを接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619487592)
+- 分類別内訳は戦闘拡張50、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。技終了処理単独の `fcb589a` は最初のジョブがMacランナーを取得できず、同じコミットを再実行中。結果を履歴へ追記する。次は `colo_ws_extended` に必要な原作コールバックのABIと動的ゲストアドレスを照合する。戦闘乱数は原作 `HSD_Rand` と固定版の対戦・協力プレイの状態を接続する。全体厳格リンク0件と原作起動試験は未達。 [技終了の再実行](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46620717237)
