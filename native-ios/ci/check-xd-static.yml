@@ -134,7 +134,7 @@ jobs:
           assert '_colo_xd_layer_fifo_size' in runtime['定義シンボル'] and '_colo_xd_layer_fifo_size' not in missing
           assert '_colo_xd_frame_wait_abort' in runtime['定義シンボル'] and '_colo_xd_frame_wait_abort' not in missing
           rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
-          assert len(rules) >= 92 and rules.issubset(runtime['定義シンボル'])
+          assert len(rules) >= 96 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
           assert '_colo_online_team_rand' in runtime['定義シンボル'] and '_colo_online_team_rand' not in missing
           online = {'_' + name for name in runtime['通信対戦の型照合済み関数']}
