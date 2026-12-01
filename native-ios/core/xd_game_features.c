@@ -137,3 +137,19 @@ void colo_randomizer_xd_unpack(const void *reserve, void *save) {
     orre_rules_colo_randomizer_xd_unpack(buffer_address(reserve, XD_RESERVE_STAMPS),
                                         buffer_address(save, XD_RESERVE_STAMPS));
 }
+
+uint8_t GSinputGetLeftStickXData(uint32_t device, uint32_t mode);
+uint8_t GSinputGetLeftStickYData(uint32_t device, uint32_t mode);
+int32_t orre_rules_prompt_sprite(uint32_t window, uint32_t sprite, int32_t after);
+
+int8_t orre_rules_stick_x(uint32_t device, uint32_t mode) {
+    return (int8_t)GSinputGetLeftStickXData(device, mode);
+}
+
+int8_t orre_rules_stick_y(uint32_t device, uint32_t mode) {
+    return (int8_t)GSinputGetLeftStickYData(device, mode);
+}
+
+int32_t colo_prompt_sprite(const void *window, const void *sprite, int32_t after) {
+    return orre_rules_prompt_sprite(buffer_address(window, 8), buffer_address(sprite, 0x78), after);
+}

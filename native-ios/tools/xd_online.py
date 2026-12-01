@@ -72,7 +72,7 @@ ONLINE_UNITS = {
     'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title', 'colo_online_rule', 'colo_online_hp_numbers'} -
                      STATUS_ADAPTERS.keys() - ACTION_ENTRY_POINTS) |
                     {'orre_rules_online_title', 'orre_rules_online_rule', 'orre_rules_online_rand',
-                     'orre_rules_online_team_rand', 'orre_rules_online_hp_numbers'} |
+                     'orre_rules_online_team_rand', 'orre_rules_online_hp_numbers', 'colo_online_pick_cursor'} |
                     set(STATUS_ADAPTERS.values()) | {ACTION_ADAPTERS[n] for n in ACTION_ENTRY_POINTS}, '''
         GSinputButtonsChanged GSinputButtonsPressed GSthreadSwitch __error __memcpy_chk _exit atoi bcmp
         colo_cross_make colo_cross_member colo_digest_log colo_digest_make colo_digest_parse

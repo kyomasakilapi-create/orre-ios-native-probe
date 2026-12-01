@@ -129,6 +129,14 @@ def bind_rel_hooks(text):
     return output + '\ndeclare void @orre_rel_call(ptr)\n'
 
 
+def bind_quick_menu_tick(text):
+    entry = re.compile(r'^(define [^\n]*\bvoid @menuDaemon\(\)[^\n]*\{\nentry:\n)', re.M)
+    output, count = entry.subn(r'\1  call void @orre_rules_quick_menu_tick()\n', text)
+    if count != 1:
+        raise ValueError('原作メニュー周期の入口が一致しません')
+    return output + '\ndeclare void @orre_rules_quick_menu_tick()\n'
+
+
 def normalize_ppc_sync(text):
     """引数のない同期命令に残った、旧コンパイラー由来の可変引数表記を外す。"""
     if '@PPCSync(' not in text:

@@ -6,7 +6,8 @@ SHADOW_FUNCTIONS = frozenset('''
     colo_cheat_always_snag colo_cheat_snag_any
 '''.split())
 SAVE_STAMP_FUNCTIONS = frozenset(('colo_randomizer_xd_pack', 'colo_randomizer_xd_unpack'))
-FEATURE_FUNCTIONS = TM_FUNCTIONS | SHADOW_FUNCTIONS | SAVE_STAMP_FUNCTIONS
+QUICK_MENU_FUNCTIONS = frozenset('colo_pick_cursor colo_pick_cursor_at colo_pick_stick colo_prompt_sprite colo_quick_moves_vs'.split())
+FEATURE_FUNCTIONS = TM_FUNCTIONS | SHADOW_FUNCTIONS | SAVE_STAMP_FUNCTIONS | QUICK_MENU_FUNCTIONS
 FEATURE_CALLBACKS = frozenset('''
     itemDataBiosGetKind itemDataBiosGetDoc itemDataBiosGetName itemDataBiosGetWazaMachineNo
     itemDataBiosGetWazaIDByWazaMachineNo wazaDataBiosGetPtr wazaDataBiosGetName
@@ -14,6 +15,7 @@ FEATURE_CALLBACKS = frozenset('''
     GSresGetResourceAllGroup GSresRegisterResource winSpriteDrawTexture
     pokemonDB_GetGrowDataId pokemonGrowDataBiosGetPtr pokemonGrowDataBiosGetExp
     heroGetStatus darkPokemonGetDarkPokemon darkPokemonBiosGetRnd
+    GSinputGetLeftStickXData GSinputGetLeftStickYData menuPlaySe
 '''.split())
 
 TM_ADAPTERS = frozenset('''
@@ -34,11 +36,20 @@ FEATURE_UNITS = {
          'itemDataBiosGetPtr': 'orre_rules_online_item_data', 'colo_tm_tab': 'orre_rules_tm_tab'},
     ),
     'xd/menutex.c': (
-        {'colo_xd_texture_alloc', 'colo_xd_menu_texture'},
+        {'colo_xd_texture_alloc', 'colo_xd_menu_texture', 'colo_xd_menu_texture_rgba'},
         {'colo_log', 'memset', 'memcpy', '__memcpy_chk', 'orre_rules_low_alloc', 'orre_rules_online_memory',
          'orre_rules_write8', 'orre_rules_write16', 'orre_rules_write32'} |
         {'orre_rules_' + name for name in MENU_ADAPTERS},
         {name: 'orre_rules_' + name for name in MENU_ADAPTERS},
+    ),
+    'quickmoves.c': (
+        (QUICK_MENU_FUNCTIONS - {'colo_prompt_sprite'}) | {'orre_rules_prompt_sprite', 'orre_rules_quick_menu_tick'},
+        {'GXPC_ButtonPrompt', 'VIGetRetraceCount', 'colo_log', 'colo_online_pick_cursor', 'colo_xd_texture_alloc',
+         'colo_xd_menu_texture_rgba', 'getenv', 'memcpy', '__memcpy_chk', 'menuPlaySe', 'orre_rules_GStextureLoad',
+         'orre_rules_stick_x', 'orre_rules_stick_y', 'orre_rules_online_memory', 'orre_rules_read8',
+         'orre_rules_read16', 'orre_rules_read32', 'orre_rules_write8', 'orre_rules_write16', 'orre_rules_write32'},
+        {'GStextureLoad': 'orre_rules_GStextureLoad', 'colo_prompt_sprite': 'orre_rules_prompt_sprite',
+         'GSinputGetLeftStickXData': 'orre_rules_stick_x', 'GSinputGetLeftStickYData': 'orre_rules_stick_y'},
     ),
     'starters.c': (
         {'colo_xd_starter_exp'}, {'colo_log', 'getenv'} | {'orre_rules_' + name for name in STARTER_ADAPTERS},
@@ -72,3 +83,15 @@ FEATURE_UNITS = {
         {'colo_online_enabled', 'colo_log', 'getenv', 'snprintf', 'strtok', 'strchr', 'strcmp', 'strtol', 'atoi'}, {},
     ),
 }
+
+
+def quick_menu_provider(source, output):
+    text = source.read_text(encoding='utf-8')
+    # 原作の menuDaemon 自体は関数表に残し、その入口から固定版のフレームを進める。
+    helper = '\nvoid orre_rules_quick_menu_tick(void) { ++daemon_frames; }'
+    point = 'static u32 daemon_frames;'
+    if text.count(point) != 1:
+        raise ValueError('固定版のメニューフレームの状態が一致しません')
+    line = text.index('\n', text.index(point))
+    output.write_text(text[:line] + helper + text[line:], encoding='utf-8')
+    return output

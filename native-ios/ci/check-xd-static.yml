@@ -101,7 +101,7 @@ jobs:
           bindings="$root/build/native-ios-xd-bindings"
           runtime="$root/build/native-ios-runtime-fifo"
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi --xd-rel
+          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi --xd-rel --xd-menu
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
             --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin" \
             --gameplay-audit "$root/build/native-ios-xd-audit" --matrix --rules
@@ -167,6 +167,9 @@ jobs:
           assert bindings['RELフック接続'] == 2 and len(rel) == 2
           assert (rel | {'_orre_rel_call'}).issubset(runtime['定義シンボル'])
           assert not missing.intersection(rel | {'_orre_rel_call'})
+          quick_menu = {'_' + name for name in runtime['対戦メニューの型照合済み関数']}
+          assert bindings['メニュー周期接続'] and len(quick_menu) == 5
+          assert not missing.intersection(quick_menu | {'_orre_rules_quick_menu_tick'})
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY
@@ -215,6 +218,7 @@ jobs:
           required = {'_' + name for name in bindings['FIFO接続'].values()}
           required.update({'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
                            '_GXPC_Write32', '_GXPC_ExtOverlaySet', '_GXPC_GetLastFrameStats', '_orre_sms_gx_restore_revision_state',
+                           '_GXPC_ButtonPrompt',
                            '_colo_bundle_find', '_colo_bundle_list', '_colo_bundle_load',
                            '_GXPC_GetWidescreen', '_GXPC_NoteWidenedProjection', '_colo_xd_camera_in_part'})
           assert not set(report['未解決シンボル']).intersection(required)
