@@ -159,3 +159,14 @@ void PortGSthread_Destroy(void *object) {
         thread->ended = 1;
     }
 }
+
+int orre_gs_entry_active(uint32_t entry) {
+    OrreRuntime *current = orre_runtime_current();
+    XdGsThreads *threads = current ? current->xd_gs_threads : NULL;
+    if (!threads) return 0;
+    for (size_t i = 0; i < GS_THREADS; ++i) {
+        const XdGsThread *thread = &threads->slots[i];
+        if (thread->guest && thread->stack_pointer && !thread->ended && thread->entry == entry) return 1;
+    }
+    return 0;
+}

@@ -19,6 +19,7 @@ typedef struct {
     uint32_t whole_retraces;
     float carry, measured_length, frame_length;
     int fps, between_retraces;
+    int fast_forward_held, fast_forward_latched;
 } OrreXdFrameTiming;
 typedef struct {
     OrreGuestWindow *window;

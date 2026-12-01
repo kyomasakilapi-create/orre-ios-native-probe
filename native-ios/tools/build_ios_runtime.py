@@ -36,6 +36,8 @@ DSP_FUNCTIONS = frozenset('DSPInit DSPAddTask DSPCancelTask DSPCheckMailToDSP DS
 DSP_CALLBACKS = frozenset(('salAiGetDest', 'colo_musyx_mix'))
 AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AIStopDMA'.split())
 HSD_FUNCTIONS = frozenset(('hsdForgetClassLibrary', 'hsdObjIsDescendantOf'))
+BATTLE_CLOCK_FUNCTIONS = frozenset('colo_battle_anim colo_battle_sound_ok colo_battle_wait_stepf colo_xd_clock_scale'.split())
+BATTLE_CLOCK_CALLBACKS = frozenset(('wazaSequenceSysGetActiveWazaNum', 'windowGetActiveID'))
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
                             'colo_console_frame', 'colo_xd_frame_time', 'colo_fps', 'colo_vi_is_half_tick',
@@ -251,7 +253,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                       {'DCFlushRange', 'orre_rules_thp_zero', 'lrintf', 'memcpy', 'memset', '__memcpy_chk'})
             audit_sources[native/'core/xd_thp.c'] = []
             audit_symbols.update(THP_FUNCTIONS)
-            audit_sources[native/'core/xd_frame.c'] = []
+            audit_sources[native/'core/xd_frame.c'] = ['-DORRE_XD_BATTLE_SPEED']
             audit_sources[native/'core/video.c'] = []
             audit_symbols.update(FRAME_FUNCTIONS)
             audit_sources[native/'core/xd_aram.c'] = []
@@ -274,7 +276,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(GS_THREAD_FUNCTIONS)
             audit_sources[native/'core/xd_cxx_compat.c'] = []
             audit_symbols.add('__copy')
-            audit_sources[native/'core/xd_pad.c'] = []
+            audit_sources[native/'core/xd_pad.c'] = ['-DORRE_XD_BATTLE_SPEED']
             audit_sources[native/'core/xd_pad_apple.m'] = []
             audit_symbols.update(PAD_FUNCTIONS)
             audit_sources[native/'core/xd_dsp.c'] = []
@@ -287,6 +289,14 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(AI_FUNCTIONS)
             audit_sources[native/'core/xd_hsd_class.c'] = []
             audit_symbols.update(HSD_FUNCTIONS)
+            battle_speed = port/'host/battlespeed.c'
+            audit_sources[battle_speed] = online_flags
+            rule_units[battle_speed] = (BATTLE_CLOCK_FUNCTIONS | {'colo_battle_speed_frame'}, {
+                'colo_time_ticks', 'getenv', 'colo_log', 'GXPC_FrameCount', 'colo_retrace_count', 'colo_clock_tenths',
+                'windowGetActiveID', 'colo_fps', 'GXPC_SkipNextPresent', 'colo_fast_forward', 'strcmp', 'strtod', 'atof', 'bcmp',
+            })
+            audit_sources[native/'core/xd_battle_clock.c'] = []
+            audit_symbols.update(BATTLE_CLOCK_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -341,7 +351,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
-                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS | {'hsdIsDescendantOf'} if rules else ())
+                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS |
+                  {'hsdIsDescendantOf'} if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'

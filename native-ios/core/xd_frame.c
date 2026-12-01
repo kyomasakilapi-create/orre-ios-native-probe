@@ -1,6 +1,9 @@
 #include "video.h"
 #include <math.h>
 #include <stdlib.h>
+#ifdef ORRE_XD_BATTLE_SPEED
+#include "xd_battle_clock.h"
+#endif
 
 static OrreXdFrameTiming *timing(void) {
     OrreRuntime *runtime = orre_runtime_current();
@@ -16,6 +19,9 @@ void colo_xd_frame_start(uint32_t vsync, int32_t rate, uint8_t active) {
     frame->retrace = VIGetRetraceCount();
     frame->console_step = active == 1 && rate > 0 ? (uint32_t)rate + 1 : 1;
     frame->frame_length = frame->measured_length > 0 ? frame->measured_length : (colo_fps() == 120 ? 0.5f : 1.0f);
+#ifdef ORRE_XD_BATTLE_SPEED
+    orre_battle_clock_frame();
+#endif
 }
 
 int32_t colo_xd_lock_hold(int32_t rate) {
