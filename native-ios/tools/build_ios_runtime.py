@@ -190,17 +190,19 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 f'-D{name}=orre_rules_{name}' for name in sorted(renamed))]
             rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_ADAPTERS) | {'orre_rules_clear_memory'} |
                                {'orre_rules_' + name for name in GEN4_ADAPTERS},
-                               {'colo_mechanics_generation', 'colo_move_category', 'colo_log', 'getenv', 'strcmp',
+                               {'colo_mechanics_generation', 'colo_move_category', 'colo_rules_move', 'colo_log', 'getenv', 'strcmp',
+                                'colo_gen4_move_count', 'colo_gen4_move_flags',
                                 'orre_rules_low_alloc', 'orre_rules_write32', 'orre_rules_write16',
                                 'orre_rules_write8', 'orre_rules_read32', 'orre_rules_read16', 'orre_rules_read8',
                                 'orre_rules_item_row_buffer', 'memcpy', 'colo_fatal', 'colo_fight_HSD_Rand'} |
                                {'orre_rules_' + name for name in GEN4_CALLBACKS})
-            rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category',
+            rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category', 'colo_rules_move',
                                      'orre_rules_colo_mechanics_special_defense'},
                                     {'colo_log', 'getenv', 'malloc', 'strcmp', 'memcpy'} |
                                     {'orre_rules_' + name for name in MECHANICS_CALLBACKS})
             audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
             audit_sources[native/'core/xd_battle_random.c'] = []
+            audit_sources[port/'host/gen4_data.c'] = ['-std=gnu11', '-DCOLO_XD=1']
             audit_symbols.update(RULE_FUNCTIONS | {'colo_online_team_rand'})
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
