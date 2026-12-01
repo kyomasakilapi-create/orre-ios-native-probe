@@ -21,6 +21,7 @@ typedef struct {
     OrreRuntimeEvent events[ORRE_EVENT_LIMIT];
     size_t head, pending, dependents;
     int interrupts, polling, initialized, sound_mode, progressive_mode;
+    uint32_t heap_log_failures;
     void (*safepoint)(void *context);
     void *safepoint_context;
     OrreRuntimeSource sources[ORRE_SOURCE_LIMIT];
