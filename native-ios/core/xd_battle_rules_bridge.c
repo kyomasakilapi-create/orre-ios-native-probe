@@ -51,6 +51,7 @@ uint32_t orre_rules_colo_gen4_item_row(uint16_t);
 uint32_t orre_rules_colo_effect_script(uint32_t);
 void orre_rules_clear_memory(void);
 void orre_rules_colo_gen4_battle_start(void);
+void orre_rules_colo_gen4_sync(void);
 void *itemDataBiosGetPtr(uint16_t);
 static int selecting_original_item;
 
@@ -80,6 +81,35 @@ uint32_t colo_gen4_ability_row(uint32_t ability) {
 void colo_gen4_battle_start(void) {
     prepare_rule_memory();
     orre_rules_colo_gen4_battle_start();
+    orre_rules_colo_gen4_sync();
+}
+
+int32_t orre_rules_colo_gen4_resist_berry_hit(uint32_t, uint32_t, int32_t, uint32_t);
+void *GSmsgOpen(void *group);
+uint8_t fightOutPokemonIsGcHeroFightOutPokemon(void *battler);
+uint16_t pokemon_GetHp(void *pokemon);
+uint32_t orre_rules_fightTargetGetPtrAsNowFightType(uint32_t kind, uint32_t address);
+
+int32_t colo_gen4_resist_berry_hit(void *battler, uint32_t role, int32_t damage, uint32_t flags) {
+    prepare_rule_memory();
+    orre_rules_colo_gen4_sync();
+    return orre_rules_colo_gen4_resist_berry_hit(battler_address(battler), role, damage, flags);
+}
+
+uint32_t orre_rules_GSmsgOpen(uint32_t group) {
+    return battler_address(GSmsgOpen(rule_bytes(group, 1)));
+}
+
+uint8_t orre_rules_fightOutPokemonIsGcHeroFightOutPokemon(uint32_t battler) {
+    return fightOutPokemonIsGcHeroFightOutPokemon(rule_bytes(battler, 1));
+}
+
+uint16_t orre_rules_pokemon_GetHp(uint32_t pokemon) {
+    return pokemon_GetHp(rule_bytes(pokemon, 1));
+}
+
+uint32_t orre_rules_cheat_battle_target(uint16_t kind, uint32_t battler) {
+    return orre_rules_fightTargetGetPtrAsNowFightType(kind, battler);
 }
 
 void *colo_gen4_item_row(uint16_t number) {

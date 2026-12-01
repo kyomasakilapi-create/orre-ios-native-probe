@@ -50,9 +50,16 @@ FEATURE_UNITS = {
          'colo_st_side': 'orre_rules_shadow_side_table'},
     ),
     'xd/cheathooks.c': (
-        {'colo_cheat_always_snag', 'colo_cheat_snag_any'}, {'colo_cheat'}, {},
+        {'colo_cheat_always_snag', 'colo_cheat_snag_any', 'colo_cheat_battle_damage'},
+        {'colo_cheat', 'colo_cheats_logging', 'colo_log', 'orre_rules_cheat_battle_target',
+         'orre_rules_fightOutPokemonGetPokemonPtr', 'orre_rules_fightOutPokemonIsGcHeroFightOutPokemon',
+         'orre_rules_pokemon_GetHp'},
+        {'fightTargetGetPtrAsNowFightType': 'orre_rules_cheat_battle_target',
+         **{name: 'orre_rules_' + name for name in ('fightOutPokemonGetPokemonPtr',
+                                                   'fightOutPokemonIsGcHeroFightOutPokemon', 'pokemon_GetHp')}},
     ),
     'cheats.c': (
-        {'colo_cheat'}, {'colo_online_enabled', 'colo_log', 'getenv', 'snprintf', 'strtok', 'strchr', 'strcmp', 'strtol', 'atoi'}, {},
+        {'colo_cheat', 'colo_cheats_logging'},
+        {'colo_online_enabled', 'colo_log', 'getenv', 'snprintf', 'strtok', 'strchr', 'strcmp', 'strtol', 'atoi'}, {},
     ),
 }
