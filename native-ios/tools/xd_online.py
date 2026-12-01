@@ -4,26 +4,51 @@ ONLINE_FUNCTIONS = frozenset('''
     colo_online_title colo_online_wanted colo_online_enabled colo_online_effect_roll_le
     colo_online_colosseum_turn_end colo_online_weight colo_online_own_menus colo_online_hides_hp
     colo_online_build_teams colo_online_battle_timer_start
+    colo_online_versus colo_online_rule
 '''.split())
 
 ONLINE_CALLBACKS = frozenset('''
     GSthreadSwitch GSthreadGetCurrentThread savedataGetStatus savedataCreate floorLink
     menuColosseumBattle menuTitleBattlePreReadCheck
+    GSfloorPush menuCBBios_InitTrainerFromHero fightTrainerDB_GetKindDataId menuCB_InitBattle
+    toolentryTaisenInitPokemonOrder toolentryTaisenSetEtnryPokemonOrder toolentryTaisenEntryPokemon
+    fightEncountDataBiosGetFightKind fightEncountDataBiosGetPtr menuCBBios_LockContext menuColosseumBattleExit
+    floorSetFadeScript floorWaitForChange menuTopOpenFlashBack menuCB_FlashStart soundOpenPlay winMsgOpen
+    heroCreate gamedataGetStatus pokemonCreate pokemonResetBasisStatus heroAddPokemon pokemonCreateRndFit
+    heroCatchPokemon pokemonWazaInit pokemonWazaCreate fightKindDataBiosGetPtr
+'''.split())
+
+PARTY_CALLBACKS = frozenset(('pokemonGetStatus', 'pokemonSetStatus', 'pokemonWazaInit', 'pokemonWazaCreate'))
+VERSUS_ADAPTERS = PARTY_CALLBACKS | frozenset('''
+    GSfloorPush GSmsgGetGSchar menuCBBios_InitTrainerFromHero fightTrainerDB_GetKindDataId menuCB_InitBattle
+    fightEncountDataBiosGetFightKind fightEncountDataBiosGetPtr menuCB_FlashStart winMsgOpen heroCreate
+    gamedataGetStatus pokemonCreate pokemonResetBasisStatus heroAddPokemon pokemonCreateRndFit heroCatchPokemon
+    fightKindDataBiosGetPtr
 '''.split())
 
 ONLINE_UNITS = {
-    'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title'}) |
-                    {'orre_rules_online_title', 'orre_rules_online_rand', 'orre_rules_online_team_rand'}, '''
-        GSthreadSwitch __error __memcpy_chk _exit atoi bcmp colo_fatal colo_gen4_rules colo_log
+    'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title', 'colo_online_rule'}) |
+                    {'orre_rules_online_title', 'orre_rules_online_rule', 'orre_rules_online_rand', 'orre_rules_online_team_rand'}, '''
+        GSthreadSwitch __error __memcpy_chk _exit atoi bcmp colo_cross_make colo_cross_member
+        colo_fatal colo_gen4_rules colo_log colo_rules_item colo_rules_move colo_rules_species
+        colo_xd_item colo_xd_move colo_xd_species
         colo_netcoop_battle_begin colo_netcoop_guest colo_netcoop_rand colo_netcoop_title
         colo_replay_hooks colo_replay_line colo_time_ticks
+        floorSetFadeScript floorWaitForChange
+        menuCBBios_LockContext menuColosseumBattleExit menuTopOpenFlashBack soundOpenPlay
+        toolentryTaisenInitPokemonOrder toolentryTaisenSetEtnryPokemonOrder toolentryTaisenEntryPokemon
         connect fflush getenv ioctl memcmp memcpy menuColosseumBattle menuTitleBattlePreReadCheck
         orre_rules_low_alloc orre_rules_online_create_save orre_rules_online_describe_code
-        orre_rules_online_is_code recv send setsockopt snprintf socket sscanf strchr strcmp
-        strncmp strstr strtol vsnprintf
-    ''', {
+        orre_rules_online_is_code orre_rules_online_item_data orre_rules_online_memory
+        orre_rules_read8 orre_rules_read16 orre_rules_read32
+        orre_rules_write8 orre_rules_write16 orre_rules_write32 recv send setsockopt snprintf socket sscanf strchr
+        strcmp strlen strncmp strstr strtol vsnprintf
+    ''' + ' '.join('orre_rules_' + n for n in sorted(VERSUS_ADAPTERS)), {
+        **{name: 'orre_rules_' + name for name in VERSUS_ADAPTERS},
         'savedataCreate': 'orre_rules_online_create_save',
+        'itemDataBiosGetPtr': 'orre_rules_online_item_data',
         'colo_online_title': 'orre_rules_online_title',
+        'colo_online_rule': 'orre_rules_online_rule',
         'colo_online_rand': 'orre_rules_online_rand',
         'colo_online_team_rand': 'orre_rules_online_team_rand',
         'colo_is_code': 'orre_rules_online_is_code',
@@ -46,4 +71,8 @@ ONLINE_UNITS = {
     'replay.c': ({'colo_replay_hooks', 'colo_replay_line'}, '''
         GXPC_ExtOverlaySet _exit colo_log colo_time_ticks fflush snprintf sscanf strcmp strncmp
     ''', {}),
+    'crossplay.c': ({'colo_cross_member', 'colo_cross_make'}, '''
+        colo_gen4_rules colo_log colo_xd_species memcpy orre_rules_write16
+    ''' + ' '.join('orre_rules_' + n for n in sorted(PARTY_CALLBACKS)),
+     {name: 'orre_rules_' + name for name in PARTY_CALLBACKS}),
 }

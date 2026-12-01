@@ -90,3 +90,105 @@ void orre_rules_online_describe_code(uint64_t address, char *output, size_t capa
     const char *name = online_code_symbol(address);
     snprintf(output, capacity, "%s", name ? name : "?");
 }
+
+uint32_t orre_rules_online_rule(void);
+uint8_t GSfloorPush(uint32_t);
+void menuCBBios_InitTrainerFromHero(void *, void *, uint16_t);
+uint8_t fightTrainerDB_GetKindDataId(uint16_t);
+int32_t menuCB_InitBattle(void *);
+uint8_t fightEncountDataBiosGetFightKind(void *);
+void *fightEncountDataBiosGetPtr(uint16_t);
+void menuCB_FlashStart(uint8_t);
+int32_t winMsgOpen(int8_t, void *, _Bool, _Bool);
+void heroCreate(void *, uint32_t, uint8_t);
+uint32_t gamedataGetStatus(void *, uint32_t);
+void pokemonCreate(void *, uint16_t, uint8_t, void *);
+void pokemonResetBasisStatus(void *);
+uint8_t heroAddPokemon(void *, void *);
+uint32_t pokemonCreateRndFit(void *, int8_t, int8_t, int8_t, uint32_t);
+int32_t heroCatchPokemon(void *, void *, uint32_t, uint32_t, uint8_t);
+void pokemonWazaInit(void *, uint16_t);
+void pokemonWazaCreate(void *, uint16_t, uint16_t);
+void *itemDataBiosGetPtr(uint16_t);
+void *fightKindDataBiosGetPtr(uint16_t);
+
+void *colo_online_rule(void) {
+    return optional_guest_pointer(orre_rules_online_rule());
+}
+
+void orre_rules_GSfloorPush(uint32_t floor) {
+    (void)GSfloorPush(floor);
+}
+
+void orre_rules_menuCBBios_InitTrainerFromHero(uint32_t trainer, uint32_t hero, uint32_t id) {
+    menuCBBios_InitTrainerFromHero(optional_guest_pointer(trainer), optional_guest_pointer(hero), (uint16_t)id);
+}
+
+uint8_t orre_rules_fightTrainerDB_GetKindDataId(uint32_t id) {
+    return fightTrainerDB_GetKindDataId((uint16_t)id);
+}
+
+int32_t orre_rules_menuCB_InitBattle(uint32_t work) {
+    return menuCB_InitBattle(optional_guest_pointer(work));
+}
+
+uint8_t orre_rules_fightEncountDataBiosGetFightKind(uint32_t data) {
+    return fightEncountDataBiosGetFightKind(optional_guest_pointer(data));
+}
+
+uint32_t orre_rules_fightEncountDataBiosGetPtr(uint32_t id) {
+    return guest_address(fightEncountDataBiosGetPtr((uint16_t)id), 1);
+}
+
+void orre_rules_menuCB_FlashStart(uint32_t mode) {
+    menuCB_FlashStart((uint8_t)mode);
+}
+
+int32_t orre_rules_winMsgOpen(uint32_t type, uint32_t message, uint32_t flag_a, uint32_t flag_b) {
+    // 待機画面が渡すのは原作のメッセージ番号で、原作は下位32ビットを取り出す。
+    return winMsgOpen((int8_t)type, (void *)(uintptr_t)message, (_Bool)flag_a, (_Bool)flag_b);
+}
+
+void orre_rules_heroCreate(uint32_t hero, uint32_t name, uint32_t gender) {
+    heroCreate(optional_guest_pointer(hero), name, (uint8_t)gender);
+}
+
+uint32_t orre_rules_gamedataGetStatus(uint32_t data, uint32_t field) {
+    return gamedataGetStatus(optional_guest_pointer(data), field);
+}
+
+void orre_rules_pokemonCreate(uint32_t pokemon, uint32_t species, uint32_t level, uint32_t attest) {
+    pokemonCreate(optional_guest_pointer(pokemon), (uint16_t)species, (uint8_t)level, optional_guest_pointer(attest));
+}
+
+void orre_rules_pokemonResetBasisStatus(uint32_t pokemon) {
+    pokemonResetBasisStatus(optional_guest_pointer(pokemon));
+}
+
+uint8_t orre_rules_heroAddPokemon(uint32_t hero, uint32_t pokemon) {
+    return heroAddPokemon(optional_guest_pointer(hero), optional_guest_pointer(pokemon));
+}
+
+uint32_t orre_rules_pokemonCreateRndFit(uint32_t pokemon, int32_t gender, int32_t nature, int32_t rare, uint32_t trainer) {
+    return pokemonCreateRndFit(optional_guest_pointer(pokemon), (int8_t)gender, (int8_t)nature, (int8_t)rare, trainer);
+}
+
+int32_t orre_rules_heroCatchPokemon(uint32_t hero, uint32_t pokemon, uint32_t a, uint32_t b, uint32_t allow_box) {
+    return heroCatchPokemon(optional_guest_pointer(hero), optional_guest_pointer(pokemon), a, b, (uint8_t)allow_box);
+}
+
+void orre_rules_pokemonWazaInit(uint32_t pokemon, uint32_t slot) {
+    pokemonWazaInit(optional_guest_pointer(pokemon), (uint16_t)slot);
+}
+
+void orre_rules_pokemonWazaCreate(uint32_t pokemon, uint32_t slot, uint32_t move) {
+    pokemonWazaCreate(optional_guest_pointer(pokemon), (uint16_t)slot, (uint16_t)move);
+}
+
+uint32_t orre_rules_online_item_data(uint32_t item) {
+    return guest_address(itemDataBiosGetPtr((uint16_t)item), 1);
+}
+
+uint32_t orre_rules_fightKindDataBiosGetPtr(uint32_t id) {
+    return guest_address(fightKindDataBiosGetPtr((uint16_t)id), 1);
+}

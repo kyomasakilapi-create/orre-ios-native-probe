@@ -197,7 +197,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                 'orre_rules_write8', 'orre_rules_read32', 'orre_rules_read16', 'orre_rules_read8',
                                 'orre_rules_item_row_buffer', 'memcpy', 'colo_fatal', 'colo_fight_HSD_Rand'} |
                                {'orre_rules_' + name for name in GEN4_CALLBACKS})
-            rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category', 'colo_rules_move',
+            rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category',
+                                     'colo_rules_move', 'colo_rules_item', 'colo_rules_species',
+                                     'colo_xd_move', 'colo_xd_item', 'colo_xd_species',
                                      'orre_rules_colo_mechanics_special_defense'},
                                     {'colo_log', 'getenv', 'malloc', 'strcmp', 'memcpy'} |
                                     {'orre_rules_' + name for name in MECHANICS_CALLBACKS})
