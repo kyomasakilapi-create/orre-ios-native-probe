@@ -65,6 +65,12 @@ bool address(OrreXdFifo *s,const void *p,size_t size,uint32_t& a) {
     return a>=ORRE_MEM1_BASE && uint64_t(a)+size<=uint64_t(ORRE_MEM1_BASE)+ORRE_MAIN_SIZE;
 }
 bool overlaps(uint32_t a,uint32_t n,uint32_t b,uint32_t m) {return uint64_t(a)<uint64_t(b)+m && uint64_t(b)<uint64_t(a)+n;}
+void initialize_descriptor(OrreXdFifo *s,const Buffer& b) {
+    auto *p=mem(s,b.object,128);
+    std::memset(p,0,128);
+    orre_write_be32(p+BASE,b.base);orre_write_be32(p+TOP,b.base+b.size-4);orre_write_be32(p+SIZE,b.size);
+    orre_write_be32(p+HI,b.high);orre_write_be32(p+LO,b.low);store(s,b);
+}
 int guard(uint32_t n) {
     auto *s=owner;if(!active(s) || s->poison)return 0;
     if(s->running || !s->recording)return fail(s,"管理外の書込先への記録を拒否しました",true);
@@ -144,9 +150,37 @@ extern "C" int orre_xd_fifo_init(OrreXdFifo *s,void *object,void *buffer,uint32_
         version->second=b.version;
     } catch(const std::bad_alloc&){return fail(s,"FIFO記述子の記憶領域を確保できません");}
     if(oldBase!=a&&!oldBaseShared)s->versions.erase(oldBase);
-    auto *p=mem(s,o,128);std::memset(p,0,128);
-    orre_write_be32(p+BASE,a);orre_write_be32(p+TOP,a+size-4);orre_write_be32(p+SIZE,size);
-    orre_write_be32(p+HI,b.high);orre_write_be32(p+LO,b.low);store(s,b);
+    initialize_descriptor(s,b);
+    s->error="";return 1;
+}
+extern "C" int orre_xd_fifo_reinitialize(OrreXdFifo *s,void *object,void *buffer,uint32_t size) {
+    uint32_t o,a;
+    if(!ready(s) || s->dispatching || s->runtime->polling || bool(orre_sms_fifo_recording())!=s->recording)
+        return 0;
+    if(size<0x10000 || (size&31) || !address(s,object,128,o) || (o&3) ||
+       !address(s,buffer,size,a) || (a&31) || overlaps(o,128,a,size))
+        return fail(s,"再初期化するFIFOの配置・サイズ・整列が不正です");
+    if((s->cpu && !find(s,s->cpu)) || (s->gpu && !find(s,s->gpu)))
+        return fail(s,"再初期化前のFIFO記述子が不正です",true);
+
+    // 記憶領域が確保できるまで、古いリングと未配信の通知を保持する。
+    std::map<uint32_t,Buffer> buffers;
+    std::map<uint32_t,uint64_t> versions;
+    Buffer next{o,a,size,0,size-0x4000,(size/2)&~31u};
+    next.version=1;
+    try {
+        buffers.emplace(o,next);
+        versions.emplace(a,next.version);
+    } catch(const std::bad_alloc&) {
+        return fail(s,"再初期化するFIFOの記憶領域を確保できません");
+    }
+    if(!orre_xd_fifo_cancel_breakpoint(s))return 0;
+    if(s->recording)GXPC_FifoRecordEnd();
+    if(s->cpu)mem(s,s->cpu,128)[CPU]=0;
+    if(s->gpu)mem(s,s->gpu,128)[GP]=0;
+    s->recording=false;s->cpu=s->gpu=s->pi=0;s->wrapOrigin=0;
+    s->buffers.swap(buffers);s->versions.swap(versions);
+    initialize_descriptor(s,next);
     s->error="";return 1;
 }
 extern "C" int orre_xd_fifo_save(OrreXdFifo *s,void *object,int gpu) {

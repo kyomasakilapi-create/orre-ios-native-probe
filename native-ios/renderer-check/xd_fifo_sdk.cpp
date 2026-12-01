@@ -103,15 +103,16 @@ extern "C" int orre_xd_fifo_sdk_bind_game(OrreXdFifo *s,void *object,
 }
 extern "C" void *orre_xd_GXInit(void *base,uint32_t size) {
     auto *s=state();
-    if(!initObject||size<0x10000||bound(0)||bound(1)||orre_sms_fifo_recording()||
-       !orre_xd_fifo_init(s,initObject,base,size)||!GXInit(base,size)||
+    if(!initObject||notifying||!orre_xd_fifo_reinitialize(s,initObject,base,size)||!GXInit(base,size)||
        !orre_xd_fifo_gpu(s,initObject)||!orre_xd_fifo_cpu(s,initObject))rejected();
+    callback=0;ownsBreakpoint=false;
     return initObject;
 }
 extern "C" void orre_xd_GXAbortFrame(void) {
     auto *s=state();
     const bool hasGp=bound(1)!=nullptr;
-    if(!orre_xd_fifo_discard_gp(s))rejected();
+    if(!orre_xd_fifo_discard_gp(s)||(!hasGp&&!orre_xd_fifo_cancel_breakpoint(s)))rejected();
+    ownsBreakpoint=false;
     if(hasGp)orre_sms_gx_restore_revision_state();
 }
 extern "C" uint32_t colo_xd_layer_fifo_size(int32_t layer, int32_t pass, uint32_t size) {
