@@ -260,3 +260,8 @@
 - 分類別内訳は通信対戦18、XD固有連携16、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、音声・ARAM/DSP 11、OS・CPU・キャッシュ10、メモリーカード7、描画・映像・描画計測7、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - Apple arm64 の合成検査で、ロックドキャッシュの16KiB窓・4KiB単位の往復転送と、GS協調スレッドのスタック切替・再開・再利用・終了通知を確認した。原作の静的関数表11624件と追加関数の登録を再生成し、GSへ渡す整数とゲストポインターの型情報を接続した。
 - **次にやること**。通信対戦の選出・制限時間・眠り判定を再実行する。中間診断で通信対戦は18件から7件になった。旧検査が15関数を前提に停止したため、現在の26関数へ更新し、固定 Metal を含む再診断で確定する。次いで原作C++のアロケーター分離とABI接続、コントローラー入力を検証する。 [通信対戦の修正前 Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46634621282)
+
+## 2026年12月1日（日本時間） — ロックドキャッシュの単独確認と次の候補
+
+- 単独診断のコミット `e40be71ec443319905ecd7dc02729bdb4f490941` は **119件**。123件からキャッシュ4件が解決し、その他のリンクエラーは0件。分類別内訳は通信対戦18、XD固有連携16、OS・CPU・キャッシュ15、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、音声・ARAM/DSP 11、メモリーカード7、描画・映像・描画計測7、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。GSを含む最新の実測は前項の114件。 [ロックドキャッシュの単独 Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46633444264)
+- **次にやること**。通信対戦11関数の再実行 `5a22553`、原作C++のヒープとABI接続 `331b00b`、入力とSI検出 `4d5e9aa` の全体厳格リンクを確認する。クラウドでは対戦の25秒制限・眠り、C++の原作関数表再生成、合成コントローラーの較正・バイト配置・非同期通知を確認した。DSPのタスクと原作ミキサーを接続した `14e29c5` は原作ABIと合成試験を確認済み。次はAudio InterfaceのDMAとAppleの音声出力を接続する。 [通信対戦](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635545151) [原作C++](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635575908) [コントローラー](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635694650)
