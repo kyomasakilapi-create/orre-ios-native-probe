@@ -6,6 +6,9 @@ ONLINE_FUNCTIONS = frozenset('''
     colo_online_build_teams colo_online_battle_timer_start
     colo_online_versus colo_online_rule
     colo_online_hp_numbers colo_online_battle_time_left colo_online_time_out_draw
+    colo_online_battle_time_up colo_online_choice_timer_init colo_online_choice_over colo_online_choice_left
+    colo_online_closes_menu colo_online_screens colo_online_result colo_online_pick colo_online_pick_frame
+    colo_online_status_given colo_online_counts_status
 '''.split())
 
 ONLINE_CALLBACKS = frozenset('''
@@ -17,6 +20,7 @@ ONLINE_CALLBACKS = frozenset('''
     floorSetFadeScript floorWaitForChange menuTopOpenFlashBack menuCB_FlashStart soundOpenPlay winMsgOpen
     heroCreate gamedataGetStatus pokemonCreate pokemonResetBasisStatus heroAddPokemon pokemonCreateRndFit
     heroCatchPokemon pokemonWazaInit pokemonWazaCreate fightKindDataBiosGetPtr
+    GSsndPlay toolentryTaisengetEtnryPokemonOrderNum toolentryTaisenGetEtnryPokemonOrder
 '''.split())
 
 PARTY_CALLBACKS = frozenset(('pokemonGetStatus', 'pokemonSetStatus', 'pokemonWazaInit', 'pokemonWazaCreate'))
@@ -26,20 +30,25 @@ VERSUS_ADAPTERS = PARTY_CALLBACKS | frozenset('''
     gamedataGetStatus pokemonCreate pokemonResetBasisStatus heroAddPokemon pokemonCreateRndFit heroCatchPokemon
     fightKindDataBiosGetPtr
     fightFloorGetFightOutPokemonPtrToFightTrainerPtr fightFloorGetValidFightSidePtr fightSideGetValidFightTrainerPtr
+    fightPokemonGetPokemonPtr fightOutPokemonGetPokemonPtr fightTargetGetPtrAsNowFightType fightOutPokemonGetUseWazaDataId
 '''.split())
 
+STATUS_ADAPTERS = {'colo_online_status_given': 'orre_rules_online_status_given',
+                   'colo_online_counts_status': 'orre_rules_online_counts_status'}
+
 ONLINE_UNITS = {
-    'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title', 'colo_online_rule', 'colo_online_hp_numbers'}) |
+    'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title', 'colo_online_rule', 'colo_online_hp_numbers'} - STATUS_ADAPTERS.keys()) |
                     {'orre_rules_online_title', 'orre_rules_online_rule', 'orre_rules_online_rand',
-                     'orre_rules_online_team_rand', 'orre_rules_online_hp_numbers'}, '''
+                     'orre_rules_online_team_rand', 'orre_rules_online_hp_numbers'} | set(STATUS_ADAPTERS.values()), '''
         GSthreadSwitch __error __memcpy_chk _exit atoi bcmp colo_cross_make colo_cross_member
         colo_fatal colo_gen4_rules colo_log colo_rules_item colo_rules_move colo_rules_species
         colo_xd_item colo_xd_move colo_xd_species
         colo_netcoop_battle_begin colo_netcoop_guest colo_netcoop_rand colo_netcoop_title
         colo_replay_hooks colo_replay_line colo_time_ticks
         floorSetFadeScript floorWaitForChange
-        menuCBBios_LockContext menuColosseumBattleExit menuTopOpenFlashBack soundOpenPlay
+        menuCBBios_LockContext menuColosseumBattleExit menuTopOpenFlashBack soundOpenPlay GSsndPlay
         toolentryTaisenInitPokemonOrder toolentryTaisenSetEtnryPokemonOrder toolentryTaisenEntryPokemon
+        toolentryTaisengetEtnryPokemonOrderNum toolentryTaisenGetEtnryPokemonOrder
         connect fflush getenv ioctl memcmp memcpy menuColosseumBattle menuTitleBattlePreReadCheck
         orre_rules_low_alloc orre_rules_online_create_save orre_rules_online_describe_code
         orre_rules_online_is_code orre_rules_online_item_data orre_rules_online_memory
@@ -48,6 +57,7 @@ ONLINE_UNITS = {
         strcmp strlen strncmp strstr strtol vsnprintf
     ''' + ' '.join('orre_rules_' + n for n in sorted(VERSUS_ADAPTERS)), {
         **{name: 'orre_rules_' + name for name in VERSUS_ADAPTERS},
+        **STATUS_ADAPTERS,
         'savedataCreate': 'orre_rules_online_create_save',
         'itemDataBiosGetPtr': 'orre_rules_online_item_data',
         'colo_online_title': 'orre_rules_online_title',
