@@ -76,7 +76,7 @@ ONLINE_UNITS = {
         GXPC_ExtOverlaySet _exit colo_log colo_time_ticks fflush snprintf sscanf strcmp strncmp
     ''', {}),
     'crossplay.c': ({'colo_cross_member', 'colo_cross_make'}, '''
-        colo_gen4_rules colo_log colo_xd_species memcpy orre_rules_write16
+        colo_gen4_rules colo_log colo_xd_species memcpy memset_pattern16 orre_rules_write16
     ''' + ' '.join('orre_rules_' + n for n in sorted(PARTY_CALLBACKS)),
      {name: 'orre_rules_' + name for name in PARTY_CALLBACKS}),
 }
