@@ -129,6 +129,9 @@ jobs:
           assert len(aram) == 9 and aram.issubset(runtime['定義シンボル'])
           assert '_ARStartDMA' in runtime['定義シンボル']
           assert not missing.intersection(aram | {'_ARStartDMA'})
+          perf = {'_' + name for name in runtime['描画計測の型照合済み関数']}
+          assert len(perf) == 9 and perf.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(perf)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)
@@ -180,7 +183,7 @@ jobs:
           bindings = json.loads((root / 'build/native-ios-xd-bindings/manifest.json').read_text())
           required = {'_' + name for name in bindings['FIFO接続'].values()}
           required.update({'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
-                           '_GXPC_Write32', '_GXPC_ExtOverlaySet', '_orre_sms_gx_restore_revision_state',
+                           '_GXPC_Write32', '_GXPC_ExtOverlaySet', '_GXPC_GetLastFrameStats', '_orre_sms_gx_restore_revision_state',
                            '_colo_bundle_find', '_colo_bundle_list', '_colo_bundle_load',
                            '_GXPC_GetWidescreen', '_GXPC_NoteWidenedProjection', '_colo_xd_camera_in_part'})
           assert not set(report['未解決シンボル']).intersection(required)

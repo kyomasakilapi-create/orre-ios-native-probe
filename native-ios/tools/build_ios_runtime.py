@@ -32,6 +32,8 @@ FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'c
                             'colo_console_frame', 'colo_xd_frame_time'))
 ARAM_FUNCTIONS = frozenset(('ARInit', 'ARGetSize', 'ARGetBaseAddress', 'ARGetDMAStatus',
                            'ARQInit', 'ARQGetChunkSize', 'ARQSetChunkSize', 'ARQPostRequest', 'colo_aram_base'))
+PERF_FUNCTIONS = frozenset(('PERFInit', 'PERFStartFrame', 'PERFEndFrame', 'PERFPreDraw', 'PERFPostDraw',
+                           'PERFDumpScreen', 'PERFStartAutoSampling', 'PERFStopAutoSampling', 'PERFSetDrawBWBarKey'))
 HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
                                    'DCStoreRangeNoSync', 'OSTicksToCalendarTime', 'PPCSync', '__OSReschedule',
                                    'colo_xd_alloc_failed', 'stricmp'))
@@ -235,6 +237,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(FRAME_FUNCTIONS)
             audit_sources[native/'core/xd_aram.c'] = []
             audit_symbols.update(ARAM_FUNCTIONS)
+            audit_sources[native/'renderer-check/xd_perf.cpp'] = []
+            audit_symbols.update(PERF_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -303,6 +307,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '動画デコーダーの型照合済み関数':sorted(THP_FUNCTIONS) if rules else [],
             '描画時間の型照合済み関数':sorted(FRAME_FUNCTIONS) if rules else [],
             'ARAMの型照合済み関数':sorted(ARAM_FUNCTIONS) if rules else [],
+            '描画計測の型照合済み関数':sorted(PERF_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
