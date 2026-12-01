@@ -38,6 +38,11 @@ int32_t colo_vi_whole_frame(void) {
     return !timing()->between_retraces;
 }
 
+float colo_vi_frame_share(void) {
+    const float duration = timing()->frame_length;
+    return duration > 0 && duration < 1.0f ? duration : 1.0f;
+}
+
 static int drawing_continues(const OrreXdFrameTiming *frame) {
     return VIGetRetraceCount() - frame->retrace <= frame->console_step;
 }

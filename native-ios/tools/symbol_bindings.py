@@ -137,6 +137,41 @@ def bind_quick_menu_tick(text):
     return output + '\ndeclare void @orre_rules_quick_menu_tick()\n'
 
 
+def bind_player_hook(text, save):
+    """保存完了時に選択を刻み、メニューの描画順に主人公の選択画面を重ねる。"""
+    name = 'savedataCreate' if save else 'menuOffScreenDraw'
+    args = 'ptr %save, ptr %name' if save else ''
+    hook = 'orre_rules_player_save_created' if save else 'colo_xd_player_draw'
+    count = 0
+
+    def bind(match):
+        nonlocal count
+        head = match[0].splitlines()[0]
+        fn = NAME.search(head)
+        if not fn or fn[1] != name:
+            return match[0]
+        if save and '(ptr noundef %save, ptr noundef %name)' not in head:
+            raise ValueError('原作のセーブ作成時の引数が一致しません')
+        body, inserted = re.subn(r'^  ret void$', f'  call void @{hook}({args})\n  ret void', match[0], flags=re.M)
+        count += inserted
+        return body
+
+    output = FUNCTION.sub(bind, text)
+    if count != 1:
+        raise ValueError('原作の主人公選択の終了箇所が一致しません: ' + name)
+    return output + f'\ndeclare void @{hook}({"ptr, ptr" if save else ""})\n'
+
+
+def bind_font_hooks(text):
+    opened = re.compile(r'^(define [^\n]*\bptr @GSmsgFontOpen\(ptr noundef %first\)[^\n]*\{\n.*?)(^  ret ptr )', re.M | re.S)
+    closing = re.compile(r'^(define [^\n]*\bi32 @GSmsgFontClose\(ptr noundef %blk\)[^\n]*\{\nentry:\n)', re.M)
+    text, open_count = opened.subn(r'\1  call void @orre_xd_font_opened(ptr %first)\n\2', text)
+    text, close_count = closing.subn(r'\1  call void @orre_xd_font_closing(ptr %blk)\n', text)
+    if (open_count, close_count) != (1, 1):
+        raise ValueError('原作フォント帳の開閉箇所が一致しません')
+    return text + '\ndeclare void @orre_xd_font_opened(ptr)\ndeclare void @orre_xd_font_closing(ptr)\n'
+
+
 def normalize_ppc_sync(text):
     """引数のない同期命令に残った、旧コンパイラー由来の可変引数表記を外す。"""
     if '@PPCSync(' not in text:

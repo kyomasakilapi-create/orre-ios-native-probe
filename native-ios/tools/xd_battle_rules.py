@@ -31,6 +31,7 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_redirect colo_gen4_spread_next colo_gen4_metronome
     colo_gen4_after_damage colo_gen4_items_on_hit colo_gen4_after_move_held_items colo_gen4_destiny_knot
     colo_gen4_resist_berry_hit colo_xd_damage_log
+    colo_gen4_cherrim_appear colo_gen4_cherrim_form colo_gen4_form_model colo_gen4_switch_in
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -56,6 +57,7 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_redirect colo_gen4_spread_next colo_gen4_metronome
     colo_gen4_after_damage colo_gen4_items_on_hit colo_gen4_after_move_held_items colo_gen4_destiny_knot
     colo_gen4_resist_berry_hit
+    colo_gen4_cherrim_appear colo_gen4_cherrim_form colo_gen4_form_model colo_gen4_switch_in
 '''.split())
 ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
 GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start', 'colo_ws_extended'}
@@ -91,6 +93,8 @@ GEN4_CALLBACKS = frozenset('''
     fightFloorGetValidFightOutPokemonCount pokemonGetMezamerupower tenkouDataBiosGetSolarFlag wazaCheckDarkWaza
     fightOutPokemonGetNicknamePtr fightOutPokemonGetSex fightTargetGetTragetPtrToRelativeHostSideFightTargetId
     GSmsgOpen
+    colo_xd_cherrim_check colo_xd_intimidate fightOutPokemonSetTokuseiDataId
+    fightFloorInitJoutaiDataId fightFloorWriteJoutaiDataId fightSeqFightOutPokemonTokuseiCheckAppear
 '''.split())
 MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
                                  'fightOutPokemonIsZokuseiDataId'))

@@ -101,7 +101,7 @@ jobs:
           bindings="$root/build/native-ios-xd-bindings"
           runtime="$root/build/native-ios-runtime-fifo"
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi --xd-rel --xd-menu
+          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi --xd-rel --xd-menu --xd-player --xd-text
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
             --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin" \
             --gameplay-audit "$root/build/native-ios-xd-audit" --matrix --rules
@@ -134,7 +134,7 @@ jobs:
           assert '_colo_xd_layer_fifo_size' in runtime['定義シンボル'] and '_colo_xd_layer_fifo_size' not in missing
           assert '_colo_xd_frame_wait_abort' in runtime['定義シンボル'] and '_colo_xd_frame_wait_abort' not in missing
           rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
-          assert len(rules) >= 92 and rules.issubset(runtime['定義シンボル'])
+          assert len(rules) >= 96 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
           assert '_colo_online_team_rand' in runtime['定義シンボル'] and '_colo_online_team_rand' not in missing
           online = {'_' + name for name in runtime['通信対戦の型照合済み関数']}
@@ -176,6 +176,9 @@ jobs:
           packs = {'_' + name for name in runtime['ポケスポット・モデルの型照合済み関数']}
           assert len(packs) == 4 and packs.issubset(runtime['定義シンボル'])
           assert not missing.intersection(packs)
+          players = {'_' + name for name in runtime['主人公・対戦モデルの型照合済み関数']}
+          assert bindings['主人公選択フックの接続'] == 2 and len(players) == 5
+          assert players.issubset(runtime['定義シンボル']) and not missing.intersection(players)
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY

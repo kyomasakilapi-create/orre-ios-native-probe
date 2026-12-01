@@ -846,3 +846,55 @@ uint8_t orre_rules_fightOutPokemonGetSex(uint32_t battler) {
 uint16_t orre_rules_fightTargetGetTragetPtrToRelativeHostSideFightTargetId(uint32_t target, uint32_t type) {
     return fightTargetGetTragetPtrToRelativeHostSideFightTargetId(guest_battler(target), (uint16_t)type);
 }
+
+void orre_rules_colo_gen4_cherrim_appear(uint32_t battler);
+uint32_t orre_rules_colo_gen4_cherrim_form(uint32_t battler);
+uint32_t orre_rules_colo_gen4_form_model(uint32_t battler, uint32_t species, uint32_t model);
+int32_t orre_rules_colo_gen4_switch_in(uint32_t battler);
+
+void colo_gen4_cherrim_appear(void *battler) {
+    orre_rules_colo_gen4_cherrim_appear(battler_address(battler));
+}
+
+uint32_t colo_gen4_cherrim_form(void *battler) {
+    return orre_rules_colo_gen4_cherrim_form(battler_address(battler));
+}
+
+uint32_t colo_gen4_form_model(void *battler, uint32_t species, uint32_t model) {
+    return orre_rules_colo_gen4_form_model(battler_address(battler), species, model);
+}
+
+int32_t colo_gen4_switch_in(void *battler) {
+    return orre_rules_colo_gen4_switch_in(battler_address(battler));
+}
+
+void colo_xd_cherrim_check(void *);
+void colo_xd_intimidate(void *);
+void fightSeqFightOutPokemonTokuseiCheckAppear(void *);
+void fightOutPokemonSetTokuseiDataId(void *, uint16_t);
+void fightFloorInitJoutaiDataId(void *, uint16_t);
+void fightFloorWriteJoutaiDataId(void *, uint16_t, uint16_t);
+
+void orre_rules_colo_xd_cherrim_check(uint32_t battler) {
+    colo_xd_cherrim_check(guest_battler(battler));
+}
+
+void orre_rules_colo_xd_intimidate(uint32_t battler) {
+    colo_xd_intimidate(guest_battler(battler));
+}
+
+void orre_rules_fightSeqFightOutPokemonTokuseiCheckAppear(uint32_t battler) {
+    fightSeqFightOutPokemonTokuseiCheckAppear(guest_battler(battler));
+}
+
+void orre_rules_fightOutPokemonSetTokuseiDataId(uint32_t battler, uint32_t ability) {
+    fightOutPokemonSetTokuseiDataId(guest_battler(battler), (uint16_t)ability);
+}
+
+void orre_rules_fightFloorInitJoutaiDataId(uint32_t floor, uint32_t condition) {
+    fightFloorInitJoutaiDataId(guest_battler(floor), (uint16_t)condition);
+}
+
+void orre_rules_fightFloorWriteJoutaiDataId(uint32_t floor, uint32_t condition, uint32_t value) {
+    fightFloorWriteJoutaiDataId(guest_battler(floor), (uint16_t)condition, (uint16_t)value);
+}

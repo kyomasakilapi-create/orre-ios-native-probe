@@ -5,6 +5,9 @@
 void colo_pokemon_packs_init(void);
 void colo_pokemon_packs_open(int32_t entry);
 #endif
+#ifdef ORRE_XD_PLAYER
+void colo_hd_models_open(int32_t entry);
+#endif
 
 #define OVERLAY_BASE UINT32_C(0xf0000000)
 enum { OVERLAY_LIMIT = 2048 };
@@ -250,6 +253,11 @@ int32_t DVDFastOpen(int32_t entry,void *pointer) {
     if(!slot) return 0;
 #ifdef ORRE_XD_ASSET_PACKS
     colo_pokemon_packs_open(entry);
+#endif
+#ifdef ORRE_XD_PLAYER
+    colo_hd_models_open(entry);
+#endif
+#if defined(ORRE_XD_ASSET_PACKS) || defined(ORRE_XD_PLAYER)
     if(!entry_view((uint32_t)entry,&file)) return 0;
 #endif
     *slot=(OrreDvdHandle){.owner=current,.address=address,.offset=file.offset,.size=file.size,.serial=++current->serial};
