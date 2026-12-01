@@ -1,12 +1,18 @@
 """固定版のTMメニューと初期経験値の提供元を選ぶ。"""
 
-FEATURE_FUNCTIONS = frozenset('colo_tm_move_names colo_tm_list_name colo_tm_tab colo_xd_starter_exp'.split())
+TM_FUNCTIONS = frozenset('colo_tm_move_names colo_tm_list_name colo_tm_tab colo_xd_starter_exp'.split())
+SHADOW_FUNCTIONS = frozenset('''
+    colo_xd_shadow_story colo_xd_shadow_side colo_xd_shadow_rare colo_xd_shiny_check
+    colo_cheat_always_snag colo_cheat_snag_any
+'''.split())
+FEATURE_FUNCTIONS = TM_FUNCTIONS | SHADOW_FUNCTIONS
 FEATURE_CALLBACKS = frozenset('''
     itemDataBiosGetKind itemDataBiosGetDoc itemDataBiosGetName itemDataBiosGetWazaMachineNo
     itemDataBiosGetWazaIDByWazaMachineNo wazaDataBiosGetPtr wazaDataBiosGetName
     GStextureLoad GSmsgGetRect GSmsgPrint2 menuSubCalcColor winSpriteGetLayerID
     GSresGetResourceAllGroup GSresRegisterResource winSpriteDrawTexture
     pokemonDB_GetGrowDataId pokemonGrowDataBiosGetPtr pokemonGrowDataBiosGetExp
+    heroGetStatus darkPokemonGetDarkPokemon darkPokemonBiosGetRnd
 '''.split())
 
 TM_ADAPTERS = frozenset('''
@@ -36,5 +42,17 @@ FEATURE_UNITS = {
     'starters.c': (
         {'colo_xd_starter_exp'}, {'colo_log', 'getenv'} | {'orre_rules_' + name for name in STARTER_ADAPTERS},
         {name: 'orre_rules_' + name for name in STARTER_ADAPTERS},
+    ),
+    'xd/shadowtrade.c': (
+        {'orre_rules_shadow_side', 'colo_xd_shadow_story', 'colo_shadowtrade_received'},
+        {'orre_rules_shadow_side_table', 'orre_rules_darkPokemonGetDarkPokemon', 'orre_rules_read8', 'orre_rules_read32'},
+        {'colo_xd_shadow_side': 'orre_rules_shadow_side', 'darkPokemonGetDarkPokemon': 'orre_rules_darkPokemonGetDarkPokemon',
+         'colo_st_side': 'orre_rules_shadow_side_table'},
+    ),
+    'xd/cheathooks.c': (
+        {'colo_cheat_always_snag', 'colo_cheat_snag_any'}, {'colo_cheat'}, {},
+    ),
+    'cheats.c': (
+        {'colo_cheat'}, {'colo_online_enabled', 'colo_log', 'getenv', 'snprintf', 'strtok', 'strchr', 'strcmp', 'strtol', 'atoi'}, {},
     ),
 }

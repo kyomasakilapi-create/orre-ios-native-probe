@@ -40,6 +40,7 @@ typedef struct {
     void (*pad_dispose)(void *context);
     uint32_t dsp_task, dsp_generation;
     int dsp_initialized, dsp_receiving_list, dsp_mixing;
+    uint32_t shadow_side_table, shadow_side_size;
     OrreRuntimeSource audio;
     void (*audio_dispose)(void *context);
     void (*safepoint)(void *context);
