@@ -10,6 +10,8 @@ extern "C" {
 int orre_xd_fifo_sdk_bind(OrreXdFifo *state);
 int orre_xd_fifo_sdk_unbind(void);
 int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *dispatch);
+uint16_t orre_xd_mmio_read16(uint32_t address);
+uint32_t orre_xd_mmio_read32(uint32_t address);
 void orre_xd_GXInitFifoBase(void *object,void *base,uint32_t size);
 void orre_xd_GXInitFifoPtrs(void *object,void *read,void *write);
 void orre_xd_GXInitFifoLimits(void *object,uint32_t high,uint32_t low);

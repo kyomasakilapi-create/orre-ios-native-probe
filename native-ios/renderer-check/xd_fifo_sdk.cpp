@@ -20,6 +20,13 @@ OrreXdFifo *state() {
 }
 OrreXdFifoInfo info(void *object) {OrreXdFifoInfo result{};if(!orre_xd_fifo_info(state(),object,&result))rejected();return result;}
 void *bound(int gpu) {auto *s=state();auto *p=orre_xd_fifo_bound(s,gpu);if(orre_xd_fifo_fault(s))rejected();return p;}
+uint16_t cpStatus() {
+    auto *object=bound(1);
+    if(!object)return 0x0c;
+    const auto fifo=info(object);
+    return (fifo.count>fifo.high) | ((fifo.count<fifo.low)<<1) |
+           ((!fifo.count)<<2) | ((!fifo.count)<<3) | ((fifo.breakpoint!=0)<<4);
+}
 unsigned char *output(void *pointer,size_t length) {
     if(!pointer)return nullptr;
     uint32_t address=0;state();
@@ -82,9 +89,17 @@ extern "C" void orre_xd_GXGetFifoLimits(void *o,void *high,void *low) {
     auto v=info(o);auto *h=output(high,4),*l=output(low,4);word(h,v.high);word(l,v.low);
 }
 extern "C" void orre_xd_GXGetGPStatus(void *high,void *low,void *readIdle,void *commandIdle,void *breakpoint) {
-    auto *o=bound(1);OrreXdFifoInfo v{};if(o)v=info(o);
+    const uint16_t status=cpStatus();
     auto *h=output(high,1),*l=output(low,1),*r=output(readIdle,1),*c=output(commandIdle,1),*b=output(breakpoint,1);
-    byte(h,o&&v.count>v.high);byte(l,o&&v.count<v.low);byte(r,!o||!v.count);byte(c,!o||!v.count);byte(b,v.breakpoint);
+    byte(h,status&1);byte(l,status&2);byte(r,status&4);byte(c,status&8);byte(b,status&16);
+}
+extern "C" uint16_t orre_xd_mmio_read16(uint32_t address) {
+    if(address!=0xcc000000u)rejected();
+    return cpStatus();
+}
+extern "C" uint32_t orre_xd_mmio_read32(uint32_t address) {
+    if(address!=0xcc003014u)rejected();
+    return orre_xd_fifo_pi_write(state());
 }
 extern "C" void orre_xd_GXGetFifoStatus(void *o,void *high,void *low,void *count,void *cpu,void *gpu,void *wrap) {
     auto v=info(o);

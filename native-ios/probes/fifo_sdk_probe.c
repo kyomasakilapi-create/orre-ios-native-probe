@@ -18,6 +18,8 @@ void orre_fifo_sdk_read_probe(void *object,u32 *out) {
     GXGetGPStatus(b+64,b+66,b+68,b+70,b+72);
     GXGetFifoStatus(object,b+74,b+76,out+8,b+78,b+80,b+82);
     out[9]=out[2]^out[3]^out[4]^out[5];
+    out[10]=*(volatile unsigned short *)0xcc000000u;
+    out[11]=*(volatile u32 *)0xcc003014u;
     GXGetFifoPtrs(object,(void **)0,(void **)0);GXGetFifoLimits(object,(u32 *)0,(u32 *)0);
     GXGetGPStatus((unsigned char *)0,(unsigned char *)0,(unsigned char *)0,(unsigned char *)0,(unsigned char *)0);
     GXGetFifoStatus(object,(unsigned char *)0,(unsigned char *)0,(u32 *)0,(unsigned char *)0,(unsigned char *)0,(unsigned char *)0);

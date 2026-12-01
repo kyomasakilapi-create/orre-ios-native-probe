@@ -37,9 +37,12 @@ static int verify(OrreXdFifo *s,OrreGuestWindow *w,void *object,bool initialize)
     auto *go=orre_xd_fifo_bound(s,1);OrreXdFifoInfo gi{};if(go)VERIFY(orre_xd_fifo_info(s,go,&gi));
     VERIFY(out[64]==(go&&gi.count>gi.high)&&out[66]==(go&&gi.count<gi.low));
     VERIFY(out[68]==(!go||!gi.count)&&out[70]==(!go||!gi.count)&&out[72]==gi.breakpoint);
+    const uint32_t cpStatus=out[64]|(out[66]<<1)|(out[68]<<2)|(out[70]<<3)|(out[72]<<4);
+    VERIFY(orre_read_be32(out+40)==cpStatus);
+    VERIFY(orre_read_be32(out+44)==orre_xd_fifo_pi_write(s));
     bool canary=true;
     for(int n=-16;n<0;++n)canary&=out[n]==0xa5;
-    for(int n=40;n<112;++n)if(n<64||n>82||(n&1))canary&=out[n]==0xa5;
+    for(int n=48;n<112;++n)if(n<64||n>82||(n&1))canary&=out[n]==0xa5;
     VERIFY(canary);
     if(changed)orre_xd_GXInitFifoLimits(object,saved.high,saved.low);
     return 1;
