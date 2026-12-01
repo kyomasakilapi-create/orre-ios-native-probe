@@ -38,34 +38,42 @@ void orre_rules_write16(uint32_t address, uint16_t value) {
     bytes[1] = (unsigned char)value;
 }
 void orre_rules_write8(uint32_t address, uint8_t value) { *rule_bytes(address, 1) = value; }
+uint32_t orre_rules_read32(uint32_t address) { return orre_read_be32(rule_bytes(address, 4)); }
 void *orre_rules_item_row_buffer(uint32_t address) { return rule_bytes(address, 0x28); }
 
 uint32_t orre_rules_colo_gen4_ability_row(uint16_t);
 uint32_t orre_rules_colo_gen4_item_row(uint16_t);
-void orre_rules_clear_rows(void);
+uint32_t orre_rules_colo_effect_script(uint32_t);
+void orre_rules_clear_memory(void);
 void *itemDataBiosGetPtr(uint16_t);
 static int selecting_original_item;
 
-static void prepare_rows(void) {
+static void prepare_rule_memory(void) {
     static uint64_t cached_generation;
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) abort();
     if (cached_generation != runtime->generation) {
-        orre_rules_clear_rows();
+        orre_rules_clear_memory();
         cached_generation = runtime->generation;
     }
 }
 
 uint32_t colo_gen4_ability_row(uint32_t ability) {
-    prepare_rows();
+    prepare_rule_memory();
     return orre_rules_colo_gen4_ability_row((uint16_t)ability);
 }
 
 void *colo_gen4_item_row(uint16_t number) {
     if (selecting_original_item) return NULL;
-    prepare_rows();
+    prepare_rule_memory();
     const uint32_t address = orre_rules_colo_gen4_item_row(number);
     return address ? orre_rules_item_row_buffer(address) : NULL;
+}
+
+void *colo_effect_script(uint32_t effect) {
+    prepare_rule_memory();
+    const uint32_t address = orre_rules_colo_effect_script(effect);
+    return address ? rule_bytes(address, 1) : NULL;
 }
 
 uint32_t orre_rules_itemDataBiosGetPtr(uint16_t number) {
