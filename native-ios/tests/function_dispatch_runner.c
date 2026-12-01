@@ -50,6 +50,15 @@ int main(void) {
     CHECK(!orre_dispatch_bind(&state, &window, entries, 2, &extra));
     CHECK(orre_dispatch_set_current(NULL));
     CHECK(!strcmp(colo_fn_name(0x80003100), "?"));
+    CHECK(orre_dispatch_bind(&state, &window, entries, 3, NULL));
+    CHECK(orre_dispatch_claim_current(&state));
+    CHECK(!orre_dispatch_set_current(NULL));
+    OrreDispatchState other = state;
+    CHECK(!orre_dispatch_release_current(&other));
+    CHECK(!orre_dispatch_claim_current(&other));
+    CHECK(orre_dispatch_lookup_callback(&state, 0x80003120) == notification);
+    CHECK(orre_dispatch_release_current(&state));
+    CHECK(!strcmp(colo_fn_name(0x80003120), "?"));
     printf("静的関数表・型付き呼出し・世代と範囲の検査：%d項目成功。\n",count);
     return 0;
 #undef CHECK

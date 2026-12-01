@@ -22,6 +22,9 @@ int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,
 OrreNativeFunction orre_dispatch_lookup(const OrreDispatchState *state, uintptr_t pointer);
 OrreNativeFunction orre_dispatch_lookup_callback(const OrreDispatchState *state, uint32_t address);
 int orre_dispatch_set_current(OrreDispatchState *state);
+/* FIFOと間接呼出しが同じ表を使い、所有者だけが解除できるようにする。 */
+int orre_dispatch_claim_current(OrreDispatchState *state);
+int orre_dispatch_release_current(const OrreDispatchState *state);
 void *colo_fn(void *pointer);
 void *colo_fn_host(uint32_t address);
 const char *colo_fn_name(uint32_t address);

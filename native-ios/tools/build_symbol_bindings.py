@@ -170,10 +170,23 @@ def build(root, clang=None, fifo=False):
         entries.append(f'  {{ UINT32_C({address}), {identifier}, {json.dumps(name)}, {floating} }},')
     table += ['const OrreFunctionEntry orre_retail_functions[] = {', *entries, '};',
               'const size_t orre_retail_function_count = sizeof(orre_retail_functions) / sizeof(orre_retail_functions[0]);']
+    if fifo:
+        table += [
+            '#include "xd_fifo_sdk.h"',
+            'extern const OrreExtraImage orre_compiled_extra;',
+            'int orre_retail_bind_fifo(OrreXdFifo *fifo, const OrreDiscRevision *revision, const OrreExtraState *extra) {',
+            '    if (!orre_disc_revision_is_pinned_xd(revision) || !extra || extra->image != &orre_compiled_extra) return 0;',
+            '    OrreGuestWindow *window = orre_xd_fifo_window(fifo);',
+            '    void *object = orre_guest_pointer(window, UINT32_C(0x8043EA80), 128);',
+            '    return object && orre_xd_fifo_sdk_bind_game(fifo, object, orre_retail_functions,',
+            '                                               orre_retail_function_count, extra);',
+            '}',
+        ]
     registry = output / 'function_registry.c'
     registry.write_text('\n'.join(table) + '\n', encoding='utf-8', newline='\n')
     command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
-               '-isystem', str(compiler_include(clang)), '-I' + str(native / 'core'), '-O2', '-c']
+               '-isystem', str(compiler_include(clang)), '-I' + str(native / 'core'),
+               '-I' + str(native / 'renderer-check'), '-O2', '-c']
     for source in [registry, native / 'core/function_dispatch.c']:
         obj = output / (source.stem + '.o')
         r = subprocess.run([*command, str(source), '-o', str(obj)], capture_output=True)

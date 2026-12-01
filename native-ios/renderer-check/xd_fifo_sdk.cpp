@@ -17,6 +17,7 @@ OrreDispatchState dispatch{};
 uint32_t callback;
 void *initObject;
 bool notifying=false,ownsBreakpoint=false;
+bool ownsDispatch=false;
 [[noreturn]] void rejected() {std::fputs("FIFO SDK境界・所有・出力の条件を拒否しました。\n",stderr);std::abort();}
 OrreXdFifo *state() {
     if(!current || orre_xd_fifo_window(current)!=window || !window || window->generation!=generation || orre_xd_fifo_fault(current))rejected();
@@ -66,11 +67,13 @@ extern "C" int orre_xd_fifo_sdk_unbind(void) {
     if(!current || notifying || orre_xd_fifo_window(current)!=window || !window || generation!=window->generation)return 0;
     if(ownsBreakpoint&&!orre_xd_fifo_cancel_breakpoint(current))return 0;
     if(!orre_xd_fifo_release(current))return 0;
+    if(ownsDispatch)orre_dispatch_release_current(&dispatch);
+    ownsDispatch=false;
     dispatch={};callback=0;ownsBreakpoint=false;initObject=nullptr;
     current=nullptr;window=nullptr;generation=0;return 1;
 }
 extern "C" int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *d) {
-    if(!current||notifying||callback||!d||!window||orre_xd_fifo_window(current)!=window||d->window!=window||d->generation!=generation)return 0;
+    if(!current||notifying||callback||ownsDispatch||!d||!window||orre_xd_fifo_window(current)!=window||d->window!=window||d->generation!=generation)return 0;
     OrreDispatchState next{};if(!orre_dispatch_bind(&next,window,d->functions,d->count,d->extra))return 0;
     dispatch=next;return 1;
 }
@@ -81,6 +84,19 @@ extern "C" int orre_xd_fifo_sdk_init_object(void *object) {
     if(!orre_guest_checked(window,object,128,&address)||(address&3)||
        address<ORRE_MEM1_BASE||uint64_t(address)+128>uint64_t(ORRE_MEM1_BASE)+ORRE_MAIN_SIZE)return 0;
     initObject=object;
+    return 1;
+}
+extern "C" int orre_xd_fifo_sdk_bind_game(OrreXdFifo *s,void *object,
+                                        const OrreFunctionEntry *functions,size_t count,
+                                        const OrreExtraState *extra) {
+    if(!count||!orre_xd_fifo_sdk_bind(s))return 0;
+    if(!orre_xd_fifo_sdk_init_object(object)||
+       !orre_dispatch_bind(&dispatch,window,functions,count,extra)||
+       !orre_dispatch_claim_current(&dispatch)) {
+        orre_xd_fifo_sdk_unbind();
+        return 0;
+    }
+    ownsDispatch=true;
     return 1;
 }
 extern "C" void *orre_xd_GXInit(void *base,uint32_t size) {

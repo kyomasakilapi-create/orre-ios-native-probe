@@ -10,6 +10,12 @@ extern "C" {
 int orre_xd_fifo_sdk_bind(OrreXdFifo *state);
 int orre_xd_fifo_sdk_unbind(void);
 int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *dispatch);
+/* static関数表と追加領域はSDK解除まで保持する。レンダラーは呼出側が準備する。 */
+int orre_xd_fifo_sdk_bind_game(OrreXdFifo *state, void *init_object,
+                              const OrreFunctionEntry *functions, size_t count,
+                              const OrreExtraState *extra);
+/* --fifo-sdk付きの原作関数表に生成される。版照合・MEM1配置後、初期化関数の前に呼ぶ。 */
+int orre_retail_bind_fifo(OrreXdFifo *state, const OrreDiscRevision *revision, const OrreExtraState *extra);
 int orre_xd_fifo_sdk_init_object(void *object);
 void *orre_xd_GXInit(void *base,uint32_t size);
 void orre_xd_GXAbortFrame(void);

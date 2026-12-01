@@ -92,6 +92,7 @@ jobs:
           assert not missing.intersection('_' + name for name in aliases.values())
           assert not missing.intersection('_' + name for name in aliases.keys() - exceptions)
           assert '_colo_mmio_read16' not in missing
+          assert not missing.intersection({'_orre_xd_fifo_sdk_bind_game', '_orre_disc_revision_is_pinned_xd', '_orre_compiled_extra'})
           assert not report['その他のエラー']
           print('FIFO SDK 17種類とPI読出しのアダプターが厳格リンクで解決しました。')
           PY

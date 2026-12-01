@@ -2,6 +2,7 @@
 /* 不明なアドレスをデータ領域の実行や仮関数へ逃がさない。起動側で設定してから使う。 */
 extern void abort(void) __attribute__((noreturn));
 static OrreDispatchState *current;
+static int claimed;
 
 static int active(const OrreDispatchState *state) {
     return state && state->window && state->window->reservation && state->window->mem1 &&
@@ -51,8 +52,20 @@ OrreNativeFunction orre_dispatch_lookup_callback(const OrreDispatchState *state,
     return f && f->floating_parameters && !f->floating_parameters[0] ? f->native : NULL;
 }
 int orre_dispatch_set_current(OrreDispatchState *state) {
-    if (state && !active(state)) return 0;
+    if (claimed || (state && !active(state))) return 0;
     current = state; return 1;
+}
+int orre_dispatch_claim_current(OrreDispatchState *state) {
+    if (current || !active(state)) return 0;
+    current = state;
+    claimed = 1;
+    return 1;
+}
+int orre_dispatch_release_current(const OrreDispatchState *state) {
+    if (!claimed || current != state) return 0;
+    current = NULL;
+    claimed = 0;
+    return 1;
 }
 void *colo_fn(void *pointer) {
     OrreNativeFunction f = orre_dispatch_lookup(current, (uintptr_t)pointer);
