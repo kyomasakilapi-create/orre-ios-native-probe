@@ -28,11 +28,17 @@ def audit(root,output):
         'GXSetBreakPtCallback':('ptr',('ptr',)),'GXGetGPStatus':('void',('ptr',)*5),
         'GXGetFifoStatus':('void',('ptr',)*7),'GXFlush':('void',()),'GXAbortFrame':('void',())}
     rows={name:{'宣言/定義':[],'直接call':[]} for name in expected}
+    mmio_reads=[]
     assert len(plan['単位別'])==552
     for unit in plan['単位別']:
         path=(original/unit['単位']/'ios.ll').resolve();assert path.is_relative_to(original)
         data=path.read_bytes();assert hashlib.sha256(data).hexdigest()==unit['元IRのSHA256']
         for line in data.decode('utf-8').splitlines():
+            read=re.search(r'\bcall i(8|16|32) @colo_mmio_read\1\(i32 (?:noundef )?([^,)]+)\)',line)
+            if read:
+                operand=read[2].strip()
+                address=f'0x{int(operand)&0xffffffff:08X}' if re.fullmatch(r'-?\d+',operand) else None
+                mmio_reads.append({'単位':unit['単位'],'幅':int(read[1]),'固定アドレス':address})
             match=re.search(r'@([A-Za-z_][A-Za-z_0-9]*)\(',line)
             if not match or match[1] not in expected:continue
             if line.startswith(('declare ','define ')):kind='宣言/定義'
@@ -45,6 +51,7 @@ def audit(root,output):
     used={name for name,row in rows.items() if row['宣言/定義'] or row['直接call']}
     result={'対象単位数':552,'全IRのSHA256照合':True,'SDKヘッダー固定コミット':pins['固定コミット'],'SDKヘッダーSHA256':sdk_headers,'対象SDK数':len(expected),'参照されたSDK数':len(used),
             '直接call総数':sum(len(row['直接call']) for row in rows.values()),
+            'MMIO読出し':mmio_reads,
             '全て一致':all(r['SDK型と一致'] for name in used for key in ('宣言/定義','直接call') for r in rows[name][key]),
             '対象':{name:{'期待戻り値':expected[name][0],'期待引数型':list(expected[name][1]),'参照あり':name in used,**row} for name,row in rows.items()},
             '範囲':'固定版の実IRに対する静的な呼出型照合。FIFO基盤の実行試験と別。全ゲームSDKへの接続・関数表の切替は未実施',

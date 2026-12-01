@@ -9,18 +9,19 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from xd_static_tools import compiler, compiler_include, linker
 
 
-def audit(root, prepared=None, bindings=None, runtime=None):
+def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None, dispatch=False):
     root = Path(root).resolve()
-    llvm = root / 'tools/windows/msys64/llvm-mingw/bin'
+    if dispatch and (not bindings or runtime):
+        raise ValueError('単独のディスパッチャ診断には型付き接続を指定してください。SDK基盤には同じディスパッチャが含まれます')
     native = Path(__file__).resolve().parents[1]
     output = root / 'build/native-ios-xd-extra'
-    clang = llvm / 'clang-19.exe'
-    resource = subprocess.check_output([str(clang), '--no-default-config', '-print-resource-dir'], text=True).strip()
+    clang = compiler(root, clang)
     registry = output / 'registry.o'
-    result = subprocess.run(list(map(str, [clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
-                            '-ffreestanding', '-nostdinc', '-isystem', Path(resource) / 'include',
+    result = subprocess.run(list(map(str, [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+                            '-ffreestanding', '-nostdinc', '-isystem', compiler_include(clang),
                             '-I' + str(native / 'core'), '-c', output / 'registry.c', '-o', registry])), capture_output=True)
     (output / 'registry-build.log').write_bytes(result.stdout + result.stderr)
     if result.returncode: raise RuntimeError(result.stderr.decode('utf-8', errors='replace')[-2000:])
@@ -60,6 +61,11 @@ def audit(root, prepared=None, bindings=None, runtime=None):
             objects[unit] = obj
         binding_objects.append(directory / 'bindings.o')
         binding_objects.append(directory / 'function_registry.o')
+        if dispatch:
+            dispatcher = directory / 'function_dispatch.o'
+            if hashlib.sha256(dispatcher.read_bytes()).hexdigest() != connections['ディスパッチャSHA256']:
+                raise ValueError('ディスパッチャのハッシュが一致しません')
+            binding_objects.append(dispatcher)
     runtime_args = []
     if runtime:
         if not bindings: raise ValueError('SDK基盤の診断には型付き接続コードも指定してください')
@@ -82,9 +88,11 @@ def audit(root, prepared=None, bindings=None, runtime=None):
     response = output / 'link.rsp'
     response.write_text('\n'.join('"' + arg.replace('\\', '/').replace('"', '\\"') + '"' for arg in args) + '\n', encoding='utf-8')
     # lldのドライバー選択はレスポンスファイル展開より前に行われる。
-    linked = subprocess.run([str(llvm / 'ld.lld.exe'), '-flavor', 'darwin', '@' + str(response)], capture_output=True)
+    linked = subprocess.run([*linker(root, ld), '@' + str(response)], capture_output=True)
     log = (linked.stdout + linked.stderr).decode('utf-8', errors='replace')
-    label = 'native-ios-xd-link-runtime' if runtime else ('native-ios-xd-link-bound' if bindings else ('native-ios-xd-link-prepared' if prepared else 'native-ios-xd-link-diagnostic'))
+    label = ('native-ios-xd-link-runtime' if runtime else 'native-ios-xd-link-dispatch' if dispatch
+             else 'native-ios-xd-link-bound' if bindings else 'native-ios-xd-link-prepared' if prepared
+             else 'native-ios-xd-link-diagnostic')
     (root / 'reports' / (label + '.log')).write_text(log, encoding='utf-8')
     if 'unknown argument' in log or 'unknown file type' in log:
         raise RuntimeError('リンク診断の引数または入力形式を処理できませんでした: ' + log[:600])
@@ -93,7 +101,7 @@ def audit(root, prepared=None, bindings=None, runtime=None):
     summary = {'段階': '既にコンパイル可能な単位と追加データ登録のリンク診断',
                '既知の提供元を明示': bool(prepared),
                '型付きの名称接続': bool(bindings),
-               '自作iOS SDK基盤を追加': bool(runtime),
+               '自作iOS SDK基盤を追加': bool(runtime), 'ディスパッチャを追加': bool(dispatch or runtime),
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '未解決シンボル': undefined,
                'その他のエラー': dict(other), '制限': ('既知の重複は明示的に解決した。OS・描画等の接続が未完成。' if prepared else 'OS・描画等の接続と重複関数の選択が未完成。') + '未解決を隠すオプションやスタブは使わない。'}
@@ -107,4 +115,7 @@ if __name__ == '__main__':
     parser.add_argument('--prepared', help='既知の提供元を明示したローカル生成フォルダー')
     parser.add_argument('--bindings', help='原作アドレスと型で確認した接続コードのフォルダー')
     parser.add_argument('--runtime', help='Macでビルドしハッシュを照合した自作SDK基盤')
-    args = parser.parse_args(); audit(args.root, args.prepared, args.bindings, args.runtime)
+    parser.add_argument('--dispatch', action='store_true', help='型付き接続に静的関数表のディスパッチャを加える')
+    parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
+    parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
+    args = parser.parse_args(); audit(args.root, args.prepared, args.bindings, args.runtime, args.clang, args.linker, args.dispatch)

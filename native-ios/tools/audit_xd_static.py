@@ -13,9 +13,10 @@ import sys
 
 from rewrite_ios_ir import rewrite
 from xd_symbol_refs import data_references
+from xd_static_tools import compiler
 
 
-def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False):
+def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False, clang=None):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'):
         raise ValueError('原本ではなく、開発環境のbuild内の作業用コピーを指定してください')
@@ -26,7 +27,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
     extra_directory = Path(extra_plan).resolve() if extra_plan else None
     plan = json.loads((extra_directory / 'plan.json').read_text(encoding='utf-8')) if extra_directory else None
     os.environ.update(COLO_GAME='xd', COLO_TARGET='linux', COLO_PORT=port.as_posix(),
-                      COLO_MIRROR=mirror.as_posix(), COLO_CLANG=(root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe').as_posix())
+                      COLO_MIRROR=mirror.as_posix(), COLO_CLANG=shlex.join(compiler(root, clang)))
     sys.path.insert(0, str(port / 'tools'))
     from cflags import CLANG, GAME_CFLAGS
     rows, row = [], None
@@ -153,8 +154,9 @@ if __name__ == '__main__':
     parser.add_argument('--root', required=True)
     parser.add_argument('--port', required=True)
     parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--reuse-ir', action='store_true', help='同じ固定版ソース・設定の検査済みIRからiOS適応とバックエンドのみ再検査する')
     parser.add_argument('--extra-plan', help='build_extra_pool.pyが生成した計画フォルダー')
     parser.add_argument('--allow-variadic', action='store_true', help='Apple ARM64の専用スタック上で実行する場合の可変引数変換を許可する')
     args = parser.parse_args()
-    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan, args.allow_variadic)
+    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan, args.allow_variadic, args.clang)

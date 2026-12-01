@@ -6,12 +6,13 @@ import json
 from pathlib import Path
 import subprocess
 from function_providers import resolve
+from xd_static_tools import compiler
 
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(root):
+def prepare(root, clang=None):
     root = Path(root).resolve()
     original = root / 'build/native-ios-xd-audit'
     output = root / 'build/native-ios-xd-link-prepared'
@@ -22,7 +23,7 @@ def prepare(root):
     if len(order) != 552: raise ValueError('固定版の552単位と一致しません')
     texts = {unit: (original / unit / 'ios.ll').read_text(encoding='utf-8') for unit in order}
     prepared, providers = resolve(texts.items())
-    clang = root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe'
+    clang = compiler(root, clang)
 
     def one(unit):
         changed = prepared[unit] != texts[unit]
@@ -31,7 +32,7 @@ def prepare(root):
             work = output / unit; work.mkdir(exist_ok=True)
             source = work / 'ios.ll'; obj = work / 'ios.o'
             source.write_text(prepared[unit], encoding='utf-8', newline='\n')
-            result = subprocess.run([str(clang), '--no-default-config', '--target=arm64-apple-ios17.4.0',
+            result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0',
                                      '-O2', '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module',
                                      '-c', str(source), '-o', str(obj)], capture_output=True)
             (work / 'compile.log').write_bytes(result.stdout + result.stderr)
@@ -50,4 +51,6 @@ def prepare(root):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--root', required=True)
-    prepare(parser.parse_args().root)
+    parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
+    args = parser.parse_args()
+    prepare(args.root, args.clang)

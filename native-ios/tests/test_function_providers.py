@@ -1,5 +1,4 @@
 """重複解決の拒否条件と、別単位からの呼出先が同じ提供元へ揃うことを検証する。"""
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -7,6 +6,7 @@ import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from function_providers import resolve
+from native_test_support import native_tools
 
 
 def function(value, linkage=''):
@@ -40,23 +40,7 @@ class ProviderTests(unittest.TestCase):
             resolve([('a', function(1)), ('a', function(2))], {'shared': ('a', 2)})
 
     def test_cross_unit_calls_use_explicit_provider(self):
-        root = Path(__file__).resolve().parents[2]
-        env = dict(os.environ)
-        if sys.platform == 'win32':
-            # 取得済みMinGWリンカーの非ASCIIパス制限を、同じ作業場所の既存エイリアスで回避する。
-            if Path('O:/').exists() and Path('O:/').resolve() == root: root = Path('O:/')
-            mingw = root / 'tools/windows/msys64/mingw64'
-            clang = root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe'
-            cc = mingw / 'bin/gcc.exe'; flags = ['--target=x86_64-w64-windows-gnu']
-            env['PATH'] = str(mingw / 'bin') + os.pathsep + env.get('PATH', '')
-            env['GCC_EXEC_PREFIX'] = mingw.as_posix() + '/lib/gcc/'
-            env['COMPILER_PATH'] = str(mingw / 'bin')
-            env['LIBRARY_PATH'] = str(mingw / 'lib') + os.pathsep + str(mingw / 'lib/gcc/x86_64-w64-mingw32/16.2.0')
-            host_flags = []; suffix = '.exe'
-        else:
-            clang = cc = subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip()
-            sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
-            flags = host_flags = ['-isysroot', sdk, '-mmacosx-version-min=11.0']; suffix = ''
+        clang, cc, flags, host_flags, env, suffix = native_tools()
 
         def run(command):
             result = subprocess.run(list(map(str, command)), env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=60)

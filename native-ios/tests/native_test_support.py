@@ -16,6 +16,8 @@ def native_tools():
         env['COMPILER_PATH'] = str(mingw / 'bin')
         env['LIBRARY_PATH'] = str(mingw / 'lib') + os.pathsep + str(mingw / 'lib/gcc/x86_64-w64-mingw32/16.2.0')
         return root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe', mingw / 'bin/gcc.exe', ['--target=x86_64-w64-windows-gnu'], [], env, '.exe'
+    if sys.platform.startswith('linux'):
+        return env.get('COLO_TEST_CLANG', 'clang'), 'cc', [], [], env, ''
     clang = subprocess.check_output(['xcrun', '--find', 'clang'], text=True).strip()
     sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
     flags = ['-isysroot', sdk, '-mmacosx-version-min=11.0']

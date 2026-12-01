@@ -8,6 +8,7 @@ import re
 import subprocess
 from symbol_bindings import parse_signature, binding_ir, restore_unload_arguments, retain_functions
 from function_providers import NAME, resolve
+from xd_static_tools import compiler, compiler_include
 
 
 INTEGER_ADAPTATIONS = {
@@ -22,7 +23,7 @@ RETAIN = {
 }
 
 
-def build(root):
+def build(root, clang=None):
     root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
     prepared = root / 'build/native-ios-xd-link-prepared'
     output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
@@ -70,9 +71,9 @@ def build(root):
         wrappers.append(binding_ir(name, source, target, destination, name in INTEGER_ADAPTATIONS))
         declarations[target] = destination.declaration(target)
         bindings.append({'元の名前': name, '接続先': target, '原作アドレス': f'{address:08X}', '整数の型適応': name in INTEGER_ADAPTATIONS})
-    clang = root / 'tools/windows/msys64/llvm-mingw/bin/clang-19.exe'
+    clang = compiler(root, clang)
     def compile(source, obj):
-        result = subprocess.run([str(clang), '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+        result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
                                  '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module', '-c', str(source), '-o', str(obj)], capture_output=True)
         obj.with_suffix('.log').write_bytes(result.stdout + result.stderr)
         if result.returncode: raise RuntimeError(result.stderr.decode('utf-8', errors='replace')[-2000:])
@@ -106,9 +107,8 @@ def build(root):
               'const size_t orre_retail_function_count = sizeof(orre_retail_functions) / sizeof(orre_retail_functions[0]);']
     registry = output / 'function_registry.c'
     registry.write_text('\n'.join(table) + '\n', encoding='utf-8', newline='\n')
-    resource = subprocess.check_output([str(clang), '--no-default-config', '-print-resource-dir'], text=True).strip()
-    command = [str(clang), '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
-               '-isystem', str(Path(resource) / 'include'), '-I' + str(native / 'core'), '-O2', '-c']
+    command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
+               '-isystem', str(compiler_include(clang)), '-I' + str(native / 'core'), '-O2', '-c']
     for source in [registry, native / 'core/function_dispatch.c']:
         obj = output / (source.stem + '.o')
         r = subprocess.run([*command, str(source), '-o', str(obj)], capture_output=True)
@@ -130,4 +130,6 @@ def build(root):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--root', required=True)
-    build(parser.parse_args().root)
+    parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
+    args = parser.parse_args()
+    build(args.root, args.clang)
