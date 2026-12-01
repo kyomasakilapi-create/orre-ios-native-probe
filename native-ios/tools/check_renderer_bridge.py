@@ -13,7 +13,8 @@ import sys
 from adapt_metal_renderer import adapt
 from fetch_metal_renderer import fetch
 
-def check(source,output,gpu=False,abi=False,game=False,fifo=False):
+def check(source,output,gpu=False,abi=False,game=False,fifo=False,sdk=False):
+    if sdk:fifo=True
     if fifo:game=True
     if game: gpu=abi=True
     if sys.platform!='darwin': raise RuntimeError('MacとApple SDKで実行してください')
@@ -33,7 +34,7 @@ def check(source,output,gpu=False,abi=False,game=False,fifo=False):
         for line in list(dict.fromkeys(diagnostic))[:100]: print(line[:500],flush=True)
         records.append({'工程':name,'終了コード':p.returncode,'診断':list(dict.fromkeys(diagnostic))[:100]})
         return p
-    abi_preparations=[];game_preparations=[]
+    abi_preparations=[];game_preparations=[];sdk_preparations=[]
     if abi:
         p=run([sys.executable,native/'tools/fetch_befix.py','--port-root',source/'abi-port'],'GX-固定変換器取得',120)
         if p.returncode: raise RuntimeError('GX ABI検証用の固定変換器を取得できませんでした')
@@ -61,6 +62,11 @@ def check(source,output,gpu=False,abi=False,game=False,fifo=False):
                     build_probe(compiler,source/'abi-port',fifo_directory,'arm64-apple-ios17.4.0' if ios else 'arm64-apple-macos15.0',native,
                                 native/'probes/fifo_callback_probe.c','fifo_callback',False,'orre_fifo_callback_extra')
                     args+=['-DORRE_GAME_FIFO=ON','-DORRE_FIFO_PROBE_DIR='+str(fifo_directory)]
+                    if sdk:
+                        from prepare_fifo_sdk import prepare as prepare_sdk
+                        sdk_directory=source/('fifo-sdk-'+label)
+                        sdk_preparations.append(prepare_sdk(compiler,source/'abi-port',sdk_directory,'arm64-apple-ios17.4.0' if ios else 'arm64-apple-macos15.0',native))
+                        args+=['-DORRE_FIFO_SDK=ON','-DORRE_FIFO_SDK_DIR='+str(sdk_directory)]
         for lang,compiler in [('C','clang'),('CXX','clang++')]:
             args+=['-DCMAKE_'+lang+'_COMPILER='+subprocess.check_output(['xcrun','--sdk',sdk,'--find',compiler],text=True).strip()]
         p=run(args,label+'-構成',180)
@@ -148,7 +154,7 @@ def check(source,output,gpu=False,abi=False,game=False,fifo=False):
                      '未完成':'原作ゲーム全体の関数登録表/FIFO切替、実際のゲーム頂点/アセット、タイトル起動、音声・操作・保存・日本語パック統合',
                      '公開':'自作ツール・独自診断・自作合成画像だけ。原作ソース/抽出関数/生成バイナリー・ROMは公開成果物へ含めない'}
         (output/'game-gx-report.json').write_text(json.dumps(game_report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    fifo_success=False;fifo_tests=None;fifo_images={}
+    fifo_success=False;fifo_tests=None;fifo_images={};sdk_tests=None;sdk_rejections={}
     if fifo and mac_code==0:
         executable=Path(json.loads((mac/'fifo-target.json').read_text())['executable'])
         if not executable.resolve().is_relative_to(mac):raise RuntimeError('FIFO実行ファイルが領域外です')
@@ -158,12 +164,21 @@ def check(source,output,gpu=False,abi=False,game=False,fifo=False):
         match=re.search(r'XD FIFO：(\d+)項目成功',text)
         if p.returncode==0 and match:
             fifo_tests=int(match.group(1));fifo_success=True
+            if sdk:
+                sdk_match=re.search(r'FIFO SDK：(\d+)項目成功',text)
+                if sdk_match:sdk_tests=int(sdk_match.group(1))
             from renderer_pixels import write_png
             for name in ('fifo-recorded','fifo-wrapped'):
                 target=output/(name+'.png');write_png(pixels/(name+'.rgba'),target);fifo_images[target.name]=hashlib.sha256(target.read_bytes()).hexdigest()
-        (output/'fifo-report.json').write_text(json.dumps({'段階':'工程23。XDの分離CPU/GP FIFO','成功':fifo_success,'実行検査数':fifo_tests,'終了コード':p.returncode,
+        if sdk and fifo_success:
+            for case in ('range','align','descriptor','watermark','stale','thread'):
+                negative=run([executable,pixels,case],'FIFO-SDK-拒否-'+case,90)
+                sdk_rejections[case]=negative.returncode==-signal.SIGABRT and 'FIFO SDK境界'.encode('utf-8') in negative.stdout
+            fifo_success=fifo_success and sdk_tests is not None and all(sdk_rejections.values())
+        (output/'fifo-report.json').write_text(json.dumps({'段階':'工程24。32bit SDK出力と分離FIFO' if sdk else '工程23。XDの分離CPU/GP FIFO','成功':fifo_success,'実行検査数':fifo_tests,'終了コード':p.returncode,
           '内容':'BE記述子、変換CのAPI/MMIO記録、32バイト整列、GP実行、リング折り返し、実画素、PI書込位置、遅延通知、独自スタック上の変換Cコールバック、取消・未完/上書き拒否・再初期化',
           '自作合成画像SHA256':fifo_images,'コールバック入力SHA256':hashlib.sha256((native/'probes/fifo_callback_probe.c').read_bytes()).hexdigest(),
+          'FIFO SDK検査数':sdk_tests,'FIFO SDK拒否条件':sdk_rejections,'FIFO SDK生成':sdk_preparations,
           '未完成':'FIFO基盤の単独検証。全ゲームのSDK呼出し/関数登録表、MMIO読取、ゲームアセット、タイトル起動は未接続。iPhone実行も未確認',
           '公開':'独自診断と合成画像だけ。原作ソース・生成物・IPAは公開しない'},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     base_success=ios_verified and namespace_verified and tests is not None and rejected
@@ -193,4 +208,5 @@ if __name__=='__main__':
     parser.add_argument('--abi',action='store_true')
     parser.add_argument('--game-gx',action='store_true')
     parser.add_argument('--fifo',action='store_true')
-    args=parser.parse_args(); sys.exit(0 if check(args.source,args.output,args.gpu,args.abi,args.game_gx,args.fifo) else 1)
+    parser.add_argument('--fifo-sdk',action='store_true')
+    args=parser.parse_args(); sys.exit(0 if check(args.source,args.output,args.gpu,args.abi,args.game_gx,args.fifo,args.fifo_sdk) else 1)

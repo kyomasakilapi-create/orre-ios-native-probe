@@ -12,7 +12,7 @@ extern "C" int orre_sms_fifo_recording(void);
 namespace {
 enum { BASE=0,TOP=4,SIZE=8,HI=12,LO=16,RD=20,WR=24,COUNT=28,CPU=32,GP=33 };
 struct Buffer {
-    uint32_t object,base,size,origin;
+    uint32_t object,base,size,origin,high,low;
     uint64_t produced=0,committed=0,consumed=0;
 };
 OrreXdFifo *owner;
@@ -49,7 +49,7 @@ Buffer *find(OrreXdFifo *s,uint32_t address) {
     auto it=s->buffers.find(address);if(it==s->buffers.end())return nullptr;
     Buffer& b=it->second;auto *p=mem(s,b.object,128);
     if(!p || orre_read_be32(p+BASE)!=b.base || orre_read_be32(p+TOP)!=b.base+b.size-4 ||
-       orre_read_be32(p+SIZE)!=b.size || orre_read_be32(p+RD)!=position(b,b.consumed) ||
+       orre_read_be32(p+SIZE)!=b.size || orre_read_be32(p+HI)!=b.high || orre_read_be32(p+LO)!=b.low || orre_read_be32(p+RD)!=position(b,b.consumed) ||
        orre_read_be32(p+WR)!=position(b,b.committed) || orre_read_be32(p+COUNT)!=b.committed-b.consumed ||
        p[CPU]!=(s->cpu==b.object) || p[GP]!=(s->gpu==b.object))return nullptr;
     return &b;
@@ -115,11 +115,11 @@ extern "C" int orre_xd_fifo_init(OrreXdFifo *s,void *object,void *buffer,uint32_
        s->buffers.count(o) || overlaps(o,128,a,size))return fail(s,"FIFOの配置・サイズ・整列が不正です");
     for(const auto& item:s->buffers){const Buffer& b=item.second;
         if(overlaps(o,128,b.object,128)||overlaps(o,128,b.base,b.size)||overlaps(a,size,b.object,128)||overlaps(a,size,b.base,b.size))return fail(s,"FIFOの配置が他のFIFOと重複しています");}
-    Buffer b{o,a,size,0};
+    Buffer b{o,a,size,0,size>=0x8000?size-0x4000:size-32,(size/2)&~31u};
     try {s->buffers.emplace(o,b);}catch(const std::bad_alloc&){return fail(s,"FIFO記述子の記憶領域を確保できません");}
     auto *p=mem(s,o,128);std::memset(p,0,128);
     orre_write_be32(p+BASE,a);orre_write_be32(p+TOP,a+size-4);orre_write_be32(p+SIZE,size);
-    orre_write_be32(p+HI,size>=0x8000?size-0x4000:size-32);orre_write_be32(p+LO,(size/2)&~31u);store(s,b);
+    orre_write_be32(p+HI,b.high);orre_write_be32(p+LO,b.low);store(s,b);
     s->error="";return 1;
 }
 extern "C" int orre_xd_fifo_pointers(OrreXdFifo *s,void *object,void *read,void *write) {
@@ -129,6 +129,26 @@ extern "C" int orre_xd_fifo_pointers(OrreXdFifo *s,void *object,void *read,void 
        (r&31)||(w&31)||r<b->base||w<b->base||r>=b->base+b->size||w>=b->base+b->size)return fail(s,"FIFOの読取/書込位置が不正です");
     b->origin=r-b->base;b->consumed=0;b->produced=b->committed=(w+b->size-r)%b->size;store(s,*b);return 1;
 }
+extern "C" int orre_xd_fifo_limits(OrreXdFifo *s,void *object,uint32_t high,uint32_t low) {
+    if(!ready(s))return 0;uint32_t o;
+    if(!address(s,object,128,o))return fail(s,"FIFOオブジェクトが範囲外です");
+    Buffer *b=find(s,o);
+    if(!b || (high&31) || (low&31) || low>=high || high>b->size-32)return fail(s,"FIFOのwatermarkが不正です");
+    b->high=high;b->low=low;auto *p=mem(s,o,128);orre_write_be32(p+HI,high);orre_write_be32(p+LO,low);return 1;
+}
+extern "C" int orre_xd_fifo_info(OrreXdFifo *s,void *object,OrreXdFifoInfo *out) {
+    if(!ready(s) || !out)return 0;uint32_t o;
+    if(!address(s,object,128,o))return fail(s,"FIFOオブジェクトが範囲外です");
+    Buffer *b=find(s,o);if(!b)return fail(s,"FIFO記述子が不一致です");
+    *out={b->base,b->size,position(*b,b->consumed),position(*b,b->committed),uint32_t(b->committed-b->consumed),
+          b->high,b->low,int(s->cpu==o),int(s->gpu==o),int((uint64_t(b->origin)+b->produced)/b->size!=0),int(s->gpu==o&&s->hit)};
+    return 1;
+}
+extern "C" void *orre_xd_fifo_bound(OrreXdFifo *s,int gpu) {
+    if(!ready(s))return nullptr;uint32_t o=gpu?s->gpu:s->cpu;
+    return o&&find(s,o)?mem(s,o,128):nullptr;
+}
+extern "C" OrreGuestWindow *orre_xd_fifo_window(OrreXdFifo *s) {return active(s)?s->runtime->window:nullptr;}
 extern "C" int orre_xd_fifo_cpu(OrreXdFifo *s,void *object) {
     if(!ready(s))return 0;uint32_t o=0;if(object && (!address(s,object,128,o)||!find(s,o)))return fail(s,"CPU FIFOが不正です");
     if(!sync(s))return 0;

@@ -7,6 +7,10 @@ extern "C" {
 #endif
 #include "runtime_core.h"
 typedef struct OrreXdFifo OrreXdFifo;
+typedef struct {
+    uint32_t base,size,read,write,count,high,low;
+    int cpu,gpu,wrapped,breakpoint;
+} OrreXdFifoInfo;
 /* 描画所有スレッド専用。runtimeとMEM1はcloseまで保持する。
  * SDKのFIFOオブジェクト配置を使う接続基盤。全ゲームのSDK登録表は別途接続する。
  * faultが立った後はcloseし、GXを再初期化してから再開する。外側からの表示リスト記録は未対応。 */
@@ -14,6 +18,10 @@ OrreXdFifo *orre_xd_fifo_open(OrreRuntime *runtime);
 int orre_xd_fifo_close(OrreXdFifo *state);
 int orre_xd_fifo_init(OrreXdFifo *state,void *object,void *buffer,uint32_t size);
 int orre_xd_fifo_pointers(OrreXdFifo *state,void *object,void *read,void *write);
+int orre_xd_fifo_limits(OrreXdFifo *state,void *object,uint32_t high,uint32_t low);
+int orre_xd_fifo_info(OrreXdFifo *state,void *object,OrreXdFifoInfo *info);
+void *orre_xd_fifo_bound(OrreXdFifo *state,int gpu);
+OrreGuestWindow *orre_xd_fifo_window(OrreXdFifo *state);
 int orre_xd_fifo_cpu(OrreXdFifo *state,void *object);
 int orre_xd_fifo_gpu(OrreXdFifo *state,void *object);
 int orre_xd_fifo_flush(OrreXdFifo *state);

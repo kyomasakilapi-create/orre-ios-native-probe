@@ -13,6 +13,11 @@ int orre_sms_fifo_guard_active(void),orre_sms_fifo_recording(void),orre_sms_rend
 #include <vector>
 static int checks;
 static char failure[1024];
+#ifdef ORRE_FIFO_SDK
+extern "C" int orre_fifo_sdk_begin(OrreXdFifo *,OrreGuestWindow *),orre_fifo_sdk_query(OrreXdFifo *,OrreGuestWindow *,void *),orre_fifo_sdk_end(void);
+extern "C" void orre_fifo_sdk_checks_reset(void);
+extern "C" unsigned orre_fifo_sdk_checks(void);
+#endif
 #define CHECK(x) do {++checks;if(!(x)){std::snprintf(failure,sizeof(failure),"XD FIFO検査失敗 %d: %s",__LINE__,#x);std::fprintf(stderr,"%s\n",failure);return 1;}}while(0)
 struct Callback {
     OrreXdFifo *fifo;OrreGuestWindow *window;OrreRuntime *runtime;unsigned char *output;
@@ -73,6 +78,9 @@ static int cycle(const char *directory,int round) {
     CHECK(orre_xd_fifo_init(s,w.mem1+0x1304,w.mem1+0x40000,0x10000));
     CHECK(orre_read_be32(w.mem1+0x1310)==0xc000&&orre_read_be32(w.mem1+0x1314)==0x8000);
     CHECK(!orre_xd_fifo_init(s,o0,b0,1024));CHECK(!orre_xd_fifo_init(s,w.mem1+0x1300,b2+512,1024));
+#ifdef ORRE_FIFO_SDK
+    if(!orre_fifo_sdk_begin(s,&w))return 1;
+#endif
     CHECK(orre_xd_fifo_cpu(s,o0));CHECK(orre_xd_fifo_gpu(s,o0));CHECK(!orre_sms_fifo_recording());
     uint32_t correctBase=orre_read_be32(o1);orre_write_be32(o1,correctBase+32);
     CHECK(!orre_xd_fifo_cpu(s,o1)&&o0[32]==1&&!orre_xd_fifo_fault(s));orre_write_be32(o1,correctBase);
@@ -92,6 +100,9 @@ static int cycle(const char *directory,int round) {
         CHECK(orre_xd_fifo_gpu(s,wrap?o1:o0));CHECK((orre_xd_fifo_pi_write(s)&(1u<<26))==(wrap?1u<<26:0));
         CHECK(readback()==before);
         CHECK(orre_xd_fifo_cpu(s,wrap?o1:o0));CHECK(orre_xd_fifo_gpu(s,object));
+#ifdef ORRE_FIFO_SDK
+        if(!orre_fifo_sdk_query(s,&w,object))return 1;
+#endif
         void *stop=orre_guest_pointer(&w,write,0);
         CHECK(!orre_xd_fifo_breakpoint(s,static_cast<unsigned char*>(stop)+1,notified,&callback,0));
         CHECK(orre_xd_fifo_breakpoint(s,b0,notified,&callback,0));CHECK(!orre_xd_fifo_run(s)&&orre_read_be32(object+28)==count&&readback()==before);
@@ -103,12 +114,18 @@ static int cycle(const char *directory,int round) {
         CHECK(orre_xd_fifo_run(s));CHECK(orre_read_be32(object+28)==0);CHECK(orre_read_be32(object+20)==write);CHECK(callback.calls==wrap);
         runtime.interrupts=0;CHECK(orre_runtime_poll(&runtime)==0&&runtime.pending==1);runtime.interrupts=1;
         CHECK(orre_runtime_poll(&runtime)==1&&callback.calls==wrap+1&&callback.valid);CHECK(orre_xd_fifo_run(s)&&runtime.pending==0);
+#ifdef ORRE_FIFO_SDK
+        if(!orre_fifo_sdk_query(s,&w,object))return 1;
+#endif
         auto actual=readback();CHECK(actual==reference);CHECK(pixel(actual,60,60,8,16,32,0));CHECK(pixel(actual,12+wrap*8,12,207,24,24));CHECK(pixel(actual,44+wrap*8,12,37,194,24));CHECK(pixel(actual,12+wrap*8,44,37,24,194));
         if(wrap)CHECK(pixel(actual,12,12,8,16,32,0));
         if(round==0)CHECK(save(directory,wrap?"fifo-wrapped":"fifo-recorded",actual));
     }
     CHECK(orre_xd_fifo_cpu(s,o2));uint32_t read=orre_read_be32(o2+20);
     CHECK(orre_xd_fifo_breakpoint(s,orre_guest_pointer(&w,read,0),notified,&callback,99));CHECK(orre_xd_fifo_run(s)&&runtime.pending==1);
+#ifdef ORRE_FIFO_SDK
+    if(!orre_fifo_sdk_end())return 1;
+#endif
     CHECK(orre_xd_fifo_close(s));life.fifo=nullptr;CHECK(!orre_sms_fifo_guard_active()&&!orre_sms_fifo_recording());CHECK(orre_runtime_poll(&runtime)==0&&callback.calls==2);
     // 命令末尾の切断を隠さず、処理済み長だけ進めて再初期化を要求する。
     life.fifo=orre_xd_fifo_open(&runtime);s=life.fifo;CHECK(s);CHECK(orre_xd_fifo_init(s,o0,b0,64));
@@ -125,6 +142,12 @@ static int cycle(const char *directory,int round) {
 }
 extern "C" int orre_xd_fifo_test(const char *directory,char *message,size_t size) {
     if(!directory||!message||!size)return 2;checks=0;failure[0]=0;
+#ifdef ORRE_FIFO_SDK
+    orre_fifo_sdk_checks_reset();
+#endif
     if(cycle(directory,0)||cycle(directory,1)){std::snprintf(message,size,"%s",failure);return 1;}
+#ifdef ORRE_FIFO_SDK
+    std::printf("FIFO SDK：%u項目成功。13種類のSDK型、32bit BEポインター出力、u8フラグ、未読残量・折り返し・再初期化を確認。全ゲーム関数表は未切替です。\n",orre_fifo_sdk_checks());
+#endif
     std::snprintf(message,size,"XD FIFO：%d項目成功。変換Cの記録・GP実行・折り返し・BE記述子・遅延通知・独自スタック・未完/上書き拒否・再初期化を確認。全ゲームのSDK登録表は未接続です。",checks);return 0;
 }
