@@ -1,5 +1,9 @@
 #include "gx_abi_compat.h"
 #include "xd_fifo.h"
+#ifdef ORRE_FIFO_SDK
+#include "xd_fifo_sdk.h"
+extern "C" void orre_fifo_sdk_abort_probe(void);
+#endif
 #include "gx_internal.h"
 #include "mtl/glmtl.h"
 extern "C" {
@@ -153,7 +157,22 @@ static int cycle(const char *directory,int round) {
 #endif
     CHECK(orre_xd_fifo_close(s));life.fifo=nullptr;CHECK(!orre_sms_fifo_guard_active()&&!orre_sms_fifo_recording());CHECK(orre_runtime_poll(&runtime)==0&&callback.calls==2);
     life.fifo=orre_xd_fifo_open(&runtime);s=life.fifo;CHECK(s);
-    CHECK(orre_xd_fifo_discard_gp(s));
+#ifdef ORRE_FIFO_SDK
+    CHECK(orre_xd_fifo_sdk_bind(s));
+    auto abortFrame=[&]() {
+        return orre_guest_stack_call(&w,[](void *context)->void * {
+            orre_fifo_sdk_abort_probe();
+            return context;
+        },s,&returned,error,sizeof(error))&&returned==s;
+    };
+    gx::g.xfReg[gx::XFR_DUALTEX]=0;
+#else
+    auto abortFrame=[&]() {return orre_xd_fifo_discard_gp(s);};
+#endif
+    CHECK(abortFrame());
+#ifdef ORRE_FIFO_SDK
+    CHECK(gx::g.xfReg[gx::XFR_DUALTEX]==0);
+#endif
     CHECK(orre_xd_fifo_init(s,o0,b0,1024));
     CHECK(orre_xd_fifo_init(s,o1,b1,1024));
     CHECK(orre_xd_fifo_pointers(s,o0,b0+32,b0+64));
@@ -165,7 +184,10 @@ static int cycle(const char *directory,int round) {
     int discardNotifications=0;
     CHECK(orre_xd_fifo_breakpoint(s,b0+32,noop,&discardNotifications,99));
     CHECK(orre_xd_fifo_run(s)&&runtime.pending==1);
-    CHECK(orre_xd_fifo_discard_gp(s));
+    CHECK(abortFrame());
+#ifdef ORRE_FIFO_SDK
+    CHECK(gx::g.xfReg[gx::XFR_DUALTEX]==1&&gx::g.xfReg[0]==0x3f&&gx::g.bp[0x58]==0xf);
+#endif
     CHECK(!runtime.pending&&orre_runtime_poll(&runtime)==0&&discardNotifications==0);
     CHECK(GXPC_FifoRecordPtr()==writeCursor&&orre_xd_fifo_pi_write(s)==separatePi);
     CHECK(orre_read_be32(o0+20)==fifoBase&&orre_read_be32(o0+24)==fifoBase&&orre_read_be32(o0+28)==0);
@@ -173,7 +195,15 @@ static int cycle(const char *directory,int round) {
     CHECK(!orre_xd_fifo_info(s,o2,&discarded));
     CHECK(orre_xd_fifo_cpu(s,o0));
     CHECK(orre_xd_fifo_pointers(s,o0,b0+64,b0+96));
-    CHECK(orre_xd_fifo_discard_gp(s));
+#ifdef ORRE_FIFO_SDK
+    gx::g.cpVatA[7]=0x20;
+    gx::g.cpVatB[7]=0x40;
+#endif
+    CHECK(abortFrame());
+#ifdef ORRE_FIFO_SDK
+    CHECK(gx::g.cpVatA[7]==0x40000020&&gx::g.cpVatB[7]==0x80000040);
+    CHECK(orre_xd_fifo_sdk_unbind());
+#endif
     CHECK(orre_xd_fifo_info(s,o0,&discarded)&&discarded.cpu&&discarded.gpu);
     CHECK(discarded.read==fifoBase&&discarded.write==fifoBase&&discarded.count==0);
     CHECK(orre_xd_fifo_pi_write(s)==(fifoBase&0x03ffffffu));
@@ -234,7 +264,7 @@ extern "C" int orre_xd_fifo_test(const char *directory,char *message,size_t size
 #endif
     if(cycle(directory,0)||cycle(directory,1)){std::snprintf(message,size,"%s",failure);return 1;}
 #ifdef ORRE_FIFO_SDK
-    std::printf("FIFO SDK：%u項目成功。20種類のSDK型、32bit BEポインター出力、u8フラグ、未読残量・折り返し・再初期化を確認。全ゲーム関数表は未切替です。\n",orre_fifo_sdk_checks());
+    std::printf("FIFO SDK：%u項目成功。21種類のSDK型、32bit BEポインター出力、u8フラグ、未読残量・折り返し・再初期化を確認。全ゲーム関数表は未切替です。\n",orre_fifo_sdk_checks());
     std::printf("FIFO通知/保存：%u項目成功。登録関数の解決・独自スタックの通知・取消・保存と復元・古い内容の拒否を確認。\n",orre_fifo_event_checks());
 #endif
     std::snprintf(message,size,"XD FIFO：%d項目成功。変換Cの記録・GP実行・折り返し・BE記述子・遅延通知・独自スタック・未完/上書き拒否・再初期化を確認。全ゲームのSDK登録表は未接続です。",checks);return 0;

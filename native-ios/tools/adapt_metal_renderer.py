@@ -37,6 +37,21 @@ def adapt(source,pins,bridge=False,fifo=False):
             next(row for row in patches if row['ファイル']=='ext/sms_gx/src/gx_fifo.cpp')['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
             patch('ext/sms_gx/src/gx_api.cpp','static bool s_recording = false;',
                   'static bool s_recording = false;\nextern "C" int orre_sms_fifo_recording(void) { return s_recording; }')
+            patch('ext/sms_gx/src/gx_api.cpp','void GXAbortFrame(void) {}', '''extern "C" void orre_sms_gx_restore_revision_state(void) {
+    // 実行済みの描画を確定し、別のCPU FIFOを記録中でも変更はGPへ直接適用する。
+    flushBatch();
+    for (unsigned format = 0; format < 8; ++format) {
+        writeCP(CP_VAT_A + format, g.cpVatA[format] | (1u << 30));
+        writeCP(CP_VAT_B + format, g.cpVatB[format] | (1u << 31));
+    }
+    const uint32_t revision = 0x3f;
+    const uint32_t dualTexture = 1;
+    writeXF(XF_REG_BASE, 1, &revision);
+    writeXF(XF_REG_BASE + XFR_DUALTEX, 1, &dualTexture);
+    g.bpMask = 0xffffff;
+    writeBP(0x5800000f);
+}
+void GXAbortFrame(void) {}''')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    @autoreleasepool {\n        D = Device();',
               '    @autoreleasepool {\n        S = State{}; // 新しい文脈へ前回の書込マスクや結合状態を持ち越さない。\n        for (auto& attribute : S.attrib) attribute[3] = 1.0f;\n        D = Device();')
         # 終了時に破棄される実体を関数staticが借用し続けないようにする。

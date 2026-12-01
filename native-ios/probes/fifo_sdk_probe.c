@@ -4,6 +4,7 @@ extern void GXInitFifoBase(void *,void *,u32),GXInitFifoPtrs(void *,void *,void 
 extern void GXSetCPUFifo(void *),GXSetGPFifo(void *),GXGetFifoPtrs(void *,void **,void **),GXGetFifoLimits(void *,u32 *,u32 *);
 extern void *GXGetCPUFifo(void),*GXGetGPFifo(void),*GXGetFifoBase(void *);
 extern void *GXInit(void *,u32);
+extern void GXAbortFrame(void);
 extern u32 GXGetFifoSize(void *);
 extern void GXGetGPStatus(unsigned char *,unsigned char *,unsigned char *,unsigned char *,unsigned char *);
 extern void GXGetFifoStatus(void *,unsigned char *,unsigned char *,u32 *,unsigned char *,unsigned char *,unsigned char *);
@@ -62,3 +63,4 @@ void orre_fifo_sdk_init_probe(void *base,u32 *out) {
     out[1]=(u32)(unsigned long)GXGetCPUFifo();
     out[2]=(u32)(unsigned long)GXGetGPFifo();
 }
+void orre_fifo_sdk_abort_probe(void) { GXAbortFrame(); }

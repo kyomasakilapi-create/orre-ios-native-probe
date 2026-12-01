@@ -5,6 +5,7 @@ extern "C" {
 #include "guest_stack.h"
 void orre_sms_GXFlush(void);
 int orre_sms_fifo_recording(void);
+void orre_sms_gx_restore_revision_state(void);
 }
 #include <cstdio>
 #include <cstdlib>
@@ -91,6 +92,12 @@ extern "C" void *orre_xd_GXInit(void *base,uint32_t size) {
        !orre_xd_fifo_init(s,initObject,base,size)||!GXInit(base,size)||
        !orre_xd_fifo_gpu(s,initObject)||!orre_xd_fifo_cpu(s,initObject))rejected();
     return initObject;
+}
+extern "C" void orre_xd_GXAbortFrame(void) {
+    auto *s=state();
+    const bool hasGp=bound(1)!=nullptr;
+    if(!orre_xd_fifo_discard_gp(s))rejected();
+    if(hasGp)orre_sms_gx_restore_revision_state();
 }
 extern "C" void orre_xd_GXInitFifoBase(void *o,void *base,uint32_t size) {if(!orre_xd_fifo_init(state(),o,base,size))rejected();}
 extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {if(!orre_xd_fifo_pointers(state(),o,read,write))rejected();}

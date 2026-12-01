@@ -12,6 +12,7 @@ int orre_xd_fifo_sdk_unbind(void);
 int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *dispatch);
 int orre_xd_fifo_sdk_init_object(void *object);
 void *orre_xd_GXInit(void *base,uint32_t size);
+void orre_xd_GXAbortFrame(void);
 uint16_t orre_xd_mmio_read16(uint32_t address);
 uint32_t orre_xd_mmio_read32(uint32_t address);
 void orre_xd_GXInitFifoBase(void *object,void *base,uint32_t size);

@@ -10,6 +10,7 @@ from symbol_bindings import parse_signature
 
 SIGNATURES={
     'GXInit':('ptr',('ptr','i32')),
+    'GXAbortFrame':('void',()),
     'GXInitFifoBase':('void',('ptr','ptr','i32')),'GXInitFifoPtrs':('void',('ptr',)*3),
     'GXInitFifoLimits':('void',('ptr','i32','i32')),'GXSetCPUFifo':('void',('ptr',)),
     'GXSetGPFifo':('void',('ptr',)),'GXGetCPUFifo':('ptr',()),'GXGetGPFifo':('ptr',()),
