@@ -125,6 +125,10 @@ jobs:
           frame = {'_' + name for name in runtime['描画時間の型照合済み関数']}
           assert len(frame) == 5 and frame.issubset(runtime['定義シンボル'])
           assert not missing.intersection(frame)
+          aram = {'_' + name for name in runtime['ARAMの型照合済み関数']}
+          assert len(aram) == 9 and aram.issubset(runtime['定義シンボル'])
+          assert '_ARStartDMA' in runtime['定義シンボル']
+          assert not missing.intersection(aram | {'_ARStartDMA'})
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)

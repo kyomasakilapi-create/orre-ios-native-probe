@@ -28,6 +28,13 @@ int orre_runtime_enqueue(OrreRuntime *r, OrreEventFunction fn, void *context, in
     size_t tail=(r->head+r->pending)%ORRE_EVENT_LIMIT;
     r->events[tail]=(OrreRuntimeEvent){fn,context,result,token}; ++r->pending; return 1;
 }
+int orre_runtime_enqueue_first(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {
+    if (!orre_runtime_active(r) || !fn || r->pending == ORRE_EVENT_LIMIT) return 0;
+    r->head = (r->head + ORRE_EVENT_LIMIT - 1) % ORRE_EVENT_LIMIT;
+    r->events[r->head] = (OrreRuntimeEvent){fn, context, result, token};
+    ++r->pending;
+    return 1;
+}
 size_t orre_runtime_poll(OrreRuntime *r) {
     if (!orre_runtime_active(r) || !r->interrupts || r->polling) return 0;
     r->polling=1; size_t count=0, budget=r->pending;

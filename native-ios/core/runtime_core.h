@@ -32,6 +32,8 @@ typedef struct {
     OrreBattleRandomDraw battle_random_draw;
     void *battle_random_context;
     OrreXdFrameTiming xd_frame;
+    uint32_t aram_chunk_size;
+    int aram_initialized, aram_queue_initialized;
     void (*safepoint)(void *context);
     void *safepoint_context;
     OrreRuntimeSource sources[ORRE_SOURCE_LIMIT];
@@ -46,6 +48,7 @@ int orre_runtime_bind(OrreRuntime *runtime, OrreGuestWindow *window, const OrreD
 int orre_runtime_active(const OrreRuntime *runtime);
 int orre_runtime_unbind(OrreRuntime *runtime);
 int orre_runtime_enqueue(OrreRuntime *runtime, OrreEventFunction function, void *context, int32_t result, uint32_t token);
+int orre_runtime_enqueue_first(OrreRuntime *runtime, OrreEventFunction function, void *context, int32_t result, uint32_t token);
 size_t orre_runtime_poll(OrreRuntime *runtime);
 size_t orre_runtime_remove_events(OrreRuntime *runtime, OrreEventFunction function, void *context);
 int orre_runtime_clear_events(OrreRuntime *runtime);
