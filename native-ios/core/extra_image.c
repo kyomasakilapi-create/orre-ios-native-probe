@@ -39,7 +39,7 @@ int orre_extra_initialize(OrreExtraState *state, char *error, size_t capacity) {
     for (size_t i = 0; i < state->image->constructor_count; ++i) state->image->constructors[i]();
     return 1;
 }
-OrreNativeFunction orre_extra_lookup(const OrreExtraState *state, uint32_t guest) {
+static const OrreExtraFunction *function_at(const OrreExtraState *state, uint32_t guest) {
     if (!active(state)) return NULL;
     size_t low = 0, high = state->image->function_count;
     while (low < high) {
@@ -48,5 +48,15 @@ OrreNativeFunction orre_extra_lookup(const OrreExtraState *state, uint32_t guest
         else high = middle;
     }
     return low < state->image->function_count && state->image->functions[low].guest == guest ?
-           state->image->functions[low].native : NULL;
+           state->image->functions + low : NULL;
+}
+
+OrreNativeFunction orre_extra_lookup(const OrreExtraState *state, uint32_t guest) {
+    const OrreExtraFunction *function = function_at(state, guest);
+    return function ? function->native : NULL;
+}
+
+const char *orre_extra_word_signature(const OrreExtraState *state, uint32_t guest) {
+    const OrreExtraFunction *function = function_at(state, guest);
+    return function ? function->word_signature : NULL;
 }

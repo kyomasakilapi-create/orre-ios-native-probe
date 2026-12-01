@@ -66,7 +66,7 @@ extern "C" int orre_fifo_sdk_events(OrreXdFifo *s,OrreRuntime *runtime,OrreGuest
     orre_xd_GXSetGPFifo(cpuCopy);orre_xd_GXSetCPUFifo(cpuCopy);
     REQUIRE(orre_xd_GXGetCPUFifo()==cpuCopy&&orre_xd_GXGetGPFifo()==cpuCopy);
     constexpr uint32_t one=0x817ff000,two=0x817ff004,three=0x817ff008;
-    OrreFunctionEntry functions[]={{one,orre_fifo_sdk_callback_one,"自作通知1",""},{two,orre_fifo_sdk_callback_two,"自作通知2",""},{three,orre_fifo_sdk_callback_three,"自作通知3",""}};
+    OrreFunctionEntry functions[]={{one,orre_fifo_sdk_callback_one,"自作通知1","","v"},{two,orre_fifo_sdk_callback_two,"自作通知2","","v"},{three,orre_fifo_sdk_callback_three,"自作通知3","","v"}};
     OrreDispatchState dispatch{};REQUIRE(orre_dispatch_bind(&dispatch,w,functions,3,nullptr));REQUIRE(orre_xd_fifo_sdk_dispatch(&dispatch));
     std::memset(record,0,32);
     args={reinterpret_cast<void*>(uintptr_t(one)),orre_guest_pointer(w,saved.write,0),out};
