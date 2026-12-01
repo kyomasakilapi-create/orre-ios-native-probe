@@ -247,6 +247,17 @@ void colo_gen4_after_move_items(void *attacker) {
     orre_rules_colo_gen4_after_move_items(battler_address(attacker));
 }
 
+void orre_rules_colo_gen4_bound(uint32_t);
+int32_t orre_rules_colo_gen4_trapped(uint32_t, uint32_t);
+
+void colo_gen4_bound(void *target) {
+    orre_rules_colo_gen4_bound(battler_address(target));
+}
+
+int32_t colo_gen4_trapped(void *battler, void *cause_slot) {
+    return orre_rules_colo_gen4_trapped(battler_address(battler), battler_address(cause_slot));
+}
+
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
 uint8_t zokuseiBiosGetWazaKind(uint16_t);
@@ -278,6 +289,10 @@ uint32_t fightFloorGetStatus(void *, uint16_t, uint16_t, uint16_t);
 uint16_t fightOutPokemonGetUseWazaDataId(void *);
 void wazaSetStatus(void *, uint16_t, uint16_t, uint32_t, uint32_t);
 _Bool fightWazaIsHit(void *);
+void *fightFloorGetValidFightSidePtr(void *, uint16_t);
+void *fightSideGetValidFightTrainerPtr(void *, uint16_t);
+void *fightTrainerGetValidFightOutPokemonPtr(void *, uint16_t);
+void fightOutPokemonSetKaisuuJoutaiDataId(void *, uint16_t, uint8_t);
 
 uint32_t orre_rules_wazaCheckDarkWaza(uint32_t move) { return wazaCheckDarkWaza((uint16_t)move); }
 uint8_t orre_rules_waza_GetZokuseiKindData(uint32_t move) { return waza_GetZokuseiKindData((uint16_t)move); }
@@ -395,4 +410,20 @@ void orre_rules_wazaSetStatus(uint32_t address, uint32_t id, uint32_t field, uin
 
 uint8_t orre_rules_fightWazaIsHit(uint32_t address) {
     return fightWazaIsHit(guest_battler(address));
+}
+
+uint32_t orre_rules_fightFloorGetValidFightSidePtr(uint32_t floor, uint32_t side) {
+    return battler_address(fightFloorGetValidFightSidePtr(guest_battler(floor), (uint16_t)side));
+}
+
+uint32_t orre_rules_fightSideGetValidFightTrainerPtr(uint32_t side, uint32_t trainer) {
+    return battler_address(fightSideGetValidFightTrainerPtr(guest_battler(side), (uint16_t)trainer));
+}
+
+uint32_t orre_rules_fightTrainerGetValidFightOutPokemonPtr(uint32_t trainer, uint32_t slot) {
+    return battler_address(fightTrainerGetValidFightOutPokemonPtr(guest_battler(trainer), (uint16_t)slot));
+}
+
+void orre_rules_fightOutPokemonSetKaisuuJoutaiDataId(uint32_t address, uint32_t condition, uint32_t turns) {
+    fightOutPokemonSetKaisuuJoutaiDataId(guest_battler(address), (uint16_t)condition, (uint8_t)turns);
 }
