@@ -206,3 +206,10 @@
 - 分類別内訳は通信対戦33、描画・映像・描画計測25、音声・ARAM/DSP 20、メモリーカード20、XD固有連携20、OS・CPU・キャッシュ19、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - クラウドで回復封じの解除、追い風の終了、ダメージ計算、接触時の反動を合成実行した。固定版の協力プレイの UDP 実装は、127.0.0.1 上で参加と双方向の信頼配送を確認した。
 - **次にやること**。最大の分類である通信対戦を進める。起動条件 `0c25478` の Mac 診断を確認し、次に固定版の対戦セッション初期化、チームと協力セッションの乱数を接続する。全体厳格リンク0件と原作起動試験は未達。 [起動条件の Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46625691144)
+
+## 2026年12月1日（日本時間） — 通信対戦と協力参加の候補
+
+- コミット `0c254789dc78d8e039b1562d5714ba93031ab4ef`、`4b973da35c30c0e17ccfc7b4aef8751a2f93822f`、`bfedbcc23e5ba660618172f7288ebd15537e21cc`、Apple SDK 対応 `9e2bdbe8c02de7163e108f3ad3729db056c7eb6b` を作業ブランチに保存した。
+- 確定している未解決件数は **182件**。分類別内訳は通信対戦33、描画・映像・描画計測25、音声・ARAM/DSP 20、メモリーカード20、XD固有連携20、OS・CPU・キャッシュ19、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- クラウドで、固定版の協力 UDP の参加と往復、対戦ロビー TCP の初期設定、対戦ルールの反映、受信したシードでの戦闘乱数を確認した。Mac でのロビー単独試験は Apple SDK の `__memcpy_chk` を許容する前の依存照合で停止した。 [ロビー単独](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46626362399)
+- **次にやること**。起動条件と Apple SDK 修正後の Mac 実測を照合する。固定版の VS モード、対戦オブジェクトとチーム作成を接続し、原作のチーム生成と協力プレイ開始から同じ乱数状態を使うことを確認する。 [起動条件](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46625691144) [Apple SDK 修正版](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46627065249)
