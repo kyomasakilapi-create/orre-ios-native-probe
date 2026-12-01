@@ -115,7 +115,7 @@ static void release(BootSession *session) {
 }
 
 int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char *error, size_t capacity) {
-    BootSession session = {.host=host, .error=error, .error_size=capacity};
+    BootSession session = {.host=host, .error=error, .error_size=error ? capacity : 0};
     if (!reader || !host || !host->start_renderer || !host->stop_renderer)
         return failed(&session, "原作起動のディスクまたはMetalの設定がありません。");
     int result = run_original(&session, reader);

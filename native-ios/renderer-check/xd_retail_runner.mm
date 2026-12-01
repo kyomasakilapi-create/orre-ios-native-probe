@@ -10,14 +10,10 @@
 #include <vector>
 
 namespace {
-bool readDisc(void *context, uint64_t offset, void *destination, size_t bytes) {
+int readAt(void *context, uint64_t offset, void *destination, size_t bytes) {
     auto *file = static_cast<FILE *>(context);
     return offset <= INT64_MAX && !fseeko(file, static_cast<off_t>(offset), SEEK_SET) &&
            std::fread(destination, 1, bytes, file) == bytes;
-}
-
-int readAt(void *context, uint64_t offset, void *destination, size_t bytes) {
-    return readDisc(context, offset, destination, bytes);
 }
 
 int startRenderer(void *) {

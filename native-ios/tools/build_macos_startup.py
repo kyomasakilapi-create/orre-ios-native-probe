@@ -83,7 +83,7 @@ def build(root, zstd, renderer_source):
     run([clangpp, *target, '-std=c++17', '-O2', '-fobjc-arc', *include,
          '-I' + str(renderer_source / 'ext/sms_gx/src'), '-I' + str(renderer_source / 'ext/sms_gx/include'),
          '-c', native / 'renderer-check/xd_retail_runner.mm', '-o', main])
-    args = [*target, '-Wl,-undefined,error', '-o', app, main, *ordered,
+    args = [*target, '-Wl,-undefined,error', '-o', app, main, *ordered, '-lobjc',
             '-Wl,-force_load,' + str(runtime / 'libOrreRuntime.a'), '-Wl,-force_load,' + str(renderer), *dependencies]
     for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics',
                       'GameController', 'CoreHaptics', 'AudioToolbox', 'AppKit'):
