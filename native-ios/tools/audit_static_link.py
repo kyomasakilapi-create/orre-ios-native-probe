@@ -12,7 +12,7 @@ import subprocess
 from xd_static_tools import compiler, compiler_include, linker
 
 
-def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None, dispatch=False):
+def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None, dispatch=False, sdk=None):
     root = Path(root).resolve()
     if dispatch and (not bindings or runtime):
         raise ValueError('単独のディスパッチャ診断には型付き接続を指定してください。SDK基盤には同じディスパッチャが含まれます')
@@ -83,12 +83,17 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
             name = line.split(' = ', 1)[1]
             if name in objects: order.append(objects[name])
     args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', '18.5',
-            '-e', '_colo_game_main', '--error-limit=0', '-undefined', 'error',
-            '-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects), *runtime_args]
+            '-e', '_colo_game_main', '-undefined', 'error']
+    if sdk:
+        args += ['-syslibroot', str(Path(sdk).resolve()), '-lSystem']
+    else:
+        args += ['--error-limit=0']
+    args += ['-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects), *runtime_args]
     response = output / 'link.rsp'
     response.write_text('\n'.join('"' + arg.replace('\\', '/').replace('"', '\\"') + '"' for arg in args) + '\n', encoding='utf-8')
     # lldのドライバー選択はレスポンスファイル展開より前に行われる。
-    linked = subprocess.run([*linker(root, ld), '@' + str(response)], capture_output=True)
+    link_command = linker(root, ld) if ld or not sdk else ['xcrun', '--sdk', 'iphoneos', 'ld']
+    linked = subprocess.run([*link_command, '@' + str(response)], capture_output=True)
     log = (linked.stdout + linked.stderr).decode('utf-8', errors='replace')
     label = ('native-ios-xd-link-runtime' if runtime else 'native-ios-xd-link-dispatch' if dispatch
              else 'native-ios-xd-link-bound' if bindings else 'native-ios-xd-link-prepared' if prepared
@@ -96,12 +101,18 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
     (root / 'reports' / (label + '.log')).write_text(log, encoding='utf-8')
     if 'unknown argument' in log or 'unknown file type' in log:
         raise RuntimeError('リンク診断の引数または入力形式を処理できませんでした: ' + log[:600])
-    undefined = sorted({name.strip() for name in re.findall(r'error: undefined symbol: (.+)', log)})
+    undefined = {name.strip() for name in re.findall(r'error: undefined symbol: (.+)', log)}
+    if sdk:
+        undefined.update(re.findall(r'^\s*"([^"]+)", referenced from:', log, re.M))
+    undefined = sorted(undefined)
     other = Counter(line.split('error: ', 1)[1] for line in log.splitlines() if 'error: ' in line and 'undefined symbol:' not in line)
+    if linked.returncode and not (undefined or other):
+        raise RuntimeError('リンク診断が失敗し、原因を分類できませんでした: ' + log[-600:])
     summary = {'段階': '既にコンパイル可能な単位と追加データ登録のリンク診断',
                '既知の提供元を明示': bool(prepared),
                '型付きの名称接続': bool(bindings),
-               '自作iOS SDK基盤を追加': bool(runtime), 'ディスパッチャを追加': bool(dispatch or runtime),
+               '自作iOS SDK基盤を追加': bool(runtime), 'iOS libSystemを追加': bool(sdk),
+               'ディスパッチャを追加': bool(dispatch or runtime),
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '未解決シンボル': undefined,
                'その他のエラー': dict(other), '制限': ('既知の重複は明示的に解決した。OS・描画等の接続が未完成。' if prepared else 'OS・描画等の接続と重複関数の選択が未完成。') + '未解決を隠すオプションやスタブは使わない。'}
@@ -118,4 +129,6 @@ if __name__ == '__main__':
     parser.add_argument('--dispatch', action='store_true', help='型付き接続に静的関数表のディスパッチャを加える')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
-    args = parser.parse_args(); audit(args.root, args.prepared, args.bindings, args.runtime, args.clang, args.linker, args.dispatch)
+    parser.add_argument('--iphoneos-sdk', help='Apple ldとlibSystemで診断するiPhone SDKのパス')
+    args = parser.parse_args()
+    audit(args.root, args.prepared, args.bindings, args.runtime, args.clang, args.linker, args.dispatch, args.iphoneos_sdk)

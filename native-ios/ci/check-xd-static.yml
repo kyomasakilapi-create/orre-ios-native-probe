@@ -1,0 +1,76 @@
+name: 原作XDのiPhone SDK厳格リンク診断
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - name: 診断ツールを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 固定の依存とコンパイラーを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/cloud_bootstrap.py --cache "$RUNNER_TEMP/xd-cache" --assets none
+          case "$(uname -m)" in
+            arm64) arch=aarch64; sha=39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa ;;
+            x86_64) arch=x86_64; sha=b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43 ;;
+            *) exit 1 ;;
+          esac
+          bundle="zig-$arch-macos-0.14.1"
+          curl -fsSL "https://ziglang.org/download/0.14.1/$bundle.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
+          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/zig.tar.xz" | shasum -a 256 -c -
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
+          printf 'COLO_CLANG="%s" clang\nCOLO_CLANG_INC=%s\n' "$RUNNER_TEMP/$bundle/zig" "$RUNNER_TEMP/$bundle/lib/include" >> "$GITHUB_ENV"
+          if command -v gpatch >/dev/null; then
+            mkdir "$RUNNER_TEMP/gnu-patch"
+            ln -s "$(command -v gpatch)" "$RUNNER_TEMP/gnu-patch/patch"
+            printf '%s\n' "$RUNNER_TEMP/gnu-patch" >> "$GITHUB_PATH"
+          fi
+      - name: 原作の静的オブジェクトと関数表を生成
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/xd-audit"
+          port="$root/build/native-port-xd-pin"
+          python3 scripts/prepare_xd_static.py --root "$root" --cache "$RUNNER_TEMP/xd-cache" > "$RUNNER_TEMP/xd-preparation.log" 2>&1
+          python3 native-ios/tools/audit_xd_static.py --root "$root" --port "$port" --jobs 4
+          python3 native-ios/tools/build_extra_pool.py --root "$root" --port "$port"
+          python3 native-ios/tools/audit_xd_static.py --root "$root" --port "$port" --jobs 4 \
+            --reuse-ir --extra-plan "$root/build/native-ios-xd-extra" --allow-variadic
+          python3 native-ios/tools/prepare_static_link.py --root "$root"
+      - name: iPhone SDK基盤を含めて未解決シンボルを診断
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/xd-audit"
+          prepared="$root/build/native-ios-xd-link-prepared"
+          bindings="$root/build/native-ios-xd-bindings"
+          runtime="$root/build/native-ios-runtime-sdk"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          python3 native-ios/tools/audit_static_link.py --root "$root" --prepared "$prepared" --iphoneos-sdk "$sdk"
+          python3 native-ios/tools/build_symbol_bindings.py --root "$root"
+          python3 native-ios/tools/fetch_zstd.py --output "$RUNNER_TEMP/xd-zstd"
+          python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" --output "$runtime"
+          python3 native-ios/tools/audit_static_link.py --root "$root" --prepared "$prepared" \
+            --bindings "$bindings" --runtime "$runtime" --iphoneos-sdk "$sdk"
+      - name: 診断JSONを保存
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: xd-static-link-report
+          path: |
+            ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-prepared.json
+            ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-runtime.json
+          retention-days: 1
+          if-no-files-found: ignore
