@@ -30,6 +30,7 @@ struct OrreXdFifo {
     OrreEventFunction callback=nullptr;
     void *context=nullptr;
     uint32_t token=0;
+    uint32_t sequence=0,pendingSequence=0;
     const char *error="";
 };
 namespace {
@@ -96,9 +97,9 @@ void recording(OrreXdFifo *s) {
 }
 void notification(void *context,int32_t result,uint32_t token) {
     auto *s=static_cast<OrreXdFifo*>(context);
-    if(!active(s))return;
+    if(!active(s)||!s->pending||token!=s->pendingSequence)return;
     s->pending=false;s->dispatching=true;
-    if(s->callback)s->callback(s->context,result,token);
+    if(s->callback)s->callback(s->context,result,s->token);
     s->dispatching=false;
 }
 }
@@ -204,7 +205,7 @@ extern "C" int orre_xd_fifo_breakpoint(OrreXdFifo *s,void *pointer,OrreEventFunc
 }
 extern "C" int orre_xd_fifo_cancel_breakpoint(OrreXdFifo *s) {
     if(!active(s)||s->running)return 0;
-    orre_runtime_remove_events(s->runtime,notification,s);s->pending=false;s->armed=false;s->hit=false;
+    orre_runtime_remove_events(s->runtime,notification,s);s->pending=false;s->pendingSequence=0;s->armed=false;s->hit=false;
     s->stop=0;s->callback=nullptr;s->context=nullptr;s->token=0;return 1;
 }
 extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
@@ -217,6 +218,7 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     }
     if(!amount && (!s->armed || s->hit))return 1;
     if(s->armed && s->callback && (s->pending || s->runtime->pending==ORRE_EVENT_LIMIT))return fail(s,"完了通知キューに空きがありません");
+    if(s->armed&&s->callback&&s->sequence==UINT32_MAX)return fail(s,"通知世代の上限に達しました");
     std::vector<unsigned char> bytes;
     try {bytes.resize(static_cast<size_t>(amount));}catch(const std::bad_alloc&){return fail(s,"FIFO読取領域を確保できません");}
     uint32_t r=position(*b,b->consumed);
@@ -226,7 +228,7 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     if(used>bytes.size())return fail(s,"FIFO解析長が要求範囲を超えました",true);
     b->consumed+=used;store(s,*b);
     if(used!=bytes.size())return fail(s,"FIFOが未完の命令で終了しました。再初期化が必要です",true);
-    if(s->armed){s->hit=true;if(s->callback){s->pending=true;if(!orre_runtime_enqueue(s->runtime,notification,s,0,s->token))return fail(s,"完了通知の登録に失敗しました",true);}}
+    if(s->armed){s->hit=true;if(s->callback){s->pending=true;s->pendingSequence=++s->sequence;if(!orre_runtime_enqueue(s->runtime,notification,s,0,s->pendingSequence))return fail(s,"完了通知の登録に失敗しました",true);}}
     return 1;
 }
 extern "C" uint32_t orre_xd_fifo_pi_write(const OrreXdFifo *s) {return active(s)?s->pi:0;}

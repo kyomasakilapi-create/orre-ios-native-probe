@@ -5,6 +5,7 @@ void orre_fifo_sdk_save_probe(void *,void *,void *);
 void orre_fifo_sdk_callback_probe(void *,void *,void *);
 void orre_fifo_sdk_replace_probe(void *,void *);
 void orre_fifo_sdk_callback_one(void),orre_fifo_sdk_callback_two(void),orre_fifo_sdk_poll_probe(void *);
+void orre_fifo_sdk_callback_three(void);
 void orre_game_colo_wgpipe_i8(unsigned char);
 }
 #include <cstdio>
@@ -19,6 +20,15 @@ extern "C" uint32_t orre_fifo_poll_bridge(void){return eventRuntime?uint32_t(orr
 extern "C" uint32_t orre_fifo_callback_guard_bridge(void){
     return eventRuntime&&eventFifo&&!eventRuntime->interrupts&&orre_runtime_poll(eventRuntime)==0&&
            !orre_xd_fifo_sdk_unbind()&&!orre_xd_fifo_close(eventFifo);
+}
+extern "C" uint32_t orre_fifo_callback_rearm_bridge(void){
+    if(!orre_fifo_callback_guard_bridge())return 0;
+    OrreXdFifoInfo info{};auto *o=orre_xd_GXGetGPFifo();if(!orre_xd_fifo_info(eventFifo,o,&info))return 0;
+    void *stop=orre_guest_pointer(eventRuntime->window,info.read,0);
+    orre_xd_GXDisableBreakPt();orre_xd_GXSetBreakPtCallback(reinterpret_cast<void*>(uintptr_t(0x817ff004)));
+    orre_xd_GXEnableBreakPt(stop);if(!orre_xd_fifo_run(eventFifo))return 0;
+    orre_xd_GXDisableBreakPt();orre_xd_GXEnableBreakPt(stop);
+    return orre_xd_fifo_run(eventFifo)&&eventRuntime->pending==2;
 }
 struct Args {void *a,*b,*out;};
 static void *save(void *p){auto *a=static_cast<Args*>(p);orre_fifo_sdk_save_probe(a->a,a->b,a->out);return p;}
@@ -55,9 +65,9 @@ extern "C" int orre_fifo_sdk_events(OrreXdFifo *s,OrreRuntime *runtime,OrreGuest
     orre_xd_GXSetCPUFifo(nullptr);orre_xd_GXSetGPFifo(nullptr);
     orre_xd_GXSetGPFifo(cpuCopy);orre_xd_GXSetCPUFifo(cpuCopy);
     REQUIRE(orre_xd_GXGetCPUFifo()==cpuCopy&&orre_xd_GXGetGPFifo()==cpuCopy);
-    constexpr uint32_t one=0x817ff000,two=0x817ff004;
-    OrreFunctionEntry functions[]={{one,orre_fifo_sdk_callback_one,"自作通知1",""},{two,orre_fifo_sdk_callback_two,"自作通知2",""}};
-    OrreDispatchState dispatch{};REQUIRE(orre_dispatch_bind(&dispatch,w,functions,2,nullptr));REQUIRE(orre_xd_fifo_sdk_dispatch(&dispatch));
+    constexpr uint32_t one=0x817ff000,two=0x817ff004,three=0x817ff008;
+    OrreFunctionEntry functions[]={{one,orre_fifo_sdk_callback_one,"自作通知1",""},{two,orre_fifo_sdk_callback_two,"自作通知2",""},{three,orre_fifo_sdk_callback_three,"自作通知3",""}};
+    OrreDispatchState dispatch{};REQUIRE(orre_dispatch_bind(&dispatch,w,functions,3,nullptr));REQUIRE(orre_xd_fifo_sdk_dispatch(&dispatch));
     std::memset(record,0,32);
     args={reinterpret_cast<void*>(uintptr_t(one)),orre_guest_pointer(w,saved.write,0),out};
     REQUIRE(orre_guest_stack_call(w,control,&args,&returned,error,sizeof(error))&&returned==&args);REQUIRE(orre_read_be32(out)==0);
@@ -86,6 +96,14 @@ extern "C" int orre_fifo_sdk_events(OrreXdFifo *s,OrreRuntime *runtime,OrreGuest
     REQUIRE(orre_guest_stack_call(w,control,&args,&returned,error,sizeof(error))&&returned==&args);REQUIRE(orre_xd_fifo_run(s)&&runtime->pending==1);
     change={nullptr,nullptr,out};REQUIRE(orre_guest_stack_call(w,replace,&change,&returned,error,sizeof(error))&&returned==&change);REQUIRE(orre_read_be32(out)==one);
     REQUIRE(orre_runtime_poll(runtime)==1&&orre_read_be32(record)==2);orre_xd_GXDisableBreakPt();
+    // poll中は物理的なキュー削除ができない。旧世代の通知を残して再登録し、二重呼出しを拒否する。
+    args={reinterpret_cast<void*>(uintptr_t(three)),orre_guest_pointer(w,saved.read,0),out};
+    REQUIRE(orre_guest_stack_call(w,control,&args,&returned,error,sizeof(error))&&returned==&args);
+    REQUIRE(orre_xd_fifo_run(s)&&runtime->pending==1);REQUIRE(orre_runtime_poll(runtime)==1);
+    REQUIRE(orre_read_be32(record)==3&&orre_read_be32(record+8)==0xdeadbeef&&orre_read_be32(record+12)==1&&runtime->pending==2);
+    REQUIRE(orre_runtime_poll(runtime)==2&&runtime->pending==0);
+    REQUIRE(orre_read_be32(record)==4&&orre_read_be32(record+8)==0x2468ace0&&orre_read_be32(record+12)==1);
+    args={nullptr,nullptr,out};REQUIRE(orre_guest_stack_call(w,control,&args,&returned,error,sizeof(error))&&returned==&args);REQUIRE(orre_read_be32(out)==two);
     OrreDispatchState empty{};REQUIRE(orre_dispatch_bind(&empty,w,nullptr,0,nullptr));REQUIRE(orre_xd_fifo_sdk_dispatch(&empty));
     orre_xd_GXSetCPUFifo(nullptr);orre_xd_GXSetGPFifo(gpu);orre_xd_GXSetCPUFifo(cpu);
     REQUIRE(orre_xd_GXGetCPUFifo()==cpu&&orre_xd_GXGetGPFifo()==gpu);
