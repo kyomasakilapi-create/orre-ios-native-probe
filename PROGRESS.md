@@ -396,3 +396,11 @@
 - 最初の経験値パネル試行では、固定版の3描画関数がSDL依存で24件のままだった。SDLなしのMetal表示経路に固定版のパネルを接続し、Apple Clangのmemcmpを追加資源の依存照合に含めて再計測した。
 - クラウドで合成ディスクのDVDを含む231項目を同一プロセスで2回実行した。追加モデルとGSfsys.toc、ポケスポットの抽選・フィールド表示、経験値パネルの遅延顔画像、レベルアップ音、Aによる待機短縮を合成データで確認した。
 - **次にやること**。開始時の特性とフォルム切替 `7202958` のMac実測を照合する。その後、主人公の選択・カメラ・モデルと通信対戦のトレーナーモデルを原作の名前入力と保存処理に接続する。0件と原作起動試験は未達。 [戦闘開始の Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46645966627)
+
+## 2026年12月1日（日本時間） — 戦闘開始・主人公・文字描画の全体リンク
+
+- コミット `f8715da17a448e483195d2d9c00b25ee4dcfc322`
+- 未解決件数 **6件**（17件から11件減、作業開始時の335件から329件減）。原作552単位と固定Metalを再生成し、戦闘開始の特性とフォルム変更4件、主人公選択とモデル5件、文字描画2件の接続を確認した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46647461788)
+- 分類別内訳はOS・CPU・キャッシュ2、入力・シリアル2、リソース・文字・モデル1、XD固有連携1、戦闘拡張0、FIFO 0、通信対戦0、行列・ベクトル0、音声・ARAM/DSP 0、メモリーカード0、描画・映像・描画計測0、DVD 0、原作C++・ランタイムABI 0、未分類0。
+- 合成データで、交代時の特性の二重適用防止と天候フォルム、名前入力後の主人公選択・セーブ記録・モデル・カメラ、フォント帳の開閉と文字テクスチャの更新を確認した。`b3e8195` の言語パック依存にApple Clangが出力するatoiを含めた。 [修正前の実行](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46646530006)
+- **次にやること**。シリアル `fd44ec0` とOSアイドル・リセット `40068d2` のMac実測を照合する。その後、原作のデッキ登録と初期ポケモン選択を固定版の実処理へ接続する。0件と原作起動試験は未達。 [シリアル](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46647807768) [OSアイドル・リセット](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46648286237)
