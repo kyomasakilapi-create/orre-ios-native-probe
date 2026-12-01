@@ -44,7 +44,7 @@ PLAYER_UNITS = {
         {'colo_language_open'},
         {'bcmp', 'calloc', 'colo_disc_overlay', 'colo_disc_read', 'colo_fst_count', 'colo_fst_entry', 'colo_fst_name',
          'colo_log', 'fclose', 'fopen', 'fread', 'free', 'fseek', 'ftell', 'getenv', 'malloc', 'memchr', 'memcpy',
-         'memset', '__memcpy_chk', 'memcmp', 'qsort', 'realloc', 'snprintf', 'stat', 'strchr', 'strlen', 'strncmp',
+         'memset', '__memcpy_chk', 'memcmp', 'qsort', 'realloc', 'snprintf', 'stat', 'strchr', 'strlen', 'strncmp', 'atoi',
          'strrchr', 'strtol', 'strtoul', 'orre_rules_low_alloc', 'orre_rules_online_memory', 'orre_rules_write8',
          'orre_rules_write16', 'orre_rules_write32'}, {},
     ),
