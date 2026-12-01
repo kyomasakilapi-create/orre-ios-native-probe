@@ -43,6 +43,10 @@ typedef struct {
     void *pad_context;
     void (*pad_sample)(void *context);
     void (*pad_dispose)(void *context);
+    OrreRuntimeSource serial;
+    void (*serial_dispose)(void *context);
+    uint32_t (*serial_probe)(void *context, unsigned channel);
+    void (*serial_retrace)(void *context, uint64_t now, uint64_t period, unsigned tv_format);
     uint32_t dsp_task, dsp_generation;
     int dsp_initialized, dsp_receiving_list, dsp_mixing;
     uint32_t shadow_side_table, shadow_side_size;

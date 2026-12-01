@@ -145,6 +145,11 @@ void PADControlAllMotors(const void *commands) {
 
 uint32_t SIProbe(int32_t channel) {
     if ((uint32_t)channel >= ORRE_PAD_PORTS) return 8;
+    OrreRuntime *runtime = orre_runtime_current();
+    if (runtime && runtime->serial_probe) {
+        uint32_t type = runtime->serial_probe(runtime->serial.context, (unsigned)channel);
+        if (type) return type;
+    }
     PadState *state = pad();
     OrrePadSample samples[ORRE_PAD_PORTS] = {0};
     state->backend.read(state->backend.context, samples);

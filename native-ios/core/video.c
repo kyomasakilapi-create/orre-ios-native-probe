@@ -99,8 +99,11 @@ static size_t dispatch(void *context,uint64_t now) {
         v->present(v->present_context,&frame); v->runtime->interrupts=0;
     }
     invoke(v,v->post);
-    if (!v->half_callback && v->runtime->pad_sample) {
-        v->runtime->pad_sample(v->runtime->pad_context);
+    if (!v->half_callback) {
+        if (v->runtime->serial_retrace)
+            v->runtime->serial_retrace(v->runtime->serial.context, now, period(&v->active), v->active.tvmode >> 2);
+        else if (v->runtime->pad_sample)
+            v->runtime->pad_sample(v->runtime->pad_context);
         v->runtime->interrupts=0;
     }
 #if defined(__APPLE__) && defined(__aarch64__)

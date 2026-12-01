@@ -37,7 +37,10 @@ MATRIX_FUNCTIONS = frozenset('''
 FIFO_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size', 'colo_xd_frame_wait_abort'))
 LOCKED_CACHE_FUNCTIONS = frozenset('LCEnable LCStoreData LCQueueLength LCQueueWait'.split())
 GS_THREAD_FUNCTIONS = frozenset('PortGSthread_' + name for name in ('Create', 'SetArg', 'Run', 'SwitchToScheduler', 'Destroy'))
-PAD_FUNCTIONS = frozenset('PADInit PADRead PADReset PADRecalibrate PADSetAnalogMode PADSetSamplingCallback PADControlAllMotors SIProbe SIGetTypeAsync'.split())
+PAD_FUNCTIONS = frozenset('''
+    PADInit PADRead PADReset PADRecalibrate PADSetAnalogMode PADSetSamplingCallback PADControlAllMotors
+    SIProbe SIGetTypeAsync SITransfer SISetSamplingRate
+'''.split())
 DSP_FUNCTIONS = frozenset('DSPInit DSPAddTask DSPCancelTask DSPCheckMailToDSP DSPSendMailToDSP'.split())
 DSP_CALLBACKS = frozenset(('salAiGetDest', 'colo_musyx_mix'))
 AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AIStopDMA'.split())
@@ -305,6 +308,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_cxx_compat.c'] = []
             audit_symbols.add('__copy')
             audit_sources[native/'core/xd_pad.c'] = ['-DORRE_XD_BATTLE_SPEED']
+            audit_sources[native/'core/xd_serial.c'] = []
             audit_sources[native/'core/xd_pad_apple.m'] = []
             audit_symbols.update(PAD_FUNCTIONS)
             audit_sources[native/'core/xd_dsp.c'] = []
