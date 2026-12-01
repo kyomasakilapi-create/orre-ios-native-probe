@@ -18,7 +18,8 @@ def publish(ipa,report):
     if not key: raise RuntimeError('承認済みの本人専用配置鍵が未設定です。配置は実行しません')
     ipa=Path(ipa).resolve(); report=Path(report).resolve(); value=json.loads(report.read_text(encoding='utf-8'))
     version=value['版']
-    if not value['成功'] or version not in ('0.12.0','0.13.0') or value['バンドルID']!='dev.orre.nativeprobe': raise RuntimeError('検証済みアプリではありません')
+    if not value['成功'] or version not in ('0.12.0','0.13.0','0.14.0') or value['バンドルID']!='dev.orre.nativeprobe': raise RuntimeError('検証済みアプリではありません')
+    if version=='0.14.0' and (value.get('FIFO検査数')!=246 or not value.get('FIFO SDK検査数') or value.get('同梱ファイル数')!=16):raise RuntimeError('FIFOの確認記録がありません')
     if ipa.stat().st_size!=value['IPAバイト数'] or hashlib.sha256(ipa.read_bytes()).hexdigest()!=value['IPA SHA256']: raise RuntimeError('検証後にIPAが変わりました')
     if ipa.stat().st_size>90*1024*1024: raise RuntimeError('本人専用配置のサイズ上限を超えています')
     with zipfile.ZipFile(ipa) as archive:
@@ -40,7 +41,7 @@ def publish(ipa,report):
         value['配置済みファイル']=ipa.name; value['ソースコミット']=os.environ.get('GITHUB_SHA','')
         (builds/'検証記録_日本語.json').write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
         (builds/('検証記録_'+version+'_日本語.json')).write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-        button='原作初期化とGX描画を検証' if version=='0.13.0' else '既存Metalで描画を検証'
+        button='FIFOとSDK接続を検証' if version=='0.14.0' else '原作初期化とGX描画を検証' if version=='0.13.0' else '既存Metalで描画を検証'
         (checkout/'README.md').write_text('# 本人専用Orre検証アプリ\n\n['+version+'のIPA](builds/'+ipa.name+')をダウンロードし、SideStoreの＋から既存Orre Native Probeへ上書きしてください。アプリは削除しません。\n\n「'+button+'」を押します。頂点は自作の試験用データです。原作ゲーム全体の起動は未完成です。ROM・Apple認証情報・署名情報は含みません。\n',encoding='utf-8')
         run(['-C',checkout,'config','user.name','Orre Build'])
         run(['-C',checkout,'config','user.email','orre-build@users.noreply.github.com'])

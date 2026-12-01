@@ -1,7 +1,7 @@
 Orre iOS ネイティブ移植：初期の技術検証
 更新：2026年12月1日
 
-現在の到達点（工程24準備。0.13.0ビルド16のiPhone成功を本人画像で確認）
+現在の到達点（工程24。0.14.0ビルド17のクラウド実行・iPhone構築・IPA内部検査に成功）
   XDのCPU記録とGP実行を分けるFIFO基盤を追加。変換32bit CのAPI/MMIO書込を記録し、既存GX/FIFO/TEV・Metalへ渡す。
   BE記述子、32バイト整列、リング折り返し、PI write/wrap、通知の保留・取消、未完命令/未読上書きの拒否を実装した。
   64×64のRGBAを直接描画と全画素比較。行列を8px動かした折り返し記録も同じプロセスで2巡し、246項目成功。
@@ -542,12 +542,18 @@ USA版XDの日本語化
   GPU42/メモリー54も再確認。新規行列ABIのiPhone実行は未確認。
   https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46461973075
 
-工程24準備：SDK出力を32bit BEへ接続
+工程24：SDK出力を32bit BEへ接続
   xd_fifo_sdkは13種類のSDK型を分離名へ接続する。原作全体の関数登録表はまだ切り替えない。
   GXGetFifoPtrsのvoid**出力はBE u32、GXBool出力はu8として扱い、Apple側の64bitポインターを直接書かない。
   全出力先を先に検査する。領域外、非整列、記述子改変、不正watermark、未bind、別スレッドの呼出しは停止する。
   原作と同じ32bit ABIで自作Cを変換し、SDK getter/setter・7引数の状態取得・番兵・独自スタックを試験する構成。
   既存FIFOの実画素/折り返し試験の前後でもSDK出力を読み、残量と状態変化を照合する。
-  WindowsでC++構文とiPhone向け静的オブジェクト生成、13種類の宣言型の照合が成功。Apple GPU実行はこの工程では未確認。
+  WindowsでC++構文とiPhone向け静的オブジェクト生成、13種類の宣言型を照合。無料Mac15/arm64でSDK236項目と6種類の実際のSIGABRT拒否が成功。
+  同じ検証でFIFO246項目、原作初期化GX188、行列214/拒否6、GPU42、メモリー54も成功した。
+  nullable出力と7引数のフラグ取得も変換コードから実行。番兵とMEM1最終4バイトの出力を照合した。
+  0.14.0ビルド17へ「FIFOとSDK接続を検証」を追加。既存ボタンと同じバンドルIDを維持し、処理中は全ボタンを無効化する。
+  iPhone用の同じC入口をMacで実行し、RGBA画像を受け取るところまで成功。iPhone SDKの厳格リンクと未署名IPAの16同梱ファイル/8許諾文も確認。
+  https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46545359665
+  このビルドはdeliver=false。取得したのは独自診断と合成画像の12ファイルだけ。0.14.0のiPhone実行は未確認。
   GXInit、保存用FIFOスナップショット、retail callback、MMIO読取、全ゲーム登録表への接続は残っている。
   GP statusは同期式のソフトウェアFIFOの残量/停止状態を返す。GC実機の非同期ハードウェア状態の完全再現とは扱わない。
