@@ -131,6 +131,11 @@ void C_MTXOrtho(void *matrix, float t, float b, float l, float r, float n, float
     orre_mtx_C_MTXOrtho(guest_address(matrix, MTX44), t, b, l, r, n, f);
 }
 
+void orre_mtx_C_MTXPerspective(uint32_t, float, float, float, float);
+void C_MTXPerspective(void *matrix, float vertical_fov, float aspect, float near_z, float far_z) {
+    orre_mtx_C_MTXPerspective(guest_address(matrix, MTX44), vertical_fov, aspect, near_z, far_z);
+}
+
 void orre_mtx_C_MTXLightFrustum(uint32_t, float, float, float, float, float, float, float, float, float);
 void C_MTXLightFrustum(void *matrix, float t, float b, float l, float r, float n, float ss, float st, float ts, float tt) {
     orre_mtx_C_MTXLightFrustum(guest_address(matrix, MTX), t, b, l, r, n, ss, st, ts, tt);

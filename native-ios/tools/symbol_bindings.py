@@ -82,6 +82,34 @@ def binding_ir(name, source, target, destination, integer_adaptation=False):
 
 MATRIX_ABI_VARIANTS = frozenset(('PSMTXInverse', 'PSMTXInvXpose', 'PSMTXRotRad', 'orre_xd_PSMTXRotRad_i32'))
 MATRIX_REFERENCE = re.compile(r'@(PSMTXInverse|PSMTXInvXpose|PSMTXRotRad)\b')
+CAMERA_ENTRY_POINTS = {
+    'GScameraLoadCameraMatrix': Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32'))),
+    'GScameraLoadActiveCameraMatrix': Signature(Scalar('void'), (Scalar('i32'),)),
+    'GScameraLoadProjection': Signature(Scalar('void'), (Scalar('ptr'), Scalar('ptr'))),
+}
+CAMERA_REFERENCE = re.compile(r'@(' + '|'.join(CAMERA_ENTRY_POINTS) + r')\(')
+
+
+def isolate_camera_entries(text):
+    """関数表と直接参照を保ち、カメラ情報を保持する橋渡しから原作定義を呼ぶ。"""
+    replaced = {}
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        match = CAMERA_REFERENCE.search(line)
+        if not match or not line.startswith(('define ', 'declare ')):
+            continue
+        name, signature = parse_signature(line)
+        if signature != CAMERA_ENTRY_POINTS[name]:
+            raise ValueError(f'カメラ入口のABIが一致しません: {name}')
+        if line.startswith('define '):
+            if name in replaced:
+                raise ValueError(f'カメラ定義が重複しています: {name}')
+            lines[index] = line.replace('@' + name + '(', '@orre_xd_original_' + name + '(', 1)
+            replaced[name] = signature
+    if not replaced:
+        return text, replaced
+    declarations = ''.join(signature.declaration(name) + '\n' for name, signature in replaced.items())
+    return ''.join(lines) + '\n' + declarations, replaced
 
 
 def normalize_matrix_abi(text):
