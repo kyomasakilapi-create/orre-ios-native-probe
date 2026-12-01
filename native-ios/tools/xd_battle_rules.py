@@ -15,6 +15,7 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_effect_ability colo_gen4_special_accuracy
     colo_gen4_accuracy colo_gen4_type
     colo_gen4_ability_row colo_gen4_item_row colo_effect_script
+    colo_gen4_move_starts colo_gen4_move_proceeds colo_gen4_substitute_hit colo_gen4_announced
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -28,9 +29,10 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_choice colo_gen4_berry_hp colo_gen4_type_hit colo_gen4_levitates
     colo_gen4_effect_ability colo_gen4_special_accuracy
     colo_gen4_accuracy colo_gen4_type
+    colo_gen4_move_starts colo_gen4_move_proceeds colo_gen4_substitute_hit
 '''.split())
 ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
-GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script'}
+GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start'}
 GEN4_CALLBACKS = frozenset('''
     fightOutPokemonGetTokuseiDataId fightFloorGetNowTenkouDataId fightOutPokemonIsJoutaiDataId
     fightOutPokemonWriteJoutaiDataId figthOutPokemonGetPokemonDataId pokemonGetStatus
@@ -39,6 +41,9 @@ GEN4_CALLBACKS = frozenset('''
     figthOutPokemonGetSoubiItemBuff fightOutPokemonGetZokuseiDataId fightOutPokemonIsJoutaiNormal
     fightOutPokemonBiosGetFightActionFlag
     itemDataBiosGetPtr
+    fightFloorSetStatus fightOutPokemonCheckFightOut fightOutPokemonDoItemSoubi
+    fightOutPokemonIsUseHensinBuff fightOutPokemonSetHensinPokemonStatusId
+    fightSeq_CallWazaSeq fightTargetGetPtrAsNowFightType
 '''.split())
 MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
                                  'fightOutPokemonIsZokuseiDataId'))

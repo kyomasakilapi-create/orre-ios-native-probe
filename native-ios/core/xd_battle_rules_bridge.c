@@ -45,6 +45,7 @@ uint32_t orre_rules_colo_gen4_ability_row(uint16_t);
 uint32_t orre_rules_colo_gen4_item_row(uint16_t);
 uint32_t orre_rules_colo_effect_script(uint32_t);
 void orre_rules_clear_memory(void);
+void orre_rules_colo_gen4_battle_start(void);
 void *itemDataBiosGetPtr(uint16_t);
 static int selecting_original_item;
 
@@ -61,6 +62,11 @@ static void prepare_rule_memory(void) {
 uint32_t colo_gen4_ability_row(uint32_t ability) {
     prepare_rule_memory();
     return orre_rules_colo_gen4_ability_row((uint16_t)ability);
+}
+
+void colo_gen4_battle_start(void) {
+    prepare_rule_memory();
+    orre_rules_colo_gen4_battle_start();
 }
 
 void *colo_gen4_item_row(uint16_t number) {
@@ -129,8 +135,9 @@ int32_t colo_gen4_item_suppressed(void *battler) {
     return orre_rules_colo_gen4_item_suppressed(battler_address(battler));
 }
 
-uint32_t colo_gen4_yawn_ability(void *battler, uint32_t ability) {
-    return orre_rules_colo_gen4_yawn_ability(battler_address(battler), ability);
+uint32_t colo_gen4_yawn_ability(void *unused, uint32_t ability) {
+    (void)unused;
+    return orre_rules_colo_gen4_yawn_ability(0, ability);
 }
 
 void colo_gen4_psych_up(void *attacker, void *defender) {
@@ -217,6 +224,24 @@ uint32_t colo_gen4_type(void *battler, uint32_t type) {
     return orre_rules_colo_gen4_type(battler_address(battler), type);
 }
 
+void orre_rules_colo_gen4_move_starts(uint32_t, uint32_t);
+void orre_rules_colo_gen4_move_proceeds(uint32_t);
+void orre_rules_colo_gen4_substitute_hit(uint32_t, uint32_t);
+
+void colo_gen4_move_starts(void *unused, uint32_t move) {
+    (void)unused;
+    prepare_rule_memory();
+    orre_rules_colo_gen4_move_starts(0, move);
+}
+
+void colo_gen4_move_proceeds(void *attacker) {
+    orre_rules_colo_gen4_move_proceeds(battler_address(attacker));
+}
+
+void colo_gen4_substitute_hit(void *defender, uint32_t damage) {
+    orre_rules_colo_gen4_substitute_hit(battler_address(defender), damage);
+}
+
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
 uint8_t zokuseiBiosGetWazaKind(uint16_t);
@@ -237,6 +262,13 @@ uint32_t figthOutPokemonGetSoubiItemBuff(void *);
 uint16_t fightOutPokemonGetZokuseiDataId(void *, uint8_t);
 uint8_t fightOutPokemonIsJoutaiNormal(void *);
 uint8_t fightOutPokemonBiosGetFightActionFlag(void *);
+uint32_t fightFloorSetStatus(void *, uint16_t, uint16_t, uint16_t, uint32_t);
+_Bool fightOutPokemonCheckFightOut(void *);
+uint16_t fightOutPokemonDoItemSoubi(void *, uint16_t, uint8_t, uint8_t);
+uint8_t fightOutPokemonIsUseHensinBuff(void *);
+void fightOutPokemonSetHensinPokemonStatusId(void *, uint16_t, uint32_t, uint8_t);
+void fightSeq_CallWazaSeq(void *);
+void *fightTargetGetPtrAsNowFightType(uint16_t, void *);
 
 uint32_t orre_rules_wazaCheckDarkWaza(uint32_t move) { return wazaCheckDarkWaza((uint16_t)move); }
 uint8_t orre_rules_waza_GetZokuseiKindData(uint32_t move) { return waza_GetZokuseiKindData((uint16_t)move); }
@@ -308,4 +340,34 @@ uint8_t orre_rules_fightOutPokemonIsJoutaiNormal(uint32_t address) {
 
 uint8_t orre_rules_fightOutPokemonBiosGetFightActionFlag(uint32_t address) {
     return fightOutPokemonBiosGetFightActionFlag(guest_battler(address));
+}
+
+void orre_rules_fightFloorSetStatus(uint32_t floor, uint32_t id, uint32_t field, uint32_t sub, uint32_t value) {
+    (void)fightFloorSetStatus(guest_battler(floor), (uint16_t)id, (uint16_t)field, (uint16_t)sub, value);
+}
+
+uint8_t orre_rules_fightOutPokemonCheckFightOut(uint32_t address) {
+    return fightOutPokemonCheckFightOut(guest_battler(address));
+}
+
+void orre_rules_fightOutPokemonDoItemSoubi(uint32_t address, uint32_t item, uint32_t a, uint32_t b) {
+    (void)fightOutPokemonDoItemSoubi(guest_battler(address), (uint16_t)item, (uint8_t)a, (uint8_t)b);
+}
+
+uint8_t orre_rules_fightOutPokemonIsUseHensinBuff(uint32_t address) {
+    return fightOutPokemonIsUseHensinBuff(guest_battler(address));
+}
+
+void orre_rules_fightOutPokemonSetHensinPokemonStatusId(uint32_t address, uint32_t id, uint32_t value, uint32_t flag) {
+    fightOutPokemonSetHensinPokemonStatusId(guest_battler(address), (uint16_t)id, value, (uint8_t)flag);
+}
+
+void orre_rules_fightSeq_CallWazaSeq(uint32_t script) {
+    fightSeq_CallWazaSeq(rule_bytes(script, 1));
+}
+
+uint32_t orre_rules_fightTargetGetPtrAsNowFightType(uint32_t kind, uint32_t index) {
+    // この接続で使うのは、現在の攻撃側を引数なしで得る種別0x11だけ。
+    if (kind != 0x11 || index) abort();
+    return battler_address(fightTargetGetPtrAsNowFightType((uint16_t)kind, NULL));
 }
