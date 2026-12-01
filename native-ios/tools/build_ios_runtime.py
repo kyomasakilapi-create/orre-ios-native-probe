@@ -175,12 +175,17 @@ def matrix_provider(source, quaternion_source, output):
     return output
 
 
-def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,rules=False):
+def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,rules=False,sdk_name='iphoneos'):
     if sys.platform!='darwin': raise RuntimeError('iPhone SDKがあるMacで実行してください')
     native,zstd,output=map(lambda p:Path(p).resolve(),(native,zstd,output)); output.mkdir(parents=True,exist_ok=True)
     objects=output/'objects'; objects.mkdir(exist_ok=True)
-    sdk=subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-path'],text=True).strip()
-    clang=subprocess.check_output(['xcrun','--sdk','iphoneos','--find','clang'],text=True).strip()
+    platform, minimum, deployment = {
+        'iphoneos': ('iOS', '17.4', '-miphoneos-version-min=17.4'),
+        'macosx': ('macOS', '14.0', '-mmacosx-version-min=14.0'),
+    }[sdk_name]
+    sdk=subprocess.check_output(['xcrun','--sdk',sdk_name,'--show-sdk-path'],text=True).strip()
+    clang=subprocess.check_output(['xcrun','--sdk',sdk_name,'--find','clang'],text=True).strip()
+    target = [clang, '-arch', 'arm64', '-isysroot', sdk, deployment]
     sources=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image','disc_reader','thread_stack','native_thread','os_threads','os_context','os_alarm','video','xfb','gx_copy','gx_geometry']]
     sources += sorted((zstd/'lib/common').glob('*.c'))+sorted((zstd/'lib/decompress').glob('*.c'))
     extra_includes=[]
@@ -383,7 +388,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         name=source.parent.name+'_'+source.stem+'.o'; obj=objects/name
         flags=['-Wall','-Wextra','-Werror'] if source.parent.name=='core' else []
         flags += {'.cpp':['-std=c++17',*extra_includes],'.c':['-std=c11'],'.S':[],'.m':['-std=c11','-fobjc-arc']}[source.suffix]
-        command = [clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-O2',
+        command = [*target,'-O2',
              '-DORRE_RUNTIME_BUILD','-DZSTD_DISABLE_ASM','-DZSTD_LEGACY_SUPPORT=0','-Wno-deprecated-declarations',
              *flags,*audit_sources.get(source,[]),'-I'+str(native/'core'),'-I'+str(zstd/'lib')]
         if source in rule_units:
@@ -393,7 +398,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 llvm = add_memory_reset(llvm)
             selected = objects/(source.stem+'-selected.ll')
             selected.write_text(select_rules(llvm, exports), encoding='utf-8')
-            ir_command = [clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-O2','-x','ir']
+            ir_command = [*target,'-O2','-x','ir']
             optimized = run([*ir_command,'-S','-emit-llvm',selected,'-o','-'])
             try:
                 check_selected_rules(optimized, exports, imports)
@@ -434,7 +439,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
     run(['xcrun','libtool','-static','-o',library,*files])
     symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
     report={'対象':'自作の協調OSスレッド・アラーム・文脈情報・VI通知・XFB色変換・EFBコピー・頂点列読取と固定版Zstandard。ゲーム処理の実行権は常に一つ。ゲーム本体とROMは含まない',
-            'CPU':'arm64','プラットフォーム':'iOS','最低OS':'17.4','SHA256':hashlib.sha256(library.read_bytes()).hexdigest(),
+            'CPU':'arm64','プラットフォーム':platform,'最低OS':minimum,'SHA256':hashlib.sha256(library.read_bytes()).hexdigest(),
             'バイト数':library.stat().st_size,'オブジェクト':rows,'定義シンボル':symbols,'XD FIFOアダプター':bool(fifo_headers),
             '戦闘拡張の型照合済み関数':sorted(BATTLE_GAMEPLAY) if gameplay_audit else [],
             '行列・ベクトルの型照合済み関数':sorted(MATRIX_FUNCTIONS) if matrix else [],
@@ -474,4 +479,5 @@ if __name__=='__main__':
     p.add_argument('--gameplay-audit', help='固定版の戦闘拡張を追加し、原作IRとABIを照合する')
     p.add_argument('--matrix', action='store_true', help='原作IRとABIを照合して行列・ベクトルを追加する')
     p.add_argument('--rules', action='store_true', help='原作IRとABIを照合して戦闘ルールを追加する')
-    a=p.parse_args();build(a.native,a.zstd,a.output,a.fifo_headers,a.gameplay_audit,a.matrix,a.rules)
+    p.add_argument('--sdk', choices=('iphoneos', 'macosx'), default='iphoneos')
+    a=p.parse_args();build(a.native,a.zstd,a.output,a.fifo_headers,a.gameplay_audit,a.matrix,a.rules,a.sdk)
