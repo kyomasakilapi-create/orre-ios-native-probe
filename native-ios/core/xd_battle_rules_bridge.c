@@ -439,8 +439,8 @@ uint32_t orre_rules_fightTrainerGetValidFightOutPokemonPtr(uint32_t trainer, uin
     return battler_address(fightTrainerGetValidFightOutPokemonPtr(guest_battler(trainer), (uint16_t)slot));
 }
 
-void orre_rules_fightOutPokemonSetKaisuuJoutaiDataId(uint32_t address, uint32_t condition, uint32_t turns) {
-    fightOutPokemonSetKaisuuJoutaiDataId(guest_battler(address), (uint16_t)condition, (uint8_t)turns);
+void orre_rules_fightOutPokemonSetKaisuuJoutaiDataId(uint32_t address, uint16_t condition, uint8_t turns) {
+    fightOutPokemonSetKaisuuJoutaiDataId(guest_battler(address), condition, turns);
 }
 
 uint8_t orre_rules_fightOutPokemonGetWazaZokuseiDataId(uint32_t address) {
