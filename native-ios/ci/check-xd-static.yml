@@ -44,6 +44,13 @@ jobs:
             native-ios/core/{guest_window,guest_access,runtime_core,xd_battle_random}.c \
             native-ios/tests/battle_random_runner.c -o "$RUNNER_TEMP/battle-random"
           "$RUNNER_TEMP/battle-random"
+      - name: ロックドキャッシュの配置と往復転送を検査
+        shell: bash
+        run: |
+          xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access,runtime_core,xd_locked_cache}.c \
+            native-ios/tests/locked_cache_runner.c -o "$RUNNER_TEMP/locked-cache"
+          "$RUNNER_TEMP/locked-cache"
       - name: 原作の静的オブジェクトと関数表を生成
         shell: bash
         run: |

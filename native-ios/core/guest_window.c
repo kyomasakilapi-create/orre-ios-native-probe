@@ -140,11 +140,33 @@ void orre_guest_window_close(OrreGuestWindow *window) {
 #ifdef _WIN32
     VirtualFree(window->reservation, 0, MEM_RELEASE);
 #elif defined(__APPLE__)
+    if (window->locked_cache)
+        vm_deallocate(mach_task_self(), (vm_address_t)(uintptr_t)window->locked_cache, ORRE_LOCKED_CACHE_SIZE);
     vm_deallocate(mach_task_self(), (vm_address_t)(uintptr_t)window->reservation, window->reservation_size);
 #else
     munmap(window->reservation, window->reservation_size);
 #endif
     memset(window, 0, sizeof(*window));
+}
+
+int orre_guest_enable_locked_cache(OrreGuestWindow *window) {
+    if (!window || !window->generation || orre_guest_base != (uintptr_t)window->reservation) return 0;
+    if (window->locked_cache) return 1;
+    unsigned char *target = (unsigned char *)((uintptr_t)window->reservation + ORRE_LOCKED_CACHE_BASE);
+#ifdef _WIN32
+    if (VirtualAlloc(target, ORRE_LOCKED_CACHE_SIZE, MEM_COMMIT, PAGE_READWRITE) != target) return 0;
+#elif defined(__APPLE__)
+    // 実機で検証済みのMEM1予約長を維持し、ロックドキャッシュだけ別に確保する。
+    // VM_FLAGS_OVERWRITEを付けないため、使用中のアドレスに重なれば確保は失敗する。
+    vm_address_t address = (vm_address_t)(uintptr_t)target;
+    if (vm_map(mach_task_self(), &address, ORRE_LOCKED_CACHE_SIZE, 0, VM_FLAGS_FIXED,
+               MEMORY_OBJECT_NULL, 0, FALSE, VM_PROT_READ | VM_PROT_WRITE,
+               VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE) != KERN_SUCCESS) return 0;
+#else
+    if (mprotect(target, ORRE_LOCKED_CACHE_SIZE, PROT_READ | PROT_WRITE)) return 0;
+#endif
+    window->locked_cache = target;
+    return 1;
 }
 
 void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length) {
@@ -191,6 +213,12 @@ static void *low_data(OrreGuestWindow *window, uint32_t address, size_t length) 
 
 void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length) {
     if (!window) return NULL;
+    if (address >= ORRE_LOCKED_CACHE_BASE) {
+        uint32_t offset = address - ORRE_LOCKED_CACHE_BASE;
+        if (!window->locked_cache || offset > ORRE_LOCKED_CACHE_SIZE ||
+            length > ORRE_LOCKED_CACHE_SIZE - offset) return NULL;
+        return window->locked_cache + offset;
+    }
     if (address >= ORRE_MEM1_BASE) return orre_guest_main(window, address, length);
     if (address >= ORRE_LOW_BASE) return low_data(window, address, length);
     if (!window->extra || address < ORRE_EXTRA_BASE) return NULL;

@@ -17,6 +17,8 @@
 #define ORRE_LOW_BASE UINT32_C(0x70000000)
 #define ORRE_LOW_PAGE UINT32_C(0x00010000)
 #define ORRE_LOW_BITMAP_WORDS ((ORRE_MEM1_BASE - ORRE_LOW_BASE) / ORRE_LOW_PAGE / 64u)
+#define ORRE_LOCKED_CACHE_BASE UINT32_C(0xe0000000)
+#define ORRE_LOCKED_CACHE_SIZE UINT32_C(0x00004000)
 
 typedef struct {
     void *reservation;
@@ -30,6 +32,7 @@ typedef struct {
     uint32_t thread_stack_leases;
     uint32_t low_next;
     uint32_t aram_address;
+    unsigned char *locked_cache;
     uint64_t low_pages[ORRE_LOW_BITMAP_WORDS];
 } OrreGuestWindow;
 
@@ -43,6 +46,7 @@ void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length);
 void *orre_guest_main(OrreGuestWindow *window, uint32_t address, size_t length);
 void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length);
 uint32_t orre_guest_low_alloc(OrreGuestWindow *window, uint32_t length);
+int orre_guest_enable_locked_cache(OrreGuestWindow *window);
 /* 実際にbefixを通した静的関数を呼び、メモリー表現とABIを確認する。 */
 int orre_native_self_test(char *message, size_t message_size);
 #endif
