@@ -14,7 +14,8 @@ from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4
 from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
 from xd_card import CARD_EXPORTS, CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
 from xd_rel import interpreter_provider
-from xd_game_features import FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS, SHADOW_FUNCTIONS, TM_FUNCTIONS
+from xd_game_features import (FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS, SAVE_STAMP_FUNCTIONS,
+                              SHADOW_FUNCTIONS, TM_FUNCTIONS)
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -388,6 +389,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'メモリーカードの型照合済み関数':sorted(CARD_FUNCTIONS) if rules else [],
             'TM・初期経験値の型照合済み関数':sorted(TM_FUNCTIONS) if rules else [],
             'スナッチ・色違いの型照合済み関数':sorted(SHADOW_FUNCTIONS) if rules else [],
+            'カードの拡張印の型照合済み関数':sorted(SAVE_STAMP_FUNCTIONS) if rules else [],
             'ロックドキャッシュの型照合済み関数':sorted(LOCKED_CACHE_FUNCTIONS) if rules else [],
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
             '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],
