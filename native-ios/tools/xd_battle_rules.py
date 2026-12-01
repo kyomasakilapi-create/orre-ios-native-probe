@@ -14,7 +14,8 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_choice colo_gen4_berry_hp colo_gen4_type_hit colo_gen4_levitates colo_gen4_result_message
     colo_gen4_effect_ability colo_gen4_special_accuracy
     colo_gen4_accuracy colo_gen4_type
-    colo_gen4_ability_row
+    colo_gen4_ability_row colo_gen4_item_row colo_effect_script
+    colo_gen4_move_starts colo_gen4_move_proceeds colo_gen4_substitute_hit colo_gen4_announced
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -28,8 +29,10 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_choice colo_gen4_berry_hp colo_gen4_type_hit colo_gen4_levitates
     colo_gen4_effect_ability colo_gen4_special_accuracy
     colo_gen4_accuracy colo_gen4_type
+    colo_gen4_move_starts colo_gen4_move_proceeds colo_gen4_substitute_hit
 '''.split())
-GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | {'colo_gen4_ability_row'}
+ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
+GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start'}
 GEN4_CALLBACKS = frozenset('''
     fightOutPokemonGetTokuseiDataId fightFloorGetNowTenkouDataId fightOutPokemonIsJoutaiDataId
     fightOutPokemonWriteJoutaiDataId figthOutPokemonGetPokemonDataId pokemonGetStatus
@@ -37,6 +40,10 @@ GEN4_CALLBACKS = frozenset('''
     fightOutPokemonGetPokemonPtr figthOutPokemonGetLevel fightOutPokemonGetSoubiItemSoubiDataId
     figthOutPokemonGetSoubiItemBuff fightOutPokemonGetZokuseiDataId fightOutPokemonIsJoutaiNormal
     fightOutPokemonBiosGetFightActionFlag
+    itemDataBiosGetPtr
+    fightFloorSetStatus fightOutPokemonCheckFightOut fightOutPokemonDoItemSoubi
+    fightOutPokemonIsUseHensinBuff fightOutPokemonSetHensinPokemonStatusId
+    fightSeq_CallWazaSeq fightTargetGetPtrAsNowFightType
 '''.split())
 MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
                                  'fightOutPokemonIsZokuseiDataId'))
@@ -46,14 +53,22 @@ FUNCTION = re.compile(r'^define ([^@\n]+)@(\w+)\(', re.M)
 EXTERNAL_CALL = re.compile(r'^declare [^@\n]+@([\w.]+)\(', re.M)
 
 
-def add_ability_row_reset(text):
-    cache = '@orre_rules_colo_gen4_ability_row.rows'
-    declarations = re.findall(r'^' + re.escape(cache) + r' = internal [^\n]*\bglobal i32 0\b', text, re.M)
+def add_memory_reset(text):
+    stores = []
+    for name in sorted(ROW_ADAPTERS):
+        stores.append(cache_reset(text, f'orre_rules_{name}.rows', r'i32 0\b'))
+    for name in ('ws_area', 'ws_used'):
+        stores.append(cache_reset(text, name, r'i32 0\b'))
+    for name in ('game_scripts', 'effect_scripts'):
+        stores.append(cache_reset(text, name, r'\[\d+ x i32\] zeroinitializer'))
+    return text + '\ndefine void @orre_rules_clear_memory() {\n' + ''.join(stores) + '  ret void\n}\n'
+
+
+def cache_reset(text, name, layout):
+    declarations = re.findall(r'^@' + re.escape(name) + r' = internal [^\n]*\bglobal (' + layout + ')', text, re.M)
     if len(declarations) != 1:
-        raise ValueError('特性データの固定版キャッシュが一致しません')
-    return text + ('\ndefine void @orre_rules_clear_ability_rows() {\n'
-                   f'  store i32 0, ptr {cache}, align 4\n'
-                   '  ret void\n}\n')
+        raise ValueError(f'固定版のゲストメモリーのキャッシュが一致しません: {name}')
+    return f'  store {declarations[0]}, ptr @{name}, align 4\n'
 
 
 def select_rules(text, exports):

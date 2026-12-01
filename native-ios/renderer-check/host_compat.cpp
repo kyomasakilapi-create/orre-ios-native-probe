@@ -17,6 +17,14 @@ extern "C" void port_ptr32_trap(const void *pointer) {
 extern "C" void colo_log(const char *format,...) {
     va_list arguments; va_start(arguments,format); std::vfprintf(stderr,format,arguments); va_end(arguments);
 }
+extern "C" [[noreturn]] void colo_fatal(const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    std::vfprintf(stderr, format, arguments);
+    va_end(arguments);
+    std::fputc('\n', stderr);
+    std::abort();
+}
 extern "C" void OSReport(const char *format, ...) {
     char message[2048];
     va_list arguments;
