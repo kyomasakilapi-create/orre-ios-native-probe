@@ -31,6 +31,17 @@ int orre_guest_stack_self_test(char *message, size_t capacity) {
     CHECK(!orre_guest_stack_call(NULL, NULL, NULL, &returned, error, sizeof(error)));
     CHECK(orre_guest_window_open(&window));
     CHECK(window.stack != NULL && !window.stack_in_use);
+    CHECK(!orre_guest_data(&window, ORRE_LOW_BASE, 1));
+    CHECK(!orre_guest_low_alloc(&window, UINT32_MAX));
+    CHECK(orre_guest_low_alloc(&window, 1) == ORRE_LOW_BASE);
+    unsigned char *low_page = orre_guest_data(&window, ORRE_LOW_BASE, ORRE_LOW_PAGE);
+    CHECK(low_page && low_page[0] == 0 && low_page[ORRE_LOW_PAGE - 1] == 0);
+    low_page[ORRE_LOW_PAGE - 1] = 0x5a;
+    CHECK(!orre_guest_data(&window, ORRE_LOW_BASE + ORRE_LOW_PAGE - 1, 2));
+    const uint32_t second_page = ORRE_LOW_BASE + 2 * ORRE_LOW_PAGE;
+    CHECK(orre_guest_low_alloc(&window, ORRE_LOW_PAGE + 1) == second_page);
+    CHECK(orre_guest_data(&window, second_page, 2 * ORRE_LOW_PAGE) && low_page[ORRE_LOW_PAGE - 1] == 0x5a);
+    CHECK(!orre_guest_data(&window, second_page + 2 * ORRE_LOW_PAGE, 1));
 #if defined(__APPLE__) && defined(__aarch64__)
     OrreExtraState state = {0};
     CHECK(orre_extra_load(&window, &orre_variadic_extra, &state, error, sizeof(error)));
@@ -47,10 +58,10 @@ int orre_guest_stack_self_test(char *message, size_t capacity) {
     CHECK(result.reentry_rejected && result.close_rejected);
     CHECK(orre_guest_stack_call(&window, body, &result, &returned, error, sizeof(error)));
     CHECK(returned == &result && !window.stack_in_use);
-    snprintf(message, capacity, "Apple ARM64の実スタック切替・変換済み可変引数：%d項目成功。", count);
+    snprintf(message, capacity, "Apple ARM64のゲストページ・実スタック切替・可変引数：%d項目成功。", count);
 #else
     CHECK(!orre_guest_stack_call(&window, NULL, NULL, &returned, error, sizeof(error)));
-    snprintf(message, capacity, "スタック状態の拒否試験：%d項目成功。Apple ARM64の実行はこの環境では未検証。", count);
+    snprintf(message, capacity, "ゲストページとスタック状態：%d項目成功。Apple ARM64の実行はこの環境では未検証。", count);
 #endif
     success = 1;
 done:
