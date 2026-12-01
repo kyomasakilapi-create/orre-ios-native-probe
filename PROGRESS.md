@@ -435,3 +435,11 @@
 - 分類別内訳はXD固有連携1（`colo_starters_species`）。他の分類は各0。
 - クラウドの合成デッキで、条件に応じたストーリーデッキの拡張行、元の行を保持したレベル補正、登録解除、2世代目のゲストメモリーでの再作成を確認した。
 - **次にやること**。初期ポケモン選択 `945dcbd` の全体リンクを照合する。GXを再初期化する際の分離FIFOと通知の扱いも実行検証する。0件と原作起動試験は未達。 [初期ポケモン選択](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46649600100)
+
+## 2026年12月1日（日本時間） — 全体厳格リンクの未解決0件
+
+- コミット `a242ccf0ddb15ee86aae53865832ef30bd480c39`
+- 未解決件数 **0件**（1件から1件減、作業開始時の335件から335件減）。AppleのiPhone SDKで原作552単位と固定Metalをリンクした。終了コード0、その他のリンクエラー0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650256409)
+- 分類別内訳はFIFO、戦闘拡張、通信対戦、行列・ベクトル、音声・ARAM/DSP、メモリーカード、OS・CPU・キャッシュ、入力・シリアル、描画・映像・描画計測、DVD、リソース・文字・モデル、原作C++・ランタイムABI、XD固有連携、未分類が各0。
+- 合成データで初期ポケモンの既定種、別種の選択、ランダマイザー優先、保存後の選択状態の解除を確認した。先行実行で重複した原作文面アダプターを検出し、既存の実装を共有した。 [先行実行](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46649600100)
+- **次にやること**。分離FIFOとMMIOのMac実行検証 `436bcde` と、固定版のディスク・全関数表を起動入口へつなぐMac向け検証 `dcec651` を確認する。引き継ぎ規則ではROMは本人のiPhone上に保持するため、Mac CIでの実ROM起動は未実施。 [FIFO実行検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650355154) [Mac向け起動準備](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650987637)
