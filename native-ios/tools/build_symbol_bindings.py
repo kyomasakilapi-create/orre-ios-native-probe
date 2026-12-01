@@ -23,6 +23,13 @@ RETAIN = {
     'game_menuHologram': ['_ZN9CMetaMenu16tutorialExitKickEv', '_ZN9CMetaMenu20isAnimationStateNoneEv'],
     'game_pxdvs_GSAPI_GSScript_tiga': ['_ZN8GSscript4Tiga7mappingEv', '_ZN8GSscript4Tiga9unmappingEv'],
 }
+RENDERER_VERTEX_SIGNATURES = {
+    'GXBegin': ('void', ('i32', 'i32', 'i16')),
+    'GXClearVtxDesc': ('void', ()),
+    'GXSetVtxDesc': ('void', ('i32', 'i32')),
+    'GXSetVtxAttrFmt': ('void', ('i32', 'i32', 'i32', 'i32', 'i8')),
+}
+RENDERER_UNSIGNED_ARGUMENTS = {'GXBegin': 2, 'GXSetVtxAttrFmt': 4}
 
 
 def rewrite_hologram_fifo(text):
@@ -47,8 +54,9 @@ def rewrite_hologram_fifo(text):
 
 def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     sdk = {name: shape for name, shape in FIFO_SIGNATURES.items() if '_' + name in undefined}
-    shapes = {**sdk, 'colo_mmio_read32': ('i32', ('i32',))}
+    shapes = {**sdk, **RENDERER_VERTEX_SIGNATURES, 'colo_mmio_read32': ('i32', ('i32',))}
     aliases = {name: 'orre_xd_' + name for name in sdk}
+    aliases.update({name: 'orre_sms_' + name for name in RENDERER_VERTEX_SIGNATURES})
     aliases['colo_mmio_read32'] = 'orre_xd_mmio_read32'
     for width in (8, 16, 32):
         name = f'colo_wgpipe_i{width}'
@@ -68,7 +76,10 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
                 raise ValueError(f'{unit}: 未対応のFIFO参照 {name}')
             called, signature = parse_signature(line)
             shape = (signature.result.kind, tuple(arg.kind for arg in signature.arguments))
-            if called != name or shape != shapes[name] or signature.result.extension or any(arg.extension for arg in signature.arguments):
+            extension = tuple(arg.extension for arg in signature.arguments)
+            expected_extension = tuple('zeroext' if index == RENDERER_UNSIGNED_ARGUMENTS.get(name) else ''
+                                       for index in range(len(shapes[name][1])))
+            if called != name or shape != shapes[name] or signature.result.extension or extension != expected_extension:
                 raise ValueError(f'{unit}: FIFO参照の型が一致しません: {name}')
             if name == 'colo_mmio_read32' and not declaration and not re.search(r'\(i32 -872402924\)', line):
                 raise ValueError(f'{unit}: 未対応の32ビットMMIO読出し')
@@ -80,7 +91,7 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
         texts[unit] = re.sub(r'(@orre_xd_wgpipe_i(8|16)\(i\2)(?=[ )])', r'\1 zeroext', texts[unit])
     if seen.keys() != aliases.keys():
         raise ValueError('未確認のFIFO接続先があります: ' + str(sorted(aliases.keys() - seen.keys())))
-    for name in sdk:
+    for name in sdk.keys() | RENDERER_VERTEX_SIGNATURES.keys():
         address = addresses.get(name, 0)
         if not 0x80003100 <= address < 0x81800000 or address & 3 or byaddr.get(address):
             raise ValueError(f'FIFO関数の原作アドレスが欠落または重複しています: {name}')

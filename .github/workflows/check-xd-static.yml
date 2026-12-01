@@ -88,9 +88,9 @@ jobs:
           aliases = bindings['FIFO接続']
           missing = set(report['未解決シンボル'])
           exceptions = {'GXInit'} # アダプターが呼ぶレンダラーの初期化関数
-          assert len(aliases) == 21
+          assert len(aliases) == 25
           assert bindings['FIFO直接書込数'] == {'i8': 638, 'i16': 234, 'i32': 623}
-          assert not missing.intersection('_' + name for name in aliases.values())
+          assert not missing.intersection('_' + name for name in aliases.values() if name.startswith('orre_xd_'))
           assert not missing.intersection({'_colo_wgpipe_i8', '_colo_wgpipe_i16', '_colo_wgpipe_i32'})
           assert not missing.intersection('_' + name for name in aliases.keys() - exceptions)
           assert '_colo_mmio_read16' not in missing
@@ -122,14 +122,17 @@ jobs:
           python3 native-ios/tools/audit_static_link.py --root "$root" \
             --prepared "$root/build/native-ios-xd-link-prepared" --bindings "$root/build/native-ios-xd-bindings" \
             --runtime "$root/build/native-ios-runtime-fifo" --iphoneos-sdk "$sdk" --renderer-build "$build"
-          python3 - "$root/reports/native-ios-xd-link-metal.json" <<'PY'
+          python3 - "$root" <<'PY'
           import json
           import sys
           from pathlib import Path
-          report = json.loads(Path(sys.argv[1]).read_text())
-          assert not set(report['未解決シンボル']).intersection(
-              {'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
-               '_GXPC_Write32', '_orre_sms_gx_restore_revision_state'})
+          root = Path(sys.argv[1])
+          report = json.loads((root / 'reports/native-ios-xd-link-metal.json').read_text())
+          bindings = json.loads((root / 'build/native-ios-xd-bindings/manifest.json').read_text())
+          required = {'_' + name for name in bindings['FIFO接続'].values()}
+          required.update({'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
+                           '_GXPC_Write32', '_orre_sms_gx_restore_revision_state'})
+          assert not set(report['未解決シンボル']).intersection(required)
           assert not report['その他のエラー']
           print('FIFOアダプターから固定Metal描画部への参照が厳格リンクで解決しました。')
           PY
