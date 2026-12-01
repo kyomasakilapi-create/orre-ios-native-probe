@@ -404,3 +404,11 @@
 - 分類別内訳はOS・CPU・キャッシュ2、入力・シリアル2、リソース・文字・モデル1、XD固有連携1、戦闘拡張0、FIFO 0、通信対戦0、行列・ベクトル0、音声・ARAM/DSP 0、メモリーカード0、描画・映像・描画計測0、DVD 0、原作C++・ランタイムABI 0、未分類0。
 - 合成データで、交代時の特性の二重適用防止と天候フォルム、名前入力後の主人公選択・セーブ記録・モデル・カメラ、フォント帳の開閉と文字テクスチャの更新を確認した。`b3e8195` の言語パック依存にApple Clangが出力するatoiを含めた。 [修正前の実行](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46646530006)
 - **次にやること**。シリアル `fd44ec0` とOSアイドル・リセット `40068d2` のMac実測を照合する。その後、原作のデッキ登録と初期ポケモン選択を固定版の実処理へ接続する。0件と原作起動試験は未達。 [シリアル](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46647807768) [OSアイドル・リセット](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46648286237)
+
+## 2026年12月1日（日本時間） — シリアル転送と入力のサンプリング
+
+- コミット `fd44ec0c18331a5ed36a21c72c5e61f197603b03`
+- 未解決件数 **4件**（6件から2件減、335件から331件減）。原作552単位と固定Metalを再生成し、SITransferとSISetSamplingRateの接続を確認した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46647807768)
+- 分類別内訳はOS・CPU・キャッシュ2、リソース・文字・モデル1、XD固有連携1。入力・シリアル、FIFO、戦闘拡張、通信対戦、行列・ベクトル、音声・ARAM/DSP、メモリーカード、描画・映像・描画計測、DVD、原作C++・ランタイムABI、未分類は各0。
+- 合成アクセサリーで、複数ポートの転送順、再転送間隔、応答データと未接続通知、NTSCとPALの入力ポーリングを確認した。実機のGBA接続は未検証。
+- **次にやること**。OSアイドル・リセット `40068d2` のMac実測を照合し、デッキ登録と初期ポケモン選択を接続する。0件と原作起動試験は未達。 [OSアイドル・リセット](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46648286237)
