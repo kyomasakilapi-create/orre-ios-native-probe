@@ -21,6 +21,7 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_absorb colo_gen4_flinched
     colo_gen4_critical_hit colo_gen4_script_ability colo_gen4_cant_use
     colo_gen4_ingrain colo_gen4_wish colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
+    colo_ws_extended
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -42,7 +43,7 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
 '''.split())
 ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
-GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start'}
+GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start', 'colo_ws_extended'}
 GEN4_CALLBACKS = frozenset('''
     fightOutPokemonGetTokuseiDataId fightFloorGetNowTenkouDataId fightOutPokemonIsJoutaiDataId
     fightOutPokemonWriteJoutaiDataId figthOutPokemonGetPokemonDataId pokemonGetStatus
@@ -58,10 +59,20 @@ GEN4_CALLBACKS = frozenset('''
     fightFloorGetValidFightSidePtr fightSideGetValidFightTrainerPtr fightTrainerGetValidFightOutPokemonPtr
     fightOutPokemonSetKaisuuJoutaiDataId
     fightOutPokemonGetWazaZokuseiDataId
+    fightOutPokemonGetCmpNimblenessWazaDataId fightOutPokemonInitJoutaiDataId
+    msgctrlSetValue GSmsgGetGSchar pokemonTokuseiDataBiosGetName pokemonTokuseiDataBiosGetPtr
+    fightSideIsJoutaiDataId fightOutPokemonGetJoutaiMigawariHp fightAbicntDoKakeWaru
+    fightSeqSoubiItemCheckTurn fightSideInitJoutaiDataId fightOutPokemonInitJoutaiKie
+    fightOutPokemonSetVisibility Sequence_ResetStatus fightOutPokemonInitJoutaiKeep
+    fightWazaSetUseWazaStatus fightSeqSelectDefensePokemonPtr fightTrainerCheckDoFight
+    pokemonGetJoutaiMsgId pokemonInitJoutai fightOutPokemonResetSeqStatus
+    fightFloorGetFightOutPokemonPtrToFightTrainerPtr fightTrainerGetNamePtr
+    fightSeqFightOutPokemonTokuseiCheckWazaHitAfter fightPokemonGetPokemonPtr
+    pokemonWazaGetMaxPP fightOutPokemonGetCountAsJoutaiDataId
 '''.split())
 MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
                                  'fightOutPokemonIsZokuseiDataId'))
-GAME_CALLBACKS = GEN4_CALLBACKS | MECHANICS_CALLBACKS
+GAME_CALLBACKS = GEN4_CALLBACKS | MECHANICS_CALLBACKS | {'HSD_Rand'}
 
 FUNCTION = re.compile(r'^define ([^@\n]+)@(\w+)\(', re.M)
 EXTERNAL_CALL = re.compile(r'^declare [^@\n]+@([\w.]+)\(', re.M)
