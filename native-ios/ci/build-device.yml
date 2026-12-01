@@ -1,35 +1,38 @@
-name: 本人専用iPhone描画検証アプリのビルド
+# This is a reviewed manual workflow template, not an enabled workflow here.
+# On the existing public Probe's isolated branch it occupies build-device.yml.
+name: 素材なしA方式起動プローブ
 on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 無料の標準Mac環境
+        description: 無料の標準Mac環境のみ
         type: choice
-        options:
-          - macos-15
-          - macos-26
+        options: [macos-15]
         default: macos-15
       deliver:
-        description: 承認済みの専用配置鍵で本人専用の非公開置き場へ保存する
+        description: 既存の本人専用非公開Gitへ保存（Actions Artifactなし）
         type: boolean
         default: false
       game_gx:
-        description: 原作初期化とGX描画を含む0.13.0を検証する
+        description: この素材なし検証ではfalse固定
         type: boolean
         default: false
       fifo_sdk:
-        description: GX初期化とフレーム中断を含む0.17.0を検証する
+        description: この素材なし検証ではfalse固定
         type: boolean
         default: false
 permissions:
   contents: read
+concurrency:
+  group: asset-free-ios-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  verify:
-    if: github.event.repository.private == false && (inputs.runner == 'macos-15' || inputs.runner == 'macos-26')
-    runs-on: ${{ inputs.runner }}
-    timeout-minutes: 25
+  build:
+    if: github.repository == 'kyomasakilapi-create/orre-ios-native-probe' && github.event.repository.private == false && inputs.runner == 'macos-15' && !inputs.game_gx && !inputs.fifo_sdk
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
-      - name: 指定コミットの独自コードを取得
+      - name: 指定コミットの公開コードだけ取得
         shell: bash
         run: |
           set -euo pipefail
@@ -37,32 +40,26 @@ jobs:
           git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
-      - name: 既存Metal描画とメモリーをMac GPUで実行確認
-        run: python3 native-ios/tools/check_renderer_bridge.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --gpu ${{ inputs.fifo_sdk && '--fifo-sdk' || inputs.game_gx && '--game-gx' || '' }}
-      - name: 本人専用の未署名アプリを生成し整合性を確認
-        run: python3 native-ios/tools/build_device_probe.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --renderer-report build/device-report/metal-renderer-report.json ${{ inputs.fifo_sdk && '--fifo-sdk' || inputs.game_gx && '--game-gx' || '' }}
-      - name: 承認済みの場合だけ本人専用の非公開置き場へ配置
+      - name: 素材なし静的ランタイムとiOSアプリをビルド
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 prototypes/ios_asset_free/build.py --probe-root "$PWD" --output "${RUNNER_TEMP}/asset-free-build" --build-number 1
+      - name: IPAを独立検査（署名や実機成功とは分ける）
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/inspect_ipa.py "${RUNNER_TEMP}/asset-free-build/OrreAssetFreeProbe-0.1.0-1-unsigned.ipa" \
+            --expected-bundle-id dev.orre.assetfreeprobe \
+            --allow-resource probe.metallib --allow-resource Probe-MIT-LICENSE.txt \
+            --output "${RUNNER_TEMP}/asset-free-build/ipa-inspection.json"
+          cat "${RUNNER_TEMP}/asset-free-build/ipa-inspection.json"
+      - name: 検査済み未署名IPAだけ既存の本人専用Gitへ保存
         if: inputs.deliver
         env:
           ORRE_DEVICE_DEPLOY_KEY: ${{ secrets.ORRE_DEVICE_DEPLOY_KEY }}
-        run: python3 native-ios/tools/publish_device_build.py --ipa "${RUNNER_TEMP}/orre-device-source/device-private/OrreNativeProbe-${{ inputs.fifo_sdk && '0.17.0' || inputs.game_gx && '0.13.0' || '0.12.0' }}-unsigned.ipa" --report build/device-report/device-build-report.json
-      - name: アプリを含まない診断と自作画像だけを保存
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: OrreDeviceBuild-report
-          path: |
-            build/device-report/metal-renderer-report.json
-            build/device-report/device-build-report.json
-            build/device-report/検証結果_日本語.txt
-            build/device-report/gpu-triangle.png
-            build/device-report/gpu-texture.png
-            build/device-report/gx-abi-report.json
-            build/device-report/game-gx-report.json
-            build/device-report/game-gx-triangle.png
-            build/device-report/game-gx-shifted.png
-            build/device-report/fifo-report.json
-            build/device-report/fifo-recorded.png
-            build/device-report/fifo-wrapped.png
-          retention-days: 1
-          if-no-files-found: warn
+        run: >-
+          python3 scripts/publish_asset_free_build.py
+          --ipa "${RUNNER_TEMP}/asset-free-build/OrreAssetFreeProbe-0.1.0-1-unsigned.ipa"
+          --known-hosts native-ios/ci/delivery-known-hosts.txt
+      # No upload-artifact, cache action, hosted signing, ROM or SDK downloads.

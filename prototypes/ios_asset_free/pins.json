@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/kyomasakilapi-create/orre-ios-native-probe",
+  "source_commit": "148528389fa7aac0fea5c17d54fcd5e381ec77ea",
+  "license": "native-ios/LICENSE (MIT, self-authored prototype code only)",
+  "files": {
+    "native-ios/core/guest_window.c": "57009f96fad208ad923a394ee78b3274c226eb4a9a19e6ac52b6dd30fc1930f4",
+    "native-ios/core/guest_window.h": "efa427a2cec496c0f37e5f6b931ab4eb257d5d48d30de6baf2ad547fff06dae8",
+    "native-ios/core/guest_access.c": "ba1dc5374f28323bc1fb1492ce9368b80e253dd526859663a5080098d1559f27",
+    "native-ios/core/guest_access.h": "f285bdbedae337605b7e2a34ad2f9fb556d3dba502f927dd25751538ed8a86fe",
+    "native-ios/core/runtime_core.c": "e48551a3ce3989266b9d20b2ae3e6e066354966b307d60ef6b2327ab07b3bfb6",
+    "native-ios/core/runtime_core.h": "2ff28667ba9ccec69bc24e54a339b3b31afef8e801ff74f3faa72071edb4a4dd",
+    "native-ios/core/host_clock.c": "69be5d159cf685ee40b7bbeb79199e6c36a2633df63dea174b552f6a50883cfd",
+    "native-ios/core/disc_reader.h": "fbb91afa0c2a991c10bc95ba270d872ca111838cb4e0f77d91b7b6a426c6707f",
+    "native-ios/core/xd_battle_random.h": "cec88544ee42e72f8c125f758dc4f7715c62a812bad99cb79844ddba4994dcb8",
+    "native-ios/LICENSE": "356988096dbb11f438f74bd5177c0fd9144d227c89b980d4bd6a8379eb551106"
+  },
+  "compile_c_files": [
+    "native-ios/core/guest_window.c",
+    "native-ios/core/guest_access.c",
+    "native-ios/core/runtime_core.c",
+    "native-ios/core/host_clock.c"
+  ],
+  "defines": [
+    "ORRE_RUNTIME_BUILD=1"
+  ],
+  "not_included": [
+    "game decomp",
+    "befix.py",
+    "sms_gx",
+    "ROM",
+    "Zstandard",
+    "game models or original text"
+  ],
+  "normalization": "CRLF-to-LF for these selected UTF-8 text sources and license only; pin digests use canonical Git blobs after the same normalization. IPA, bundle and app-source hashes remain raw byte hashes."
+}

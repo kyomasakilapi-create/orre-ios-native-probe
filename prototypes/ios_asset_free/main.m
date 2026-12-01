@@ -1,0 +1,270 @@
+// UIKit/MTKView setup follows the MIT-licensed Orre iOS prototype contributors.
+// See the pinned native-ios/LICENSE embedded in the built Info.plist.
+#import <UIKit/UIKit.h>
+#import <MetalKit/MetalKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <AVFoundation/AVFoundation.h>
+#import <simd/simd.h>
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+#include "runtime_core.h"
+#include "runtime_check.h"
+
+typedef struct { vector_float4 position, color; } ProbeVertex;
+typedef struct { matrix_float4x4 mvp; vector_float4 tint; } ProbeUniforms;
+
+static NSError *ProbeError(NSString *message) {
+    return [NSError errorWithDomain:@"OrreAssetFreeProbe" code:1 userInfo:@{NSLocalizedDescriptionKey: message}];
+}
+static BOOL IsInteger(id value, NSInteger low, NSInteger high) {
+    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return NO;
+    double number = [value doubleValue];
+    return isfinite(number) && number >= (double)low && number <= (double)high && floor(number) == number;
+}
+static BOOL IsNumber(id value, double low, double high) {
+    return [value isKindOfClass:NSNumber.class] && CFGetTypeID((__bridge CFTypeRef)value) != CFBooleanGetTypeID() && isfinite([value doubleValue]) && [value doubleValue] >= low && [value doubleValue] <= high;
+}
+static NSDictionary *DefaultPack(void) {
+    return @{ @"schema_version": @1, @"pack_id": @"fixture.asset-free", @"pack_version": @1,
+              @"label": @"自作キューブ（標準）", @"cube_color": @[@1.0, @0.8, @0.4, @1.0], @"rotation_speed": @0.8 };
+}
+static BOOL ValidatePack(id candidate, NSError **error) {
+    NSSet *keys = [NSSet setWithArray:@[@"schema_version", @"pack_id", @"pack_version", @"label", @"cube_color", @"rotation_speed"]];
+    if (![candidate isKindOfClass:NSDictionary.class] || ![[NSSet setWithArray:[candidate allKeys]] isEqualToSet:keys]) {
+        if (error) *error = ProbeError(@"packの項目が仕様と一致しません。"); return NO;
+    }
+    NSDictionary *pack = candidate;
+    NSString *identifier = pack[@"pack_id"], *label = pack[@"label"];
+    if (!IsInteger(pack[@"schema_version"], 1, 1) || !IsInteger(pack[@"pack_version"], 1, 1000000) ||
+        ![identifier isKindOfClass:NSString.class] || identifier.length < 9 || identifier.length > 80 || ![identifier hasPrefix:@"fixture."] ||
+        ![label isKindOfClass:NSString.class] || !label.length || label.length > 80 || !IsNumber(pack[@"rotation_speed"], 0.0, 3.0)) {
+        if (error) *error = ProbeError(@"packの版・ID・日本語ラベル・回転速度が不正です。"); return NO;
+    }
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz0123456789.-"];
+    if ([identifier rangeOfCharacterFromSet:allowed.invertedSet].location != NSNotFound) {
+        if (error) *error = ProbeError(@"pack IDにはfixture.で始まる英小文字・数字・ドット・ハイフンを指定してください。"); return NO;
+    }
+    NSArray *color = pack[@"cube_color"];
+    if (![color isKindOfClass:NSArray.class] || color.count != 4) {
+        if (error) *error = ProbeError(@"cube_colorはRGBAの4要素です。"); return NO;
+    }
+    for (id component in color) if (!IsNumber(component, 0.0, 1.0)) {
+        if (error) *error = ProbeError(@"色成分は0以上1以下の数値です。"); return NO;
+    }
+    return YES;
+}
+static NSDictionary *ReadSmallJSON(NSURL *url, NSError **error) {
+    NSFileHandle *file = [NSFileHandle fileHandleForReadingFromURL:url error:error];
+    if (!file) return nil;
+    NSData *data = [file readDataUpToLength:65537 error:error];
+    [file closeFile];
+    if (!data || data.length > 65536) {
+        if (error && !*error) *error = ProbeError(@"JSONは64KiB以下にしてください。"); return nil;
+    }
+    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
+    if (![parsed isKindOfClass:NSDictionary.class]) {
+        if (error && !*error) *error = ProbeError(@"JSONの最上位はobjectである必要があります。"); return nil;
+    }
+    return parsed;
+}
+
+static NSString *RunNativeRuntimeTest(void) {
+    char message[1024]; orre_assetfree_runtime_selftest(message, sizeof(message));
+    return [NSString stringWithUTF8String:message] ?: @"FAIL：結果を日本語へ変換できません。";
+}
+
+static matrix_float4x4 CubeMatrix(float angle, float aspect) {
+    float cosine = cosf(angle), sine = sinf(angle);
+    matrix_float4x4 rotation = { .columns = { {cosine, 0, -sine, 0}, {0, 1, 0, 0}, {sine, 0, cosine, 0}, {0, 0, 0, 1} } };
+    matrix_float4x4 translation = matrix_identity_float4x4;
+    translation.columns[3] = (vector_float4){0, 0, -4.5f, 1};
+    float y = 1.0f / tanf(0.65f), z = 100.0f / (0.1f - 100.0f);
+    matrix_float4x4 projection = { .columns = { {y/aspect, 0, 0, 0}, {0, y, 0, 0}, {0, 0, z, -1}, {0, 0, z*0.1f, 0} } };
+    return simd_mul(projection, simd_mul(translation, rotation));
+}
+
+@interface ProbeController : UIViewController <MTKViewDelegate, UIDocumentPickerDelegate>
+@property(nonatomic,strong) UILabel *status;
+@property(nonatomic,strong) UILabel *runtimeStatus;
+@property(nonatomic,strong) UILabel *saveStatus;
+@property(nonatomic,strong) UILabel *packStatus;
+@property(nonatomic,strong) UIButton *runtimeButton;
+@property(nonatomic,strong) UIButton *saveButton;
+@property(nonatomic,strong) UIButton *packButton;
+@property(nonatomic,strong) MTKView *metalView;
+@property(nonatomic,strong) id<MTLCommandQueue> queue;
+@property(nonatomic,strong) id<MTLRenderPipelineState> pipeline;
+@property(nonatomic,strong) id<MTLDepthStencilState> depth;
+@property(nonatomic,strong) id<MTLBuffer> vertices;
+@property(nonatomic,strong) AVAudioPlayer *audioPlayer;
+@property(nonatomic,strong) NSURL *storage;
+@property(nonatomic,strong) NSDictionary *pack;
+@property(nonatomic) NSInteger launchCount, interactionCount;
+@property(nonatomic) BOOL storageHealthy;
+@property(nonatomic) float angle;
+- (BOOL)persist:(NSError **)error;
+@end
+
+@implementation ProbeController
+- (UILabel *)label:(NSString *)text stack:(UIStackView *)stack {
+    UILabel *label = [UILabel new]; label.numberOfLines = 0; label.text = text;
+    label.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody]; [stack addArrangedSubview:label]; return label;
+}
+- (UIButton *)button:(NSString *)text action:(SEL)action stack:(UIStackView *)stack {
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem]; [button setTitle:text forState:UIControlStateNormal];
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [stack addArrangedSubview:button]; return button;
+}
+- (void)viewDidLoad {
+    [super viewDidLoad]; self.title = @"Orre 自作検証"; self.view.backgroundColor = UIColor.systemBackgroundColor;
+    UIScrollView *scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO; [self.view addSubview:scroll];
+    UIStackView *stack = [UIStackView new]; stack.axis = UILayoutConstraintAxisVertical; stack.spacing = 12; stack.translatesAutoresizingMaskIntoConstraints = NO; [scroll addSubview:stack];
+    [NSLayoutConstraint activateConstraints:@[
+        [scroll.leadingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.leadingAnchor], [scroll.trailingAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.trailingAnchor],
+        [scroll.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor], [scroll.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor],
+        [stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor constant:16], [stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor constant:-16],
+        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16], [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],
+        [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]]];
+    self.status = [self label:@"日本語・タッチ・Metal・保存を確認する素材なしアプリです。" stack:stack];
+    [self label:@"表示は自作キューブです。原作ゲームと第7世代戦闘は未実装です。" stack:stack];
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    self.metalView = [[MTKView alloc] initWithFrame:CGRectZero device:device]; self.metalView.delegate = self;
+    self.metalView.preferredFramesPerSecond = 30; self.metalView.depthStencilPixelFormat = MTLPixelFormatDepth32Float;
+    self.metalView.clearColor = MTLClearColorMake(0.025, 0.04, 0.06, 1); self.metalView.clearDepth = 1.0;
+    [self.metalView.heightAnchor constraintEqualToConstant:220].active = YES; [stack addArrangedSubview:self.metalView];
+    [self configureMetal:device];
+    self.runtimeStatus = [self label:@"自作runtime：未実行" stack:stack];
+    self.runtimeButton = [self button:@"自作runtimeを検証" action:@selector(runRuntime) stack:stack];
+    self.packStatus = [self label:@"自作pack：標準" stack:stack];
+    self.packButton = [self button:@"自作JSON packを取り込む" action:@selector(selectPack) stack:stack];
+    self.saveStatus = [self label:@"保存：読み込み中" stack:stack];
+    self.saveButton = [self button:@"タッチ回数を保存（＋1）" action:@selector(incrementSave) stack:stack];
+    [self button:@"自作確認音を再生" action:@selector(playTone) stack:stack];
+    [self button:@"ライセンスを表示" action:@selector(showLicense) stack:stack];
+    [self loadSave]; [self runRuntime];
+}
+- (void)configureMetal:(id<MTLDevice>)device {
+    if (!device) { self.status.text = @"FAIL：Metal deviceを作成できません。"; return; }
+    self.queue = [device newCommandQueue];
+    NSError *error = nil;
+    NSURL *shader = [NSBundle.mainBundle URLForResource:@"probe" withExtension:@"metallib"];
+    id<MTLLibrary> library = shader ? [device newLibraryWithURL:shader error:&error] : nil;
+    MTLRenderPipelineDescriptor *descriptor = [MTLRenderPipelineDescriptor new];
+    descriptor.vertexFunction = [library newFunctionWithName:@"probe_vertex"]; descriptor.fragmentFunction = [library newFunctionWithName:@"probe_fragment"];
+    descriptor.colorAttachments[0].pixelFormat = self.metalView.colorPixelFormat; descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+    if (descriptor.vertexFunction && descriptor.fragmentFunction) self.pipeline = [device newRenderPipelineStateWithDescriptor:descriptor error:&error];
+    MTLDepthStencilDescriptor *depth = [MTLDepthStencilDescriptor new]; depth.depthCompareFunction = MTLCompareFunctionLess; depth.depthWriteEnabled = YES; self.depth = [device newDepthStencilStateWithDescriptor:depth];
+    const float points[8][3] = {{-1,-1,-1},{1,-1,-1},{1,1,-1},{-1,1,-1},{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}};
+    const unsigned indices[36] = {0,2,1,0,3,2,4,5,6,4,6,7,0,4,7,0,7,3,1,2,6,1,6,5,3,7,6,3,6,2,0,1,5,0,5,4};
+    ProbeVertex vertices[36];
+    for (unsigned i=0; i<36; ++i) { const float *p = points[indices[i]]; vertices[i].position = (vector_float4){p[0],p[1],p[2],1}; vertices[i].color = (vector_float4){0.65f+0.25f*p[0],0.65f+0.25f*p[1],0.65f+0.25f*p[2],1}; }
+    self.vertices = [device newBufferWithBytes:vertices length:sizeof(vertices) options:MTLResourceStorageModeShared];
+    if (!self.pipeline || !self.queue || !self.depth || !self.vertices) self.status.text = [NSString stringWithFormat:@"FAIL：Metal準備 %@", error.localizedDescription ?: @"resource不足"];
+}
+- (void)drawInMTKView:(MTKView *)view {
+    if (!self.pipeline || !self.vertices || !self.depth || view.drawableSize.width <= 0 || view.drawableSize.height <= 0) return;
+    MTLRenderPassDescriptor *pass = view.currentRenderPassDescriptor; id<CAMetalDrawable> drawable = view.currentDrawable;
+    if (!pass || !drawable) return;
+    self.angle += [self.pack[@"rotation_speed"] floatValue] / 30.0f;
+    NSArray *color = self.pack[@"cube_color"] ?: DefaultPack()[@"cube_color"];
+    ProbeUniforms uniforms = {CubeMatrix(self.angle, (float)(view.drawableSize.width/view.drawableSize.height)), {[color[0] floatValue],[color[1] floatValue],[color[2] floatValue],[color[3] floatValue]}};
+    id<MTLCommandBuffer> command = [self.queue commandBuffer]; id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
+    [encoder setRenderPipelineState:self.pipeline]; [encoder setDepthStencilState:self.depth]; [encoder setCullMode:MTLCullModeNone];
+    [encoder setVertexBuffer:self.vertices offset:0 atIndex:0]; [encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:1];
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:36]; [encoder endEncoding]; [command presentDrawable:drawable]; [command commit];
+}
+- (void)mtkView:(MTKView *)view drawableSizeWillChange:(CGSize)size { (void)view; (void)size; }
+- (void)runRuntime {
+    self.runtimeButton.enabled = NO; self.runtimeStatus.text = @"自作runtime：実行中…";
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSString *result = RunNativeRuntimeTest();
+        dispatch_async(dispatch_get_main_queue(), ^{ self.runtimeStatus.text = result; self.runtimeButton.enabled = YES; });
+    });
+}
+- (void)loadSave {
+    self.pack = DefaultPack(); self.storageHealthy = YES;
+    NSURL *documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    self.storage = [documents URLByAppendingPathComponent:@"OrreAssetFree" isDirectory:YES];
+    NSError *error = nil;
+    if (![NSFileManager.defaultManager createDirectoryAtURL:self.storage withIntermediateDirectories:YES attributes:nil error:&error]) self.storageHealthy = NO;
+    NSURL *save = [self.storage URLByAppendingPathComponent:@"probe-save.json"];
+    if (self.storageHealthy && [NSFileManager.defaultManager fileExistsAtPath:save.path]) {
+        NSDictionary *state = ReadSmallJSON(save, &error);
+        NSSet *keys = [NSSet setWithArray:@[@"schema_version",@"launch_count",@"interaction_count",@"selected_pack"]];
+        if (!state || ![[NSSet setWithArray:state.allKeys] isEqualToSet:keys] || !IsInteger(state[@"schema_version"],1,1) ||
+            !IsInteger(state[@"launch_count"],0,1000000) || !IsInteger(state[@"interaction_count"],0,1000000) || !ValidatePack(state[@"selected_pack"], &error)) {
+            self.storageHealthy = NO; if (!error) error = ProbeError(@"未対応または壊れたsaveを保持しました。");
+        } else { self.launchCount = [state[@"launch_count"] integerValue]; self.interactionCount = [state[@"interaction_count"] integerValue]; self.pack = state[@"selected_pack"]; }
+    }
+    if (self.storageHealthy) { self.launchCount = MIN(1000000,self.launchCount+1); if (![self persist:&error]) self.storageHealthy = NO; }
+    self.packButton.enabled = self.saveButton.enabled = self.storageHealthy;
+    if (!self.storageHealthy) self.saveStatus.text = [NSString stringWithFormat:@"FAIL：%@\n既存saveは上書きしません。",error.localizedDescription ?: @"保存領域を利用できません。"];
+    [self refreshLabels];
+}
+- (void)refreshLabels {
+    self.packStatus.text = [NSString stringWithFormat:@"自作pack：%@\n%@ / v%@", self.pack[@"label"],self.pack[@"pack_id"],self.pack[@"pack_version"]];
+    if (self.storageHealthy) self.saveStatus.text = [NSString stringWithFormat:@"保存：起動 %ld回／タッチ %ld回\nアプリ終了・再起動後も値を確認してください。",(long)self.launchCount,(long)self.interactionCount];
+}
+- (BOOL)persist:(NSError **)error {
+    if (!self.storageHealthy || !self.storage || !ValidatePack(self.pack,error)) return NO;
+    NSDictionary *state = @{@"schema_version":@1,@"launch_count":@(self.launchCount),@"interaction_count":@(self.interactionCount),@"selected_pack":self.pack};
+    NSData *data = [NSJSONSerialization dataWithJSONObject:state options:NSJSONWritingPrettyPrinted error:error];
+    return data && [data writeToURL:[self.storage URLByAppendingPathComponent:@"probe-save.json"] options:NSDataWritingAtomic error:error];
+}
+- (void)incrementSave {
+    NSInteger previous = self.interactionCount; self.interactionCount = MIN(1000000,self.interactionCount+1);
+    NSError *error = nil;
+    if (![self persist:&error]) { self.interactionCount = previous; self.saveStatus.text = [NSString stringWithFormat:@"FAIL：保存 %@",error.localizedDescription ?: @"失敗"]; return; }
+    [self refreshLabels];
+}
+- (void)selectPack {
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeJSON] asCopy:YES]; picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)playTone {
+    const uint32_t frames = 8820, payload = frames * 2;
+    NSMutableData *wave = [NSMutableData dataWithLength:44 + payload]; unsigned char *bytes = wave.mutableBytes;
+    memcpy(bytes,"RIFF",4); uint32_t riff = CFSwapInt32HostToLittle(36 + payload); memcpy(bytes+4,&riff,4);
+    memcpy(bytes+8,"WAVEfmt ",8); uint32_t format = CFSwapInt32HostToLittle(16); memcpy(bytes+16,&format,4);
+    uint16_t pcm = CFSwapInt16HostToLittle(1), bits = CFSwapInt16HostToLittle(16), alignment = CFSwapInt16HostToLittle(2);
+    memcpy(bytes+20,&pcm,2); memcpy(bytes+22,&pcm,2);
+    uint32_t rate = CFSwapInt32HostToLittle(44100), byteRate = CFSwapInt32HostToLittle(88200);
+    memcpy(bytes+24,&rate,4); memcpy(bytes+28,&byteRate,4); memcpy(bytes+32,&alignment,2); memcpy(bytes+34,&bits,2);
+    memcpy(bytes+36,"data",4); uint32_t dataSize = CFSwapInt32HostToLittle(payload); memcpy(bytes+40,&dataSize,4);
+    for (uint32_t i=0;i<frames;++i) { float envelope = sinf((float)M_PI * (float)i / (float)frames); int16_t sample = (int16_t)(6000.0f * envelope * sinf(2.0f*(float)M_PI*440.0f*(float)i/44100.0f)); uint16_t encoded = CFSwapInt16HostToLittle((uint16_t)sample); memcpy(bytes+44+i*2,&encoded,2); }
+    NSError *error = nil; self.audioPlayer = [[AVAudioPlayer alloc] initWithData:wave fileTypeHint:AVFileTypeWAVE error:&error];
+    BOOL played = self.audioPlayer && [self.audioPlayer play];
+    self.status.text = played ? @"自作確認音を再生しました。消音設定・音量と、実際に聞こえることを確認してください。" : [NSString stringWithFormat:@"FAIL：音声 %@",error.localizedDescription ?: @"再生開始失敗"];
+}
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)controller; if (urls.count != 1) return;
+    NSURL *url = urls.firstObject; BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSError *error = nil; NSDictionary *candidate = ReadSmallJSON(url,&error);
+    BOOL valid = candidate && ValidatePack(candidate,&error);
+    if (scoped) [url stopAccessingSecurityScopedResource];
+    NSDictionary *previous = self.pack;
+    if (valid) { self.pack = candidate; valid = [self persist:&error]; if (!valid) self.pack = previous; }
+    self.status.text = valid ? @"PASS：自作JSON packを導入・保存しました。" : [NSString stringWithFormat:@"拒否：%@",error.localizedDescription ?: @"不正なpack"];
+    [self refreshLabels];
+}
+- (void)showLicense {
+    NSString *notice = [NSBundle.mainBundle objectForInfoDictionaryKey:@"OrreThirdPartyLicense"] ?: @"ライセンス文がありません。ビルドを確認してください。";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"再利用コードのMITライセンス" message:notice preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleDefault handler:nil]]; [self presentViewController:alert animated:YES completion:nil];
+}
+@end
+
+@interface ProbeAppDelegate : UIResponder <UIApplicationDelegate>
+@property(nonatomic,strong) UIWindow *window;
+@end
+@implementation ProbeAppDelegate
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
+    (void)application; (void)options;
+    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:[ProbeController new]];
+    [self.window makeKeyAndVisible]; return YES;
+}
+@end
+int main(int argc,char **argv) { @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass(ProbeAppDelegate.class)); } }
