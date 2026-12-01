@@ -396,6 +396,24 @@ void *colo_gen4_spread_next(void *attacker, void *defender, uint32_t range, uint
                                                         range, effect));
 }
 
+int32_t orre_rules_colo_gen4_after_damage(uint32_t, uint32_t);
+
+int32_t colo_gen4_after_damage(void *attacker, void *defender) {
+    prepare_rule_memory();
+    return orre_rules_colo_gen4_after_damage(battler_address(attacker), battler_address(defender));
+}
+
+#define HIT_CALLBACK(name) \
+    void orre_rules_##name(uint32_t, uint32_t); \
+    void name(void *attacker, void *defender) { \
+        prepare_rule_memory(); \
+        orre_rules_##name(battler_address(attacker), battler_address(defender)); \
+    }
+HIT_CALLBACK(colo_gen4_items_on_hit)
+HIT_CALLBACK(colo_gen4_after_move_held_items)
+HIT_CALLBACK(colo_gen4_destiny_knot)
+#undef HIT_CALLBACK
+
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
 uint8_t zokuseiBiosGetWazaKind(uint16_t);
@@ -781,4 +799,20 @@ void orre_rules_pokemonGetMezamerupower(uint32_t pokemon, uint32_t power, uint32
 
 uint8_t orre_rules_tenkouDataBiosGetSolarFlag(uint32_t weather) {
     return tenkouDataBiosGetSolarFlag((uint16_t)weather);
+}
+
+void *fightOutPokemonGetNicknamePtr(void *);
+uint8_t fightOutPokemonGetSex(void *);
+uint16_t fightTargetGetTragetPtrToRelativeHostSideFightTargetId(void *, uint16_t);
+
+uint32_t orre_rules_fightOutPokemonGetNicknamePtr(uint32_t battler) {
+    return battler_address(fightOutPokemonGetNicknamePtr(guest_battler(battler)));
+}
+
+uint8_t orre_rules_fightOutPokemonGetSex(uint32_t battler) {
+    return fightOutPokemonGetSex(guest_battler(battler));
+}
+
+uint16_t orre_rules_fightTargetGetTragetPtrToRelativeHostSideFightTargetId(uint32_t target, uint32_t type) {
+    return fightTargetGetTragetPtrToRelativeHostSideFightTargetId(guest_battler(target), (uint16_t)type);
 }
