@@ -19,6 +19,7 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_after_move_items colo_gen4_move_ends
     colo_gen4_bound colo_gen4_trapped
     colo_gen4_absorb colo_gen4_flinched
+    colo_gen4_critical_hit
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS

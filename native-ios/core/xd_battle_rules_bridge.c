@@ -406,8 +406,8 @@ void orre_rules_fightSeq_CallWazaSeq(uint32_t script) {
 }
 
 uint32_t orre_rules_fightTargetGetPtrAsNowFightType(uint32_t kind, uint32_t index) {
-    // この接続で使うのは、現在の攻撃側を引数なしで得る種別0x11だけ。
-    if (kind != 0x11 || index) abort();
+    // 現在の攻撃側（0x11）と防御側（0x12）の検索は、第2引数を使わない。
+    if ((kind != 0x11 && kind != 0x12) || index) abort();
     return battler_address(fightTargetGetPtrAsNowFightType((uint16_t)kind, NULL));
 }
 
