@@ -188,6 +188,19 @@ def normalize_ppc_sync(text):
     return re.sub(r'^.*@PPCSync\(.*$', normalize, text, flags=re.M)
 
 
+def normalize_idle_registration(text):
+    """GSgappが戻り値を捨てる呼出しにSDK側のポインター型を戻す。"""
+    if not re.search(r'^declare .*\bvoid @OSSetIdleFunction\(', text, re.M):
+        return text
+    declaration = re.compile(r'^(declare [^\n]*\b)void (@OSSetIdleFunction\(ptr noundef, ptr noundef, ptr noundef, i32 noundef\))', re.M)
+    call = re.compile(r'^  call void (@OSSetIdleFunction\(ptr noundef [^\n]+\))', re.M)
+    text, declarations = declaration.subn(r'\1ptr \2', text)
+    text, calls = call.subn(r'  %orre.idle.registration = call ptr \1', text)
+    if (declarations, calls) != (1, 1):
+        raise ValueError('原作のアイドル登録の呼出しが一致しません')
+    return text
+
+
 def isolate_camera_entries(text):
     """関数表と直接参照を保ち、カメラ情報を保持する橋渡しから原作定義を呼ぶ。"""
     replaced = {}

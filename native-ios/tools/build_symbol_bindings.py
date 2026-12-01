@@ -8,7 +8,8 @@ import re
 import subprocess
 from symbol_bindings import (CAMERA_ENTRY_POINTS, Scalar, Signature, parse_signature, word_signature, binding_ir,
                              bind_font_hooks, bind_player_hook, bind_quick_menu_tick, bind_rel_hooks, isolate_camera_entries,
-                             normalize_matrix_abi, normalize_ppc_sync, restore_unload_arguments, retain_functions)
+                             normalize_idle_registration, normalize_matrix_abi, normalize_ppc_sync,
+                             restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
 from extra_data import replace_symbols
@@ -240,6 +241,13 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     if xd_text:
         unit = 'game_pxdvs_GSAPI_GSmsg_GSmsg'
         texts[unit] = bind_font_hooks(texts[unit])
+        replacement_units.add(unit)
+    if fifo:
+        unit = 'game_pxdvs_GSAPI_GSgapp_GSgapp'
+        normalized = normalize_idle_registration(texts[unit])
+        if normalized == texts[unit]:
+            raise ValueError('原作GSgappのアイドル登録が見つかりません')
+        texts[unit] = normalized
         replacement_units.add(unit)
     clang = compiler(root, clang)
     def compile(source, obj):

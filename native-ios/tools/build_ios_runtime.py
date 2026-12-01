@@ -7,7 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
-from symbol_bindings import MATRIX_ABI_VARIANTS, normalize_matrix_abi, normalize_ppc_sync, parse_signature
+from symbol_bindings import (MATRIX_ABI_VARIANTS, normalize_idle_registration, normalize_matrix_abi,
+                             normalize_ppc_sync, parse_signature)
 from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4_FUNCTIONS,
                              MECHANICS_CALLBACKS, RULE_FUNCTIONS, add_memory_reset,
                              check_selected_rules, select_rules)
@@ -47,7 +48,9 @@ AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AISt
 HSD_FUNCTIONS = frozenset(('hsdForgetClassLibrary', 'hsdObjIsDescendantOf'))
 BATTLE_CLOCK_FUNCTIONS = frozenset('colo_battle_anim colo_battle_sound_ok colo_battle_wait_stepf colo_xd_clock_scale'.split())
 BATTLE_CLOCK_CALLBACKS = frozenset(('wazaSequenceSysGetActiveWazaNum', 'windowGetActiveID'))
-CONSOLE_CONTROL_FUNCTIONS = frozenset('DBIsDebuggerPresent OSGetResetCode OSGetResetButtonState OSRegisterResetFunction OSSetErrorHandler'.split())
+CONSOLE_CONTROL_FUNCTIONS = frozenset('''
+    DBIsDebuggerPresent OSGetResetCode OSGetResetButtonState OSRegisterResetFunction OSSetErrorHandler OSSetIdleFunction OSResetSystem
+'''.split())
 REL_FUNCTIONS = frozenset(('OSLinkFixed', 'OSUnlink'))
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
@@ -90,6 +93,8 @@ def check_abi(inputs, implementations, names, imports=()):
         text = path.read_text(encoding='utf-8')
         if 'PPCSync' in names:
             text = normalize_ppc_sync(text)
+        if 'OSSetIdleFunction' in names:
+            text = normalize_idle_registration(text)
         if MATRIX_ABI_VARIANTS <= names:
             text = normalize_matrix_abi(text)
         for line in text.splitlines():
@@ -330,6 +335,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_battle_clock.c'] = []
             audit_symbols.update(BATTLE_CLOCK_FUNCTIONS)
             audit_sources[native/'core/xd_console_control.c'] = []
+            audit_sources[native/'core/os_threads.c'] = []
             audit_symbols.update(CONSOLE_CONTROL_FUNCTIONS)
             interpreter = interpreter_provider(port/'host/ppcint.c', output/'xd_rel_interpreter.c')
             audit_sources[interpreter] = [*online_flags, '-include', native/'core/xd_rel_memory.h']
