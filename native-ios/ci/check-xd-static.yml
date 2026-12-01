@@ -123,7 +123,7 @@ jobs:
           aliases = bindings['FIFO接続']
           missing = set(report['未解決シンボル'])
           exceptions = {'GXInit'} # アダプターが呼ぶレンダラーの初期化関数
-          assert len(aliases) == 25
+          assert len(aliases) == 27
           assert bindings['FIFO直接書込数'] == {'i8': 638, 'i16': 234, 'i32': 623}
           assert not missing.intersection('_' + name for name in aliases.values() if name.startswith('orre_xd_'))
           assert not missing.intersection({'_colo_wgpipe_i8', '_colo_wgpipe_i16', '_colo_wgpipe_i32'})
@@ -237,7 +237,9 @@ jobs:
                            '_GXPC_GetWidescreen', '_GXPC_NoteWidenedProjection', '_colo_xd_camera_in_part'})
           assert not set(report['未解決シンボル']).intersection(required)
           assert not report['その他のエラー']
-          print('FIFOアダプターから固定Metal描画部への参照が厳格リンクで解決しました。')
+          assert report['入力単位数'] == 552 and report['リンク終了コード'] == 0
+          assert report['未解決シンボル数'] == 0
+          print('原作552単位と固定Metalの全体厳格リンクで未解決0件を確認しました。')
           PY
       - name: Macで原作起動用のリンクとMetalを検証
         if: inputs.startup_host
