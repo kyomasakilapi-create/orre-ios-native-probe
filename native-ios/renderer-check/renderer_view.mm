@@ -104,7 +104,7 @@ static_assert(int(ORRE_OVERLAY_NOTICE) == int(GXPC_EXT_OVERLAY_NOTICE) &&
                 continue;
             }
             UIColor *colour = UIColor.whiteColor;
-            NSRange prefix = [line rangeOfString:@"#[0-9A-Fa-f]{6} " options:NSRegularExpression | NSAnchoredSearch];
+            NSRange prefix = [line rangeOfString:@"#[0-9A-Fa-f]{6} " options:NSRegularExpressionSearch | NSAnchoredSearch];
             if (prefix.location != NSNotFound) {
                 NSScanner *scanner = [NSScanner scannerWithString:[line substringWithRange:NSMakeRange(1, 6)]];
                 unsigned rgb;
