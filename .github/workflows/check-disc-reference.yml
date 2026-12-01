@@ -76,14 +76,10 @@ jobs:
           build/mac-probe/run
       - name: ゲームを含まないSDK基盤をiPhone用静的ライブラリーへビルド
         run: python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "${RUNNER_TEMP}/orre-zstd" --output build/runtime-package
-      - name: 自作SDK基盤と許諾文だけを1日保存
+      - name: SDK基盤の診断JSONを1日保存
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: OrreRuntime-iOS-static
-          path: |
-            build/runtime-package/libOrreRuntime.a
-            build/runtime-package/runtime-manifest.json
-            build/runtime-package/LICENSE
-            build/runtime-package/ZSTD_LICENSE.txt
+          name: OrreRuntime-iOS-report
+          path: build/runtime-package/runtime-manifest.json
           retention-days: 1
           if-no-files-found: error
