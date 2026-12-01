@@ -1,0 +1,124 @@
+#include "xd_bootstrap.h"
+#include "dvd_services.h"
+#include "guest_bridge.h"
+#include "guest_stack.h"
+#include "gx_copy.h"
+#include "os_alarm.h"
+#include "os_threads.h"
+#include "xd_fifo_sdk.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+extern const OrreExtraImage orre_compiled_extra;
+void colo_game_main(int32_t argc, void *argv);
+
+typedef struct {
+    const OrreXdBootHost *host;
+    OrreGuestWindow memory;
+    OrreRuntime runtime;
+    OrreDvd dvd;
+    OrreExtraState extra;
+    OrreXdFifo *fifo;
+    OrreThreads *threads;
+    OrreAlarms *alarms;
+    OrreVideo *video;
+    OrreGXCopy *copy;
+    char *error;
+    size_t error_size;
+    int owns_memory, renderer, sdk, dvd_bound;
+} BootSession;
+
+static int failed(BootSession *session, const char *message) {
+    if (session->error && session->error_size) snprintf(session->error, session->error_size, "%s", message);
+    return 0;
+}
+
+static void phase(BootSession *session, OrreXdBootPhase current) {
+    if (session->host->milestone) session->host->milestone(session->host->context, current);
+}
+
+static void *enter_original(void *context) {
+    BootSession *session = context;
+    if (!orre_extra_initialize(&session->extra, session->error, session->error_size)) return NULL;
+    phase(session, ORRE_XD_CONSTRUCTORS_DONE);
+    phase(session, ORRE_XD_ORIGINAL_ENTERED);
+    colo_game_main(0, NULL);
+    phase(session, ORRE_XD_ORIGINAL_RETURNED);
+    return session;
+}
+
+static int initialize_services(BootSession *session, OrreDiscReader *reader, const OrreDiscRevision *revision) {
+    OrreRuntime *runtime = &session->runtime;
+    const uint32_t support = orre_guest_low_alloc(&session->memory, 0x1400);
+    unsigned char *storage = orre_guest_pointer(&session->memory, support, 0x1400);
+    if (!support || !storage) return failed(session, "OSの文脈・キュー領域を確保できません。");
+    session->owns_memory = orre_renderer_memory_acquire(&session->memory);
+    if (!session->owns_memory) return failed(session, "Metalにゲストメモリーを登録できません。");
+    session->renderer = session->host->start_renderer(session->host->context);
+    if (!session->renderer) return failed(session, "Metalの初期化に失敗しました。");
+    session->fifo = orre_xd_fifo_open(runtime);
+    if (!session->fifo) return failed(session, "GX FIFOを確保できません。");
+    session->sdk = orre_retail_bind_fifo(session->fifo, revision, &session->extra);
+    OrreDispatchState *dispatch = orre_xd_fifo_sdk_game_dispatch();
+    if (!session->sdk || !dispatch) return failed(session, "原作の関数表をGXとOSへ登録できません。");
+    session->threads = orre_threads_bind(runtime, dispatch, storage, storage + 0x400,
+                                         session->error, session->error_size);
+    if (!session->threads) return 0;
+    session->alarms = orre_alarms_bind(runtime, dispatch, storage + 0x800, session->error, session->error_size);
+    if (!session->alarms) return 0;
+    session->video = orre_video_bind(runtime, dispatch, storage + 0xb00, storage + 0xb20, 0,
+                                     session->host->present, session->host->context, session->error, session->error_size);
+    if (!session->video) return 0;
+    session->copy = orre_gx_copy_bind(runtime, dispatch, 640, 528, storage + 0xe00,
+                                      session->error, session->error_size);
+    if (!session->copy) return 0;
+    session->dvd_bound = orre_dvd_bind(&session->dvd, runtime, dispatch, reader);
+    if (!session->dvd_bound) return failed(session, "原作ディスクをDVDサービスへ登録できません。");
+    OSInit();
+    DVDInit();
+    phase(session, ORRE_XD_SERVICES_READY);
+    return 1;
+}
+
+static int run_original(BootSession *session, OrreDiscReader *reader) {
+    OrreDiscRevision revision;
+    OrreDiscBoot boot;
+    if (!orre_disc_reader_revision(reader, &revision) || !orre_disc_revision_is_pinned_xd(&revision))
+        return failed(session, "原作ディスクの版とDOLのハッシュが固定版に一致しません。");
+    phase(session, ORRE_XD_DISC_VERIFIED);
+    if (!orre_guest_window_open(&session->memory)) return failed(session, orre_guest_window_error());
+    if (!orre_disc_reader_load_mem1(reader, session->memory.mem1, ORRE_MEM1_SIZE, &boot))
+        return failed(session, orre_disc_reader_error(reader));
+    if (!orre_runtime_bind(&session->runtime, &session->memory, &boot, orre_host_monotonic_ns, NULL))
+        return failed(session, "DOLのメモリー配置からOSを初期化できません。");
+    if (!orre_extra_load(&session->memory, &orre_compiled_extra, &session->extra, session->error, session->error_size) ||
+        !initialize_services(session, reader, &revision)) return 0;
+    void *returned = NULL;
+    return orre_guest_stack_call(&session->memory, enter_original, session, &returned,
+                                  session->error, session->error_size) && returned == session;
+}
+
+static void release(BootSession *session) {
+    /* 待機中の子を終了してから、割り込みで使用する文脈と関数表を解放する。 */
+    if (session->threads && !orre_threads_shutdown(session->threads, session->error, session->error_size)) abort();
+    if (session->dvd_bound && !orre_dvd_shutdown(&session->dvd)) abort();
+    if (session->copy && !orre_gx_copy_shutdown(session->copy)) abort();
+    if (session->video && !orre_video_shutdown(session->video)) abort();
+    if (session->alarms && !orre_alarms_shutdown(session->alarms)) abort();
+    if (session->sdk && !orre_xd_fifo_sdk_unbind()) abort();
+    if (session->fifo && !orre_xd_fifo_close(session->fifo)) abort();
+    if (session->renderer) session->host->stop_renderer(session->host->context);
+    if (session->owns_memory && !orre_renderer_memory_release()) abort();
+    if (orre_runtime_active(&session->runtime) &&
+        (!orre_runtime_clear_events(&session->runtime) || !orre_runtime_unbind(&session->runtime))) abort();
+    orre_guest_window_close(&session->memory);
+}
+
+int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char *error, size_t capacity) {
+    BootSession session = {.host=host, .error=error, .error_size=capacity};
+    if (!reader || !host || !host->start_renderer || !host->stop_renderer)
+        return failed(&session, "原作起動のディスクまたはMetalの設定がありません。");
+    int result = run_original(&session, reader);
+    release(&session);
+    return result;
+}
