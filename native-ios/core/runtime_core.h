@@ -44,6 +44,9 @@ typedef struct {
     uint32_t dsp_task, dsp_generation;
     int dsp_initialized, dsp_receiving_list, dsp_mixing;
     uint32_t shadow_side_table, shadow_side_size;
+    uint32_t reset_head, reset_code;
+    int reset_button;
+    uint32_t error_handlers[17];
     OrreRuntimeSource audio;
     void (*audio_dispose)(void *context);
     void (*safepoint)(void *context);

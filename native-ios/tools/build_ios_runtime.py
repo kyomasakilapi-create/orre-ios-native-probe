@@ -38,6 +38,7 @@ AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AISt
 HSD_FUNCTIONS = frozenset(('hsdForgetClassLibrary', 'hsdObjIsDescendantOf'))
 BATTLE_CLOCK_FUNCTIONS = frozenset('colo_battle_anim colo_battle_sound_ok colo_battle_wait_stepf colo_xd_clock_scale'.split())
 BATTLE_CLOCK_CALLBACKS = frozenset(('wazaSequenceSysGetActiveWazaNum', 'windowGetActiveID'))
+CONSOLE_CONTROL_FUNCTIONS = frozenset('DBIsDebuggerPresent OSGetResetCode OSGetResetButtonState OSRegisterResetFunction OSSetErrorHandler'.split())
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
                             'colo_console_frame', 'colo_xd_frame_time', 'colo_fps', 'colo_vi_is_half_tick',
@@ -297,6 +298,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             })
             audit_sources[native/'core/xd_battle_clock.c'] = []
             audit_symbols.update(BATTLE_CLOCK_FUNCTIONS)
+            audit_sources[native/'core/xd_console_control.c'] = []
+            audit_symbols.update(CONSOLE_CONTROL_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
