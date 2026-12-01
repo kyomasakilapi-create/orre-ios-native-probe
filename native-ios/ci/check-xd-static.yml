@@ -246,7 +246,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 native-ios/tools/build_macos_startup.py --root "$RUNNER_TEMP/xd-audit" +            --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source"
+          python3 native-ios/tools/build_macos_startup.py --root "$RUNNER_TEMP/xd-audit" \
+            --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source"
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
