@@ -22,6 +22,10 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_critical_hit colo_gen4_script_ability colo_gen4_cant_use
     colo_gen4_ingrain colo_gen4_wish colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
     colo_ws_extended
+    colo_gen4_turn_over colo_gen4_turn_end_sides colo_gen4_turn_end_field colo_gen4_turn_end_trick_room
+    colo_gen4_turn_end_battler colo_gen4_condition_started colo_gen4_hail_lasts colo_gen4_turn_hurt
+    colo_gen4_entry_hazards colo_gen4_rapid_spin colo_gen4_joutai_written
+    colo_gen4_ohko colo_gen4_self_hit colo_gen4_compare_speed
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -41,6 +45,8 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_absorb colo_gen4_flinched
     colo_gen4_script_ability colo_gen4_cant_use colo_gen4_ingrain colo_gen4_wish
     colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
+    colo_gen4_turn_end_battler colo_gen4_condition_started colo_gen4_turn_hurt colo_gen4_entry_hazards
+    colo_gen4_rapid_spin colo_gen4_joutai_written colo_gen4_ohko colo_gen4_compare_speed
 '''.split())
 ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
 GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start', 'colo_ws_extended'}
@@ -69,6 +75,9 @@ GEN4_CALLBACKS = frozenset('''
     fightFloorGetFightOutPokemonPtrToFightTrainerPtr fightTrainerGetNamePtr
     fightSeqFightOutPokemonTokuseiCheckWazaHitAfter fightPokemonGetPokemonPtr
     pokemonWazaGetMaxPP fightOutPokemonGetCountAsJoutaiDataId
+    fightFloorCheckWriteJoutaiDataId fightFloorGetNowKaisuuJoutaiDataId fightFloorSetNowKaisuuJoutaiDataId
+    fightSideCheckWriteJoutaiDataId fightSideGetCountAsJoutaiDataId fightSideGetNowKaisuuJoutaiDataId
+    fightSideSetNowKaisuuJoutaiDataId fightSideGetStatus fightSideSetStatus fightWazaBiosCopy fightWazaInitJoutai
 '''.split())
 MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
                                  'fightOutPokemonIsZokuseiDataId'))

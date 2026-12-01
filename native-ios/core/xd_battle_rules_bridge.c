@@ -312,7 +312,47 @@ BATTLER_SCRIPT(colo_gen4_ingrain)
 BATTLER_SCRIPT(colo_gen4_wish)
 BATTLER_SCRIPT(colo_gen4_present)
 BATTLER_SCRIPT(colo_gen4_leech_seed)
+BATTLER_SCRIPT(colo_gen4_turn_hurt)
 #undef BATTLER_SCRIPT
+
+void orre_rules_colo_gen4_turn_end_battler(uint32_t, uint32_t);
+void orre_rules_colo_gen4_condition_started(uint32_t, uint32_t);
+void orre_rules_colo_gen4_joutai_written(uint32_t, uint32_t);
+void orre_rules_colo_gen4_rapid_spin(uint32_t);
+int32_t orre_rules_colo_gen4_entry_hazards(uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_ohko(uint32_t, uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_compare_speed(uint32_t, uint32_t, uint32_t);
+
+void colo_gen4_turn_end_battler(void *battler, uint32_t stage) {
+    prepare_rule_memory();
+    orre_rules_colo_gen4_turn_end_battler(battler_address(battler), stage);
+}
+
+void colo_gen4_condition_started(void *side, uint32_t condition) {
+    orre_rules_colo_gen4_condition_started(battler_address(side), condition);
+}
+
+void colo_gen4_joutai_written(void *battler, uint32_t condition) {
+    orre_rules_colo_gen4_joutai_written(battler_address(battler), condition);
+}
+
+void colo_gen4_rapid_spin(void *battler) {
+    prepare_rule_memory();
+    orre_rules_colo_gen4_rapid_spin(battler_address(battler));
+}
+
+int32_t colo_gen4_entry_hazards(void *battler, void *side, uint32_t operand) {
+    prepare_rule_memory();
+    return orre_rules_colo_gen4_entry_hazards(battler_address(battler), battler_address(side), operand);
+}
+
+int32_t colo_gen4_ohko(void *attacker, void *defender, uint32_t move, uint32_t locked_on) {
+    return orre_rules_colo_gen4_ohko(battler_address(attacker), battler_address(defender), move, locked_on);
+}
+
+int32_t colo_gen4_compare_speed(void *first, void *second, uint32_t use_priority) {
+    return orre_rules_colo_gen4_compare_speed(battler_address(first), battler_address(second), use_priority);
+}
 
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
@@ -605,4 +645,61 @@ uint8_t orre_rules_pokemonWazaGetMaxPP(uint32_t address, uint16_t slot) {
 
 uint32_t orre_rules_fightOutPokemonGetCountAsJoutaiDataId(uint32_t address, uint16_t condition) {
     return fightOutPokemonGetCountAsJoutaiDataId(guest_battler(address), condition);
+}
+
+uint8_t fightFloorCheckWriteJoutaiDataId(void *, uint16_t);
+int8_t fightFloorGetNowKaisuuJoutaiDataId(void *, uint16_t);
+void fightFloorSetNowKaisuuJoutaiDataId(void *, uint16_t, int8_t);
+uint8_t fightSideCheckWriteJoutaiDataId(void *, uint16_t);
+uint32_t fightSideGetCountAsJoutaiDataId(void *, uint16_t);
+uint32_t fightSideGetNowKaisuuJoutaiDataId(void *, uint16_t);
+void fightSideSetNowKaisuuJoutaiDataId(void *, uint16_t, uint16_t);
+int32_t fightSideGetStatus(void *, uint32_t, uint16_t, uint32_t);
+void fightSideSetStatus(void *, uint32_t, uint16_t, uint32_t, uint32_t);
+void fightWazaBiosCopy(void *, void *);
+void fightWazaInitJoutai(void *);
+
+uint8_t orre_rules_fightFloorCheckWriteJoutaiDataId(uint32_t floor, uint16_t condition) {
+    return fightFloorCheckWriteJoutaiDataId(guest_battler(floor), condition);
+}
+
+int8_t orre_rules_fightFloorGetNowKaisuuJoutaiDataId(uint32_t floor, uint16_t condition) {
+    // 固定版でも -1 を番兵値として扱うため、符号付き8ビットのまま渡す。
+    return fightFloorGetNowKaisuuJoutaiDataId(guest_battler(floor), condition);
+}
+
+void orre_rules_fightFloorSetNowKaisuuJoutaiDataId(uint32_t floor, uint32_t condition, uint32_t turns) {
+    fightFloorSetNowKaisuuJoutaiDataId(guest_battler(floor), (uint16_t)condition, (int8_t)turns);
+}
+
+uint8_t orre_rules_fightSideCheckWriteJoutaiDataId(uint32_t side, uint16_t condition) {
+    return fightSideCheckWriteJoutaiDataId(guest_battler(side), condition);
+}
+
+uint32_t orre_rules_fightSideGetCountAsJoutaiDataId(uint32_t side, uint32_t condition) {
+    return fightSideGetCountAsJoutaiDataId(guest_battler(side), (uint16_t)condition);
+}
+
+uint32_t orre_rules_fightSideGetNowKaisuuJoutaiDataId(uint32_t side, uint16_t condition) {
+    return fightSideGetNowKaisuuJoutaiDataId(guest_battler(side), condition);
+}
+
+void orre_rules_fightSideSetNowKaisuuJoutaiDataId(uint32_t side, uint32_t condition, uint32_t turns) {
+    fightSideSetNowKaisuuJoutaiDataId(guest_battler(side), (uint16_t)condition, (uint16_t)turns);
+}
+
+int32_t orre_rules_fightSideGetStatus(uint32_t side, uint32_t index, uint32_t field, uint32_t param) {
+    return fightSideGetStatus(guest_battler(side), index, (uint16_t)field, param);
+}
+
+void orre_rules_fightSideSetStatus(uint32_t side, uint32_t index, uint32_t field, uint32_t param, uint32_t value) {
+    fightSideSetStatus(guest_battler(side), index, (uint16_t)field, param, value);
+}
+
+void orre_rules_fightWazaBiosCopy(uint32_t destination, uint32_t source) {
+    fightWazaBiosCopy(guest_battler(destination), guest_battler(source));
+}
+
+void orre_rules_fightWazaInitJoutai(uint32_t move) {
+    fightWazaInitJoutai(guest_battler(move));
 }
