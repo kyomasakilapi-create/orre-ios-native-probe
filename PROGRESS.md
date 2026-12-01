@@ -34,3 +34,24 @@
 - 未解決件数 **273件**（280件から7件減）。原作552単位と固定 Metal で実測。特性、技のタイプ、天候、自己暗示、重さによる技威力の処理を接続した。新規の未解決シンボルとその他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611056326)
 - 分類別内訳は戦闘拡張82、通信対戦34、OS・CPU・キャッシュ28、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 13、リソース・文字・モデル8、行列・ベクトル7、FIFO 1、DVD 0。
 - **次にやること**。四元数・レイヤーFIFO容量、キャッシュ・文字列互換、逆行列・回転軸の3候補の Mac 診断を結果ごとに記録する。戦闘の残件は原作ポインターとゲストアドレスが交差するコールバックの用途・型を照合して接続する。 [四元数とFIFO](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611521732) [キャッシュと文字列](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611790129) [逆行列と回転軸](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46612201045)
+
+## 2026年12月1日（日本時間） — 四元数とレイヤーFIFO容量の接続
+
+- コミット `5ad35789bb5fa18802ebf4bd0fd2b8bc11918d47`
+- 未解決件数 **269件**（273件から4件減）。原作552単位と固定 Metal で実測。四元数3件とFIFO容量1件を接続し、診断JSONに分類別件数を追加した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611521732)
+- 分類別内訳は戦闘拡張82、通信対戦34、OS・CPU・キャッシュ28、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 13、リソース・文字・モデル8、行列・ベクトル4、FIFO 0、DVD 0、未分類0。
+- **次にやること**。データキャッシュ処理と大文字・小文字を区別しない文字列比較を接続する。
+
+## 2026年12月1日（日本時間） — キャッシュと文字列互換
+
+- コミット `164035dd918e13ecf6aeb32480f50550e86e956d`
+- 未解決件数 **264件**（269件から5件減）。原作552単位と固定 Metal で実測。キャッシュ4件と文字列比較1件を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611790129)
+- 分類別内訳は戦闘拡張82、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ24、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル8、行列・ベクトル4、FIFO 0、DVD 0、未分類0。
+- **次にやること**。逆行列の戻り値を破棄する呼出しと、回転軸を32ビットで渡す呼出しを型付きにする。
+
+## 2026年12月1日（日本時間） — 逆行列と回転軸のABI
+
+- コミット `a2e81d97a6ba2e1f88be7c94f942287f6e431c57`
+- 未解決件数 **261件**（264件から3件減）。原作552単位と固定 Metal で実測。逆行列2件と回転軸1件を接続した。新規の未解決シンボルとその他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46612201045)
+- 分類別内訳は戦闘拡張82、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ24、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル8、行列・ベクトル1、FIFO 0、DVD 0、未分類0。
+- **次にやること**。透視投影と任意リソースのバンドル検索、凍結・特性・ダメージ処理を順次 Mac で照合する。新しい未解決参照があれば、実処理の提供元を確認する。 [カメラとバンドル](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46612768570) [戦闘の追加処理](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613114784)
