@@ -115,6 +115,8 @@ uint32_t orre_rules_colo_gen4_type_hit(uint32_t, uint32_t, uint32_t, uint32_t);
 int32_t orre_rules_colo_gen4_levitates(uint32_t, uint32_t);
 uint32_t orre_rules_colo_gen4_effect_ability(uint32_t, uint32_t, uint32_t, uint32_t);
 int32_t orre_rules_colo_gen4_special_accuracy(uint32_t, uint32_t, uint32_t);
+uint32_t orre_rules_colo_gen4_accuracy(uint32_t, uint32_t, uint32_t, uint32_t);
+uint32_t orre_rules_colo_gen4_type(uint32_t, uint32_t);
 
 void colo_gen4_focus_sash_used(void *battler) {
     orre_rules_colo_gen4_focus_sash_used(battler_address(battler));
@@ -140,6 +142,14 @@ int32_t colo_gen4_special_accuracy(void *attacker, void *defender, uint32_t move
     return orre_rules_colo_gen4_special_accuracy(battler_address(attacker), battler_address(defender), move);
 }
 
+uint32_t colo_gen4_accuracy(void *attacker, void *defender, uint32_t move, uint32_t type) {
+    return orre_rules_colo_gen4_accuracy(battler_address(attacker), battler_address(defender), move, type);
+}
+
+uint32_t colo_gen4_type(void *battler, uint32_t type) {
+    return orre_rules_colo_gen4_type(battler_address(battler), type);
+}
+
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
 uint8_t zokuseiBiosGetWazaKind(uint16_t);
@@ -159,6 +169,7 @@ uint16_t fightOutPokemonGetSoubiItemSoubiDataId(void *);
 uint32_t figthOutPokemonGetSoubiItemBuff(void *);
 uint16_t fightOutPokemonGetZokuseiDataId(void *, uint8_t);
 uint8_t fightOutPokemonIsJoutaiNormal(void *);
+uint8_t fightOutPokemonBiosGetFightActionFlag(void *);
 
 uint32_t orre_rules_wazaCheckDarkWaza(uint32_t move) { return wazaCheckDarkWaza((uint16_t)move); }
 uint8_t orre_rules_waza_GetZokuseiKindData(uint32_t move) { return waza_GetZokuseiKindData((uint16_t)move); }
@@ -226,4 +237,8 @@ uint16_t orre_rules_fightOutPokemonGetZokuseiDataId(uint32_t address, uint8_t sl
 
 uint8_t orre_rules_fightOutPokemonIsJoutaiNormal(uint32_t address) {
     return fightOutPokemonIsJoutaiNormal(guest_battler(address));
+}
+
+uint8_t orre_rules_fightOutPokemonBiosGetFightActionFlag(uint32_t address) {
+    return fightOutPokemonBiosGetFightActionFlag(guest_battler(address));
 }

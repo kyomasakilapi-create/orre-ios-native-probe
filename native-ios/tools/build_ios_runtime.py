@@ -187,7 +187,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 f'-D{name}=orre_rules_{name}' for name in sorted(renamed))]
             rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_POINTER_ARGUMENTS) |
                                {'orre_rules_' + name for name in GEN4_POINTER_ARGUMENTS},
-                               {'colo_mechanics_generation', 'colo_log', 'getenv', 'strcmp'} |
+                               {'colo_mechanics_generation', 'colo_move_category', 'colo_log', 'getenv', 'strcmp'} |
                                {'orre_rules_' + name for name in GEN4_CALLBACKS})
             rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category',
                                      'orre_rules_colo_mechanics_special_defense'},
