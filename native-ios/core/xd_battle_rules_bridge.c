@@ -100,6 +100,46 @@ int32_t colo_gen4_item_move_blocked(void *attacker, void *defender, int32_t move
     return orre_rules_colo_gen4_item_move_blocked(battler_address(attacker), battler_address(defender), move_kind);
 }
 
+#define BATTLER_TEST(name) \
+    int32_t orre_rules_##name(uint32_t); \
+    int32_t name(void *battler) { return orre_rules_##name(battler_address(battler)); }
+BATTLER_TEST(colo_gen4_skill_link)
+BATTLER_TEST(colo_gen4_mold_breaker)
+BATTLER_TEST(colo_gen4_focus_sash)
+BATTLER_TEST(colo_gen4_choice)
+#undef BATTLER_TEST
+
+void orre_rules_colo_gen4_focus_sash_used(uint32_t);
+int32_t orre_rules_colo_gen4_berry_hp(uint32_t, int32_t);
+uint32_t orre_rules_colo_gen4_type_hit(uint32_t, uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_levitates(uint32_t, uint32_t);
+uint32_t orre_rules_colo_gen4_effect_ability(uint32_t, uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_special_accuracy(uint32_t, uint32_t, uint32_t);
+
+void colo_gen4_focus_sash_used(void *battler) {
+    orre_rules_colo_gen4_focus_sash_used(battler_address(battler));
+}
+
+int32_t colo_gen4_berry_hp(void *battler, int32_t amount) {
+    return orre_rules_colo_gen4_berry_hp(battler_address(battler), amount);
+}
+
+uint32_t colo_gen4_type_hit(void *attacker, void *defender, uint32_t move_type, uint32_t defender_type) {
+    return orre_rules_colo_gen4_type_hit(battler_address(attacker), battler_address(defender), move_type, defender_type);
+}
+
+int32_t colo_gen4_levitates(void *battler, uint32_t ability) {
+    return orre_rules_colo_gen4_levitates(battler_address(battler), ability);
+}
+
+uint32_t colo_gen4_effect_ability(void *attacker, void *defender, uint32_t effect, uint32_t ability) {
+    return orre_rules_colo_gen4_effect_ability(battler_address(attacker), battler_address(defender), effect, ability);
+}
+
+int32_t colo_gen4_special_accuracy(void *attacker, void *defender, uint32_t move) {
+    return orre_rules_colo_gen4_special_accuracy(battler_address(attacker), battler_address(defender), move);
+}
+
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
 uint8_t zokuseiBiosGetWazaKind(uint16_t);
@@ -113,6 +153,12 @@ uint32_t pokemonGetStatus(void *, uint16_t, uint16_t, uint16_t);
 void pokemonSetStatus(void *, uint16_t, uint16_t, uint16_t, uint32_t);
 uint32_t wazaGetStatus(void *, uint16_t, uint16_t, uint32_t);
 uint16_t fightOutPokemonGetSoubiItemDataId(void *);
+void *fightOutPokemonGetPokemonPtr(void *);
+uint8_t figthOutPokemonGetLevel(void *);
+uint16_t fightOutPokemonGetSoubiItemSoubiDataId(void *);
+uint32_t figthOutPokemonGetSoubiItemBuff(void *);
+uint16_t fightOutPokemonGetZokuseiDataId(void *, uint8_t);
+uint8_t fightOutPokemonIsJoutaiNormal(void *);
 
 uint32_t orre_rules_wazaCheckDarkWaza(uint32_t move) { return wazaCheckDarkWaza((uint16_t)move); }
 uint8_t orre_rules_waza_GetZokuseiKindData(uint32_t move) { return waza_GetZokuseiKindData((uint16_t)move); }
@@ -156,4 +202,28 @@ uint32_t orre_rules_wazaGetStatus(uint32_t address, uint32_t id, uint32_t field,
 
 uint16_t orre_rules_fightOutPokemonGetSoubiItemDataId(uint32_t address) {
     return fightOutPokemonGetSoubiItemDataId(guest_battler(address));
+}
+
+uint32_t orre_rules_fightOutPokemonGetPokemonPtr(uint32_t address) {
+    return battler_address(fightOutPokemonGetPokemonPtr(guest_battler(address)));
+}
+
+uint8_t orre_rules_figthOutPokemonGetLevel(uint32_t address) {
+    return figthOutPokemonGetLevel(guest_battler(address));
+}
+
+uint16_t orre_rules_fightOutPokemonGetSoubiItemSoubiDataId(uint32_t address) {
+    return fightOutPokemonGetSoubiItemSoubiDataId(guest_battler(address));
+}
+
+uint16_t orre_rules_figthOutPokemonGetSoubiItemBuff(uint32_t address) {
+    return (uint16_t)figthOutPokemonGetSoubiItemBuff(guest_battler(address));
+}
+
+uint16_t orre_rules_fightOutPokemonGetZokuseiDataId(uint32_t address, uint8_t slot) {
+    return fightOutPokemonGetZokuseiDataId(guest_battler(address), slot);
+}
+
+uint8_t orre_rules_fightOutPokemonIsJoutaiNormal(uint32_t address) {
+    return fightOutPokemonIsJoutaiNormal(guest_battler(address));
 }

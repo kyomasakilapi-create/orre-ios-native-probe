@@ -93,6 +93,26 @@ def check_report_abi(inputs, implementations):
         raise ValueError('OSReportのApple可変引数ABIを確認できません')
 
 
+def check_provider_abi(implementations):
+    """ゲストアドレスへ変換した後の、橋渡しと固定版の境界も照合する。"""
+    reference = re.compile(r'@orre_(?:rules|mtx|upstream)_\w+\(')
+    definitions, declarations = {}, []
+    for text in implementations:
+        for line in text.splitlines():
+            if not line.startswith(('define ', 'declare ')) or not reference.search(line):
+                continue
+            name, signature = parse_signature(line)
+            if line.startswith('declare '):
+                declarations.append((name, signature))
+            else:
+                if name in definitions:
+                    raise ValueError(f'固定版の提供元が重複しています: {name}')
+                definitions[name] = signature
+    for name, signature in declarations:
+        if signature != definitions.get(name):
+            raise ValueError(f'橋渡しと固定版のABIが一致しません: {name}')
+
+
 def matrix_provider(source, quaternion_source, output):
     # 互換性を確認した本体を隔離して名前を変え、Apple固有の公開別名を外す。
     text = source.read_text(encoding='utf-8')
@@ -221,6 +241,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols, GAME_CALLBACKS if rules else ())
         check_report_abi(inputs, audit_ir)
+        check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'
     run(['xcrun','libtool','-static','-o',library,*files])
     symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
