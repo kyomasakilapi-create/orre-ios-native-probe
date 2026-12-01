@@ -93,7 +93,8 @@ static_assert(int(ORRE_OVERLAY_NOTICE) == int(GXPC_EXT_OVERLAY_NOTICE) &&
         NSString *value = [NSString stringWithUTF8String:text];
         NSMutableAttributedString *visible = [[NSMutableAttributedString alloc] initWithString:@""];
         if (panel == ORRE_OVERLAY_REPLAY) _replayProgress.hidden = YES;
-        for (NSString *line in [value componentsSeparatedByString:@"\n"]) {
+        for (NSString *rawLine in [value componentsSeparatedByString:@"\n"]) {
+            NSString *line = rawLine;
             if (panel == ORRE_OVERLAY_REPLAY && [line hasPrefix:@"\001bar "]) {
                 NSScanner *scanner = [NSScanner scannerWithString:[line substringFromIndex:5]];
                 NSInteger at, total;
