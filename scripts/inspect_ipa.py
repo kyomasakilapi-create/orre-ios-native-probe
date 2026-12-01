@@ -336,6 +336,7 @@ def inspect_ipa(path: Path, *, allowed_resources=(), expected_bundle_id=None):
             require((before.st_size, before.st_mtime_ns) == (after.st_size, after.st_mtime_ns), "SOURCE_CHANGED_DURING_INSPECTION")
         result.update(status="PASS", package_allowlist="PASS", member_count=len(members),
                       bundle={"identifier": identifier, "executable": executable,
+                              "name": info.get("CFBundleName"), "display_name": info.get("CFBundleDisplayName"),
                               "version": info["CFBundleShortVersionString"], "build": info["CFBundleVersion"],
                               "minimum_os": info["MinimumOSVersion"]}, macho=macho, inventory=inventory,
                       provisioning_profile="PRESENT_NOT_VERIFIED" if bundle_root + "embedded.mobileprovision" in allowed

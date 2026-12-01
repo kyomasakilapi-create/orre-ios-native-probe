@@ -4,9 +4,9 @@
   <key>CFBundleIdentifier</key><string>dev.orre.assetfreeprobe</string>
   <key>CFBundleExecutable</key><string>OrreAssetFreeProbe</string>
   <key>CFBundleName</key><string>OrreAssetFreeProbe</string>
-  <key>CFBundleDisplayName</key><string>Orre 自作検証</string>
+  <key>CFBundleDisplayName</key><string>OrreAssetFreeProbe</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>2</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>

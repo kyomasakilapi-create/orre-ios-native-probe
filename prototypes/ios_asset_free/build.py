@@ -25,6 +25,16 @@ BUNDLE_ID = "dev.orre.assetfreeprobe"
 APP_FILES = {"Info.plist", EXECUTABLE, "probe.metallib", "Probe-MIT-LICENSE.txt"}
 
 
+def verify_app_info(info: dict) -> None:
+    if info.get("CFBundleIdentifier") != BUNDLE_ID or info.get("CFBundleShortVersionString") != VERSION:
+        raise RuntimeError("Unexpected app identifier or version")
+    # SideSign prefers CFBundleDisplayName when registering Apple's appIdName.
+    # This probe uses one fixed ASCII name; Japanese UIKit text is unaffected.
+    for key in ("CFBundleDisplayName", "CFBundleName", "CFBundleExecutable"):
+        if info.get(key) != EXECUTABLE:
+            raise RuntimeError(f"SideStore registration requires {key}={EXECUTABLE}")
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -82,6 +92,8 @@ def inspect_macho(path: Path) -> dict:
 
 def build(probe_root: Path, output: Path, build_number: int) -> None:
     pins, files = verify_sources(probe_root)
+    info = plistlib.loads((HERE / "Info.plist").read_bytes())
+    verify_app_info(info)
     if sys.platform != "darwin":
         raise RuntimeError("macOS and an installed Xcode iPhoneOS SDK are required; use --check-only on Windows")
     if output.exists() or output.is_relative_to(SOURCE_ROOT) or output.is_relative_to(probe_root):
@@ -126,9 +138,6 @@ def build(probe_root: Path, output: Path, build_number: int) -> None:
     run(["xcrun", "--sdk", "iphoneos", "clang", *common, "-std=gnu11", "-fobjc-arc", str(HERE / "main.m"), *objects, str(runtime_object),
          "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "Metal", "-framework", "MetalKit", "-framework", "UniformTypeIdentifiers", "-framework", "AVFoundation",
          "-Wl,-undefined,error", "-Wl,-no_adhoc_codesign", "-o", str(app / EXECUTABLE)])
-    info = plistlib.loads((HERE / "Info.plist").read_bytes())
-    if info["CFBundleIdentifier"] != BUNDLE_ID or info["CFBundleShortVersionString"] != VERSION:
-        raise RuntimeError("Unexpected app identifier or version")
     info["CFBundleVersion"] = str(build_number)
     info["CFBundleSupportedPlatforms"] = ["iPhoneOS"]
     info["MinimumOSVersion"] = "17.4"
@@ -168,13 +177,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe-root", type=Path, required=True)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--build-number", type=int, default=1)
+    parser.add_argument("--build-number", type=int, default=2)
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args()
     probe_root = args.probe_root.resolve()
     pins, _ = verify_sources(probe_root)
+    verify_app_info(plistlib.loads((HERE / "Info.plist").read_bytes()))
     if args.check_only:
-        print(json.dumps({"status": "PASS", "scope": "pinned dependencies only; not a build", "files_checked": len(pins["files"]), "source_commit": pins["source_commit"]}))
+        print(json.dumps({"status": "PASS", "scope": "pinned dependencies and app registration metadata only; not a build", "files_checked": len(pins["files"]), "source_commit": pins["source_commit"]}))
         return 0
     if not args.output or not 1 <= args.build_number <= 2147483647:
         parser.error("--output and a positive build number are required")

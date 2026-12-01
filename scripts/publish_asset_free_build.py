@@ -20,6 +20,9 @@ SOURCE_REPO = "kyomasakilapi-create/orre-ios-native-probe"
 DESTINATION = "git@github.com:kyomasakilapi-create/orre-ios-device-builds.git"
 HOSTS_SHA256 = "c73ac5d045cd2a359d2202b79b551fb22a638463d5ddbe5ed59b1b3998869c88"
 BUNDLE_ID = "dev.orre.assetfreeprobe"
+BUILD_NUMBER = "2"
+APP_NAME = "OrreAssetFreeProbe"
+IPA_FILENAME = f"{APP_NAME}-0.1.0-{BUILD_NUMBER}-unsigned.ipa"
 RESOURCES = ["probe.metallib", "Probe-MIT-LICENSE.txt"]
 PACKAGE_ROOT = "Payload/OrreAssetFreeProbe.app/"
 EXPECTED_PACKAGE = {PACKAGE_ROOT + name for name in ["Info.plist", "OrreAssetFreeProbe", *RESOURCES]}
@@ -28,10 +31,11 @@ EXPECTED_PACKAGE = {PACKAGE_ROOT + name for name in ["Info.plist", "OrreAssetFre
 def validate_result(result):
     if result["status"] != "PASS" or result["macho"]["signature"]["state"] != "UNSIGNED":
         raise ValueError("only the inspected unsigned asset-free IPA may be delivered")
-    if (result["bundle"]["version"] != "0.1.0" or result["bundle"]["build"] != "1" or
+    if (result["bundle"]["version"] != "0.1.0" or result["bundle"]["build"] != BUILD_NUMBER or
+            result["bundle"].get("name") != APP_NAME or result["bundle"].get("display_name") != APP_NAME or
             result["bundle"]["identifier"] != BUNDLE_ID or result["provisioning_profile"] != "ABSENT" or
             {item["path"] for item in result["inventory"]} != EXPECTED_PACKAGE):
-        raise ValueError("delivery requires the exact four-file unprofiled app build 0.1.0/1")
+        raise ValueError("delivery requires the exact four-file unprofiled app build 0.1.0/2 with ASCII SideStore registration name")
 
 
 def preflight(ipa, hosts, environ):
@@ -81,7 +85,7 @@ def deliver(ipa, hosts):
             cursor = cursor / part
             if cursor.is_symlink() or (hasattr(cursor, "is_junction") and cursor.is_junction()) or not cursor.resolve().is_relative_to(boundary):
                 raise ValueError("private destination contains a link or escapes its checkout")
-        destination = target / "OrreAssetFreeProbe-0.1.0-1-unsigned.ipa"
+        destination = target / IPA_FILENAME
         if destination.exists():
             if hashlib.sha256(destination.read_bytes()).hexdigest() != result["sha256"]:
                 raise ValueError("immutable destination already contains different bytes")
@@ -112,10 +116,11 @@ def deliver(ipa, hosts):
         (target / "self-authored-pack.json").write_text(json.dumps(fixture_pack, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (target / "invalid-pack.json").write_text(json.dumps(dict(fixture_pack, schema_version=99), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (target / "README.md").write_text(
-            "# 素材なし起動検証 0.1.0\n\n"
-            "[未署名IPA](OrreAssetFreeProbe-0.1.0-1-unsigned.ipa) / [検査結果](inspection.json)\n\n"
+            "# 素材なし起動検証 0.1.0 / build 2\n\n"
+            f"[未署名IPA]({IPA_FILENAME}) / [検査結果](inspection.json)\n\n"
             "[自作パック](self-authored-pack.json) / [拒否確認用の不正パック](invalid-pack.json)\n\n"
-            "新規アプリID dev.orre.assetfreeprobe。既存Orre Native Probeは削除しません。\n"
+            "表示名OrreAssetFreeProbe。build 1のappIdNameエラー対策として英数字に変更。画面内は日本語です。\n"
+            "アプリID dev.orre.assetfreeprobeはbuild 1と同じ。既存Orre Native Probeは削除しません。\n"
             "SideStoreの空き枠を確認後に署名/導入し、機内モードで起動してください。"
             "このIPAは署名・実機起動未検証です。ROMは必要ありません。\n", encoding="utf-8")
         git("-C", checkout, "config", "user.name", "Orre Build")
