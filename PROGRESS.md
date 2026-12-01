@@ -463,3 +463,10 @@
 - 未解決件数 **0件**（全分類0件、その他のリンクエラー0件）。原作552単位と固定MetalをiPhone SDKでリンクし、同じ552単位をMac向けにも再生成して厳格リンクした。MacのヘッドレスMetal初期化は終了コード0。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46652051804)
 - 原作の頂点配列と表示リストを実Metalへ接続し、11,626件の静的関数表を生成した。原作データでの実行と画面表示は未実施。引き継ぎ規則でROMは本人のiPhone上に保持するため、Mac CIの入力ディスクは提供されていない。 [頂点配列・表示リストのリンク検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46651363350)
 - **次にやること**。デストラクターの型を別々に保持する `a4674e3` のMac全体厳格リンクと起動準備を再確認する。実ROMを使った起動試験は、本人が検証先を確定した後に行う。 [デストラクターのMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46653261983)
+
+## 2026年12月1日（日本時間） — C++のデストラクター参照を型ごとに保持
+
+- コミット `a4674e35b99446b5819e912157a9a40d7c9f8571`
+- 未解決件数 **0件**（全分類0件、その他のリンクエラー0件）。原作552単位と固定MetalのiPhone向け全体厳格リンク、Mac向け再生成と厳格リンク、MacのヘッドレスMetal初期化が成功した。実ROMでの起動試験は未実施。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46653261983)
+- 原作の同一アドレスに対応するD0/D1/D2について、新しく生成した仮想関数表は型ごとに独自IDへ登録する。クラウドで `FloorManager` の2枠を照合し、対象68定義がARM64オブジェクトに存在することを確認した。11,626件の静的関数表に加え、再配置用の独自IDを100件生成した。複数の候補を持つ36個の原作アドレスを直接呼ぶ経路は実ROMで未確認。
+- **次にやること**。Objective-Cランタイムを明示した `4a29d7b` の再検証を確認する。実ROMの起動試験は、iPhone上のROMで行うか、Mac CI用の非公開入力方法を決めるか、本人の方針確定後に進める。 [再検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46654146902)
