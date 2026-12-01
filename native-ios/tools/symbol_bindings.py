@@ -100,6 +100,34 @@ CAMERA_ENTRY_POINTS = {
 }
 CAMERA_REFERENCE = re.compile(r'@(' + '|'.join(CAMERA_ENTRY_POINTS) + r')\(')
 
+REL_HOOKS = frozenset(('GSfsysOSLinkPostFunc', 'GSfsysOSUnLink'))
+REL_LOOKUP = re.compile(r'^  (%[\w.]+) = call ptr @colo_fn\(ptr (%[\w.]+)\)\n'
+                        r'  call void \1\(\)( #[0-9]+)?$', re.M)
+
+
+def bind_rel_hooks(text):
+    """GSfsysの引数なしフックを、型の分かるREL入口へ切り替える。"""
+    seen = set()
+
+    def bind(match):
+        head = match[0].splitlines()[0]
+        name = NAME.search(head)
+        if not name or name[1] not in REL_HOOKS:
+            return match[0]
+        if name[1] in seen:
+            raise ValueError('RELの原作フックが重複しています')
+        seen.add(name[1])
+        body, count = REL_LOOKUP.subn(lambda call: f'  call void @orre_rel_call(ptr {call[2]}){call[3] or ""}',
+                                     match[0])
+        if count != 1:
+            raise ValueError('RELの間接呼出しが一致しません: ' + name[1])
+        return body
+
+    output = FUNCTION.sub(bind, text)
+    if seen != REL_HOOKS:
+        raise ValueError('RELの原作フックが不足しています')
+    return output + '\ndeclare void @orre_rel_call(ptr)\n'
+
 
 def normalize_ppc_sync(text):
     """引数のない同期命令に残った、旧コンパイラー由来の可変引数表記を外す。"""

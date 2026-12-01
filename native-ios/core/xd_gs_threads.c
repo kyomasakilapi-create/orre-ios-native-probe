@@ -43,7 +43,7 @@ static XdGsThread *find(XdGsThreads *threads, uint32_t address) {
     return NULL;
 }
 
-static uint32_t invoke(uint32_t entry, const uint32_t *words) {
+uint32_t orre_game_call_words(uint32_t entry, const uint32_t *words) {
     OrreRuntime *current = runtime();
     const char *signature = orre_dispatch_word_signature(entry);
     if (!signature || !*signature) abort();
@@ -72,11 +72,11 @@ static uint32_t invoke(uint32_t entry, const uint32_t *words) {
 }
 
 static void run_entry(XdGsThread *thread) {
-    const uint32_t result = invoke(thread->entry, thread->arguments);
+    const uint32_t result = orre_game_call_words(thread->entry, thread->arguments);
     thread->ended = 1;
     if (thread->exit) {
         const uint32_t args[8] = {result};
-        (void)invoke(thread->exit, args);
+        (void)orre_game_call_words(thread->exit, args);
     }
     orre_gs_swap(&thread->stack_pointer, &thread->scheduler_stack_pointer);
     abort();
