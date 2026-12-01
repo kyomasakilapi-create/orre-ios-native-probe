@@ -14,6 +14,7 @@ typedef struct {
 } OrreRuntimeSource;
 typedef void (*OrreEventFunction)(void *context, int32_t result, uint32_t token);
 typedef struct { OrreEventFunction function; void *context; int32_t result; uint32_t token; } OrreRuntimeEvent;
+typedef struct { uint32_t mode, code; int force_menu; } OrreResetRequest;
 typedef struct {
     uint32_t vsync, previous_vsync, retrace, console_step;
     uint32_t whole_retraces;
@@ -51,7 +52,8 @@ typedef struct {
     int dsp_initialized, dsp_receiving_list, dsp_mixing;
     uint32_t shadow_side_table, shadow_side_size;
     uint32_t reset_head, reset_code;
-    int reset_button;
+    int reset_button, reset_stage;
+    OrreResetRequest reset_request;
     uint32_t error_handlers[17];
     OrreRuntimeSource audio;
     void (*audio_dispose)(void *context);

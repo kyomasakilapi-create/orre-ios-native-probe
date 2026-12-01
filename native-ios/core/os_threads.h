@@ -23,4 +23,5 @@ int32_t OSSetThreadPriority(void *thread,int32_t priority);
 int32_t OSGetThreadPriority(void *thread);
 int32_t OSJoinThread(void *thread,void *value);
 void OSDetachThread(void *thread);
+void *OSSetIdleFunction(void *entry, void *parameter, void *stack, uint32_t size);
 #endif

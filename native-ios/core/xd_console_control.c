@@ -10,6 +10,7 @@
 #endif
 
 enum { RESET_CALLBACK=0, RESET_PRIORITY=4, RESET_NEXT=8, RESET_PREVIOUS=12, RESET_INFO_SIZE=16 };
+enum { RESET_NONE, RESET_PREPARING, RESET_DISPATCH, RESET_READY, RESET_CONSUMED, RESET_FAILED };
 
 static OrreRuntime *console(void) {
     OrreRuntime *runtime = orre_runtime_current();
@@ -100,6 +101,39 @@ int orre_console_reset_callbacks(OrreRuntime *runtime, int final) {
         at = orre_read_be32(record + RESET_NEXT);
     }
     return ready;
+}
+
+static void prepare_reset(OrreRuntime *runtime) {
+    if (runtime->reset_stage != RESET_PREPARING) return;
+    runtime->reset_stage = RESET_DISPATCH;
+    if (!orre_console_reset_callbacks(runtime, 0)) {
+        runtime->reset_stage = RESET_PREPARING;
+        return;
+    }
+    int saved = runtime->interrupts;
+    runtime->interrupts = 0;
+    int ready = orre_console_reset_callbacks(runtime, 1);
+    runtime->interrupts = saved;
+    runtime->reset_stage = ready ? RESET_READY : RESET_FAILED;
+}
+
+void OSResetSystem(int32_t mode, uint32_t code, int32_t force_menu) {
+    OrreRuntime *runtime = console();
+    if ((uint32_t)mode > ORRE_RESET_SHUTDOWN || runtime->reset_stage != RESET_NONE) return;
+    int boot_menu = mode == ORRE_RESET_HOT && !!force_menu;
+    runtime->reset_request = (OrreResetRequest){(uint32_t)mode, boot_menu ? 0 : code, boot_menu};
+    runtime->reset_stage = RESET_PREPARING;
+    prepare_reset(runtime);
+}
+
+int orre_console_take_reset(OrreRuntime *runtime, OrreResetRequest *request) {
+    if (!orre_runtime_active(runtime) || !request || runtime->polling) return 0;
+    prepare_reset(runtime);
+    if (runtime->reset_stage == RESET_FAILED) return -1;
+    if (runtime->reset_stage != RESET_READY) return 0;
+    *request = runtime->reset_request;
+    runtime->reset_stage = RESET_CONSUMED;
+    return 1;
 }
 
 uint32_t OSSetErrorHandler(uint32_t error, uint32_t handler) {
