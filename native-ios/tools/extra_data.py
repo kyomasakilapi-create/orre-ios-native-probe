@@ -100,6 +100,9 @@ class Entry:
     owner: str
 
 
+NATIVE_DESTRUCTOR = r'_ZN[\w$]+D[012]Ev'
+
+
 class ExtraPool:
     def __init__(self):
         self.blob = bytearray()
@@ -148,7 +151,9 @@ class ExtraPool:
         name = symbol(raw_name); module = self.modules[unit]
         if name in module['data']: return module['data'][name].address
         if ('', name) in self.entries: return self.entries['', name].address
-        if name in module['known']: return module['known'][name]
+        # Itanium ABIのD0/D1/D2には別々の呼出し先がある。PPC側の単一アドレスでは区別できない。
+        if name in module['known'] and not re.fullmatch(NATIVE_DESTRUCTOR, name):
+            return module['known'][name]
         key = (unit, name)
         if key not in self.functions:
             # 原作アドレスを持たない関数は、独自IDと明示的な関数表で扱う。数値0で穴埋めしない。

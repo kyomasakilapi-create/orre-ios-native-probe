@@ -12,8 +12,27 @@ import subprocess
 import sys
 
 from rewrite_ios_ir import rewrite
+from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
+
+
+def prepare_converter(port, path):
+    tools = port / 'tools'
+    source = (tools / 'befix.py').read_text(encoding='utf-8')
+    address = '''def fn_addr(n):
+    n = n.strip('"')
+    if n in LOCALS: return LOCALS[n]'''
+    descriptor = '    if re.fullmatch(' + repr(NATIVE_DESTRUCTOR) + ', n): return None\n'
+    if source.count(address) != 1:
+        raise ValueError('固定版変換器の関数アドレス変換が一致しません')
+    source = source.replace(address, address.replace('    if n in LOCALS:', descriptor + '    if n in LOCALS:'))
+    search = '    import cxxnames'
+    if source.count(search) != 1:
+        raise ValueError('固定版変換器のシンボル読込みが一致しません')
+    source = source.replace(search, f'    sys.path.insert(0, {str(tools)!r})\n' + search)
+    path.write_text(source, encoding='utf-8')
+    return path
 
 
 def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False, clang=None):
@@ -22,6 +41,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
         raise ValueError('原本ではなく、開発環境のbuild内の作業用コピーを指定してください')
     output = root / 'build/native-ios-xd-audit'
     output.mkdir(parents=True, exist_ok=True)
+    converter = prepare_converter(port, output / 'befix-ios.py') if not reuse_ir else None
     build = port / 'build/xd-game'
     mirror = build / 'mirror'
     extra_directory = Path(extra_plan).resolve() if extra_plan else None
@@ -64,7 +84,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                 (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')
                 if compiled.returncode:
                     result.update(状態='フロントエンド失敗', 詳細=compiled.stderr[-1200:]); return result
-                converted = run([sys.executable, '-X', 'utf8', '-I', port / 'tools/befix.py', raw, arm,
+                converted = run([sys.executable, '-X', 'utf8', '-I', converter, raw, arm,
                                  '--unit', unit, '--srcpath', row['srcpath'], '--syms', row['syms'], '--arm64', '--report', metadata])
                 (work / 'befix.log').write_text(converted.stdout + converted.stderr, encoding='utf-8')
                 if converted.returncode:

@@ -87,6 +87,20 @@ class ExtraDataTests(unittest.TestCase):
         self.assertIn('ptr inttoptr (i32 2147496192 to ptr)',text)
         self.assertEqual(len(pool.functions),0)
 
+    def test_destructor_variants_do_not_share_the_retail_address(self):
+        pool = ExtraPool()
+        deleting, base = '_ZN4TestD0Ev', '_ZN4TestD2Ev'
+        pool.collect('u', '@vtable = global <{ i32, i32 }> <{ i32 0, i32 0 }>, align 4\n'
+                     f'@fx0 = internal constant {{ ptr, ptr }} {{ ptr getelementptr (i8, ptr @vtable, i32 0), ptr @{deleting} }}, section "colo_fixups", align 8\n'
+                     f'@fx1 = internal constant {{ ptr, ptr }} {{ ptr getelementptr (i8, ptr @vtable, i32 4), ptr @{base} }}, section "colo_fixups", align 8\n'
+                     f'declare void @{deleting}(ptr)\ndeclare void @{base}(ptr)\n',
+                     {deleting: 0x801278cc, base: 0x801278cc})
+        pool.finalize()
+        self.assertEqual(struct.unpack('>II', pool.blob), (0x12000000, 0x12000004))
+        registry = pool.registry_c()
+        self.assertIn(f'ORRE_LABEL("{deleting}")', registry)
+        self.assertIn(f'ORRE_LABEL("{base}")', registry)
+
     def test_bad_constructor_signature(self):
         pool = ExtraPool(); pool.collect('u', '@ctor = internal constant ptr @bad, section "colo_ctors", align 4\n'
                                         'define void @bad(i32 %x) {\nret void\n}\n', {})
