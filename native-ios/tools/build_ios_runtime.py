@@ -203,7 +203,17 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
             audit_sources[native/'core/xd_battle_random.c'] = []
             audit_sources[port/'host/gen4_data.c'] = ['-std=gnu11', '-DCOLO_XD=1']
-            audit_symbols.update(RULE_FUNCTIONS | {'colo_online_team_rand'})
+            online = port/'host/xd/online.c'
+            netcoop = port/'host/netcoop.c'
+            online_flags = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'ext/port_headers')]
+            audit_sources[online] = online_flags
+            audit_sources[netcoop] = online_flags
+            rule_units[online] = ({'colo_online_wanted'}, {'colo_netcoop_guest', 'getenv'})
+            rule_units[netcoop] = ({'colo_netcoop_guest'},
+                                   {'GXPC_ExtOverlaySet', 'VIGetRetraceCount', 'colo_log', 'getenv', 'malloc',
+                                    'mp_config_from_env', 'mp_link_message', 'mp_start', 'snprintf', 'strcmp'})
+            sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
+            audit_symbols.update(RULE_FUNCTIONS | {'colo_online_team_rand', 'colo_online_wanted'})
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
