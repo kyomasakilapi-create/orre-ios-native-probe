@@ -470,3 +470,10 @@
 - 未解決件数 **0件**（全分類0件、その他のリンクエラー0件）。原作552単位と固定MetalのiPhone向け全体厳格リンク、Mac向け再生成と厳格リンク、MacのヘッドレスMetal初期化が成功した。実ROMでの起動試験は未実施。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46653261983)
 - 原作の同一アドレスに対応するD0/D1/D2について、新しく生成した仮想関数表は型ごとに独自IDへ登録する。クラウドで `FloorManager` の2枠を照合し、対象68定義がARM64オブジェクトに存在することを確認した。11,626件の静的関数表に加え、再配置用の独自IDを100件生成した。複数の候補を持つ36個の原作アドレスを直接呼ぶ経路は実ROMで未確認。
 - **次にやること**。Objective-Cランタイムを明示した `4a29d7b` の再検証を確認する。実ROMの起動試験は、iPhone上のROMで行うか、Mac CI用の非公開入力方法を決めるか、本人の方針確定後に進める。 [再検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46654146902)
+
+## 2026年12月1日（日本時間） — 最終候補の再検証と実ROM起動の引き継ぎ
+
+- コミット `4a29d7bce85f95a3ea38f1fb4e29b69558d496ad`
+- 未解決件数 **0件**（全分類0件、その他のリンクエラー0件）。原作552単位と固定MetalのiPhone向け厳格リンク、Mac向け再生成・厳格リンク、ヘッドレスMetal初期化が再度成功した。 [最終のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46654146902)
+- Macの実GPUで確認した項目はGXInit、GXAbortFrame、CPU/GP FIFOの再初期化、CP/PIの読み出し、未配信通知の取消。起動処理は11,626件の静的関数表と独自IDの追加関数をOS・DVD・VI・GXで共有する。 [FIFO実行検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650355154)
+- **次にやること**。実ROMの起動試験の実施先を本人が確定したら、その検証へ進む。現行の引き継ぎでは原作ディスクは本人のiPhoneに保持され、Mac CIの入力がない。実ROMでの起動、初回画面、iPhone実機の動作は未確認。Mac CIで続ける場合は本人が非公開での入力方法を指定する。
