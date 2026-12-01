@@ -22,6 +22,14 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_critical_hit colo_gen4_script_ability colo_gen4_cant_use
     colo_gen4_ingrain colo_gen4_wish colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
     colo_ws_extended
+    colo_gen4_turn_over colo_gen4_turn_end_sides colo_gen4_turn_end_field colo_gen4_turn_end_trick_room
+    colo_gen4_turn_end_battler colo_gen4_condition_started colo_gen4_hail_lasts colo_gen4_turn_hurt
+    colo_gen4_entry_hazards colo_gen4_rapid_spin colo_gen4_joutai_written
+    colo_gen4_ohko colo_gen4_self_hit colo_gen4_compare_speed
+    colo_gen4_cmd05 colo_gen4_after_type colo_gen4_skip_stab colo_gen4_skip_roll
+    colo_gen4_crit_check colo_gen4_future_damage colo_gen4_beat_up colo_gen4_vanished
+    colo_gen4_redirect colo_gen4_spread_next colo_gen4_metronome
+    colo_gen4_after_damage colo_gen4_items_on_hit colo_gen4_after_move_held_items colo_gen4_destiny_knot
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -41,6 +49,11 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_absorb colo_gen4_flinched
     colo_gen4_script_ability colo_gen4_cant_use colo_gen4_ingrain colo_gen4_wish
     colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
+    colo_gen4_turn_end_battler colo_gen4_condition_started colo_gen4_turn_hurt colo_gen4_entry_hazards
+    colo_gen4_rapid_spin colo_gen4_joutai_written colo_gen4_ohko colo_gen4_compare_speed
+    colo_gen4_after_type colo_gen4_future_damage colo_gen4_beat_up colo_gen4_vanished
+    colo_gen4_redirect colo_gen4_spread_next colo_gen4_metronome
+    colo_gen4_after_damage colo_gen4_items_on_hit colo_gen4_after_move_held_items colo_gen4_destiny_knot
 '''.split())
 ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
 GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start', 'colo_ws_extended'}
@@ -69,6 +82,12 @@ GEN4_CALLBACKS = frozenset('''
     fightFloorGetFightOutPokemonPtrToFightTrainerPtr fightTrainerGetNamePtr
     fightSeqFightOutPokemonTokuseiCheckWazaHitAfter fightPokemonGetPokemonPtr
     pokemonWazaGetMaxPP fightOutPokemonGetCountAsJoutaiDataId
+    fightFloorCheckWriteJoutaiDataId fightFloorGetNowKaisuuJoutaiDataId fightFloorSetNowKaisuuJoutaiDataId
+    fightSideCheckWriteJoutaiDataId fightSideGetCountAsJoutaiDataId fightSideGetNowKaisuuJoutaiDataId
+    fightSideSetNowKaisuuJoutaiDataId fightSideGetStatus fightSideSetStatus fightWazaBiosCopy fightWazaInitJoutai
+    fightFloorCheckFightOutPokemonPtrAryJoutaiDataId fightFloorCheckFightOutPokemonPtrAryPokemonTokuseiDataId
+    fightFloorGetValidFightOutPokemonCount pokemonGetMezamerupower tenkouDataBiosGetSolarFlag wazaCheckDarkWaza
+    fightOutPokemonGetNicknamePtr fightOutPokemonGetSex fightTargetGetTragetPtrToRelativeHostSideFightTargetId
 '''.split())
 MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
                                  'fightOutPokemonIsZokuseiDataId'))
@@ -82,8 +101,9 @@ def add_memory_reset(text):
     stores = []
     for name in sorted(ROW_ADAPTERS):
         stores.append(cache_reset(text, f'orre_rules_{name}.rows', r'i32 0\b'))
-    for name in ('ws_area', 'ws_used'):
+    for name in ('ws_area', 'ws_used', 'hurt_by.saved', 'used_type.out'):
         stores.append(cache_reset(text, name, r'i32 0\b'))
+    stores.append(cache_reset(text, 'pending', r'(?:i1 false|i32 0)\b'))
     for name in ('game_scripts', 'effect_scripts'):
         stores.append(cache_reset(text, name, r'\[\d+ x i32\] zeroinitializer'))
     return text + '\ndefine void @orre_rules_clear_memory() {\n' + ''.join(stores) + '  ret void\n}\n'

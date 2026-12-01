@@ -60,6 +60,7 @@ static void prepare_rule_memory(void) {
     if (!runtime) abort();
     if (cached_generation != runtime->generation) {
         orre_rules_clear_memory();
+        orre_rules_colo_gen4_battle_start();
         cached_generation = runtime->generation;
     }
 }
@@ -312,7 +313,106 @@ BATTLER_SCRIPT(colo_gen4_ingrain)
 BATTLER_SCRIPT(colo_gen4_wish)
 BATTLER_SCRIPT(colo_gen4_present)
 BATTLER_SCRIPT(colo_gen4_leech_seed)
+BATTLER_SCRIPT(colo_gen4_turn_hurt)
 #undef BATTLER_SCRIPT
+
+void orre_rules_colo_gen4_turn_end_battler(uint32_t, uint32_t);
+void orre_rules_colo_gen4_condition_started(uint32_t, uint32_t);
+void orre_rules_colo_gen4_joutai_written(uint32_t, uint32_t);
+void orre_rules_colo_gen4_rapid_spin(uint32_t);
+int32_t orre_rules_colo_gen4_entry_hazards(uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_ohko(uint32_t, uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_compare_speed(uint32_t, uint32_t, uint32_t);
+
+void colo_gen4_turn_end_battler(void *battler, uint32_t stage) {
+    prepare_rule_memory();
+    orre_rules_colo_gen4_turn_end_battler(battler_address(battler), stage);
+}
+
+void colo_gen4_condition_started(void *side, uint32_t condition) {
+    orre_rules_colo_gen4_condition_started(battler_address(side), condition);
+}
+
+void colo_gen4_joutai_written(void *battler, uint32_t condition) {
+    orre_rules_colo_gen4_joutai_written(battler_address(battler), condition);
+}
+
+void colo_gen4_rapid_spin(void *battler) {
+    prepare_rule_memory();
+    orre_rules_colo_gen4_rapid_spin(battler_address(battler));
+}
+
+int32_t colo_gen4_entry_hazards(void *battler, void *side, uint32_t operand) {
+    prepare_rule_memory();
+    return orre_rules_colo_gen4_entry_hazards(battler_address(battler), battler_address(side), operand);
+}
+
+int32_t colo_gen4_ohko(void *attacker, void *defender, uint32_t move, uint32_t locked_on) {
+    return orre_rules_colo_gen4_ohko(battler_address(attacker), battler_address(defender), move, locked_on);
+}
+
+int32_t colo_gen4_compare_speed(void *first, void *second, uint32_t use_priority) {
+    return orre_rules_colo_gen4_compare_speed(battler_address(first), battler_address(second), use_priority);
+}
+
+void orre_rules_colo_gen4_after_type(uint32_t);
+int32_t orre_rules_colo_gen4_future_damage(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_beat_up(uint32_t, uint32_t, int32_t, uint32_t);
+uint32_t orre_rules_colo_gen4_vanished(uint32_t);
+uint32_t orre_rules_colo_gen4_metronome(uint32_t);
+uint32_t orre_rules_colo_gen4_redirect(uint32_t, uint32_t, uint32_t, uint32_t);
+uint32_t orre_rules_colo_gen4_spread_next(uint32_t, uint32_t, uint32_t, uint32_t);
+
+void colo_gen4_after_type(void *move) {
+    orre_rules_colo_gen4_after_type(battler_address(move));
+}
+
+int32_t colo_gen4_future_damage(void *attacker, void *defender, void *side,
+                               uint32_t move, uint32_t power, uint32_t type) {
+    return orre_rules_colo_gen4_future_damage(battler_address(attacker), battler_address(defender),
+                                             battler_address(side), move, power, type);
+}
+
+int32_t colo_gen4_beat_up(void *attacker, void *move, int32_t damage, uint32_t roll) {
+    return orre_rules_colo_gen4_beat_up(battler_address(attacker), battler_address(move), damage, roll);
+}
+
+uint32_t colo_gen4_vanished(void *battler) {
+    return orre_rules_colo_gen4_vanished(battler_address(battler));
+}
+
+uint32_t colo_gen4_metronome(void *attacker) {
+    return orre_rules_colo_gen4_metronome(battler_address(attacker));
+}
+
+void *colo_gen4_redirect(void *attacker, uint32_t move, void *follow, void *target) {
+    prepare_rule_memory();
+    return guest_battler(orre_rules_colo_gen4_redirect(battler_address(attacker), move,
+                                                     battler_address(follow), battler_address(target)));
+}
+
+void *colo_gen4_spread_next(void *attacker, void *defender, uint32_t range, uint32_t effect) {
+    return guest_battler(orre_rules_colo_gen4_spread_next(battler_address(attacker), battler_address(defender),
+                                                        range, effect));
+}
+
+int32_t orre_rules_colo_gen4_after_damage(uint32_t, uint32_t);
+
+int32_t colo_gen4_after_damage(void *attacker, void *defender) {
+    prepare_rule_memory();
+    return orre_rules_colo_gen4_after_damage(battler_address(attacker), battler_address(defender));
+}
+
+#define HIT_CALLBACK(name) \
+    void orre_rules_##name(uint32_t, uint32_t); \
+    void name(void *attacker, void *defender) { \
+        prepare_rule_memory(); \
+        orre_rules_##name(battler_address(attacker), battler_address(defender)); \
+    }
+HIT_CALLBACK(colo_gen4_items_on_hit)
+HIT_CALLBACK(colo_gen4_after_move_held_items)
+HIT_CALLBACK(colo_gen4_destiny_knot)
+#undef HIT_CALLBACK
 
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
@@ -447,10 +547,16 @@ void orre_rules_fightSeq_CallWazaSeq(uint32_t script) {
     fightSeq_CallWazaSeq(rule_bytes(script, 1));
 }
 
-uint32_t orre_rules_fightTargetGetPtrAsNowFightType(uint32_t kind, uint32_t index) {
-    // 現在の攻撃側（0x11）と防御側（0x12）の検索は、第2引数を使わない。
-    if ((kind != 0x11 && kind != 0x12) || index) abort();
-    return battler_address(fightTargetGetPtrAsNowFightType((uint16_t)kind, NULL));
+uint32_t orre_rules_fightTargetGetPtrAsNowFightType(uint32_t kind, uint32_t address) {
+    switch (kind) {
+    case 2: case 0xe: /* 場に出ているポケモンから所属側または相方を得る。 */
+    case 0xc: case 0xd: /* 所属側から場に出ているポケモンを得る。 */
+        return battler_address(fightTargetGetPtrAsNowFightType((uint16_t)kind, guest_battler(address)));
+    case 0x11: case 0x12: /* 現在の攻撃側と防御側は第2引数を使わない。 */
+        if (!address) return battler_address(fightTargetGetPtrAsNowFightType((uint16_t)kind, NULL));
+        break;
+    }
+    abort();
 }
 
 uint32_t orre_rules_fightFloorGetStatus(uint32_t floor, uint32_t id, uint32_t field, uint32_t sub) {
@@ -605,4 +711,108 @@ uint8_t orre_rules_pokemonWazaGetMaxPP(uint32_t address, uint16_t slot) {
 
 uint32_t orre_rules_fightOutPokemonGetCountAsJoutaiDataId(uint32_t address, uint16_t condition) {
     return fightOutPokemonGetCountAsJoutaiDataId(guest_battler(address), condition);
+}
+
+uint8_t fightFloorCheckWriteJoutaiDataId(void *, uint16_t);
+int8_t fightFloorGetNowKaisuuJoutaiDataId(void *, uint16_t);
+void fightFloorSetNowKaisuuJoutaiDataId(void *, uint16_t, int8_t);
+uint8_t fightSideCheckWriteJoutaiDataId(void *, uint16_t);
+uint32_t fightSideGetCountAsJoutaiDataId(void *, uint16_t);
+uint32_t fightSideGetNowKaisuuJoutaiDataId(void *, uint16_t);
+void fightSideSetNowKaisuuJoutaiDataId(void *, uint16_t, uint16_t);
+int32_t fightSideGetStatus(void *, uint32_t, uint16_t, uint32_t);
+void fightSideSetStatus(void *, uint32_t, uint16_t, uint32_t, uint32_t);
+void fightWazaBiosCopy(void *, void *);
+void fightWazaInitJoutai(void *);
+
+uint8_t orre_rules_fightFloorCheckWriteJoutaiDataId(uint32_t floor, uint16_t condition) {
+    return fightFloorCheckWriteJoutaiDataId(guest_battler(floor), condition);
+}
+
+int8_t orre_rules_fightFloorGetNowKaisuuJoutaiDataId(uint32_t floor, uint16_t condition) {
+    // 固定版でも -1 を番兵値として扱うため、符号付き8ビットのまま渡す。
+    return fightFloorGetNowKaisuuJoutaiDataId(guest_battler(floor), condition);
+}
+
+void orre_rules_fightFloorSetNowKaisuuJoutaiDataId(uint32_t floor, uint32_t condition, uint32_t turns) {
+    fightFloorSetNowKaisuuJoutaiDataId(guest_battler(floor), (uint16_t)condition, (int8_t)turns);
+}
+
+uint8_t orre_rules_fightSideCheckWriteJoutaiDataId(uint32_t side, uint16_t condition) {
+    return fightSideCheckWriteJoutaiDataId(guest_battler(side), condition);
+}
+
+uint32_t orre_rules_fightSideGetCountAsJoutaiDataId(uint32_t side, uint32_t condition) {
+    return fightSideGetCountAsJoutaiDataId(guest_battler(side), (uint16_t)condition);
+}
+
+uint32_t orre_rules_fightSideGetNowKaisuuJoutaiDataId(uint32_t side, uint16_t condition) {
+    return fightSideGetNowKaisuuJoutaiDataId(guest_battler(side), condition);
+}
+
+void orre_rules_fightSideSetNowKaisuuJoutaiDataId(uint32_t side, uint32_t condition, uint32_t turns) {
+    fightSideSetNowKaisuuJoutaiDataId(guest_battler(side), (uint16_t)condition, (uint16_t)turns);
+}
+
+int32_t orre_rules_fightSideGetStatus(uint32_t side, uint32_t index, uint32_t field, uint32_t param) {
+    return fightSideGetStatus(guest_battler(side), index, (uint16_t)field, param);
+}
+
+void orre_rules_fightSideSetStatus(uint32_t side, uint32_t index, uint32_t field, uint32_t param, uint32_t value) {
+    fightSideSetStatus(guest_battler(side), index, (uint16_t)field, param, value);
+}
+
+void orre_rules_fightWazaBiosCopy(uint32_t destination, uint32_t source) {
+    fightWazaBiosCopy(guest_battler(destination), guest_battler(source));
+}
+
+void orre_rules_fightWazaInitJoutai(uint32_t move) {
+    fightWazaInitJoutai(guest_battler(move));
+}
+
+uint16_t fightFloorCheckFightOutPokemonPtrAryJoutaiDataId(void *, uint16_t);
+uint16_t fightFloorCheckFightOutPokemonPtrAryPokemonTokuseiDataId(void *, uint16_t, uint8_t, void *);
+uint16_t fightFloorGetValidFightOutPokemonCount(void *, uint8_t, void *, uint8_t);
+void pokemonGetMezamerupower(void *, void *, void *);
+_Bool tenkouDataBiosGetSolarFlag(uint16_t);
+
+uint16_t orre_rules_fightFloorCheckFightOutPokemonPtrAryJoutaiDataId(uint32_t floor, uint16_t condition) {
+    return fightFloorCheckFightOutPokemonPtrAryJoutaiDataId(guest_battler(floor), condition);
+}
+
+uint16_t orre_rules_fightFloorCheckFightOutPokemonPtrAryPokemonTokuseiDataId(uint32_t floor, uint32_t ability,
+                                                                          uint32_t mode, uint32_t battler) {
+    return fightFloorCheckFightOutPokemonPtrAryPokemonTokuseiDataId(guest_battler(floor), (uint16_t)ability,
+                                                                    (uint8_t)mode, guest_battler(battler));
+}
+
+uint16_t orre_rules_fightFloorGetValidFightOutPokemonCount(uint32_t floor, uint8_t mode,
+                                                          uint32_t battler, uint8_t fight_out) {
+    return fightFloorGetValidFightOutPokemonCount(guest_battler(floor), mode, guest_battler(battler), fight_out);
+}
+
+void orre_rules_pokemonGetMezamerupower(uint32_t pokemon, uint32_t power, uint32_t type) {
+    pokemonGetMezamerupower(guest_battler(pokemon),
+                           power ? rule_bytes(power, 2) : NULL,
+                           type ? rule_bytes(type, 2) : NULL);
+}
+
+uint8_t orre_rules_tenkouDataBiosGetSolarFlag(uint32_t weather) {
+    return tenkouDataBiosGetSolarFlag((uint16_t)weather);
+}
+
+void *fightOutPokemonGetNicknamePtr(void *);
+uint8_t fightOutPokemonGetSex(void *);
+uint16_t fightTargetGetTragetPtrToRelativeHostSideFightTargetId(void *, uint16_t);
+
+uint32_t orre_rules_fightOutPokemonGetNicknamePtr(uint32_t battler) {
+    return battler_address(fightOutPokemonGetNicknamePtr(guest_battler(battler)));
+}
+
+uint8_t orre_rules_fightOutPokemonGetSex(uint32_t battler) {
+    return fightOutPokemonGetSex(guest_battler(battler));
+}
+
+uint16_t orre_rules_fightTargetGetTragetPtrToRelativeHostSideFightTargetId(uint32_t target, uint32_t type) {
+    return fightTargetGetTragetPtrToRelativeHostSideFightTargetId(guest_battler(target), (uint16_t)type);
 }
