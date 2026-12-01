@@ -38,6 +38,8 @@ typedef struct {
     void *pad_context;
     void (*pad_sample)(void *context);
     void (*pad_dispose)(void *context);
+    uint32_t dsp_task, dsp_generation;
+    int dsp_initialized, dsp_receiving_list, dsp_mixing;
     void (*safepoint)(void *context);
     void *safepoint_context;
     OrreRuntimeSource sources[ORRE_SOURCE_LIMIT];
