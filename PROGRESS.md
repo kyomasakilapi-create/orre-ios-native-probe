@@ -120,10 +120,17 @@
 - 分類別内訳は戦闘拡張63、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - **次にやること**。アイテム表 `1443491`、技効果スクリプトの配置 `39185a0`、攻撃側の選択と技進行 `4aa3bb1` の Mac 診断結果を確認し、順に件数を記録する。その後、原作の戦闘乱数と通信対戦の乱数の入口を特定し、拡張戦闘スクリプトの実行を接続する。 [アイテム表](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616586175) [技効果スクリプト](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616928576)
 
+## 2026年12月1日（日本時間） — アイテム表
+
+- コミット `1443491e46d817bdd50b998a5b42ce4b894cee58`
+- 未解決件数 **232件**（233件から1件減）。原作552単位と固定 Metal で実測。原作のアイテム行をひな形として使い、原作の検索と拡張行の生成が再入しないようにした。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616586175)
+- 分類別内訳は戦闘拡張62、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。原作の技効果表を読み、拡張スクリプトをゲスト領域へ配置する。
+
 ## 2026年12月1日（日本時間） — アイテム表と技効果スクリプト
 
 - コミット `39185a03f66c6d2aabc3c091fe89c1116023bf85`
-- 未解決件数 **231件**（233件から2件減）。原作552単位と固定 Metal で実測。原作のひな形を参照するアイテム表と、技効果表・拡張スクリプトの配置を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616928576)
+- 未解決件数 **231件**（232件から1件減）。原作552単位と固定 Metal で実測。原作のひな形を参照するアイテム表と、技効果表・拡張スクリプトの配置を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616928576)
 - 分類別内訳は戦闘拡張61、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - **次にやること**。原作が指定する攻撃側を取り出し、技開始・告知・進行・身代わりの連携を接続する。
 
@@ -133,4 +140,4 @@
 - 未解決件数 **227件**（231件から4件減）。原作552単位と固定 Metal で実測。攻撃側を取得する原作呼出しの種別 `0x11` と、技開始・告知・進行・身代わりの関数を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617254485)
 - 分類別内訳は戦闘拡張57、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - `2de1947` の Apple arm64 回帰で、低位ゲストページ・実スタック切替・可変引数26項目と協調OSスレッド62項目が成功した。公開保存された成果物は診断JSON1点。 [Mac 回帰検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617651042)
-- **次にやること**。アイテム表だけの `1443491` と技終了時の命中・装備処理 `fcb589a` の Mac 実測を確認する。続けて、`colo_ws_extended` が必要とする原作コールバックの型を照合する。対象選択は種別ごとにポインターと数値の使い分けを確認し、余分な変換を避ける。戦闘乱数は既存の `HSD_Rand` と、固定版の対戦・協力プレイの乱数状態を実処理で接続する。 [アイテム表](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616586175) [技終了時の処理](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342)
+- **次にやること**。技終了時の命中・装備処理 `fcb589ab50e7450d850588cfc6268130376153d5` の Mac 実測を確認する。続けて、`colo_ws_extended` が必要とする原作コールバックの型を照合する。対象選択は種別ごとにポインターと数値の使い分けを確認し、余分な変換を避ける。戦闘乱数は既存の `HSD_Rand` と、固定版の対戦・協力プレイの乱数状態を実処理で接続する。 [アイテム表](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616586175) [技終了時の処理](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342)
