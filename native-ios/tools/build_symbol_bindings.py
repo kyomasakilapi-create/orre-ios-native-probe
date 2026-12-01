@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from symbol_bindings import parse_signature, binding_ir, normalize_matrix_abi, restore_unload_arguments, retain_functions
+from symbol_bindings import (CAMERA_ENTRY_POINTS, parse_signature, binding_ir, isolate_camera_entries,
+                             normalize_matrix_abi, restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
 from extra_data import replace_symbols
@@ -158,11 +159,18 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
         aliases, fifo_writes = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
         replacement_units.update(unit for unit in texts if texts[unit] != before[unit])
     if matrix_abi:
+        camera_entries = set()
         for unit, text in texts.items():
             normalized = normalize_matrix_abi(text)
+            normalized, entries = isolate_camera_entries(normalized)
+            if camera_entries.intersection(entries):
+                raise ValueError('カメラの原作定義が複数の単位にあります')
+            camera_entries.update(entries)
             if normalized != text:
                 texts[unit] = normalized
                 replacement_units.add(unit)
+        if camera_entries != CAMERA_ENTRY_POINTS.keys():
+            raise ValueError('カメラの原作定義が不足しています')
     clang = compiler(root, clang)
     def compile(source, obj):
         result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',

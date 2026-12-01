@@ -101,11 +101,11 @@ jobs:
           assert len(gameplay) == 8 and gameplay.issubset(runtime['定義シンボル'])
           assert not missing.intersection(gameplay)
           matrices = {'_' + name for name in runtime['行列・ベクトルの型照合済み関数']}
-          assert len(matrices) == 39 and matrices.issubset(runtime['定義シンボル'])
+          assert len(matrices) == 40 and matrices.issubset(runtime['定義シンボル'])
           assert not missing.intersection(matrices)
           assert '_colo_xd_layer_fifo_size' in runtime['定義シンボル'] and '_colo_xd_layer_fifo_size' not in missing
           rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
-          assert len(rules) == 21 and rules.issubset(runtime['定義シンボル'])
+          assert len(rules) == 26 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 5 and compat.issubset(runtime['定義シンボル'])
@@ -146,7 +146,9 @@ jobs:
           bindings = json.loads((root / 'build/native-ios-xd-bindings/manifest.json').read_text())
           required = {'_' + name for name in bindings['FIFO接続'].values()}
           required.update({'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
-                           '_GXPC_Write32', '_orre_sms_gx_restore_revision_state'})
+                           '_GXPC_Write32', '_orre_sms_gx_restore_revision_state',
+                           '_colo_bundle_find', '_colo_bundle_list', '_colo_bundle_load',
+                           '_GXPC_GetWidescreen', '_GXPC_NoteWidenedProjection', '_colo_xd_camera_in_part'})
           assert not set(report['未解決シンボル']).intersection(required)
           assert not report['その他のエラー']
           print('FIFOアダプターから固定Metal描画部への参照が厳格リンクで解決しました。')

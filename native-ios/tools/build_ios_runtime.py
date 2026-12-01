@@ -16,7 +16,7 @@ BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_e
                              'colo_exp_all_gain', 'colo_exp_all_note', 'colo_exp_all_says',
                              'colo_exp_all_bars', 'colo_exp_all_levelup_skip'))
 MATRIX_FUNCTIONS = frozenset('''
-    C_MTXFrustum C_MTXLightFrustum C_MTXLightOrtho C_MTXLightPerspective C_MTXLookAt C_MTXOrtho
+    C_MTXFrustum C_MTXLightFrustum C_MTXLightOrtho C_MTXLightPerspective C_MTXLookAt C_MTXOrtho C_MTXPerspective
     C_QUATRotAxisRad C_QUATSlerp C_VECDistance
     PSMTXConcat PSMTXCopy PSMTXIdentity PSMTXMultVec PSMTXMultVecSR PSMTXQuat PSMTXRotAxisRad
     PSMTXScale PSMTXScaleApply PSMTXTrans PSMTXTransApply PSMTXTranspose PSQUATMultiply
@@ -75,20 +75,17 @@ def check_abi(inputs, implementations, names, imports=()):
 
 
 def matrix_provider(source, quaternion_source, output):
-    # 互換性を確認した本体を隔離して名前を変える。Apple固有の公開別名と、
-    # 未接続のXDワイド画角コールバックを使う関数は、この単位から外す。
+    # 互換性を確認した本体を隔離して名前を変え、Apple固有の公開別名を外す。
     text = source.read_text(encoding='utf-8')
     main, aliases = text.split('/* C_ names the game may call: the same routines */')
     if '_C_VECDistance = _PSVECDistance' not in aliases:
         raise ValueError('固定版のベクトル距離の別名が一致しません')
-    before, perspective = main.split('void C_MTXPerspective(')
-    discarded, after = perspective.split('void C_MTXOrtho(')
-    if 'colo_xd_camera_in_part()' not in discarded:
+    if 'colo_xd_camera_in_part()' not in main:
         raise ValueError('固定版の画角処理が一致しません')
     quaternion_text = quaternion_source.read_text(encoding='utf-8')
     _, quaternion_text = quaternion_text.split('void C_QUATLerp(')
     quaternions, _ = quaternion_text.split('/* ---------------------------------------------------------------- the rest */')
-    body = before + 'void C_MTXOrtho(' + after + '\nvoid C_QUATLerp(' + quaternions
+    body = main + '\nvoid C_QUATLerp(' + quaternions
     symbols = set(re.findall(r'^(?:void|u32|f32) ((?:PS|C_)\w+)\(', body, re.M))
     if not MATRIX_FUNCTIONS - {'C_VECDistance', 'orre_xd_PSMTXRotRad_i32'} <= symbols:
         raise ValueError('固定版の行列・ベクトル提供元が不足しています')
@@ -136,9 +133,10 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         audit_symbols.update(FIFO_CAPACITY_FUNCTIONS)
         if matrix:
             provider = matrix_provider(port/'host/mtx.c', port/'host/xd/sdk.c', output/'xd_matrix_provider.c')
-            audit_sources[provider] = ['-std=gnu11', '-fsigned-char', '-ffp-contract=off', '-I'+str(port/'host'),
+            audit_sources[provider] = ['-std=gnu11', '-fsigned-char', '-ffp-contract=off', '-DCOLO_XD=1', '-I'+str(port/'host'),
                                        '-include', native/'core/xd_matrix_compat.h']
             audit_sources[native/'core/xd_matrix_bridge.c'] = []
+            audit_sources[native/'core/xd_projection_bridge.c'] = []
             audit_symbols.update(MATRIX_FUNCTIONS)
         if rules:
             gen4 = port/'host/gen4.c'
@@ -160,6 +158,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(RULE_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_symbols.update(HOST_COMPAT_FUNCTIONS)
+        # 同じ固定版の描画部が任意のリソースを探す入口。既存の描画検査でもこの提供元を使う。
+        audit_sources[port/'host/bundle.c'] = ['-std=gnu11']
         sources.extend(source for source in audit_sources if source != fifo_sdk)
     elif matrix or rules:
         raise ValueError('追加の接続には原作のABI照合が必要です')
@@ -195,7 +195,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         rows.append({'名前':name,'SHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
                      'ソース':(source.relative_to(native).as_posix() if source.is_relative_to(native)
                                else 'port/host/mtx.c + port/host/xd/sdk.c' if source.name == 'xd_matrix_provider.c'
-                               else 'port/host/'+source.name if source in audit_sources
+                               else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:

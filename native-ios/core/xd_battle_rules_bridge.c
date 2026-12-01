@@ -74,6 +74,32 @@ int32_t colo_gen4_weight_power(void *battler) {
     return orre_rules_colo_gen4_weight_power(battler_address(battler));
 }
 
+uint32_t orre_rules_colo_gen4_ability(uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_thaws_target(uint32_t, uint32_t, uint32_t, int32_t);
+int32_t orre_rules_colo_gen4_pinch(uint32_t, uint32_t, int32_t);
+void orre_rules_colo_gen4_hp_set(uint32_t, int32_t, int32_t, uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_item_move_blocked(uint32_t, uint32_t, int32_t);
+
+uint32_t colo_gen4_ability(void *battler, uint32_t ability) {
+    return orre_rules_colo_gen4_ability(battler_address(battler), ability);
+}
+
+int32_t colo_gen4_thaws_target(void *defender, void *attacker, uint32_t move, int32_t original) {
+    return orre_rules_colo_gen4_thaws_target(battler_address(defender), battler_address(attacker), move, original);
+}
+
+int32_t colo_gen4_pinch(void *battler, uint32_t held_effect, int32_t threshold) {
+    return orre_rules_colo_gen4_pinch(battler_address(battler), held_effect, threshold);
+}
+
+void colo_gen4_hp_set(void *target, int32_t before, int32_t after, void *dealer, uint32_t flags) {
+    orre_rules_colo_gen4_hp_set(battler_address(target), before, after, battler_address(dealer), flags);
+}
+
+int32_t colo_gen4_item_move_blocked(void *attacker, void *defender, int32_t move_kind) {
+    return orre_rules_colo_gen4_item_move_blocked(battler_address(attacker), battler_address(defender), move_kind);
+}
+
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);
 uint8_t zokuseiBiosGetWazaKind(uint16_t);
@@ -84,6 +110,9 @@ uint8_t fightOutPokemonIsJoutaiDataId(void *, uint16_t);
 void fightOutPokemonWriteJoutaiDataId(void *, uint16_t, uint32_t);
 uint16_t figthOutPokemonGetPokemonDataId(void *);
 uint32_t pokemonGetStatus(void *, uint16_t, uint16_t, uint16_t);
+void pokemonSetStatus(void *, uint16_t, uint16_t, uint16_t, uint32_t);
+uint32_t wazaGetStatus(void *, uint16_t, uint16_t, uint32_t);
+uint16_t fightOutPokemonGetSoubiItemDataId(void *);
 
 uint32_t orre_rules_wazaCheckDarkWaza(uint32_t move) { return wazaCheckDarkWaza((uint16_t)move); }
 uint8_t orre_rules_waza_GetZokuseiKindData(uint32_t move) { return waza_GetZokuseiKindData((uint16_t)move); }
@@ -115,4 +144,16 @@ uint16_t orre_rules_figthOutPokemonGetPokemonDataId(uint32_t address) {
 
 uint32_t orre_rules_pokemonGetStatus(uint32_t address, uint32_t id, uint32_t field, uint32_t sub) {
     return pokemonGetStatus(guest_battler(address), (uint16_t)id, (uint16_t)field, (uint16_t)sub);
+}
+
+void orre_rules_pokemonSetStatus(uint32_t address, uint32_t id, uint32_t field, uint32_t sub, uint32_t value) {
+    pokemonSetStatus(guest_battler(address), (uint16_t)id, (uint16_t)field, (uint16_t)sub, value);
+}
+
+uint32_t orre_rules_wazaGetStatus(uint32_t address, uint32_t id, uint32_t field, uint32_t sub) {
+    return wazaGetStatus(guest_battler(address), (uint16_t)id, (uint16_t)field, sub);
+}
+
+uint16_t orre_rules_fightOutPokemonGetSoubiItemDataId(uint32_t address) {
+    return fightOutPokemonGetSoubiItemDataId(guest_battler(address));
 }
