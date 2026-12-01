@@ -27,6 +27,7 @@ static void *replace(void *p){auto *a=static_cast<Args*>(p);orre_fifo_sdk_replac
 static void *poll(void *p){auto *a=static_cast<Args*>(p);orre_fifo_sdk_poll_probe(a->out);return p;}
 extern "C" int orre_fifo_sdk_events(OrreXdFifo *s,OrreRuntime *runtime,OrreGuestWindow *w) {
     eventFifo=s;eventRuntime=runtime;
+    struct Cleanup {~Cleanup(){eventFifo=nullptr;eventRuntime=nullptr;}} cleanup;
     char error[512];void *returned=nullptr;auto *out=w->mem1+0x7200,*record=w->mem1+0x8000;
     auto *cpu=orre_xd_GXGetCPUFifo(),*gpu=orre_xd_GXGetGPFifo();
     auto *object=w->mem1+0x1500,*cpuCopy=w->mem1+0x1600,*gpCopy=w->mem1+0x1700;

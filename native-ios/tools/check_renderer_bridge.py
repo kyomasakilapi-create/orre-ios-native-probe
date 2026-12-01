@@ -156,13 +156,14 @@ def check(source,output,gpu=False,abi=False,game=False,fifo=False,sdk=False):
                      '未完成':'原作ゲーム全体の関数登録表/FIFO切替、実際のゲーム頂点/アセット、タイトル起動、音声・操作・保存・日本語パック統合',
                      '公開':'自作ツール・独自診断・自作合成画像だけ。原作ソース/抽出関数/生成バイナリー・ROMは公開成果物へ含めない'}
         (output/'game-gx-report.json').write_text(json.dumps(game_report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    fifo_success=False;fifo_tests=None;fifo_images={};sdk_tests=None;sdk_rejections={};event_tests=None
+    fifo_success=False;fifo_tests=None;fifo_images={};sdk_tests=None;sdk_rejections={};event_tests=None;recovery=False
     if fifo and mac_code==0:
         executable=Path(json.loads((mac/'fifo-target.json').read_text())['executable'])
         if not executable.resolve().is_relative_to(mac):raise RuntimeError('FIFO実行ファイルが領域外です')
         pixels=source/'private-fifo-pixels';pixels.mkdir(exist_ok=True)
         p=run([executable,pixels],'XD FIFO記録とGP実行',180)
         text=p.stdout.decode('utf-8',errors='replace');print(text,flush=True);print('XD FIFO終了コード：'+str(p.returncode),flush=True)
+        recovery='FIFO失敗後再初期化：成功' in text
         match=re.search(r'XD FIFO：(\d+)項目成功',text)
         if p.returncode==0 and match:
             fifo_tests=int(match.group(1));fifo_success=True
@@ -178,11 +179,12 @@ def check(source,output,gpu=False,abi=False,game=False,fifo=False,sdk=False):
             for case in ('range','align','descriptor','watermark','stale','thread','callback','callback-args','snapshot','alias'):
                 negative=run([executable,pixels,case],'FIFO-SDK-拒否-'+case,90)
                 sdk_rejections[case]=negative.returncode==-signal.SIGABRT and 'FIFO SDK境界'.encode('utf-8') in negative.stdout
-            fifo_success=fifo_success and sdk_tests is not None and event_tests is not None and all(sdk_rejections.values())
+            fifo_success=fifo_success and sdk_tests is not None and event_tests is not None and recovery and all(sdk_rejections.values())
         (output/'fifo-report.json').write_text(json.dumps({'段階':'工程25。SDK通知・FIFO保存/復元' if sdk else '工程23。XDの分離CPU/GP FIFO','成功':fifo_success,'実行検査数':fifo_tests,'終了コード':p.returncode,
           '内容':'BE記述子、変換CのAPI/MMIO記録、32バイト整列、GP実行、リング折り返し、実画素、PI書込位置、遅延通知、独自スタック上の変換Cコールバック、取消・未完/上書き拒否・再初期化',
           '自作合成画像SHA256':fifo_images,'コールバック入力SHA256':hashlib.sha256((native/'probes/fifo_callback_probe.c').read_bytes()).hexdigest(),
           'FIFO SDK検査数':sdk_tests,'FIFO SDK拒否条件':sdk_rejections,'FIFO SDK生成':sdk_preparations,'FIFO通知保存検査数':event_tests,
+          '失敗後の所有資源解放と再初期化':recovery,
           '未完成':'FIFO基盤の単独検証。全ゲームのSDK呼出し/関数登録表、MMIO読取、ゲームアセット、タイトル起動は未接続。iPhone実行も未確認',
           '公開':'独自診断と合成画像だけ。原作ソース・生成物・IPAは公開しない'},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     base_success=ios_verified and namespace_verified and tests is not None and rejected

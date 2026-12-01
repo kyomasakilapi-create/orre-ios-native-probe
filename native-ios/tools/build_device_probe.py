@@ -1,4 +1,4 @@
-"""本人専用0.12/0.13/0.14を厳格リンクし、診断だけを公開する。IPAをアップロードしない。"""
+"""本人専用検証アプリを厳格リンクし、診断だけを公開する。IPAをアップロードしない。"""
 import argparse
 import hashlib
 import json
@@ -17,7 +17,7 @@ def build(source,output,renderer_report,game=False,fifo=False):
     native=Path(__file__).resolve().parents[1]; source=Path(source).resolve(); output=Path(output).resolve(); output.mkdir(parents=True,exist_ok=True)
     validated=json.loads(Path(renderer_report).read_text(encoding='utf-8'))
     if not validated['成功'] or validated['GPU実行検査数']!=42: raise RuntimeError('GPU実行の成功記録が必要です')
-    version,build_number=('0.14.0','17') if fifo else ('0.13.0','16') if game else ('0.12.0','15')
+    version,build_number=('0.15.0','18') if fifo else ('0.13.0','16') if game else ('0.12.0','15')
     game_directory=source/'game-iOS接続';abi_directory=source/'abi-iOS接続'
     game_result=None;game_preparation=None
     fifo_result=None;fifo_preparation=None;fifo_directory=source/'fifo-iOS接続';sdk_directory=source/'fifo-sdk-iOS接続'
@@ -31,9 +31,10 @@ def build(source,output,renderer_report,game=False,fifo=False):
         if hashlib.sha256((abi_directory/'gx_wrappers.cpp').read_bytes()).hexdigest()!=abi_preparation['行列ラッパー生成SHA256']:raise RuntimeError('行列ラッパー生成物が不一致')
         if fifo:
             fifo_result=json.loads((output/'fifo-report.json').read_text(encoding='utf-8'))
-            if not fifo_result['成功'] or fifo_result['実行検査数']!=246 or not fifo_result['FIFO SDK検査数'] or len(fifo_result['FIFO SDK拒否条件'])!=6 or not all(fifo_result['FIFO SDK拒否条件'].values()):raise RuntimeError('FIFO/SDKの実行成功記録が必要です')
+            if not fifo_result['成功'] or fifo_result['実行検査数']!=246 or not fifo_result['FIFO SDK検査数'] or not fifo_result['FIFO通知保存検査数'] or len(fifo_result['FIFO SDK拒否条件'])!=10 or not all(fifo_result['FIFO SDK拒否条件'].values()):raise RuntimeError('FIFO/SDK通知保存の実行成功記録が必要です')
             candidates=[row for row in fifo_result['FIFO SDK生成'] if row['対象']=='arm64-apple-ios17.4.0']
             assert len(candidates)==1;fifo_preparation=candidates[0]
+            assert fifo_preparation['SDK数']==19
             assert hashlib.sha256((sdk_directory/'extra.o').read_bytes()).hexdigest()==fifo_preparation['静的オブジェクトSHA256']
             assert hashlib.sha256((fifo_directory/'extra.o').read_bytes()).hexdigest()==fifo_preparation['変換コールバックSHA256']
     pins=json.loads((native/'tools/metal-renderer-pins.json').read_text())
@@ -97,6 +98,7 @@ def build(source,output,renderer_report,game=False,fifo=False):
         assert {'_orre_sms_GXSetCopyClear','_orre_sms_GXCopyDisp','_orre_sms_GXDrawDone'}<=references,'既存描画部への参照漏れ'
         if fifo:
             for name in ('_orre_fifo_device_test','_orre_xd_fifo_test','_orre_fifo_sdk_probe','_orre_xd_GXGetFifoPtrs','_orre_xd_GXGetFifoStatus'):assert name in symbols,name
+            for name in ('_orre_xd_GXSetBreakPtCallback','_orre_fifo_sdk_callback_one','_orre_xd_fifo_save','_orre_fifo_event_checks'):assert name in symbols,name
             sdk_references=set(subprocess.check_output(['xcrun','nm','-uj',str(sdk_directory/'extra.o')],text=True).splitlines())
             expected={'_'+name for name in fifo_preparation['呼出名'].values()}
             assert expected<=sdk_references and not {'_'+name for name in fifo_preparation['呼出名']} & sdk_references,'SDKのBE出力接続が不一致'
@@ -118,7 +120,7 @@ def build(source,output,renderer_report,game=False,fifo=False):
           '表示':'頂点と投影は自作。原作GSmtx初期化を再配置し、GX/FIFO/TEV/Metalの経路を通す','許諾':'原作逆コンパイル側と移植本体の包括許諾は未確認。本人専用で、原作ソース/生成物は公開しない'},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     if fifo:
         (app/'FIFO_PROVENANCE_日本語.json').write_text(json.dumps({'SDK生成':fifo_preparation,'FIFOクラウド試験':fifo_result['実行検査数'],
-          'SDKクラウド試験':fifo_result['FIFO SDK検査数'],'拒否条件':fifo_result['FIFO SDK拒否条件'],
+          'SDKクラウド試験':fifo_result['FIFO SDK検査数'],'拒否条件':fifo_result['FIFO SDK拒否条件'],'通知保存クラウド試験':fifo_result['FIFO通知保存検査数'],
           '範囲':'自作の変換Cと合成頂点。分離FIFO/BE出力の検証で、全ゲーム関数登録表・retail callback・ゲーム起動は未実装'},ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     package=work/'package'; payload=package/'Payload'; payload.mkdir(parents=True,exist_ok=True); shutil.copytree(app,payload/app.name)
     ipa=work/('OrreNativeProbe-'+version+'-unsigned.ipa')
@@ -135,12 +137,13 @@ def build(source,output,renderer_report,game=False,fifo=False):
         actual={name for name in names if not name.endswith('/') and not name.startswith('__MACOSX/')}
         assert actual=={'Payload/OrreNativeProbe.app/'+name for name in allowed},'同梱物の過不足'
         assert not any(name.lower().endswith(('.mobileprovision','.p12','.mobiledevicepairing','.rvz')) or '/_CodeSignature/' in name for name in archive.namelist())
-    report={'段階':'工程24。FIFOと32bit SDK出力の本人専用iPhone検証' if fifo else '工程22。原作初期化とGX描画の本人専用iPhone検証' if game else '工程18。既存Metal描画部を本人専用iPhone検証アプリへ統合','成功':True,'版':version,'ビルド番号':build_number,'バンドルID':'dev.orre.nativeprobe',
+    report={'段階':'工程25。SDK通知とFIFO保存/復元の本人専用iPhone検証' if fifo else '工程22。原作初期化とGX描画の本人専用iPhone検証' if game else '工程18。既存Metal描画部を本人専用iPhone検証アプリへ統合','成功':True,'版':version,'ビルド番号':build_number,'バンドルID':'dev.orre.nativeprobe',
             'CPU/対象':'arm64/iOS実機','署名':'未署名。Apple認証情報なし','書込実行兼用セグメント':False,
             '既存基盤の実行':core_result.strip(),'既存Metal GPU試験':42,'メモリー接続試験':54,
             '新規UI':'FIFOとSDK接続を検証。専用処理で記録/GP実行/BE出力を検査後、実画素を表示する' if fifo else '原作初期化とGX描画を検証。バックグラウンドの専用処理で検証後、Metalの実画素を表示する' if game else '既存Metalで描画を検証。画素検証後に独立したCAMetalLayerへ三角形を表示する',
             '原作初期化GX検査数':game_result['実行検査数'] if game else None,
             'FIFO検査数':fifo_result['実行検査数'] if fifo else None,'FIFO SDK検査数':fifo_result['FIFO SDK検査数'] if fifo else None,
+            'FIFO通知保存検査数':fifo_result['FIFO通知保存検査数'] if fifo else None,'FIFO SDK数':19 if fifo else None,
             'GX接続':'新規検査オブジェクトが移植用orre_sms側へ参照し、限定GX側へ誤接続しないことをnmで照合' if game else None,
             'IPAバイト数':ipa.stat().st_size,'IPA SHA256':hashlib.sha256(ipa.read_bytes()).hexdigest(),'実行ファイルSHA256':hashlib.sha256(data).hexdigest(),
             '同梱許諾文':sorted(name for name in allowed if name=='LICENSE' or name.endswith(('LICENSE.txt','NOTICE.txt'))),

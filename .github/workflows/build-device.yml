@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       fifo_sdk:
-        description: 分離FIFOと32bit SDK出力を含む0.14.0を検証する
+        description: SDK通知とFIFO保存/復元を含む0.15.0を検証する
         type: boolean
         default: false
 permissions:
@@ -45,7 +45,7 @@ jobs:
         if: inputs.deliver
         env:
           ORRE_DEVICE_DEPLOY_KEY: ${{ secrets.ORRE_DEVICE_DEPLOY_KEY }}
-        run: python3 native-ios/tools/publish_device_build.py --ipa "${RUNNER_TEMP}/orre-device-source/device-private/OrreNativeProbe-${{ inputs.fifo_sdk && '0.14.0' || inputs.game_gx && '0.13.0' || '0.12.0' }}-unsigned.ipa" --report build/device-report/device-build-report.json
+        run: python3 native-ios/tools/publish_device_build.py --ipa "${RUNNER_TEMP}/orre-device-source/device-private/OrreNativeProbe-${{ inputs.fifo_sdk && '0.15.0' || inputs.game_gx && '0.13.0' || '0.12.0' }}-unsigned.ipa" --report build/device-report/device-build-report.json
       - name: アプリを含まない診断と自作画像だけを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

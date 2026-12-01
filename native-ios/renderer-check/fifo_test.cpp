@@ -20,6 +20,7 @@ extern "C" unsigned orre_fifo_sdk_checks(void);
 extern "C" int orre_fifo_sdk_events(OrreXdFifo *,OrreRuntime *,OrreGuestWindow *);
 extern "C" void orre_fifo_event_checks_reset(void);
 extern "C" unsigned orre_fifo_event_checks(void);
+extern "C" int orre_xd_fifo_sdk_unbind(void);
 #endif
 #define CHECK(x) do {++checks;if(!(x)){std::snprintf(failure,sizeof(failure),"XD FIFO検査失敗 %d: %s",__LINE__,#x);std::fprintf(stderr,"%s\n",failure);return 1;}}while(0)
 struct Callback {
@@ -58,7 +59,11 @@ static bool save(const char *directory,const char *name,const std::vector<unsign
 static int cycle(const char *directory,int round) {
     struct Lifetime {
         OrreGuestWindow window{};OrreRuntime runtime{};OrreXdFifo *fifo=nullptr;bool renderer=false;
-        ~Lifetime(){if(fifo)orre_xd_fifo_close(fifo);if(renderer)GXPC_Shutdown();if(glmtl::active())glmtl::shutdown();
+        ~Lifetime(){
+#ifdef ORRE_FIFO_SDK
+            if(fifo)orre_xd_fifo_sdk_unbind();
+#endif
+            if(fifo)orre_xd_fifo_close(fifo);if(renderer)GXPC_Shutdown();if(glmtl::active())glmtl::shutdown();
             if(orre_renderer_memory_active())orre_renderer_memory_release();if(orre_runtime_active(&runtime))orre_runtime_unbind(&runtime);orre_guest_window_close(&window);}
     } life;
     auto& w=life.window;auto& runtime=life.runtime;CHECK(orre_guest_window_open(&w));

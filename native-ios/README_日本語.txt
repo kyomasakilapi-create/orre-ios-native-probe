@@ -575,5 +575,9 @@ USA版XDの日本語化
   自作のno-args関数をゲームと同じアドレス形式で登録して検証する。原作ゲームの実際のretail callback本体を実行した証拠ではない。
   hostからpollした場合は独自ARM64スタックへ切替え、既にゲストスタック上なら再入せずそのまま呼ぶ。
   callbackの差替え、保留中の取消、null解除、割込マスク、callback中のunbind/close拒否を試験する構成。
-  WindowsでC++構文とSDK19種類の型/iOS静的変換が成功。新規通知/保存のApple GPU実行は現在未確認。
+  WindowsでC++構文とSDK19種類の型/iOS静的変換が成功。無料Mac15/arm64でも通知/保存112項目、SDK236項目、拒否10条件と従来のFIFO246項目が成功した。
+  https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46574653244
+  SDK19種類は固定IRで参照される15種類・直接call46か所の型と一致する。全ゲーム呼出先は未切替。
+  0.15.0ビルド18へ同じボタンで統合する。本人専用の非公開保存と今後の同条件更新は本人から承認済み。
+  新たに、画像保存に失敗した後でも所有資源を解放して同じ入口を再実行できるか検証する。これは現在の追加確認で、初回112項目と区別する。
   GXInit、GXAbortFrame、MMIO読取、FIFOの任意再初期化と全ゲームの登録表切替は残っている。
