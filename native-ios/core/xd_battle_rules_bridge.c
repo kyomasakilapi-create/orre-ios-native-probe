@@ -1,0 +1,118 @@
+#include "runtime_core.h"
+#include <stdlib.h>
+
+static uint32_t battler_address(const void *battler) {
+    if (!battler) return 0;
+    OrreRuntime *runtime = orre_runtime_current();
+    uint32_t address;
+    if (!runtime || !orre_guest_checked(runtime->window, battler, 1, &address)) abort();
+    return address;
+}
+
+static void *guest_battler(uint32_t address) {
+    if (!address) return NULL;
+    OrreRuntime *runtime = orre_runtime_current();
+    void *pointer = runtime ? orre_guest_pointer(runtime->window, address, 1) : NULL;
+    if (!pointer) abort();
+    return pointer;
+}
+
+void orre_rules_colo_gen4_switched_in(uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_loafs(uint32_t, int32_t);
+uint32_t orre_rules_colo_gen4_move_unusable(uint32_t, uint16_t, uint32_t, uint32_t);
+uint32_t orre_rules_colo_mechanics_special_defense(uint32_t, uint32_t, uint32_t);
+
+void colo_gen4_switched_in(void *battler, uint32_t mode) {
+    orre_rules_colo_gen4_switched_in(battler_address(battler), mode);
+}
+
+int32_t colo_gen4_loafs(void *battler, int32_t game) {
+    return orre_rules_colo_gen4_loafs(battler_address(battler), game);
+}
+
+uint32_t colo_gen4_move_unusable(void *battler, uint16_t move, uint32_t game, uint32_t mask) {
+    return orre_rules_colo_gen4_move_unusable(battler_address(battler), move, game, mask);
+}
+
+uint32_t colo_mechanics_special_defense(void *battler, uint32_t weather, uint32_t value) {
+    return orre_rules_colo_mechanics_special_defense(battler_address(battler), weather, value);
+}
+
+int32_t orre_rules_colo_gen4_magic_guard(uint32_t);
+uint32_t orre_rules_colo_gen4_type_used(uint32_t, uint32_t);
+uint32_t orre_rules_colo_gen4_type_ability(uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_item_suppressed(uint32_t);
+uint32_t orre_rules_colo_gen4_yawn_ability(uint32_t, uint32_t);
+void orre_rules_colo_gen4_psych_up(uint32_t, uint32_t);
+int32_t orre_rules_colo_gen4_weight_power(uint32_t);
+
+int32_t colo_gen4_magic_guard(void *battler) {
+    return orre_rules_colo_gen4_magic_guard(battler_address(battler));
+}
+
+uint32_t colo_gen4_type_used(void *battler, uint32_t type) {
+    return orre_rules_colo_gen4_type_used(battler_address(battler), type);
+}
+
+uint32_t colo_gen4_type_ability(void *battler, uint32_t ability) {
+    return orre_rules_colo_gen4_type_ability(battler_address(battler), ability);
+}
+
+int32_t colo_gen4_item_suppressed(void *battler) {
+    return orre_rules_colo_gen4_item_suppressed(battler_address(battler));
+}
+
+uint32_t colo_gen4_yawn_ability(void *battler, uint32_t ability) {
+    return orre_rules_colo_gen4_yawn_ability(battler_address(battler), ability);
+}
+
+void colo_gen4_psych_up(void *attacker, void *defender) {
+    orre_rules_colo_gen4_psych_up(battler_address(attacker), battler_address(defender));
+}
+
+int32_t colo_gen4_weight_power(void *battler) {
+    return orre_rules_colo_gen4_weight_power(battler_address(battler));
+}
+
+uint32_t wazaCheckDarkWaza(uint16_t);
+uint8_t waza_GetZokuseiKindData(uint16_t);
+uint8_t zokuseiBiosGetWazaKind(uint16_t);
+uint8_t fightOutPokemonIsZokuseiDataId(void *, uint16_t);
+uint16_t fightOutPokemonGetTokuseiDataId(void *);
+uint8_t fightFloorGetNowTenkouDataId(void *, uint8_t);
+uint8_t fightOutPokemonIsJoutaiDataId(void *, uint16_t);
+void fightOutPokemonWriteJoutaiDataId(void *, uint16_t, uint32_t);
+uint16_t figthOutPokemonGetPokemonDataId(void *);
+uint32_t pokemonGetStatus(void *, uint16_t, uint16_t, uint16_t);
+
+uint32_t orre_rules_wazaCheckDarkWaza(uint32_t move) { return wazaCheckDarkWaza((uint16_t)move); }
+uint8_t orre_rules_waza_GetZokuseiKindData(uint32_t move) { return waza_GetZokuseiKindData((uint16_t)move); }
+uint8_t orre_rules_zokuseiBiosGetWazaKind(uint32_t type) { return zokuseiBiosGetWazaKind((uint16_t)type); }
+
+uint8_t orre_rules_fightOutPokemonIsZokuseiDataId(uint32_t address, uint32_t type) {
+    return fightOutPokemonIsZokuseiDataId(guest_battler(address), (uint16_t)type);
+}
+
+uint16_t orre_rules_fightOutPokemonGetTokuseiDataId(uint32_t address) {
+    return fightOutPokemonGetTokuseiDataId(guest_battler(address));
+}
+
+int32_t orre_rules_fightFloorGetNowTenkouDataId(uint32_t floor, uint32_t check_ability) {
+    return fightFloorGetNowTenkouDataId(guest_battler(floor), (uint8_t)check_ability);
+}
+
+uint8_t orre_rules_fightOutPokemonIsJoutaiDataId(uint32_t address, uint32_t condition) {
+    return fightOutPokemonIsJoutaiDataId(guest_battler(address), (uint16_t)condition);
+}
+
+void orre_rules_fightOutPokemonWriteJoutaiDataId(uint32_t address, uint16_t condition, uint32_t value) {
+    fightOutPokemonWriteJoutaiDataId(guest_battler(address), condition, value);
+}
+
+uint16_t orre_rules_figthOutPokemonGetPokemonDataId(uint32_t address) {
+    return figthOutPokemonGetPokemonDataId(guest_battler(address));
+}
+
+uint32_t orre_rules_pokemonGetStatus(uint32_t address, uint32_t id, uint32_t field, uint32_t sub) {
+    return pokemonGetStatus(guest_battler(address), (uint16_t)id, (uint16_t)field, (uint16_t)sub);
+}

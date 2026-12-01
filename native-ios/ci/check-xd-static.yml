@@ -76,7 +76,7 @@ jobs:
           python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
             --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin" \
-            --gameplay-audit "$root/build/native-ios-xd-audit" --matrix
+            --gameplay-audit "$root/build/native-ios-xd-audit" --matrix --rules
           python3 native-ios/tools/audit_static_link.py --root "$root" --prepared "$prepared" \
             --bindings "$bindings" --runtime "$runtime" --iphoneos-sdk "$sdk"
           python3 - "$root" <<'PY'
@@ -103,6 +103,9 @@ jobs:
           matrices = {'_' + name for name in runtime['行列・ベクトルの型照合済み関数']}
           assert len(matrices) == 32 and matrices.issubset(runtime['定義シンボル'])
           assert not missing.intersection(matrices)
+          rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
+          assert len(rules) == 21 and rules.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(rules)
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY

@@ -1,0 +1,52 @@
+"""固定版の世代ルールから、接続済みの呼び出しとその依存だけを取り出す。"""
+import re
+
+
+GEN4_FUNCTIONS = frozenset('''
+    colo_gen4_rules colo_gen4_battle_start colo_gen4_switched_in colo_gen4_loafs
+    colo_gen4_skips_wonder_guard colo_gen4_thaws colo_gen4_unusable_message
+    colo_gen4_rain_dish_later colo_gen4_game_hold colo_gen4_pp_range
+    colo_gen4_status_ignores_types colo_gen4_move_unusable
+    colo_gen4_magic_guard colo_gen4_type_used colo_gen4_type_ability colo_gen4_item_suppressed
+    colo_gen4_yawn_ability colo_gen4_psych_up colo_gen4_weight_power
+'''.split())
+MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
+RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
+
+GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
+    colo_gen4_switched_in colo_gen4_loafs colo_gen4_move_unusable colo_gen4_magic_guard
+    colo_gen4_type_used colo_gen4_type_ability colo_gen4_item_suppressed colo_gen4_yawn_ability
+    colo_gen4_psych_up colo_gen4_weight_power
+'''.split())
+GEN4_CALLBACKS = frozenset('''
+    fightOutPokemonGetTokuseiDataId fightFloorGetNowTenkouDataId fightOutPokemonIsJoutaiDataId
+    fightOutPokemonWriteJoutaiDataId figthOutPokemonGetPokemonDataId pokemonGetStatus
+'''.split())
+MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
+                                 'fightOutPokemonIsZokuseiDataId'))
+GAME_CALLBACKS = GEN4_CALLBACKS | MECHANICS_CALLBACKS
+
+FUNCTION = re.compile(r'^define ([^@\n]+)@(\w+)\(', re.M)
+EXTERNAL_CALL = re.compile(r'^declare [^@\n]+@([\w.]+)\(', re.M)
+
+
+def select_rules(text, exports):
+    definitions = {match[2] for match in FUNCTION.finditer(text)}
+    if not exports <= definitions or 'module asm ' in text or '@llvm.used' in text or '@llvm.compiler.used' in text:
+        raise ValueError('固定版の戦闘ルールの関数構成が一致しません')
+
+    def restrict(match):
+        attributes, name = match.groups()
+        if name in exports or attributes.startswith(('internal ', 'private ')):
+            return match[0]
+        return 'define internal ' + attributes.removeprefix('dso_local ') + '@' + name + '('
+
+    return FUNCTION.sub(restrict, text)
+
+
+def check_selected_rules(text, exports, imports):
+    public = {m[2] for m in FUNCTION.finditer(text) if not m[1].startswith(('internal ', 'private '))}
+    external = {n for n in EXTERNAL_CALL.findall(text) if not n.startswith('llvm.')}
+    external.update(re.findall(r'^@([\w.]+) = external\b', text, re.M))
+    if public != exports or external - imports:
+        raise ValueError(f'戦闘ルールの依存が一致しません: 公開差分 {sorted(public ^ exports)}、外部 {sorted(external - imports)}')
