@@ -69,3 +69,10 @@
 - 未解決件数 **252件**（257件から5件減）。原作552単位と固定 Metal で実測。凍結解除、特性、ダメージ記録、きのみ、アイテム移動拒否の5件を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613114784)
 - 分類別内訳は戦闘拡張77、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ24、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、行列・ベクトル0、FIFO 0、DVD 0、未分類0。
 - **次にやること**。PPC同期とOSログの候補 `6776a744fa4a409dda636c3cc0cf57ff1e8cb223` の Mac 診断を確認する。戦闘拡張では `read_battler` が使う原作のポケモン参照・装備・ステータスのABIを照合し、戦闘の選択とダメージ計算に必要な実処理を接続する。 [同期とログ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613577484)
+
+## 2026年12月1日（日本時間） — 同期命令とOSログ
+
+- コミット `6776a744fa4a409dda636c3cc0cf57ff1e8cb223`
+- 未解決件数 **250件**（252件から2件減）。原作552単位と固定 Metal で実測。PPCの同期要求をホストのメモリーバリアへ接続し、可変引数のOSログをApple arm64の呼出型で照合した。ログは既存の `colo_log` を通じて標準エラー出力へ送る。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613577484)
+- 分類別内訳は戦闘拡張77、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ22、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。戦闘メンバー参照と装備・命中処理11件、命中率・タイプ判定2件、暦と再スケジュール各1件の Mac 診断を順に記録する。その後、戦闘スクリプトの書込みに使う低位ゲスト領域、戦闘乱数、原作の技・戦闘状態参照を接続する。 [装備と命中](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614108197) [命中率とタイプ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614379836) [暦](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614731736) [再スケジュール](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615003834)
