@@ -22,7 +22,7 @@ struct OrreVideo {
     atomic_uint waiters;
     OrreVideoPresent present;
     void *present_context;
-    int initialized,flush,dtv;
+    int initialized,flush,dtv,next_half,half_callback;
 };
 static OrreVideo *current;
 static int valid(OrreVideo *v) {
@@ -38,6 +38,21 @@ static uint32_t logical(OrreVideo *v,const void *pointer) {
     uint32_t address; if(!orre_guest_logical(v->runtime->window,pointer,&address)) abort(); return address;
 }
 static uint64_t period(const VideoConfig *c) { return c->tvmode>>2==1 ? 810000 : 675675; }
+
+int32_t colo_fps(void) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (runtime && runtime->xd_frame.fps) return runtime->xd_frame.fps;
+    const char *setting = getenv("COLO_FPS");
+    int fps = 60;
+    if (setting && !strcmp(setting, "30")) fps = 30;
+    if (setting && !strcmp(setting, "120")) fps = 120;
+    if (runtime) runtime->xd_frame.fps = fps;
+    return fps;
+}
+
+int32_t colo_vi_is_half_tick(void) {
+    return valid(current) && current->half_callback;
+}
 static uint32_t stride(const VideoConfig *c) { return ((uint32_t)c->width+15)/16*32; }
 static void validate_buffer(OrreVideo *v,const VideoConfig *c) {
     if(!c->fb) return;
@@ -61,12 +76,21 @@ static void invoke(OrreVideo *v,uint32_t address) {
 static size_t dispatch(void *context,uint64_t now) {
     OrreVideo *v=context;
     if(!v->initialized || now<v->next) return 0;
-    uint64_t old_period=period(&v->active),steps=(now-v->next)/old_period+1;
-    v->next+=steps*old_period; v->field^=(uint32_t)(steps&1); ++v->count;
+    uint64_t old_period=period(&v->active),steps=(now-v->next)/old_period;
+    v->next+=steps*old_period;
+    if (colo_fps()==120) {
+        v->half_callback=v->next_half;
+        v->next_half=!v->half_callback;
+        v->next+=v->half_callback ? (old_period+1)/2 : old_period/2;
+    } else {
+        v->next+=old_period;
+    }
+    v->field^=(uint32_t)((steps + !v->half_callback)&1);
+    if (!v->half_callback) ++v->count;
     invoke(v,v->pre);
     if(v->flush) {
         v->active=v->committed; v->flush=0;
-        if(period(&v->active)!=old_period) { v->next=now+period(&v->active); v->field=1; }
+        if(period(&v->active)!=old_period) { v->next=now+period(&v->active); v->next_half=0; v->field=1; }
     }
     if(v->present && v->active.configured) {
         VideoConfig *c=&v->active;
@@ -75,15 +99,16 @@ static size_t dispatch(void *context,uint64_t now) {
         v->present(v->present_context,&frame); v->runtime->interrupts=0;
     }
     invoke(v,v->post);
-    if (v->runtime->pad_sample) {
+    if (!v->half_callback && v->runtime->pad_sample) {
         v->runtime->pad_sample(v->runtime->pad_context);
         v->runtime->interrupts=0;
     }
 #if defined(__APPLE__) && defined(__aarch64__)
-    if(atomic_load(&v->waiters)) OSWakeupThread(memory(v,v->queue,8));
+    if(!v->half_callback && atomic_load(&v->waiters)) OSWakeupThread(memory(v,v->queue,8));
 #else
     if(atomic_load(&v->waiters)) abort();
 #endif
+    v->half_callback=0;
     return 1;
 }
 OrreVideo *orre_video_bind(OrreRuntime *runtime,OrreDispatchState *table,void *queue,void *interrupt_context,

@@ -38,7 +38,9 @@ AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AISt
 HSD_FUNCTIONS = frozenset(('hsdForgetClassLibrary', 'hsdObjIsDescendantOf'))
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
-                            'colo_console_frame', 'colo_xd_frame_time'))
+                            'colo_console_frame', 'colo_xd_frame_time', 'colo_fps', 'colo_vi_is_half_tick',
+                            'colo_vi_whole_frame', 'colo_xd_frame_whole', 'colo_xd_lock_hold',
+                            'colo_xd_unlocked_time', 'colo_xd_whole_frame_time'))
 ARAM_FUNCTIONS = frozenset(('ARInit', 'ARGetSize', 'ARGetBaseAddress', 'ARGetDMAStatus',
                            'ARQInit', 'ARQGetChunkSize', 'ARQSetChunkSize', 'ARQPostRequest', 'colo_aram_base'))
 PERF_FUNCTIONS = frozenset(('PERFInit', 'PERFStartFrame', 'PERFEndFrame', 'PERFPreDraw', 'PERFPostDraw',
@@ -250,6 +252,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_thp.c'] = []
             audit_symbols.update(THP_FUNCTIONS)
             audit_sources[native/'core/xd_frame.c'] = []
+            audit_sources[native/'core/video.c'] = []
             audit_symbols.update(FRAME_FUNCTIONS)
             audit_sources[native/'core/xd_aram.c'] = []
             audit_symbols.update(ARAM_FUNCTIONS)

@@ -58,6 +58,13 @@ jobs:
             native-ios/core/{guest_window,guest_access,runtime_core,function_dispatch,extra_image,xd_gs_threads}.c \
             native-ios/core/xd_gs_context_arm64.S native-ios/tests/gs_threads_runner.c -o "$RUNNER_TEMP/gs-threads"
           "$RUNNER_TEMP/gs-threads"
+      - name: 30・60・120fpsの再走査と入力周期を検査
+        shell: bash
+        run: |
+          xcrun clang -arch arm64 -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access,runtime_core,function_dispatch,extra_image,video,xd_frame,os_context,os_threads,native_thread,thread_stack}.c \
+            native-ios/tests/xd_frame_runner.c -o "$RUNNER_TEMP/xd-frame"
+          for fps in 30 60 120; do COLO_FPS="$fps" "$RUNNER_TEMP/xd-frame" "$fps"; done
       - name: 原作の静的オブジェクトと関数表を生成
         shell: bash
         run: |
@@ -137,7 +144,7 @@ jobs:
           assert len(thp) == 3 and thp.issubset(runtime['定義シンボル'])
           assert not missing.intersection(thp)
           frame = {'_' + name for name in runtime['描画時間の型照合済み関数']}
-          assert len(frame) == 5 and frame.issubset(runtime['定義シンボル'])
+          assert len(frame) >= 12 and frame.issubset(runtime['定義シンボル'])
           assert not missing.intersection(frame)
           aram = {'_' + name for name in runtime['ARAMの型照合済み関数']}
           assert len(aram) == 9 and aram.issubset(runtime['定義シンボル'])
