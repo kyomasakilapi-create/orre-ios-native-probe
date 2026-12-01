@@ -39,6 +39,11 @@ void orre_rules_write16(uint32_t address, uint16_t value) {
 }
 void orre_rules_write8(uint32_t address, uint8_t value) { *rule_bytes(address, 1) = value; }
 uint32_t orre_rules_read32(uint32_t address) { return orre_read_be32(rule_bytes(address, 4)); }
+uint16_t orre_rules_read16(uint32_t address) {
+    const unsigned char *bytes = rule_bytes(address, 2);
+    return (uint16_t)((uint16_t)bytes[0] << 8 | bytes[1]);
+}
+uint8_t orre_rules_read8(uint32_t address) { return *rule_bytes(address, 1); }
 void *orre_rules_item_row_buffer(uint32_t address) { return rule_bytes(address, 0x28); }
 
 uint32_t orre_rules_colo_gen4_ability_row(uint16_t);
@@ -271,6 +276,36 @@ void *colo_gen4_flinched(void *battler, void *script) {
     const uint32_t address = orre_rules_colo_gen4_flinched(battler_address(battler), battler_address(script));
     return address ? rule_bytes(address, 1) : NULL;
 }
+
+uint32_t orre_rules_colo_gen4_cant_use(uint32_t, uint32_t);
+uint32_t orre_rules_colo_gen4_weather_script(uint32_t);
+uint32_t orre_rules_colo_gen4_script_ability(uint32_t, uint32_t, uint32_t);
+
+void *colo_gen4_cant_use(void *battler, uint32_t move) {
+    prepare_rule_memory();
+    return guest_battler(orre_rules_colo_gen4_cant_use(battler_address(battler), move));
+}
+
+void *colo_gen4_weather_script(void *script) {
+    prepare_rule_memory();
+    return guest_battler(orre_rules_colo_gen4_weather_script(battler_address(script)));
+}
+
+uint32_t colo_gen4_script_ability(void *battler, uint32_t role, uint32_t ability) {
+    return orre_rules_colo_gen4_script_ability(battler_address(battler), role, ability);
+}
+
+#define BATTLER_SCRIPT(name) \
+    uint32_t orre_rules_##name(uint32_t, uint32_t); \
+    void *name(void *battler, void *script) { \
+        prepare_rule_memory(); \
+        return guest_battler(orre_rules_##name(battler_address(battler), battler_address(script))); \
+    }
+BATTLER_SCRIPT(colo_gen4_ingrain)
+BATTLER_SCRIPT(colo_gen4_wish)
+BATTLER_SCRIPT(colo_gen4_present)
+BATTLER_SCRIPT(colo_gen4_leech_seed)
+#undef BATTLER_SCRIPT
 
 uint32_t wazaCheckDarkWaza(uint16_t);
 uint8_t waza_GetZokuseiKindData(uint16_t);

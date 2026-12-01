@@ -19,7 +19,8 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_after_move_items colo_gen4_move_ends
     colo_gen4_bound colo_gen4_trapped
     colo_gen4_absorb colo_gen4_flinched
-    colo_gen4_critical_hit
+    colo_gen4_critical_hit colo_gen4_script_ability colo_gen4_cant_use
+    colo_gen4_ingrain colo_gen4_wish colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -37,6 +38,8 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_after_move_items
     colo_gen4_bound colo_gen4_trapped
     colo_gen4_absorb colo_gen4_flinched
+    colo_gen4_script_ability colo_gen4_cant_use colo_gen4_ingrain colo_gen4_wish
+    colo_gen4_present colo_gen4_leech_seed colo_gen4_weather_script
 '''.split())
 ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
 GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start'}
