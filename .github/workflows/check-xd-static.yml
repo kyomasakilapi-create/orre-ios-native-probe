@@ -156,7 +156,18 @@ jobs:
             -DORRE_RENDERER_SOURCE="$source" -DORRE_RENDERER_BRIDGE=ON -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
             -DCMAKE_OSX_SYSROOT="$sdk"
-          cmake --build "$build" --target OrreRendererLinkCheck --parallel 3 > "$RUNNER_TEMP/xd-metal-build.log" 2>&1
+          if ! cmake --build "$build" --target OrreRendererLinkCheck --parallel 3 > "$RUNNER_TEMP/xd-metal-build.log" 2>&1; then
+            python3 - "$RUNNER_TEMP/xd-metal-build.log" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          pattern = re.compile(r'(: (?:fatal )?error: |^Undefined symbols|^ld:|^ninja:)')
+          for line in Path(sys.argv[1]).read_text(errors='replace').splitlines():
+              if pattern.search(line):
+                  print(line)
+          PY
+            exit 1
+          fi
           python3 native-ios/tools/audit_static_link.py --root "$root" \
             --prepared "$root/build/native-ios-xd-link-prepared" --bindings "$root/build/native-ios-xd-bindings" \
             --runtime "$root/build/native-ios-runtime-fifo" --iphoneos-sdk "$sdk" --renderer-build "$build"
