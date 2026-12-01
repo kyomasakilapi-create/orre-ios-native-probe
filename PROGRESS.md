@@ -340,3 +340,11 @@
 - 分類別内訳は戦闘拡張11、XD固有連携10、OS・CPU・キャッシュ9、通信対戦7、入力・シリアル5、リソース・文字・モデル5、描画・映像・描画計測2、FIFO 0、行列・ベクトル0、音声・ARAM/DSP 0、メモリーカード0、DVD 0、原作C++・ランタイムABI 0、未分類0。
 - クラウドで合成カードを別プロセスから再読込し、属性の保持、書込み失敗時の旧データ保持、削除、初期化を確認した。
 - **次にやること**。戦闘演出の時間換算とOSのリセット通知をMacで照合する。通信対戦では行動・交代と戦闘状態の照合を原作の関数へつなぐ。0件と原作起動試験は未達。 [戦闘演出](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46639242730) [OS](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46639520788)
+
+## 2026年12月1日（日本時間） — 戦闘演出と早送りの時間換算
+
+- コミット `d80809f2a6c57ba914192c16288ea996ce1b8633`
+- 未解決件数 **45件**（49件から4件減）。原作552単位と固定 Metal の全体厳格リンクで計測した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46639242730)
+- 分類別内訳はXD固有連携10、OS・CPU・キャッシュ9、戦闘拡張8、通信対戦7、入力・シリアル5、リソース・文字・モデル5、描画・映像・描画計測1、FIFO 0、行列・ベクトル0、音声・ARAM/DSP 0、メモリーカード0、DVD 0、原作C++・ランタイムABI 0、未分類0。
+- クラウドの合成検査で、演出の時間換算、メッセージ待ち、戦闘スキップ中の描画と効果音、早送りの有効・解除を確認した。
+- **次にやること**。OSのリセット通知・エラーハンドラーをMacで照合する。通信対戦の行動・交代は原作側の引数と照合し、合成ロビーで送受信を検査してからMacの全体厳格リンクを回す。0件と原作起動試験は未達。 [OSの Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46639520788)
