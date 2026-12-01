@@ -65,7 +65,9 @@ def check(source,output,gpu=False,abi=False,game=False,fifo=False,sdk=False):
                     if sdk:
                         from prepare_fifo_sdk import prepare as prepare_sdk
                         sdk_directory=source/('fifo-sdk-'+label)
-                        sdk_preparations.append(prepare_sdk(compiler,source/'abi-port',sdk_directory,'arm64-apple-ios17.4.0' if ios else 'arm64-apple-macos15.0',native))
+                        prepared_sdk=prepare_sdk(compiler,source/'abi-port',sdk_directory,'arm64-apple-ios17.4.0' if ios else 'arm64-apple-macos15.0',native)
+                        prepared_sdk['変換コールバックSHA256']=hashlib.sha256((fifo_directory/'extra.o').read_bytes()).hexdigest()
+                        sdk_preparations.append(prepared_sdk)
                         args+=['-DORRE_FIFO_SDK=ON','-DORRE_FIFO_SDK_DIR='+str(sdk_directory)]
         for lang,compiler in [('C','clang'),('CXX','clang++')]:
             args+=['-DCMAKE_'+lang+'_COMPILER='+subprocess.check_output(['xcrun','--sdk',sdk,'--find',compiler],text=True).strip()]

@@ -68,6 +68,7 @@ FILES += ["renderer-check/xd_fifo.h", "renderer-check/xd_fifo.cpp", "renderer-ch
 FILES += ["tools/audit_fifo_calls.py"]
 FILES += ["renderer-check/xd_fifo_sdk.h", "renderer-check/xd_fifo_sdk.cpp", "renderer-check/fifo_sdk_test.cpp",
           "probes/fifo_sdk_probe.c", "tools/prepare_fifo_sdk.py"]
+FILES += ["renderer-check/fifo_probe.h", "renderer-check/fifo_device.cpp", "app/Info-fifo.plist.in"]
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

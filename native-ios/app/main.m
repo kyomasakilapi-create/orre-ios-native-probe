@@ -21,6 +21,9 @@
 #include "gpu_probe.h"
 #ifdef ORRE_INTEGRATED_GAME_GX
 #include "game_gx_probe.h"
+#ifdef ORRE_INTEGRATED_FIFO
+#include "fifo_probe.h"
+#endif
 #endif
 #endif
 
@@ -40,6 +43,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 @property(nonatomic, strong) UILabel *status;
 @property(nonatomic, strong) UIButton *testButton;
 @property(nonatomic, strong) UIButton *selectButton;
+@property(nonatomic, strong) UIButton *fifoButton;
 @property(nonatomic, strong) id<MTLCommandQueue> queue;
 @property(nonatomic, strong) id<MTLRenderPipelineState> previewPipeline;
 @property(nonatomic, strong) id<MTLTexture> previewTexture;
@@ -140,6 +144,12 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
     [self.gameButton addTarget:self action:@selector(runGameGX) forControlEvents:UIControlEventTouchUpInside];
     [stack addArrangedSubview:self.gameButton];
 #endif
+#ifdef ORRE_INTEGRATED_FIFO
+    self.fifoButton=[UIButton buttonWithType:UIButtonTypeSystem];
+    [self.fifoButton setTitle:@"FIFOとSDK接続を検証" forState:UIControlStateNormal];
+    [self.fifoButton addTarget:self action:@selector(runFIFO) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:self.fifoButton];
+#endif
     UIButton *select = [UIButton buttonWithType:UIButtonTypeSystem];
     self.selectButton = select;
     [select setTitle:@"ディスクファイルを確認" forState:UIControlStateNormal];
@@ -187,7 +197,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 #ifdef ORRE_INTEGRATED_RENDERER
 - (void)runExistingGPU {
     [self stopExistingRenderer];
-    self.gpuButton.enabled=NO; self.testButton.enabled=NO; self.selectButton.enabled=NO;
+    self.fifoButton.enabled=NO; self.gpuButton.enabled=NO; self.testButton.enabled=NO; self.selectButton.enabled=NO;
 #ifdef ORRE_INTEGRATED_GAME_GX
     self.gameButton.enabled=NO;
 #endif
@@ -207,7 +217,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         }
         self.status.text=[NSString stringWithFormat:@"%@\n%@\n%@",code==0&&visible?@"既存Metalの検証：成功":@"既存Metalの検証：確認が必要です",detail?:@"結果を取得できませんでした。",visible?@"追加された三角形は既存Metal描画部の表示です。ゲーム画面ではありません。":@"画面への接続は未確認です。"];
         [self.status.text writeToURL:[self.storage URLByAppendingPathComponent:@"gpu-result.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        self.gpuButton.enabled=YES; self.testButton.enabled=YES; self.selectButton.enabled=YES;
+        self.fifoButton.enabled=YES; self.gpuButton.enabled=YES; self.testButton.enabled=YES; self.selectButton.enabled=YES;
 #ifdef ORRE_INTEGRATED_GAME_GX
         self.gameButton.enabled=YES;
 #endif
@@ -218,14 +228,26 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 
 #ifdef ORRE_INTEGRATED_GAME_GX
 - (void)runGameGX {
+    [self runGameGraphics:NO];
+}
+#ifdef ORRE_INTEGRATED_FIFO
+- (void)runFIFO { [self runGameGraphics:YES]; }
+#endif
+- (void)runGameGraphics:(BOOL)fifo {
     [self stopExistingRenderer];
-    self.gameButton.enabled=NO;self.gpuButton.enabled=NO;self.testButton.enabled=NO;self.selectButton.enabled=NO;
-    self.previewTexture=nil;self.status.text=@"原作の行列初期化と、GXからMetalへの描画を検証しています…";
+    self.fifoButton.enabled=NO;self.gameButton.enabled=NO;self.gpuButton.enabled=NO;self.testButton.enabled=NO;self.selectButton.enabled=NO;
+    self.previewTexture=nil;self.status.text=fifo?@"FIFOの記録・GP実行・SDKの出力を検証しています…":@"原作の行列初期化と、GXからMetalへの描画を検証しています…";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
-        NSURL *output=[self.storage URLByAppendingPathComponent:@"game-gx" isDirectory:YES];
+        NSURL *output=[self.storage URLByAppendingPathComponent:fifo?@"fifo":@"game-gx" isDirectory:YES];
         NSError *error=nil;BOOL directory=[NSFileManager.defaultManager createDirectoryAtURL:output withIntermediateDirectories:YES attributes:nil error:&error];
         NSMutableData *pixels=[NSMutableData dataWithLength:64*64*4];char message[2048]={0};
-        int code=directory?orre_game_gx_test(output.fileSystemRepresentation,pixels.mutableBytes,pixels.length,message,sizeof(message)):2;
+        int code=2;
+        if(directory) {
+#ifdef ORRE_INTEGRATED_FIFO
+            if(fifo)code=orre_fifo_device_test(output.fileSystemRepresentation,pixels.mutableBytes,pixels.length,message,sizeof(message));else
+#endif
+            code=orre_game_gx_test(output.fileSystemRepresentation,pixels.mutableBytes,pixels.length,message,sizeof(message));
+        }
         NSString *detail=directory?[NSString stringWithUTF8String:message]:error.localizedDescription;
         id<MTLTexture> texture=nil;
         if(code==0 && self.previewPipeline) {
@@ -235,11 +257,12 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
             if(texture)[texture replaceRegion:MTLRegionMake2D(0,0,64,64) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:64*4];
         }
         BOOL success=code==0 && texture!=nil;
-        NSString *result=[NSString stringWithFormat:@"%@\n%@\n%@",success?@"原作初期化とGX描画：成功":@"原作初期化とGX描画：確認が必要です",detail?:@"結果を取得できませんでした。",@"表示は自作の合成頂点です。原作の行列初期化とGX/FIFO/Metalを通しています。ゲーム全体の起動は未実装です。"];
-        [result writeToURL:[self.storage URLByAppendingPathComponent:@"game-gx-result.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        NSString *label=fifo?@"FIFOとSDK接続":@"原作初期化とGX描画";
+        NSString *result=[NSString stringWithFormat:@"%@：%@\n%@\n%@",label,success?@"成功":@"確認が必要です",detail?:@"結果を取得できませんでした。",@"表示は自作の合成頂点です。ゲーム全体の起動は未実装です。"];
+        [result writeToURL:[self.storage URLByAppendingPathComponent:fifo?@"fifo-result.txt":@"game-gx-result.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
         dispatch_async(dispatch_get_main_queue(),^{
             self.previewTexture=texture;self.status.text=result;
-            self.gameButton.enabled=YES;self.gpuButton.enabled=YES;self.testButton.enabled=YES;self.selectButton.enabled=YES;
+            self.fifoButton.enabled=YES;self.gameButton.enabled=YES;self.gpuButton.enabled=YES;self.testButton.enabled=YES;self.selectButton.enabled=YES;
         });
     });
 }
@@ -253,6 +276,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 #ifdef ORRE_INTEGRATED_GAME_GX
     self.gameButton.enabled=NO;
 #endif
+    self.fifoButton.enabled=NO;
     self.testButton.enabled = NO;
     self.selectButton.enabled = NO;
     self.previewTexture = nil;
@@ -283,6 +307,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         dispatch_async(dispatch_get_main_queue(), ^{
             self.previewTexture = texture;
             self.status.text = result;
+            self.fifoButton.enabled=YES;
             self.testButton.enabled = YES;
             self.selectButton.enabled = YES;
 #ifdef ORRE_INTEGRATED_RENDERER
@@ -312,6 +337,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
 #ifdef ORRE_INTEGRATED_GAME_GX
     self.gameButton.enabled=NO;
 #endif
+    self.fifoButton.enabled=NO;
     self.testButton.enabled = NO;
     self.selectButton.enabled = NO;
     self.status.text = @"ディスクの内部を読み取っています…\nクラウド上のファイルは、ダウンロードに時間がかかる場合があります。";
@@ -414,6 +440,7 @@ static int OrreReadFile(void *context, uint64_t offset, void *destination, size_
         [resultData writeToURL:[self.storage URLByAppendingPathComponent:@"disc-read-result.txt"] options:NSDataWritingAtomic error:nil];
         dispatch_async(dispatch_get_main_queue(), ^{
             self.status.text = result;
+            self.fifoButton.enabled=YES;
             self.testButton.enabled = YES;
             self.selectButton.enabled = YES;
 #ifdef ORRE_INTEGRATED_RENDERER

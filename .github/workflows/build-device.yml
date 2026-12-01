@@ -17,6 +17,10 @@ on:
         description: 原作初期化とGX描画を含む0.13.0を検証する
         type: boolean
         default: false
+      fifo_sdk:
+        description: 分離FIFOと32bit SDK出力を含む0.14.0を検証する
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -34,14 +38,14 @@ jobs:
           git fetch --depth=1 origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
       - name: 既存Metal描画とメモリーをMac GPUで実行確認
-        run: python3 native-ios/tools/check_renderer_bridge.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --gpu ${{ inputs.game_gx && '--game-gx' || '' }}
+        run: python3 native-ios/tools/check_renderer_bridge.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --gpu ${{ inputs.fifo_sdk && '--fifo-sdk' || inputs.game_gx && '--game-gx' || '' }}
       - name: 本人専用の未署名アプリを生成し整合性を確認
-        run: python3 native-ios/tools/build_device_probe.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --renderer-report build/device-report/metal-renderer-report.json ${{ inputs.game_gx && '--game-gx' || '' }}
+        run: python3 native-ios/tools/build_device_probe.py --source "${RUNNER_TEMP}/orre-device-source" --output build/device-report --renderer-report build/device-report/metal-renderer-report.json ${{ inputs.fifo_sdk && '--fifo-sdk' || inputs.game_gx && '--game-gx' || '' }}
       - name: 承認済みの場合だけ本人専用の非公開置き場へ配置
         if: inputs.deliver
         env:
           ORRE_DEVICE_DEPLOY_KEY: ${{ secrets.ORRE_DEVICE_DEPLOY_KEY }}
-        run: python3 native-ios/tools/publish_device_build.py --ipa "${RUNNER_TEMP}/orre-device-source/device-private/OrreNativeProbe-${{ inputs.game_gx && '0.13.0' || '0.12.0' }}-unsigned.ipa" --report build/device-report/device-build-report.json
+        run: python3 native-ios/tools/publish_device_build.py --ipa "${RUNNER_TEMP}/orre-device-source/device-private/OrreNativeProbe-${{ inputs.fifo_sdk && '0.14.0' || inputs.game_gx && '0.13.0' || '0.12.0' }}-unsigned.ipa" --report build/device-report/device-build-report.json
       - name: アプリを含まない診断と自作画像だけを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -57,5 +61,8 @@ jobs:
             build/device-report/game-gx-report.json
             build/device-report/game-gx-triangle.png
             build/device-report/game-gx-shifted.png
+            build/device-report/fifo-report.json
+            build/device-report/fifo-recorded.png
+            build/device-report/fifo-wrapped.png
           retention-days: 1
           if-no-files-found: warn

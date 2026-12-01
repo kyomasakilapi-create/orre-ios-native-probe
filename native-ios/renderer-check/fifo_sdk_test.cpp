@@ -52,7 +52,7 @@ extern "C" int orre_fifo_sdk_begin(OrreXdFifo *s,OrreGuestWindow *w) {
         const char *mode=orre_fifo_sdk_test_mode;
         if(!std::strcmp(mode,"range"))orre_xd_GXGetFifoPtrs(o,w->mem1+0x7100,w->mem1+ORRE_MAIN_SIZE);
         if(!std::strcmp(mode,"align"))orre_xd_GXGetFifoPtrs(o,w->mem1+0x7100,w->mem1+0x7105);
-        if(!std::strcmp(mode,"descriptor")){orre_write_be32(o+12,767);orre_xd_GXGetFifoSize(o);}
+        if(!std::strcmp(mode,"descriptor")){orre_write_be32(o+12,767);orre_xd_GXGetCPUFifo();}
         if(!std::strcmp(mode,"watermark"))orre_xd_GXInitFifoLimits(o,256,768);
         if(!std::strcmp(mode,"stale")){orre_xd_fifo_sdk_unbind();orre_xd_GXGetFifoSize(o);}
         if(!std::strcmp(mode,"thread")){std::thread t([o]{orre_xd_GXGetFifoSize(o);});t.join();}

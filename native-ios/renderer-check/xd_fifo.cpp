@@ -146,7 +146,9 @@ extern "C" int orre_xd_fifo_info(OrreXdFifo *s,void *object,OrreXdFifoInfo *out)
 }
 extern "C" void *orre_xd_fifo_bound(OrreXdFifo *s,int gpu) {
     if(!ready(s))return nullptr;uint32_t o=gpu?s->gpu:s->cpu;
-    return o&&find(s,o)?mem(s,o,128):nullptr;
+    if(!o)return nullptr;
+    if(!find(s,o)){fail(s,"接続中FIFOの記述子が不一致です",true);return nullptr;}
+    return mem(s,o,128);
 }
 extern "C" OrreGuestWindow *orre_xd_fifo_window(OrreXdFifo *s) {return active(s)?s->runtime->window:nullptr;}
 extern "C" int orre_xd_fifo_cpu(OrreXdFifo *s,void *object) {
