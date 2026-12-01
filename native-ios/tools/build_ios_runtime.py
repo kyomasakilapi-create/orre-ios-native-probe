@@ -35,6 +35,7 @@ PAD_FUNCTIONS = frozenset('PADInit PADRead PADReset PADRecalibrate PADSetAnalogM
 DSP_FUNCTIONS = frozenset('DSPInit DSPAddTask DSPCancelTask DSPCheckMailToDSP DSPSendMailToDSP'.split())
 DSP_CALLBACKS = frozenset(('salAiGetDest', 'colo_musyx_mix'))
 AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AIStopDMA'.split())
+HSD_FUNCTIONS = frozenset(('hsdForgetClassLibrary', 'hsdObjIsDescendantOf'))
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
                             'colo_console_frame', 'colo_xd_frame_time'))
@@ -278,6 +279,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_ai.c'] = []
             audit_sources[native/'core/xd_ai_apple.c'] = []
             audit_symbols.update(AI_FUNCTIONS)
+            audit_sources[native/'core/xd_hsd_class.c'] = []
+            audit_symbols.update(HSD_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -331,7 +334,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
-                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS if rules else ())
+                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS | {'hsdIsDescendantOf'} if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'
