@@ -55,3 +55,17 @@
 - 未解決件数 **261件**（264件から3件減）。原作552単位と固定 Metal で実測。逆行列2件と回転軸1件を接続した。新規の未解決シンボルとその他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46612201045)
 - 分類別内訳は戦闘拡張82、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ24、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル8、行列・ベクトル1、FIFO 0、DVD 0、未分類0。
 - **次にやること**。透視投影と任意リソースのバンドル検索、凍結・特性・ダメージ処理を順次 Mac で照合する。新しい未解決参照があれば、実処理の提供元を確認する。 [カメラとバンドル](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46612768570) [戦闘の追加処理](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613114784)
+
+## 2026年12月1日（日本時間） — カメラ投影とバンドル検索
+
+- コミット `b6e01e9dfa4ba94a42e52d0b39fe367499502e2f`
+- 未解決件数 **257件**（261件から4件減）。原作552単位と固定 Metal で実測。原作カメラ3入口で投影範囲を保持するようにして透視投影1件を接続し、固定版のバンドル検索・一覧・読み取り3件を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46612768570)
+- 分類別内訳は戦闘拡張82、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ24、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、行列・ベクトル0、FIFO 0、DVD 0、未分類0。
+- **次にやること**。凍結・特性・ダメージとアイテム処理5件を照合する。
+
+## 2026年12月1日（日本時間） — 凍結・特性・ダメージの接続
+
+- コミット `9c94ece34ddb84de7d17435078d9b9ee8d05bcb7`
+- 未解決件数 **252件**（257件から5件減）。原作552単位と固定 Metal で実測。凍結解除、特性、ダメージ記録、きのみ、アイテム移動拒否の5件を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613114784)
+- 分類別内訳は戦闘拡張77、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ24、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、行列・ベクトル0、FIFO 0、DVD 0、未分類0。
+- **次にやること**。PPC同期とOSログの候補 `6776a744fa4a409dda636c3cc0cf57ff1e8cb223` の Mac 診断を確認する。戦闘拡張では `read_battler` が使う原作のポケモン参照・装備・ステータスのABIを照合し、戦闘の選択とダメージ計算に必要な実処理を接続する。 [同期とログ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613577484)
