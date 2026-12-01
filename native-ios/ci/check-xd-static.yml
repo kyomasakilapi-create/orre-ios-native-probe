@@ -173,6 +173,9 @@ jobs:
           panel = {'_' + name for name in runtime['経験値パネルの型照合済み関数']}
           assert len(panel) == 3 and panel.issubset(runtime['定義シンボル'])
           assert not missing.intersection(panel)
+          packs = {'_' + name for name in runtime['ポケスポット・モデルの型照合済み関数']}
+          assert len(packs) == 4 and packs.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(packs)
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY

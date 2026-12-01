@@ -1,6 +1,10 @@
 #include "dvd_services.h"
 #include <stdlib.h>
 #include <string.h>
+#ifdef ORRE_XD_ASSET_PACKS
+void colo_pokemon_packs_init(void);
+void colo_pokemon_packs_open(int32_t entry);
+#endif
 
 #define OVERLAY_BASE UINT32_C(0xf0000000)
 enum { OVERLAY_LIMIT = 2048 };
@@ -26,7 +30,11 @@ int orre_dvd_bind(OrreDvd *dvd,OrreRuntime *runtime,OrreDispatchState *dispatch,
     *dvd=(OrreDvd){0}; dvd->runtime=runtime; dvd->dispatch=dispatch; dvd->reader=reader; dvd->generation=runtime->generation;
     dvd->disc_size=layout.logical_size; dvd->disc_entries=dvd->next_entry=layout.fst_entries;
     dvd->next_overlay_offset=OVERLAY_BASE;
-    ++runtime->dependents; current=dvd; return 1;
+    ++runtime->dependents; current=dvd;
+#ifdef ORRE_XD_ASSET_PACKS
+    colo_pokemon_packs_init();
+#endif
+    return 1;
 }
 int orre_dvd_unbind(OrreDvd *dvd) {
     if(!active(dvd) || dvd!=current || dvd->pending) return 0;
@@ -240,6 +248,10 @@ int32_t DVDFastOpen(int32_t entry,void *pointer) {
         if(!slot && !h->address) slot=h;
     }
     if(!slot) return 0;
+#ifdef ORRE_XD_ASSET_PACKS
+    colo_pokemon_packs_open(entry);
+    if(!entry_view((uint32_t)entry,&file)) return 0;
+#endif
     *slot=(OrreDvdHandle){.owner=current,.address=address,.offset=file.offset,.size=file.size,.serial=++current->serial};
     memset(info,0,0x3c); orre_write_be32(info+0x30,file.offset); orre_write_be32(info+0x34,file.size); return 1;
 }
