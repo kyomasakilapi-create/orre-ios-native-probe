@@ -25,7 +25,9 @@ INTEGER_ADAPTATIONS = {
 }
 RETAIN = {
     'game_menuHologram': ['_ZN9CMetaMenu16tutorialExitKickEv', '_ZN9CMetaMenu20isAnimationStateNoneEv'],
-    'game_pxdvs_GSAPI_GSScript_tiga': ['_ZN8GSscript4Tiga7mappingEv', '_ZN8GSscript4Tiga9unmappingEv'],
+    'game_pxdvs_GSAPI_GSScript_tiga': ['_ZN8GSscript4Tiga7mappingEv', '_ZN8GSscript4Tiga9unmappingEv',
+                                       '_ZN11CChankBlockD0Ev'],
+    'game_pxdvs_GSAPI_GSScript_chank': ['_ZN6CChankD0Ev'],
     'game_pxdvs_GSAPI_GSmath_GSmtx': ['_ZN5GSmtxC2Ev'],
     'game_pxdvs_app_floor_floorFieldCamera': ['_ZN16GSBinWriteStreamD2Ev'],
 }
@@ -329,9 +331,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
               '静的関数表': len(entries), '曖昧で登録しないアドレス': ambiguous,
               '関数表SHA256': hashlib.sha256((output / 'function_registry.o').read_bytes()).hexdigest(),
               'ディスパッチャSHA256': hashlib.sha256((output / 'function_dispatch.o').read_bytes()).hexdigest(),
-              'ディスパッチャの全体リンク': '厳格リンク診断で選択可能。原作の起動時登録は未実装',
+              'ディスパッチャの全体リンク': '厳格リンクと原作の起動処理から同じ静的関数表を利用可能',
               '入力マニフェストSHA256': hashlib.sha256((prepared / 'manifest.json').read_bytes()).hexdigest(),
-              'ゲーム起動': '未実装'}
+              'ゲーム起動': 'この生成処理では未実施'}
     (output / 'manifest.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(json.dumps({k: v for k, v in result.items() if k not in ('接続', '曖昧で登録しないアドレス')}, ensure_ascii=False, indent=2))
 
