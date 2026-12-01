@@ -26,7 +26,8 @@ MATRIX_FUNCTIONS = frozenset('''
 '''.split()) | MATRIX_ABI_VARIANTS
 FIFO_CAPACITY_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size',))
 HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
-                                   'DCStoreRangeNoSync', 'OSTicksToCalendarTime', 'PPCSync', '__OSReschedule', 'stricmp'))
+                                   'DCStoreRangeNoSync', 'OSTicksToCalendarTime', 'PPCSync', '__OSReschedule',
+                                   'colo_xd_alloc_failed', 'stricmp'))
 
 
 def check_abi(inputs, implementations, names, imports=()):
@@ -197,6 +198,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(RULE_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
+        audit_sources[native/'core/xd_heap_log.c'] = []
         audit_sources[native/'core/runtime_core.c'] = []
         audit_symbols.update(HOST_COMPAT_FUNCTIONS)
         # 同じ固定版の描画部が任意のリソースを探す入口。既存の描画検査でもこの提供元を使う。
