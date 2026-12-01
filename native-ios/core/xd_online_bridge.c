@@ -55,8 +55,8 @@ static uint32_t guest_address(const void *pointer, size_t size) {
 }
 
 uint32_t orre_rules_online_savedata_status(uint32_t save, uint32_t field) {
-    // 固定版が一括で読み書きする XD のセーブ本体。
-    size_t size = field == 0 ? 0x27fd0 : 1;
+    // XDのセーブ本体と拡張印を保存するreserve 1の範囲。
+    size_t size = field == 0 ? 0x27fd0 : field == 0x11 ? 0x400 : 1;
     return guest_address(savedataGetStatus(optional_guest_pointer(save), field), size);
 }
 

@@ -156,6 +156,9 @@ jobs:
           card = {'_' + name for name in runtime['メモリーカードの型照合済み関数']}
           assert len(card) == 20 and card.issubset(runtime['定義シンボル'])
           assert not missing.intersection(card)
+          stamps = {'_' + name for name in runtime['カードの拡張印の型照合済み関数']}
+          assert len(stamps) == 2 and stamps.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(stamps)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)

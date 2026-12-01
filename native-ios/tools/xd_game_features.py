@@ -5,7 +5,8 @@ SHADOW_FUNCTIONS = frozenset('''
     colo_xd_shadow_story colo_xd_shadow_side colo_xd_shadow_rare colo_xd_shiny_check
     colo_cheat_always_snag colo_cheat_snag_any
 '''.split())
-FEATURE_FUNCTIONS = TM_FUNCTIONS | SHADOW_FUNCTIONS
+SAVE_STAMP_FUNCTIONS = frozenset(('colo_randomizer_xd_pack', 'colo_randomizer_xd_unpack'))
+FEATURE_FUNCTIONS = TM_FUNCTIONS | SHADOW_FUNCTIONS | SAVE_STAMP_FUNCTIONS
 FEATURE_CALLBACKS = frozenset('''
     itemDataBiosGetKind itemDataBiosGetDoc itemDataBiosGetName itemDataBiosGetWazaMachineNo
     itemDataBiosGetWazaIDByWazaMachineNo wazaDataBiosGetPtr wazaDataBiosGetName
@@ -43,9 +44,17 @@ FEATURE_UNITS = {
         {'colo_xd_starter_exp'}, {'colo_log', 'getenv'} | {'orre_rules_' + name for name in STARTER_ADAPTERS},
         {name: 'orre_rules_' + name for name in STARTER_ADAPTERS},
     ),
+    'xd/player.c': (
+        {'colo_xd_player_pack', 'colo_xd_player_unpack'},
+        {'memcpy', 'memset', 'orre_rules_online_memory', 'orre_rules_online_savedata_status',
+         'orre_rules_read8', 'orre_rules_read32'},
+        {'savedataGetStatus': 'orre_rules_online_savedata_status'},
+    ),
     'xd/shadowtrade.c': (
-        {'orre_rules_shadow_side', 'colo_xd_shadow_story', 'colo_shadowtrade_received'},
-        {'orre_rules_shadow_side_table', 'orre_rules_darkPokemonGetDarkPokemon', 'orre_rules_read8', 'orre_rules_read32'},
+        {'orre_rules_shadow_side', 'colo_xd_shadow_story', 'colo_shadowtrade_received',
+         'colo_xd_shadow_pack', 'colo_xd_shadow_unpack'},
+        {'orre_rules_shadow_side_table', 'orre_rules_darkPokemonGetDarkPokemon', 'orre_rules_read8', 'orre_rules_read32',
+         'orre_rules_online_memory', 'memcpy', 'memset'},
         {'colo_xd_shadow_side': 'orre_rules_shadow_side', 'darkPokemonGetDarkPokemon': 'orre_rules_darkPokemonGetDarkPokemon',
          'colo_st_side': 'orre_rules_shadow_side_table'},
     ),

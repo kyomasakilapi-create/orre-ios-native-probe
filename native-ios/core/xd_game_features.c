@@ -3,13 +3,15 @@
 
 void *orre_rules_online_memory(uint32_t address);
 
-static uint32_t address_of(const void *pointer) {
+static uint32_t buffer_address(const void *pointer, size_t length) {
     if (!pointer) return 0;
     OrreRuntime *runtime = orre_runtime_current();
     uint32_t address;
-    if (!runtime || !orre_guest_checked(runtime->window, pointer, 1, &address)) abort();
+    if (!runtime || !orre_guest_checked(runtime->window, pointer, length, &address)) abort();
     return address;
 }
+
+static uint32_t address_of(const void *pointer) { return buffer_address(pointer, 1); }
 
 uint8_t itemDataBiosGetKind(void *);
 uint32_t itemDataBiosGetDoc(void *);
@@ -119,4 +121,19 @@ uint32_t orre_rules_shadow_side_table(uint32_t entry_size, uint32_t entries) {
 void *colo_xd_shadow_side(uint32_t id) {
     uint32_t address = orre_rules_shadow_side(id);
     return address ? orre_rules_online_memory(address) : NULL;
+}
+
+enum { XD_RESERVE_STAMPS = 0x50 };
+void orre_rules_colo_randomizer_xd_pack(uint32_t reserve);
+void orre_rules_colo_randomizer_xd_unpack(uint32_t reserve, uint32_t save);
+
+void colo_randomizer_xd_pack(void *reserve) {
+    orre_rules_colo_randomizer_xd_pack(buffer_address(reserve, XD_RESERVE_STAMPS));
+}
+
+void colo_randomizer_xd_unpack(const void *reserve, void *save) {
+    // 既存のカードには拡張印がない場合もある。固定版の検査で無効な印だけを消す。
+    if (!save) return;
+    orre_rules_colo_randomizer_xd_unpack(buffer_address(reserve, XD_RESERVE_STAMPS),
+                                        buffer_address(save, XD_RESERVE_STAMPS));
 }
