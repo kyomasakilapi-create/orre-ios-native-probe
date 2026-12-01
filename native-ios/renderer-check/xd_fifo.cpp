@@ -126,12 +126,23 @@ extern "C" int orre_xd_fifo_release(OrreXdFifo *s) {
 extern "C" int orre_xd_fifo_init(OrreXdFifo *s,void *object,void *buffer,uint32_t size) {
     if(!ready(s))return 0;uint32_t o,a;
     if(size<64 || (size&31) || !address(s,object,128,o) || (o&3) || !address(s,buffer,size,a) || (a&31) ||
-       s->buffers.count(o) || overlaps(o,128,a,size))return fail(s,"FIFOの配置・サイズ・整列が不正です");
+       s->cpu==o || s->gpu==o || overlaps(o,128,a,size))return fail(s,"FIFOの配置・サイズ・整列が不正です");
+    const auto previous=s->buffers.find(o);
+    const uint32_t oldBase=previous==s->buffers.end()?a:previous->second.base;
+    bool oldBaseShared=false;
     for(const auto& item:s->buffers){const Buffer& b=item.second;
+        if(b.object==o)continue;
+        oldBaseShared|=b.base==oldBase;
         if(overlaps(o,128,b.object,128)||overlaps(o,128,b.base,b.size)||overlaps(a,size,b.object,128)||overlaps(a,size,b.base,b.size))return fail(s,"FIFOの配置が他のFIFOと重複しています");}
     Buffer b{o,a,size,0,size>=0x8000?size-0x4000:size-32,(size/2)&~31u};
     b.version=1;
-    try {s->versions.insert_or_assign(a,1);s->buffers.emplace(o,b);}catch(const std::bad_alloc&){s->versions.erase(a);s->buffers.erase(o);return fail(s,"FIFO記述子の記憶領域を確保できません");}
+    try {
+        auto [version,inserted]=s->versions.try_emplace(a,b.version);
+        try {s->buffers.insert_or_assign(o,b);}
+        catch(const std::bad_alloc&){if(inserted)s->versions.erase(version);throw;}
+        version->second=b.version;
+    } catch(const std::bad_alloc&){return fail(s,"FIFO記述子の記憶領域を確保できません");}
+    if(oldBase!=a&&!oldBaseShared)s->versions.erase(oldBase);
     auto *p=mem(s,o,128);std::memset(p,0,128);
     orre_write_be32(p+BASE,a);orre_write_be32(p+TOP,a+size-4);orre_write_be32(p+SIZE,size);
     orre_write_be32(p+HI,b.high);orre_write_be32(p+LO,b.low);store(s,b);

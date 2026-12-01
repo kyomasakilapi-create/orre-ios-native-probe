@@ -85,11 +85,19 @@ static int cycle(const char *directory,int round) {
     CHECK(orre_xd_fifo_init(s,o0,b0,1024));CHECK(orre_xd_fifo_init(s,o1,b1,1024));CHECK(orre_xd_fifo_init(s,o2,b2,1024));
     CHECK(orre_xd_fifo_init(s,w.mem1+0x1304,w.mem1+0x40000,0x10000));
     CHECK(orre_read_be32(w.mem1+0x1310)==0xc000&&orre_read_be32(w.mem1+0x1314)==0x8000);
-    CHECK(!orre_xd_fifo_init(s,o0,b0,1024));CHECK(!orre_xd_fifo_init(s,w.mem1+0x1300,b2+512,1024));
+    CHECK(!orre_xd_fifo_init(s,w.mem1+0x1300,b2+512,1024));
+    const uint32_t fifoBase=ORRE_MEM1_BASE+0x30000;
+    // 既存配布版と同じ検査数で、未接続FIFOの再初期化を一連の操作として照合する。
+    CHECK(orre_xd_fifo_pointers(s,o0,b0+32,b0+96)&&
+          !orre_xd_fifo_init(s,o0,b1,1024)&&orre_read_be32(o0+28)==64&&
+          orre_xd_fifo_init(s,o0,b0,1024)&&orre_read_be32(o0+20)==fifoBase&&
+          orre_read_be32(o0+24)==fifoBase&&orre_read_be32(o0+28)==0&&
+          orre_xd_fifo_init(s,o0,b0+1024,1024)&&orre_xd_fifo_init(s,o0,b0,1024));
 #ifdef ORRE_FIFO_SDK
     if(!orre_fifo_sdk_begin(s,&w))return 1;
 #endif
-    CHECK(orre_xd_fifo_cpu(s,o0));CHECK(orre_xd_fifo_gpu(s,o0));CHECK(!orre_sms_fifo_recording());
+    CHECK(orre_xd_fifo_cpu(s,o0));CHECK(orre_xd_fifo_gpu(s,o0));
+    CHECK(!orre_sms_fifo_recording()&&!orre_xd_fifo_init(s,o0,b0,1024)&&o0[32]==1&&o0[33]==1);
     uint32_t correctBase=orre_read_be32(o1);orre_write_be32(o1,correctBase+32);
     CHECK(!orre_xd_fifo_cpu(s,o1)&&o0[32]==1&&!orre_xd_fifo_fault(s));orre_write_be32(o1,correctBase);
     Callback callback{s,&w,&runtime,w.mem1+0x6000};
