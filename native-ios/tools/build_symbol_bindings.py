@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from symbol_bindings import parse_signature, binding_ir, restore_unload_arguments, retain_functions
+from symbol_bindings import parse_signature, binding_ir, normalize_matrix_abi, restore_unload_arguments, retain_functions
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
 from extra_data import replace_symbols
@@ -101,7 +101,7 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     return aliases, dict(writes)
 
 
-def build(root, clang=None, fifo=False):
+def build(root, clang=None, fifo=False, matrix_abi=False):
     root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
     prepared = root / 'build/native-ios-xd-link-prepared'
     output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
@@ -157,6 +157,12 @@ def build(root, clang=None, fifo=False):
         texts['game_menuHologram'] = rewrite_hologram_fifo(texts['game_menuHologram'])
         aliases, fifo_writes = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
         replacement_units.update(unit for unit in texts if texts[unit] != before[unit])
+    if matrix_abi:
+        for unit, text in texts.items():
+            normalized = normalize_matrix_abi(text)
+            if normalized != text:
+                texts[unit] = normalized
+                replacement_units.add(unit)
     clang = compiler(root, clang)
     def compile(source, obj):
         result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
@@ -232,5 +238,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--root', required=True)
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--fifo-sdk', action='store_true', help='型を確認したFIFOとPIの参照を実装の接続先へ切り替える')
+    parser.add_argument('--matrix-abi', action='store_true', help='型が異なる行列SDK呼出しを照合済みの実装へ切り替える')
     args = parser.parse_args()
-    build(args.root, args.clang, args.fifo_sdk)
+    build(args.root, args.clang, args.fifo_sdk, args.matrix_abi)

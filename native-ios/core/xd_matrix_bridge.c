@@ -39,6 +39,9 @@ void orre_xd_matrix_write(uint32_t address, float value) {
 #define BRIDGE_2(name, A, B) \
     void orre_mtx_##name(uint32_t, uint32_t); \
     void name(void *a, void *b) { orre_mtx_##name(guest_address(a, A), guest_address(b, B)); }
+#define BRIDGE_INVERSE(name) \
+    uint32_t orre_mtx_##name(uint32_t, uint32_t); \
+    uint32_t name(void *a, void *b) { return orre_mtx_##name(guest_address(a, MTX), guest_address(b, MTX)); }
 #define BRIDGE_VECTOR_SCALAR(name, provider) \
     float orre_mtx_##provider(uint32_t, uint32_t); \
     float name(void *a, void *b) { return orre_mtx_##provider(guest_address(a, VEC), guest_address(b, VEC)); }
@@ -58,10 +61,21 @@ void PSMTXIdentity(void *matrix) { orre_mtx_PSMTXIdentity(guest_address(matrix, 
 BRIDGE_2(PSMTXCopy, MTX, MTX)
 BRIDGE_2(PSMTXTranspose, MTX, MTX)
 BRIDGE_2(PSMTXQuat, MTX, QUAT)
+BRIDGE_INVERSE(PSMTXInverse)
+BRIDGE_INVERSE(PSMTXInvXpose)
 BRIDGE_3(PSMTXConcat, MTX, MTX, MTX)
 BRIDGE_3(PSMTXMultVec, MTX, VEC, VEC)
 BRIDGE_3(PSMTXMultVecSR, MTX, VEC, VEC)
 BRIDGE_2F(PSMTXRotAxisRad, MTX, VEC)
+
+void orre_mtx_PSMTXRotRad(uint32_t, signed char, float);
+void PSMTXRotRad(void *matrix, signed char axis, float angle) {
+    orre_mtx_PSMTXRotRad(guest_address(matrix, MTX), axis, angle);
+}
+
+void orre_xd_PSMTXRotRad_i32(void *matrix, int32_t axis, float angle) {
+    PSMTXRotRad(matrix, (signed char)axis, angle);
+}
 
 BRIDGE_1(float, PSVECMag, PSVECMag, VEC)
 BRIDGE_1(float, PSVECSquareMag, PSVECSquareMag, VEC)
