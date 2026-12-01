@@ -29,6 +29,7 @@ typedef struct {
     uint32_t runtime_users;
     uint32_t thread_stack_leases;
     uint32_t low_next;
+    uint32_t aram_address;
     uint64_t low_pages[ORRE_LOW_BITMAP_WORDS];
 } OrreGuestWindow;
 

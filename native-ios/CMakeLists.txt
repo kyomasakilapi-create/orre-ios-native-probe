@@ -141,6 +141,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     set(ORRE_RENDERER_BRIDGE ON CACHE BOOL "" FORCE)
     add_subdirectory(renderer-check renderer-private EXCLUDE_FROM_ALL)
     target_sources(OrreNativeProbe PRIVATE renderer-check/renderer_view.mm renderer-check/gpu_probe.mm
+      renderer-check/extension_overlay.c
       renderer-check/synthetic_scene.cpp renderer-check/guest_bridge.cpp renderer-check/host_compat.cpp
       "${ORRE_RENDERER_SOURCE}/host/bundle.c")
     set_source_files_properties(renderer-check/renderer_view.mm renderer-check/gpu_probe.mm

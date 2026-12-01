@@ -111,6 +111,7 @@ jobs:
           assert len(matrices) == 40 and matrices.issubset(runtime['定義シンボル'])
           assert not missing.intersection(matrices)
           assert '_colo_xd_layer_fifo_size' in runtime['定義シンボル'] and '_colo_xd_layer_fifo_size' not in missing
+          assert '_colo_xd_frame_wait_abort' in runtime['定義シンボル'] and '_colo_xd_frame_wait_abort' not in missing
           rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
           assert len(rules) == 90 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
@@ -118,6 +119,19 @@ jobs:
           online = {'_' + name for name in runtime['通信対戦の型照合済み関数']}
           assert len(online) == 15 and online.issubset(runtime['定義シンボル'])
           assert not missing.intersection(online)
+          thp = {'_' + name for name in runtime['動画デコーダーの型照合済み関数']}
+          assert len(thp) == 3 and thp.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(thp)
+          frame = {'_' + name for name in runtime['描画時間の型照合済み関数']}
+          assert len(frame) == 5 and frame.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(frame)
+          aram = {'_' + name for name in runtime['ARAMの型照合済み関数']}
+          assert len(aram) == 9 and aram.issubset(runtime['定義シンボル'])
+          assert '_ARStartDMA' in runtime['定義シンボル']
+          assert not missing.intersection(aram | {'_ARStartDMA'})
+          perf = {'_' + name for name in runtime['描画計測の型照合済み関数']}
+          assert len(perf) == 9 and perf.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(perf)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)
@@ -145,7 +159,18 @@ jobs:
             -DORRE_RENDERER_SOURCE="$source" -DORRE_RENDERER_BRIDGE=ON -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
             -DCMAKE_OSX_SYSROOT="$sdk"
-          cmake --build "$build" --target sms_gx --parallel 3 > "$RUNNER_TEMP/xd-metal-build.log" 2>&1
+          if ! cmake --build "$build" --target OrreRendererLinkCheck --parallel 3 > "$RUNNER_TEMP/xd-metal-build.log" 2>&1; then
+            python3 - "$RUNNER_TEMP/xd-metal-build.log" <<'PY'
+          from pathlib import Path
+          import re
+          import sys
+          pattern = re.compile(r'(: (?:fatal )?error: |^Undefined symbols|^ld:|^ninja:)')
+          for line in Path(sys.argv[1]).read_text(errors='replace').splitlines():
+              if pattern.search(line):
+                  print(line)
+          PY
+            exit 1
+          fi
           python3 native-ios/tools/audit_static_link.py --root "$root" \
             --prepared "$root/build/native-ios-xd-link-prepared" --bindings "$root/build/native-ios-xd-bindings" \
             --runtime "$root/build/native-ios-runtime-fifo" --iphoneos-sdk "$sdk" --renderer-build "$build"
@@ -158,7 +183,7 @@ jobs:
           bindings = json.loads((root / 'build/native-ios-xd-bindings/manifest.json').read_text())
           required = {'_' + name for name in bindings['FIFO接続'].values()}
           required.update({'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
-                           '_GXPC_Write32', '_orre_sms_gx_restore_revision_state',
+                           '_GXPC_Write32', '_GXPC_ExtOverlaySet', '_GXPC_GetLastFrameStats', '_orre_sms_gx_restore_revision_state',
                            '_colo_bundle_find', '_colo_bundle_list', '_colo_bundle_load',
                            '_GXPC_GetWidescreen', '_GXPC_NoteWidenedProjection', '_colo_xd_camera_in_part'})
           assert not set(report['未解決シンボル']).intersection(required)
