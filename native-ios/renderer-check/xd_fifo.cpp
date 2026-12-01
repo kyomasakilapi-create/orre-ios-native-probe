@@ -135,9 +135,10 @@ extern "C" int orre_xd_fifo_init(OrreXdFifo *s,void *object,void *buffer,uint32_
         oldBaseShared|=b.base==oldBase;
         if(overlaps(o,128,b.object,128)||overlaps(o,128,b.base,b.size)||overlaps(a,size,b.object,128)||overlaps(a,size,b.base,b.size))return fail(s,"FIFOの配置が他のFIFOと重複しています");}
     Buffer b{o,a,size,0,size>=0x8000?size-0x4000:size-32,(size/2)&~31u};
-    b.version=1;
     try {
-        auto [version,inserted]=s->versions.try_emplace(a,b.version);
+        auto [version,inserted]=s->versions.try_emplace(a,0);
+        if(version->second==UINT64_MAX)return fail(s,"FIFOの内容世代が上限に達しました");
+        b.version=version->second+1;
         try {s->buffers.insert_or_assign(o,b);}
         catch(const std::bad_alloc&){if(inserted)s->versions.erase(version);throw;}
         version->second=b.version;

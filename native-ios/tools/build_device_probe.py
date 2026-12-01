@@ -31,7 +31,10 @@ def build(source,output,renderer_report,game=False,fifo=False):
         if hashlib.sha256((abi_directory/'gx_wrappers.cpp').read_bytes()).hexdigest()!=abi_preparation['行列ラッパー生成SHA256']:raise RuntimeError('行列ラッパー生成物が不一致')
         if fifo:
             fifo_result=json.loads((output/'fifo-report.json').read_text(encoding='utf-8'))
-            if not fifo_result['成功'] or fifo_result['実行検査数']!=246 or not fifo_result['FIFO SDK検査数'] or not fifo_result['FIFO通知保存検査数'] or len(fifo_result['FIFO SDK拒否条件'])!=10 or not all(fifo_result['FIFO SDK拒否条件'].values()):raise RuntimeError('FIFO/SDK通知保存の実行成功記録が必要です')
+            results=(fifo_result['実行検査数'],fifo_result['FIFO SDK検査数'],fifo_result['FIFO通知保存検査数'])
+            rejections=fifo_result['FIFO SDK拒否条件']
+            if not fifo_result['成功'] or results!=(316,236,128) or len(rejections)!=10 or not all(rejections.values()):
+                raise RuntimeError('FIFO/SDK通知保存の実行成功記録が必要です')
             candidates=[row for row in fifo_result['FIFO SDK生成'] if row['対象']=='arm64-apple-ios17.4.0']
             assert len(candidates)==1;fifo_preparation=candidates[0]
             assert fifo_preparation['SDK数']==19
