@@ -24,25 +24,56 @@ uint32_t orre_rules_low_alloc(uint32_t length) {
     return address;
 }
 
-void orre_rules_write32(uint32_t address, uint32_t value) {
+static unsigned char *rule_bytes(uint32_t address, size_t length) {
     OrreRuntime *runtime = orre_runtime_current();
-    unsigned char *bytes = runtime ? orre_guest_pointer(runtime->window, address, 4) : NULL;
+    unsigned char *bytes = runtime ? orre_guest_pointer(runtime->window, address, length) : NULL;
     if (!bytes) abort();
-    orre_write_be32(bytes, value);
+    return bytes;
 }
 
-uint32_t orre_rules_colo_gen4_ability_row(uint16_t ability);
-void orre_rules_clear_ability_rows(void);
+void orre_rules_write32(uint32_t address, uint32_t value) { orre_write_be32(rule_bytes(address, 4), value); }
+void orre_rules_write16(uint32_t address, uint16_t value) {
+    unsigned char *bytes = rule_bytes(address, 2);
+    bytes[0] = (unsigned char)(value >> 8);
+    bytes[1] = (unsigned char)value;
+}
+void orre_rules_write8(uint32_t address, uint8_t value) { *rule_bytes(address, 1) = value; }
+void *orre_rules_item_row_buffer(uint32_t address) { return rule_bytes(address, 0x28); }
 
-uint32_t colo_gen4_ability_row(uint32_t ability) {
+uint32_t orre_rules_colo_gen4_ability_row(uint16_t);
+uint32_t orre_rules_colo_gen4_item_row(uint16_t);
+void orre_rules_clear_rows(void);
+void *itemDataBiosGetPtr(uint16_t);
+static int selecting_original_item;
+
+static void prepare_rows(void) {
     static uint64_t cached_generation;
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) abort();
     if (cached_generation != runtime->generation) {
-        orre_rules_clear_ability_rows();
+        orre_rules_clear_rows();
         cached_generation = runtime->generation;
     }
+}
+
+uint32_t colo_gen4_ability_row(uint32_t ability) {
+    prepare_rows();
     return orre_rules_colo_gen4_ability_row((uint16_t)ability);
+}
+
+void *colo_gen4_item_row(uint16_t number) {
+    if (selecting_original_item) return NULL;
+    prepare_rows();
+    const uint32_t address = orre_rules_colo_gen4_item_row(number);
+    return address ? orre_rules_item_row_buffer(address) : NULL;
+}
+
+uint32_t orre_rules_itemDataBiosGetPtr(uint16_t number) {
+    // ひな形を読むときは、原作の検索から拡張行の生成へ再入させない。
+    selecting_original_item = 1;
+    void *row = itemDataBiosGetPtr(number);
+    selecting_original_item = 0;
+    return battler_address(row);
 }
 
 void orre_rules_colo_gen4_switched_in(uint32_t, uint32_t);
