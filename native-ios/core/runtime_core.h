@@ -2,6 +2,7 @@
 #define ORRE_RUNTIME_CORE_H
 #include "disc_reader.h"
 #include "guest_access.h"
+#include "xd_battle_random.h"
 #define ORRE_EVENT_LIMIT 128
 #define ORRE_SOURCE_LIMIT 4
 typedef uint64_t (*OrreClockNanoseconds)(void *context);
@@ -22,6 +23,10 @@ typedef struct {
     size_t head, pending, dependents;
     int interrupts, polling, initialized, sound_mode, progressive_mode;
     uint32_t heap_log_failures;
+    uint32_t battle_seed;
+    int battle_seed_active;
+    OrreBattleRandomDraw battle_random_draw;
+    void *battle_random_context;
     void (*safepoint)(void *context);
     void *safepoint_context;
     OrreRuntimeSource sources[ORRE_SOURCE_LIMIT];

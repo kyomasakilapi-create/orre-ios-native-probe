@@ -64,6 +64,13 @@ static void prepare_rule_memory(void) {
     }
 }
 
+void orre_rules_colo_ws_extended(void);
+
+void colo_ws_extended(void) {
+    prepare_rule_memory();
+    orre_rules_colo_ws_extended();
+}
+
 uint32_t colo_gen4_ability_row(uint32_t ability) {
     prepare_rule_memory();
     return orre_rules_colo_gen4_ability_row((uint16_t)ability);
@@ -480,4 +487,122 @@ void orre_rules_fightOutPokemonSetKaisuuJoutaiDataId(uint32_t address, uint16_t 
 
 uint8_t orre_rules_fightOutPokemonGetWazaZokuseiDataId(uint32_t address) {
     return fightOutPokemonGetWazaZokuseiDataId(guest_battler(address));
+}
+
+#define GAME_BATTLER_CALLBACK(type, name) \
+    type name(void *); \
+    type orre_rules_##name(uint32_t address) { return name(guest_battler(address)); }
+GAME_BATTLER_CALLBACK(uint16_t, fightOutPokemonGetCmpNimblenessWazaDataId)
+GAME_BATTLER_CALLBACK(uint32_t, pokemonTokuseiDataBiosGetName)
+GAME_BATTLER_CALLBACK(uint32_t, fightOutPokemonGetJoutaiMigawariHp)
+GAME_BATTLER_CALLBACK(uint32_t, pokemonGetJoutaiMsgId)
+GAME_BATTLER_CALLBACK(uint32_t, fightTrainerGetNamePtr)
+#undef GAME_BATTLER_CALLBACK
+
+#define GAME_BATTLER_ACTION(name) \
+    void name(void *); \
+    void orre_rules_##name(uint32_t address) { name(guest_battler(address)); }
+GAME_BATTLER_ACTION(fightOutPokemonInitJoutaiKie)
+GAME_BATTLER_ACTION(fightOutPokemonInitJoutaiKeep)
+GAME_BATTLER_ACTION(pokemonInitJoutai)
+#undef GAME_BATTLER_ACTION
+
+void fightOutPokemonInitJoutaiDataId(void *, uint16_t);
+void msgctrlSetValue(uint32_t, uint32_t);
+void *GSmsgGetGSchar(uint32_t);
+uint32_t pokemonTokuseiDataBiosGetPtr(uint16_t);
+uint8_t fightSideIsJoutaiDataId(void *, uint16_t);
+uint32_t fightAbicntDoKakeWaru(uint16_t, uint32_t);
+uint8_t fightSeqSoubiItemCheckTurn(void *, uint8_t);
+void fightSideInitJoutaiDataId(void *, uint16_t);
+void fightOutPokemonSetVisibility(void *, uint8_t);
+void Sequence_ResetStatus(void *, uint8_t);
+void fightWazaSetUseWazaStatus(void *, uint16_t);
+void *fightSeqSelectDefensePokemonPtr(void *, uint16_t, uint32_t, void *, uint8_t, uint8_t, int8_t);
+_Bool fightTrainerCheckDoFight(void *);
+void fightOutPokemonResetSeqStatus(void *, uint16_t);
+void *fightFloorGetFightOutPokemonPtrToFightTrainerPtr(void *, void *);
+uint32_t fightSeqFightOutPokemonTokuseiCheckWazaHitAfter(void *, void *);
+void *fightPokemonGetPokemonPtr(void *);
+uint8_t pokemonWazaGetMaxPP(void *, uint16_t);
+uint32_t fightOutPokemonGetCountAsJoutaiDataId(void *, uint16_t);
+
+void orre_rules_fightOutPokemonInitJoutaiDataId(uint32_t address, uint16_t condition) {
+    fightOutPokemonInitJoutaiDataId(guest_battler(address), condition);
+}
+
+void orre_rules_msgctrlSetValue(uint32_t slot, uint32_t value) {
+    msgctrlSetValue(slot, value);
+}
+
+uint32_t orre_rules_GSmsgGetGSchar(uint32_t key) {
+    return battler_address(GSmsgGetGSchar(key));
+}
+
+uint32_t orre_rules_pokemonTokuseiDataBiosGetPtr(uint32_t ability) {
+    return pokemonTokuseiDataBiosGetPtr((uint16_t)ability);
+}
+
+uint8_t orre_rules_fightSideIsJoutaiDataId(uint32_t side, uint32_t condition) {
+    return fightSideIsJoutaiDataId(guest_battler(side), (uint16_t)condition);
+}
+
+uint32_t orre_rules_fightAbicntDoKakeWaru(uint16_t stage, uint32_t value) {
+    return fightAbicntDoKakeWaru(stage, value);
+}
+
+uint8_t orre_rules_fightSeqSoubiItemCheckTurn(uint32_t address, uint8_t mode) {
+    return fightSeqSoubiItemCheckTurn(guest_battler(address), mode);
+}
+
+void orre_rules_fightSideInitJoutaiDataId(uint32_t side, uint32_t condition) {
+    fightSideInitJoutaiDataId(guest_battler(side), (uint16_t)condition);
+}
+
+void orre_rules_fightOutPokemonSetVisibility(uint32_t address, uint32_t visible) {
+    fightOutPokemonSetVisibility(guest_battler(address), (uint8_t)visible);
+}
+
+void orre_rules_Sequence_ResetStatus(uint32_t address, uint8_t mode) {
+    Sequence_ResetStatus(guest_battler(address), mode);
+}
+
+void orre_rules_fightWazaSetUseWazaStatus(uint32_t address, uint32_t move) {
+    fightWazaSetUseWazaStatus(guest_battler(address), (uint16_t)move);
+}
+
+uint32_t orre_rules_fightSeqSelectDefensePokemonPtr(uint32_t attacker, uint16_t move, uint32_t type,
+                                                    uint32_t selected, uint8_t random, uint8_t special,
+                                                    int8_t range_override) {
+    return battler_address(fightSeqSelectDefensePokemonPtr(guest_battler(attacker), move, type,
+                           guest_battler(selected), random, special, range_override));
+}
+
+uint8_t orre_rules_fightTrainerCheckDoFight(uint32_t trainer) {
+    return fightTrainerCheckDoFight(guest_battler(trainer));
+}
+
+void orre_rules_fightOutPokemonResetSeqStatus(uint32_t address, uint32_t value) {
+    fightOutPokemonResetSeqStatus(guest_battler(address), (uint16_t)value);
+}
+
+uint32_t orre_rules_fightFloorGetFightOutPokemonPtrToFightTrainerPtr(uint32_t floor, uint32_t address) {
+    return battler_address(fightFloorGetFightOutPokemonPtrToFightTrainerPtr(guest_battler(floor),
+                                                                          guest_battler(address)));
+}
+
+uint32_t orre_rules_fightSeqFightOutPokemonTokuseiCheckWazaHitAfter(uint32_t attacker, uint32_t defender) {
+    return fightSeqFightOutPokemonTokuseiCheckWazaHitAfter(guest_battler(attacker), guest_battler(defender));
+}
+
+uint32_t orre_rules_fightPokemonGetPokemonPtr(uint32_t address) {
+    return battler_address(fightPokemonGetPokemonPtr(guest_battler(address)));
+}
+
+uint8_t orre_rules_pokemonWazaGetMaxPP(uint32_t address, uint16_t slot) {
+    return pokemonWazaGetMaxPP(guest_battler(address), slot);
+}
+
+uint32_t orre_rules_fightOutPokemonGetCountAsJoutaiDataId(uint32_t address, uint16_t condition) {
+    return fightOutPokemonGetCountAsJoutaiDataId(guest_battler(address), condition);
 }

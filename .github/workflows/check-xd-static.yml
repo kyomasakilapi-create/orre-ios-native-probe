@@ -37,6 +37,13 @@ jobs:
             ln -s "$(command -v gpatch)" "$RUNNER_TEMP/gnu-patch/patch"
             printf '%s\n' "$RUNNER_TEMP/gnu-patch" >> "$GITHUB_PATH"
           fi
+      - name: 戦闘乱数の優先順と再初期化を検査
+        shell: bash
+        run: |
+          xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access,runtime_core,xd_battle_random}.c \
+            native-ios/tests/battle_random_runner.c -o "$RUNNER_TEMP/battle-random"
+          "$RUNNER_TEMP/battle-random"
       - name: 原作の静的オブジェクトと関数表を生成
         shell: bash
         run: |
@@ -105,8 +112,9 @@ jobs:
           assert not missing.intersection(matrices)
           assert '_colo_xd_layer_fifo_size' in runtime['定義シンボル'] and '_colo_xd_layer_fifo_size' not in missing
           rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
-          assert len(rules) == 60 and rules.issubset(runtime['定義シンボル'])
+          assert len(rules) == 61 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
+          assert '_colo_online_team_rand' in runtime['定義シンボル'] and '_colo_online_team_rand' not in missing
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)
