@@ -1,0 +1,23 @@
+name: クラウド復元と共通検査
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restore:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: 指定コミットを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 固定版ソースと両作品の日本語パックを復元
+        run: python3 scripts/cloud_bootstrap.py --cache "${RUNNER_TEMP}/orre-cloud" --assets language
+      - name: 素材不要の共通検査
+        run: python3 scripts/cloud_check.py

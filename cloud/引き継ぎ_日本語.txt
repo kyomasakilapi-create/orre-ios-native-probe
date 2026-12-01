@@ -1,0 +1,75 @@
+Orre iPhoneネイティブ移植・クラウド引き継ぎ
+基準日: 2026年12月1日（日本時間）
+
+依頼と費用
+本人のiPhone 15 Pro向け個人利用。無料作業は承認済み。追加課金、Mac購入、クレジット購入は不可。
+コード編集はCodex Cloud、iOS/Metalのビルドと実行検査は公開リポジトリの標準GitHub Actions Macを使う。
+Codexは現在の契約内の利用枠を使う。枠切れ時に有料追加購入へ進まない。
+本人の操作が必要になるまで、復元・実装・検証・記録を継続する。
+報告・説明・仕様書はすべて日本語。
+
+保存先
+独自コード: https://github.com/kyomasakilapi-create/orre-ios-native-probe
+本人専用IPA: https://github.com/kyomasakilapi-create/orre-ios-device-builds （非公開）
+公開側に上流ソース本体、生成した上流バイナリー、IPA、ROM、セーブ、Apple認証情報、署名情報、ペアリング情報を追加しない。
+公開側には自作の接続コード・試験・ハッシュ/取得URL・診断だけを置く。
+公開済み依存は公式取得元から固定版を別の作業キャッシュへ復元する。
+既存のORRE_DEVICE_DEPLOY_KEYはMac CIだけで使用する。WindowsのGitHubトークンやApple情報をコピーしない。
+0.14.0と今後の同条件の無料更新版を上記の本人専用非公開GitHubへ保存する継続許可を取得済み。
+既存の過去IPA・タグを上書き、削除、移動しない。
+
+確定済みの状態
+ゲーム全体の起動は未実装。合成三角形と個別SDK処理の検証段階。
+0.14.0: iPhoneでFIFO246項目とSDK236項目の成功を本人画像で確認。
+0.15.0: Mac CIでFIFO246、SDK236、SDK通知・FIFO保存復元128項目、SDK19種類が成功。
+10種類の拒否条件と、失敗後の資源解放・再初期化も成功。0.15.0のiPhone確認は未実施。
+FIFO保存復元はメモリー/描画状態の検証で、ゲームのセーブ機能とは異なる。
+タイトル画面、マップ、キャラクター、音声、ゲーム入力、セーブ、日本語パック統合は未完成。
+旧工程の未解決シンボル522件は現在値として再集計していない。試験数を完成率に換算しない。
+
+成功版0.15.0
+ソース: 3762e56f71d7f04bb54cef57f0b964d8682b1839
+保持タグ: orre-probe-0.15.0-cloud-checked / orre-probe-0.15.0-device-fixed
+成功CI: https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46576213044
+非公開配置コミット: 85009057f504d4259df097d65f27d82c39ab23fc
+IPA: builds/OrreNativeProbe-0.15.0-unsigned.ipa
+IPAサイズ: 2107142バイト
+IPA SHA256: 13938d38843786d476cc1434fb2a37b8f51d402ec9634a0c7ab5b96f7597a621
+実行ファイルSHA256: 5e2c6d6087228b7bea7b102d69521082028dab4e244573af160deadd9617f635
+Bundle ID: dev.orre.nativeprobe。SideStoreで上書きインストールし、アンインストールしない。
+0.15.0の実機検証ボタン: FIFOとSDK接続を検証。期待結果246/236/128。2回の再実行も確認する。
+途中候補CI46575482548は取消済み、配置はskipped。成功版として扱わない。
+
+復元
+Python 3.11以上・gitを使用。ディスク参照試験にはPython3.14（compression.zstd）が必要。
+git clone https://github.com/kyomasakilapi-create/orre-ios-native-probe.git
+cd orre-ios-native-probe
+python3 scripts/cloud_bootstrap.py --cache /tmp/orre-cloud --assets language
+python3 scripts/cloud_check.py
+必要な場合だけ --full を付けて5本体、Swift依存、サブモジュール全49件を復元する。
+--assets all は元のツール配布物も含む13件を取得するため大容量。Mac CIは独自の固定取得器で必要分だけ再現できる。
+取得内容と検査結果は専用キャッシュの復元結果.jsonへ記録する。
+日本語パックはSHA256一致で取得するだけ。USA版ROMへの適用や日本語化成功は未確認。
+ROMは本人のiPhone上にあり、クラウドへアップロードしない。
+
+Mac CI
+build-device.ymlを標準macos-15、fifo_sdk=true、deliver=trueで実行すると現行版を検証・非公開保存する。
+初期の検証だけならdeliver=false。Appleの署名鍵は不要。実機署名はSideStoreで行う。
+同じ名前の診断ワークフロー本体はnative-ios/ciにもある。変更時は.github/workflowsと揃える。
+公開Artifactは許可済み診断JSON/TXTと自作PNGだけで保持1日。元ソース・アプリは保存しない。
+新しい版を配置する時は、取得IPA本体のSHA256、CRC、バンドルID、版、リソース、許諾原文、未署名arm64/iOS、書込実行兼用なしを照合する。
+既存のWindows用受信/IPA検査スクリプトはクラウド向けに移植が必要。PC参照を必要条件として残さない。
+
+次の実装
+1. クラウドで復元と共通検査が成功したことを実際のログで確認し、移行完了判定を記録する。
+2. GXInit/GXAbortFrame、MMIO読み出し、FIFO再初期化を調べる。
+3. 全ゲームの関数登録表と実際の原作コールバックを接続する。現在の19種類のSDK別名は自作C試験からの接続。
+4. 実ゲーム開始経路を段階的に統合し、実機確認が必要な版で本人へ案内する。
+通知試験の0x817ff000/4/8は合成の原作形式ID。原作ゲーム本体の実行実績ではない。
+取消・再登録時の古い通知は内部世代番号で捨てる。通知トークンと世代番号を混同しない。
+終了順序はSDK解除→FIFO終了→GX終了→メモリー解放→runtime解除→window終了。
+
+ライセンス
+取得時点で49Gitの整合性・指定版と13配布物を確認し、186許諾ファイルを記録済み。
+ただし上流本体/sms_gxの包括許諾は未確認。個別許諾ファイルの一致を配布許可確定と表現しない。
+上流原本は取得元から取得し、公開リポジトリへ再配布しない。

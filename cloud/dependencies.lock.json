@@ -1,0 +1,490 @@
+{
+  "format": 1,
+  "repositories": [
+    {
+      "path": "repos/dolphin-ios",
+      "kind": "source",
+      "url": "https://github.com/OatmealDome/dolphin-ios.git",
+      "commit": "7cac54161659421ed95c2cd1c0b0746539a4cd38",
+      "tree": "36e8c8b0e6c6c3647a3908b250008883e9ca7e26",
+      "native": false
+    },
+    {
+      "path": "repos/orre-launcher",
+      "kind": "source",
+      "url": "https://github.com/chasem-dev/orre-launcher.git",
+      "commit": "0c1448c6c6afa0518c44aa0322bfed8e9c797130",
+      "tree": "f4a86ef0ce04be882cff0c0b3c2af33e03c16d23",
+      "native": true
+    },
+    {
+      "path": "repos/pkmn-colosseum",
+      "kind": "source",
+      "url": "https://github.com/chasem-dev/pkmn-colosseum.git",
+      "commit": "c2684d5dfc059603c7cb4c0063a9c383b5de8111",
+      "tree": "f0e26bbd6ab4bf23714482b6e6628c82f446be9d",
+      "native": false
+    },
+    {
+      "path": "repos/pokemon-colosseum",
+      "kind": "source",
+      "url": "https://git.softwareauralabs.com/chase/pokemon-colosseum.git",
+      "commit": "8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316",
+      "tree": "cd4afa53ff94c7b39ef3fabc8a554a81520ffdae",
+      "native": true
+    },
+    {
+      "path": "repos/Pokemon-XD-Decomp",
+      "kind": "source",
+      "url": "https://github.com/chasem-dev/Pokemon-XD-Decomp.git",
+      "commit": "919b71308ac76bf788b5ad8b67c8f7830793eaf1",
+      "tree": "ce7d6438ffa2d3a8886aa67e07d78e5b10dc839d",
+      "native": true
+    },
+    {
+      "path": "deps/swift/altkit",
+      "kind": "swift",
+      "url": "https://github.com/rileytestut/AltKit.git",
+      "commit": "f799f60ef6fa8b9676b4102b7dfa169fb40b6c92",
+      "tree": "de6b52ae70b307c073ebf8d0773a8b87423018a7",
+      "native": false
+    },
+    {
+      "path": "deps/swift/abseil-cpp-swiftpm",
+      "kind": "swift",
+      "url": "https://github.com/firebase/abseil-cpp-SwiftPM.git",
+      "commit": "583de9bd60f66b40e78d08599cc92036c2e7e4e1",
+      "tree": "f1194e09c02527ac8ba8f6b861a58df2bf9928ba",
+      "native": false
+    },
+    {
+      "path": "deps/swift/googleappmeasurement",
+      "kind": "swift",
+      "url": "https://github.com/google/GoogleAppMeasurement.git",
+      "commit": "c1cfde8067668027b23a42c29d11c246152fe046",
+      "tree": "c75c07b27ce2ca9d923ace357c33a2b6e55d7b0c",
+      "native": false
+    },
+    {
+      "path": "deps/swift/googledatatransport",
+      "kind": "swift",
+      "url": "https://github.com/google/GoogleDataTransport.git",
+      "commit": "5056b15c5acbb90cd214fe4d6138bdf5a740e5a8",
+      "tree": "ed34e5f97a4fa807e889afc1f36a13b3780b5a22",
+      "native": false
+    },
+    {
+      "path": "deps/swift/firebase-ios-sdk",
+      "kind": "swift",
+      "url": "https://github.com/firebase/firebase-ios-sdk",
+      "commit": "7e80c25b51c2ffa238879b07fbfc5baa54bb3050",
+      "tree": "8f372f5e10a318370f1728be6f565be727fdf585",
+      "native": false
+    },
+    {
+      "path": "deps/swift/boringssl-swiftpm",
+      "kind": "swift",
+      "url": "https://github.com/firebase/boringssl-SwiftPM.git",
+      "commit": "dd3eda2b05a3f459fc3073695ad1b28659066eab",
+      "tree": "b2c49be3a201ec1449940d88dd35a69675b56f6b",
+      "native": false
+    },
+    {
+      "path": "deps/swift/googleutilities",
+      "kind": "swift",
+      "url": "https://github.com/google/GoogleUtilities.git",
+      "commit": "6db6edb48bdd9943426562c7f042a5492de5ba3d",
+      "tree": "c2e0d4f6d741683d091af1358d4c0859037ae757",
+      "native": false
+    },
+    {
+      "path": "deps/swift/gtm-session-fetcher",
+      "kind": "swift",
+      "url": "https://github.com/google/gtm-session-fetcher.git",
+      "commit": "5ccda3981422a84186387dbb763ba739178b529c",
+      "tree": "02798881d79ea73acc02b7e73a869e5b6c388f36",
+      "native": false
+    },
+    {
+      "path": "deps/swift/nanopb",
+      "kind": "swift",
+      "url": "https://github.com/firebase/nanopb.git",
+      "commit": "819d0a2173aff699fb8c364b6fb906f7cdb1a692",
+      "tree": "915c1f4897eebaff2308b336c4af12d5a9adf6a4",
+      "native": false
+    },
+    {
+      "path": "deps/swift/leveldb",
+      "kind": "swift",
+      "url": "https://github.com/firebase/leveldb.git",
+      "commit": "0706abcc6b0bd9cedfbb015ba840e4a780b5159b",
+      "tree": "1c8f862c4d30b54fec661203c1f9bce4526b7c7a",
+      "native": false
+    },
+    {
+      "path": "deps/swift/promises",
+      "kind": "swift",
+      "url": "https://github.com/google/promises.git",
+      "commit": "3e4e743631e86c8c70dbc6efdc7beaa6e90fd3bb",
+      "tree": "81a69f331bc9bfbc00da16f3215ff54c171b6e31",
+      "native": false
+    },
+    {
+      "path": "deps/swift/uicollectionviewleftalignedlayout",
+      "kind": "swift",
+      "url": "https://github.com/OatmealDome/UICollectionViewLeftAlignedLayout",
+      "commit": "8cba0fc9fe5e9e7392ed0bd8c121ebd9973ff673",
+      "tree": "d44faea16784e58d61c84277b9227ad0745f0352",
+      "native": false
+    },
+    {
+      "path": "deps/swift/swift-protobuf",
+      "kind": "swift",
+      "url": "https://github.com/apple/swift-protobuf.git",
+      "commit": "ab3a58b7209a17d781c0d1dbb3e1ff3da306bae8",
+      "tree": "b1d8e792f98fcf5349902e3d30fde2085b5678e6",
+      "native": false
+    },
+    {
+      "path": "deps/swift/grpc-ios",
+      "kind": "swift",
+      "url": "https://github.com/grpc/grpc-ios.git",
+      "commit": "8440b914756e0d26d4f4d054a1c1581daedfc5b6",
+      "tree": "5e7698caf61f6d1622e35df2cc9230c5b8d202ba",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/FFmpeg-bin",
+      "kind": "submodule",
+      "url": "https://github.com/dolphin-emu/ext-win-ffmpeg.git",
+      "commit": "9bc087fbca36ce5a85eb4fd73f0c73813593e5a2",
+      "tree": "771cabfc8a8e1bfcb8e3ea8ee87c48dc9e615e8e",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/Qt",
+      "kind": "submodule",
+      "url": "https://github.com/dolphin-emu/ext-win-qt.git",
+      "commit": "495517af2b922c10c24f543e0fd6ea3ddf774e50",
+      "tree": "4bfbc08631169c5460347f02fc07b31ae8100a8d",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/SDL/SDL",
+      "kind": "submodule",
+      "url": "https://github.com/libsdl-org/SDL.git",
+      "commit": "c9a6709bd21750f1ad9597be21abace78c6378c9",
+      "tree": "49119fe395be0fa05317f86cac3db8bc3f743095",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/SFML/SFML",
+      "kind": "submodule",
+      "url": "https://github.com/SFML/SFML.git",
+      "commit": "016bea9491ccafc3529019fe1d403885a8b3a6ae",
+      "tree": "b6fba461414953c3fa8be0a5c9115140fa77e326",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/Vulkan-Headers",
+      "kind": "submodule",
+      "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+      "commit": "39f924b810e561fd86b2558b6711ca68d4363f68",
+      "tree": "ef25b8ec25b9f1b24bca3832f5d0c7d76fa400d1",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/VulkanMemoryAllocator",
+      "kind": "submodule",
+      "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git",
+      "commit": "3bab6924988e5f19bf36586a496156cf72f70d9f",
+      "tree": "3bf4355726df4eea1ebb4fac669e54f4b330d097",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/cubeb/cubeb",
+      "kind": "submodule",
+      "url": "https://github.com/mozilla/cubeb.git",
+      "commit": "54217bca3f3e0cd53c073690a23dd25d83557909",
+      "tree": "a1f868328ad191c0161b5fcea1d3b6b7030cce73",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/cubeb/cubeb/cmake/sanitizers-cmake",
+      "kind": "submodule",
+      "url": "https://github.com/arsenm/sanitizers-cmake",
+      "commit": "aab6948fa863bc1cbe5d0850bc46b9ef02ed4c1a",
+      "tree": "3816c1ee4a62493f88cb66b221649981515eb938",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/cubeb/cubeb/googletest",
+      "kind": "submodule",
+      "url": "https://github.com/google/googletest",
+      "commit": "40412d85124f7c6f3d88454583c4633e5e10fc8c",
+      "tree": "b3eccdd551219da247b4e72a889c39deac4ec85e",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/curl/curl",
+      "kind": "submodule",
+      "url": "https://github.com/curl/curl.git",
+      "commit": "75a2079d5c28debb2eaa848ca9430f1fe0d7844c",
+      "tree": "38fd840b7a92452746e943e4d018cdb0f81b9449",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/enet/enet",
+      "kind": "submodule",
+      "url": "https://github.com/lsalzman/enet.git",
+      "commit": "2a85cd64459f6ba038d233a634d9440490dbba12",
+      "tree": "357ac6030b33ea1fc05ba5fea8ee7ea8b76a2808",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/fmt/fmt",
+      "kind": "submodule",
+      "url": "https://github.com/fmtlib/fmt.git",
+      "commit": "e69e5f977d458f2650bb346dadf2ad30c5320281",
+      "tree": "3c5d76473404bfeb51abb1e386ce211ef5a9f29f",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/gtest",
+      "kind": "submodule",
+      "url": "https://github.com/google/googletest.git",
+      "commit": "58d77fa8070e8cec2dc1ed015d66b454c8d78850",
+      "tree": "14091e7a6617a77ba5e2c78daba65c31a9fbe325",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/hidapi/hidapi-src",
+      "kind": "submodule",
+      "url": "https://github.com/libusb/hidapi.git",
+      "commit": "7011fa98af2dde00c298105735e470de800288c7",
+      "tree": "e7d4bfbedf2cc96f0b77b530739b1df21922d7a8",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/implot/implot",
+      "kind": "submodule",
+      "url": "https://github.com/epezent/implot.git",
+      "commit": "3da8bd34299965d3b0ab124df743fe3e076fa222",
+      "tree": "5923fd272c481c4b9c6233f0439ba382b07ae113",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/libadrenotools",
+      "kind": "submodule",
+      "url": "https://github.com/bylaws/libadrenotools.git",
+      "commit": "8fae8ce254dfc1344527e05301e43f37dea2df80",
+      "tree": "be9ea825da63c65c0ff1e412df1ee6cb155a17c6",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/libadrenotools/lib/linkernsbypass",
+      "kind": "submodule",
+      "url": "https://github.com/bylaws/liblinkernsbypass/",
+      "commit": "aa3975893d83ef1bc84c321ec60c65fbf1287887",
+      "tree": "29d66e90dac2a2df5f49c838cd3297d419ed9deb",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/libspng/libspng",
+      "kind": "submodule",
+      "url": "https://github.com/randy408/libspng.git",
+      "commit": "dc5b1032c08efac68ad30170f7ccbf0aa8dd55c9",
+      "tree": "376f3daa6a6912da22e9e1bac5f1ca4e6f25e829",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/libusb/libusb",
+      "kind": "submodule",
+      "url": "https://github.com/libusb/libusb.git",
+      "commit": "ba698478afc3d3a72644eef9fc4cd24ce8383a4c",
+      "tree": "ab2e3675573ef13ba7796d52c611b9ba86692ada",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/lz4/lz4",
+      "kind": "submodule",
+      "url": "https://github.com/lz4/lz4.git",
+      "commit": "5fc0630a0ed55e9755b0fe3990cd021ae1c3edc1",
+      "tree": "84bc3bfc36f295adfb98866de3f8c54ebd438445",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/mGBA/mgba",
+      "kind": "submodule",
+      "url": "https://github.com/mgba-emu/mgba.git",
+      "commit": "8739b22fbc90fdf0b4f6612ef9c0520f0ba44a51",
+      "tree": "c48150ace5bc5a95838befdd19760af94d23ef46",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/miniupnpc/miniupnp",
+      "kind": "submodule",
+      "url": "https://github.com/miniupnp/miniupnp.git",
+      "commit": "bf4215a7574f88aa55859db9db00e3ae58cf42d6",
+      "tree": "e643d7ca88a2b95af0bdd7c200aa294089c7acf8",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/minizip-ng/minizip-ng",
+      "kind": "submodule",
+      "url": "https://github.com/zlib-ng/minizip-ng.git",
+      "commit": "55db144e03027b43263e5ebcb599bf0878ba58de",
+      "tree": "82ba3217143743aa225232ef784bfd0d2e6b65bb",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/rcheevos/rcheevos",
+      "kind": "submodule",
+      "url": "https://github.com/RetroAchievements/rcheevos.git",
+      "commit": "b443902b1cdfee5a66b09fec20a94d2d2afaf2ec",
+      "tree": "4a8a097255dbe8fdb10fb5b6d0485e2e7909af6e",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/spirv_cross/SPIRV-Cross",
+      "kind": "submodule",
+      "url": "https://github.com/KhronosGroup/SPIRV-Cross.git",
+      "commit": "ebe2aa0cd80f5eb5cd8a605da604cacf72205f3b",
+      "tree": "54a0935e163ca2f0289c52192f10826f5bed4c62",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/tinygltf/tinygltf",
+      "kind": "submodule",
+      "url": "https://github.com/syoyo/tinygltf.git",
+      "commit": "c5641f2c22d117da7971504591a8f6a41ece488b",
+      "tree": "a7cf1528184bb3e14fd0a87b8a909088c1de8737",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/watcher/watcher",
+      "kind": "submodule",
+      "url": "https://github.com/e-dant/watcher.git",
+      "commit": "b03bdcfc11549df595b77239cefe2643943a3e2f",
+      "tree": "013973393c8476d3c379ac2a25c7c6f4a6dd5cc7",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/xxhash/xxHash",
+      "kind": "submodule",
+      "url": "https://github.com/Cyan4973/xxHash.git",
+      "commit": "e626a72bc2321cd320e953a0ccf1584cad60f363",
+      "tree": "9d4f447c856962a98e22f144bd9b0315ab4d18f8",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/zlib-ng/zlib-ng",
+      "kind": "submodule",
+      "url": "https://github.com/zlib-ng/zlib-ng.git",
+      "commit": "ce01b1e41da298334f8214389cc9369540a7560f",
+      "tree": "c58be0e86cae0c4915679832d0669a76db333283",
+      "native": false
+    },
+    {
+      "path": "repos/dolphin-ios/Externals/zstd/zstd",
+      "kind": "submodule",
+      "url": "https://github.com/facebook/zstd.git",
+      "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+      "tree": "1a3cb277e9b9b37b01811a3c65f6c25d46a8f241",
+      "native": false
+    }
+  ],
+  "assets": [
+    {
+      "path": "downloads/language/xd-language-ja-1.0.0.zip",
+      "url": "https://github.com/chasem-dev/pokemon-colosseum-extras/releases/download/language-packs-1.1.0/xd-language-ja-1.0.0.zip",
+      "kind": "language",
+      "sha256": "075f5c6199db97fbf241b0ba67580e1d8060c714ac3d30c066d16a5cc7ed15b8",
+      "size": 947033
+    },
+    {
+      "path": "downloads/language/colosseum-language-ja-1.0.0.zip",
+      "url": "https://github.com/chasem-dev/pokemon-colosseum-extras/releases/download/language-packs-1.1.0/colosseum-language-ja-1.0.0.zip",
+      "kind": "language",
+      "sha256": "ae2cf5db1692a2598b752aaa5478b84034867f7e2983fbb9b53445888f7740e1",
+      "size": 1640793
+    },
+    {
+      "path": "downloads/notices/colo-build-tools-windows-x64-2026-11-05.2-NOTICES.md",
+      "url": "https://github.com/chasem-dev/colosseum-launcher/releases/download/build-tools-windows-x64-2026-11-05.2/colo-build-tools-windows-x64-2026-11-05.2-NOTICES.md",
+      "kind": "notices",
+      "sha256": "492a264927718e6723059724d8649c839f5746bc84bd22144fae93aa322087be",
+      "size": 10239
+    },
+    {
+      "path": "downloads/tools/colo-build-tools-macos-arm64-2026-11-05.1.tar.gz",
+      "url": "https://github.com/chasem-dev/colosseum-launcher/releases/download/build-tools-macos-arm64-2026-11-05.1/colo-build-tools-macos-arm64-2026-11-05.1.tar.gz",
+      "kind": "tools",
+      "sha256": "c41e005a4bdf64adfb1473de44f52a5cef78cd1a8fdbc195390e2acaf8c7c475",
+      "size": 313729882
+    },
+    {
+      "path": "downloads/tools/colo-build-tools-windows-x64-2026-11-05.2.tar.gz",
+      "url": "https://github.com/chasem-dev/colosseum-launcher/releases/download/build-tools-windows-x64-2026-11-05.2/colo-build-tools-windows-x64-2026-11-05.2.tar.gz",
+      "kind": "tools",
+      "sha256": "a3a916d192b16638548613423e6a6cbba23c05d3441583ae2792ab77fff98f93",
+      "size": 498960348
+    },
+    {
+      "path": "downloads/notices/colo-build-tools-macos-arm64-2026-11-05.1-NOTICES.md",
+      "url": "https://github.com/chasem-dev/colosseum-launcher/releases/download/build-tools-macos-arm64-2026-11-05.1/colo-build-tools-macos-arm64-2026-11-05.1-NOTICES.md",
+      "kind": "notices",
+      "sha256": "9a9f6c917eb273b741e9653ce4c11eecc8bea205a8ae53844bce89edc3749710",
+      "size": 2726
+    },
+    {
+      "path": "downloads/renderer/vulkan-headers-1.3.296.tar.gz",
+      "url": "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.3.296.tar.gz",
+      "kind": "renderer",
+      "sha256": "e204e0b3c19f622d197df945737f5db913d6621830999b8578d34e80a7c90585",
+      "size": 2358613
+    },
+    {
+      "path": "downloads/renderer/volk-1.3.296.0.tar.gz",
+      "url": "https://github.com/zeux/volk/archive/refs/tags/vulkan-sdk-1.3.296.0.tar.gz",
+      "kind": "renderer",
+      "sha256": "8ffd0e81e29688f4abaa39e598937160b098228f37503903b10d481d4862ab85",
+      "size": 63986
+    },
+    {
+      "path": "downloads/renderer/vma-3.1.0.tar.gz",
+      "url": "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/archive/refs/tags/v3.1.0.tar.gz",
+      "kind": "renderer",
+      "sha256": "ae134ecc37c55634f108e926f85d5d887b670360e77cd107affaf3a9539595f2",
+      "size": 904653
+    },
+    {
+      "path": "downloads/renderer/glslang-15.0.0.tar.gz",
+      "url": "https://github.com/KhronosGroup/glslang/archive/refs/tags/15.0.0.tar.gz",
+      "kind": "renderer",
+      "sha256": "c31c8c2e89af907507c0631273989526ee7d5cdf7df95ececd628fd7b811e064",
+      "size": 3864508
+    },
+    {
+      "path": "downloads/renderer/spirv-cross-1.3.296.0.tar.gz",
+      "url": "https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.3.296.0.tar.gz",
+      "kind": "renderer",
+      "sha256": "4f7f9a8a643e6694f155712016b9b572c13a9444e65b3f43b27bb464c0ab76e0",
+      "size": 1813844
+    },
+    {
+      "path": "downloads/sources/colo-build-tools-macos-arm64-2026-11-05.1-sources.tar.gz",
+      "url": "https://github.com/chasem-dev/colosseum-launcher/releases/download/build-tools-macos-arm64-2026-11-05.1/colo-build-tools-macos-arm64-2026-11-05.1-sources.tar.gz",
+      "kind": "sources",
+      "sha256": "bf6b6f2cc1e54203c82622876c2f7b3957cb07c351475d4ca58cebd78c169206",
+      "size": 702932005
+    },
+    {
+      "path": "downloads/sources/colo-build-tools-windows-x64-2026-11-05.2-sources.tar.gz",
+      "url": "https://github.com/chasem-dev/colosseum-launcher/releases/download/build-tools-windows-x64-2026-11-05.2/colo-build-tools-windows-x64-2026-11-05.2-sources.tar.gz",
+      "kind": "sources",
+      "sha256": "07ff7f7a2bee4cf85e263042489f6d755d75cba32a570096c033e6d6a7587b30",
+      "size": 1401744642
+    }
+  ]
+}

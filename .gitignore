@@ -1,6 +1,8 @@
 build/
 deps/
 reports/
+downloads/
+repos/
 __pycache__/
 *.pyc
 *.ipa
