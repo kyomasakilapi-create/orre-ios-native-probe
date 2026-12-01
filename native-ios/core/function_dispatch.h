@@ -7,6 +7,7 @@ typedef struct {
     OrreNativeFunction native;
     const char *name;
     const char *floating_parameters; /* NULL、i/f/d列、または確認済みvoid(void)を示す空文字列。 */
+    const char *word_signature; /* GSスレッド用。戻り値v/i/p、続いて整数iとゲストポインターp。 */
 } OrreFunctionEntry;
 
 typedef struct {
@@ -29,4 +30,5 @@ void *colo_fn(void *pointer);
 void *colo_fn_host(uint32_t address);
 const char *colo_fn_name(uint32_t address);
 const char *colo_fn_sig(uint32_t address);
+const char *orre_dispatch_word_signature(uint32_t address);
 #endif

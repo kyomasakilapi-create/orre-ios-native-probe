@@ -74,7 +74,7 @@ int orre_video_self_test(char *message,size_t capacity) {
     CHECK(orre_guest_window_open(&window)); CHECK(orre_runtime_bind(&runtime,&window,&boot,clock_ns,&s));
     CHECK(orre_runtime_set_wait(&runtime,advance,&s));
     void *original=orre_guest_main(&window,0x80010000,0x2c8); OSSetCurrentContext(original);
-    OrreFunctionEntry entries[]={{0x80003100,(OrreNativeFunction)before,"pre-retrace",NULL},{0x80003104,(OrreNativeFunction)after,"post-retrace",NULL}};
+    OrreFunctionEntry entries[]={{0x80003100,(OrreNativeFunction)before,"pre-retrace",NULL,NULL},{0x80003104,(OrreNativeFunction)after,"post-retrace",NULL,NULL}};
     CHECK(orre_dispatch_bind(&table,&window,entries,2,NULL)); CHECK(orre_dispatch_set_current(&table));
     video=orre_video_bind(&runtime,&table,orre_guest_main(&window,0x80010c00,8),orre_guest_main(&window,0x80010400,0x2c8),1,present,&s,error,sizeof(error));
     s.video=video; CHECK(video!=NULL); CHECK(!orre_runtime_unbind(&runtime)); CHECK(!orre_runtime_wait(&runtime));

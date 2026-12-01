@@ -87,7 +87,7 @@ extern "C" int orre_fifo_sdk_begin(OrreXdFifo *s,OrreGuestWindow *w) {
         if(!std::strcmp(mode,"thread")){std::thread t([o]{orre_xd_GXGetFifoSize(o);});t.join();}
         if(!std::strcmp(mode,"callback"))orre_xd_GXSetBreakPtCallback(reinterpret_cast<void*>(uintptr_t(0x817ff000)));
         if(!std::strcmp(mode,"callback-args")){
-            OrreFunctionEntry entry{0x817ff000,orre_fifo_sdk_callback_one,"引数付き拒否用","i"};OrreDispatchState d{};
+            OrreFunctionEntry entry{0x817ff000,orre_fifo_sdk_callback_one,"引数付き拒否用","i",nullptr};OrreDispatchState d{};
             if(!orre_dispatch_bind(&d,w,&entry,1,nullptr)||!orre_xd_fifo_sdk_dispatch(&d))return 0;
             orre_xd_GXSetBreakPtCallback(reinterpret_cast<void*>(uintptr_t(0x817ff000)));
         }

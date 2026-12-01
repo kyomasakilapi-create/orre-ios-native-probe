@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import re
 from extra_data import ExtraPool, BASE, FUNCTION_BASE
+from symbol_bindings import parse_signature, word_signature
 from xd_symbol_refs import data_references
 
 
@@ -31,12 +32,22 @@ def build(root, port):
     output = root / 'build/native-ios-xd-extra'
     output.mkdir(exist_ok=True)
     modules = {}
+    signatures = {}
     for unit in units:
         text, addresses, aliases = pool.prepare(unit)
         (output / (unit + '.ll')).write_text(text, encoding='utf-8', newline='\n')
         modules[unit] = {'data': addresses, 'aliases': sorted(aliases)}
+        for line in pool.modules[unit]['text'].splitlines():
+            if not line.startswith(('define ', 'declare ')):
+                continue
+            try:
+                name, signature = parse_signature(line)
+            except ValueError:
+                continue
+            if (unit, name) in pool.functions:
+                signatures[unit, name] = word_signature(signature)
     (output / 'extra.bin').write_bytes(pool.blob)
-    (output / 'registry.c').write_text(pool.registry_c(), encoding='utf-8', newline='\n')
+    (output / 'registry.c').write_text(pool.registry_c(signatures), encoding='utf-8', newline='\n')
     plan = {'base': BASE, 'size': len(pool.blob), 'sha256': hashlib.sha256(pool.blob).hexdigest(),
             'function_base': FUNCTION_BASE, 'synthetic_functions': len(pool.functions),
             'constructors': len(pool.constructors), 'relocations': len(pool.relocations),

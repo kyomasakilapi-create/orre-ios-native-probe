@@ -51,7 +51,7 @@ int orre_alarms_self_test(char *message,size_t capacity) {
     CHECK(orre_read_be32(window.mem1+0xd8)==0x80010800);
     OSSetCurrentContext(other); CHECK(orre_read_be32(other+0x19c)&0x2000); OSClearContext(other);
     CHECK(orre_read_be32(window.mem1+0xd8)==0); OSSetCurrentContext(original);
-    OrreFunctionEntry entries[]={{0x80003100,(OrreNativeFunction)handler,"alarm-handler",NULL}};
+    OrreFunctionEntry entries[]={{0x80003100,(OrreNativeFunction)handler,"alarm-handler",NULL,NULL}};
     CHECK(orre_dispatch_bind(&table,&window,entries,1,NULL)); CHECK(orre_dispatch_set_current(&table));
     alarms=orre_alarms_bind(&runtime,&table,s.temporary,error,sizeof(error)); s.alarms=alarms; CHECK(alarms!=NULL);
     CHECK(!orre_runtime_unbind(&runtime)); CHECK(!orre_alarms_bind(&runtime,&table,s.temporary,error,sizeof(error)));

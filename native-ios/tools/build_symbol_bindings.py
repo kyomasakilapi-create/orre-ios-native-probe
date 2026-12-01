@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from symbol_bindings import (CAMERA_ENTRY_POINTS, parse_signature, binding_ir, isolate_camera_entries,
+from symbol_bindings import (CAMERA_ENTRY_POINTS, parse_signature, word_signature, binding_ir, isolate_camera_entries,
                              normalize_matrix_abi, normalize_ppc_sync, restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
@@ -207,7 +207,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
             floating = '""'
         elif signature and any(arg.kind in ('float', 'double') for arg in signature.arguments):
             floating = json.dumps(''.join({'float': 'f', 'double': 'd'}.get(arg.kind, 'i') for arg in signature.arguments))
-        entries.append(f'  {{ UINT32_C({address}), {identifier}, {json.dumps(name)}, {floating} }},')
+        words = word_signature(signature)
+        entries.append(f'  {{ UINT32_C({address}), {identifier}, {json.dumps(name)}, {floating}, '
+                       f'{json.dumps(words) if words else "NULL"} }},')
     table += ['const OrreFunctionEntry orre_retail_functions[] = {', *entries, '};',
               'const size_t orre_retail_function_count = sizeof(orre_retail_functions) / sizeof(orre_retail_functions[0]);']
     if fifo:

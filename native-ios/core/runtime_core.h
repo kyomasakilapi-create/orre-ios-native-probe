@@ -34,6 +34,7 @@ typedef struct {
     OrreXdFrameTiming xd_frame;
     uint32_t aram_chunk_size;
     int aram_initialized, aram_queue_initialized;
+    void *xd_gs_threads;
     void (*safepoint)(void *context);
     void *safepoint_context;
     OrreRuntimeSource sources[ORRE_SOURCE_LIMIT];

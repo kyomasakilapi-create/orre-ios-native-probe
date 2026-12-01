@@ -45,7 +45,7 @@ int orre_gx_copy_self_test(char *message,size_t capacity) {
     CHECK(orre_guest_window_open(&window)); CHECK(orre_runtime_bind(&runtime,&window,&boot,clock_ns,&s));
     CHECK(orre_runtime_set_wait(&runtime,wait_ns,&s));
     void *context=orre_guest_main(&window,0x80010000,ORRE_CONTEXT_SIZE); OSSetCurrentContext(context);
-    OrreFunctionEntry entries[]={{0x80003100,(OrreNativeFunction)done_callback,"draw-done",NULL},{0x80003104,(OrreNativeFunction)sync_callback,"draw-sync",NULL}};
+    OrreFunctionEntry entries[]={{0x80003100,(OrreNativeFunction)done_callback,"draw-done",NULL,NULL},{0x80003104,(OrreNativeFunction)sync_callback,"draw-sync",NULL,NULL}};
     CHECK(orre_dispatch_bind(&table,&window,entries,2,NULL)); CHECK(orre_dispatch_set_current(&table));
     CHECK(!orre_gx_copy_bind(&runtime,&table,63,32,context,error,sizeof(error)));
     gx=orre_gx_copy_bind(&runtime,&table,64,32,orre_guest_main(&window,0x80010400,ORRE_CONTEXT_SIZE),error,sizeof(error)); s.gx=gx;

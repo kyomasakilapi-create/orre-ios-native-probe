@@ -81,3 +81,8 @@ const char *colo_fn_sig(uint32_t address) {
     const OrreFunctionEntry *f = active(current) ? entry(current, address) : NULL;
     return f ? f->floating_parameters : NULL;
 }
+const char *orre_dispatch_word_signature(uint32_t address) {
+    if (!active(current)) return NULL;
+    const OrreFunctionEntry *f = entry(current, address);
+    return f ? f->word_signature : orre_extra_word_signature(current->extra, address);
+}

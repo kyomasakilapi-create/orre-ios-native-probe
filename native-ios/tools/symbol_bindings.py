@@ -48,6 +48,17 @@ def parse_signature(line):
     return name[1].strip('"'), Signature(result, tuple(arguments))
 
 
+def word_signature(signature):
+    """GSスレッドに渡る32ビット語から、Apple ABIで必要なポインターだけを戻す。"""
+    if not signature or len(signature.arguments) > 8:
+        return None
+    result = {'void': 'v', 'i32': 'i', 'ptr': 'p'}.get(signature.result.kind)
+    kinds = {'i1': 'i', 'i8': 'i', 'i16': 'i', 'i32': 'i', 'ptr': 'p'}
+    if result is None or any(arg.kind not in kinds for arg in signature.arguments):
+        return None
+    return result + ''.join(kinds[arg.kind] for arg in signature.arguments)
+
+
 def binding_ir(name, source, target, destination, integer_adaptation=False):
     """引数と戻り値を明示したwrapper。集約型・引数数不一致・暗黙のptr変換は拒否する。"""
     if len(source.arguments) != len(destination.arguments): raise ValueError('引数数が一致しません: ' + name)

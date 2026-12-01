@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 typedef void (*OrreNativeFunction)(void);
-typedef struct { uint32_t guest; OrreNativeFunction native; } OrreExtraFunction;
+typedef struct { uint32_t guest; OrreNativeFunction native; const char *word_signature; } OrreExtraFunction;
 typedef struct {
     uint32_t base;
     const unsigned char *data;
@@ -25,5 +25,6 @@ int orre_extra_load(OrreGuestWindow *window, const OrreExtraImage *image, OrreEx
 /* DOL・OS・スタック等が整った後、明示的に1回だけ呼ぶ。loadでは初期化関数を実行しない。 */
 int orre_extra_initialize(OrreExtraState *state, char *error, size_t capacity);
 OrreNativeFunction orre_extra_lookup(const OrreExtraState *state, uint32_t guest);
+const char *orre_extra_word_signature(const OrreExtraState *state, uint32_t guest);
 int orre_extra_runtime_self_test(char *message, size_t capacity);
 #endif

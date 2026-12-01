@@ -5,6 +5,7 @@
 """
 from dataclasses import dataclass
 import hashlib
+import json
 import re
 import struct
 
@@ -230,7 +231,7 @@ class ExtraPool:
         addresses = {**references, **{name: entry.address for name, entry in module['data'].items()}}
         return '\n'.join(lines) + '\n', addresses, module['aliases']
 
-    def registry_c(self):
+    def registry_c(self, function_signatures=None):
         lines = ['/* ビルド時に生成。追加関数のID対応と初期化順を保持する。アドレスを取るだけの宣言。 */',
                  '#include "extra_image.h"',
                  '#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n', '#else', '#define ORRE_LABEL(n) n', '#endif',
@@ -241,10 +242,11 @@ class ExtraPool:
             encoded = hashlib.sha256(name.encode()).hexdigest()[:24]
             lines.append(f'extern void f_{encoded}(void) __asm__(ORRE_LABEL("{name}"));')
         lines.append('const OrreExtraFunction orre_extra_functions[] = {')
-        for identifier, name in self.functions.values():
+        for key, (identifier, name) in self.functions.items():
             encoded = hashlib.sha256(name.encode()).hexdigest()[:24]
-            lines.append(f'  {{ UINT32_C({identifier}), f_{encoded} }},')
-        lines.extend(['  { 0, NULL }', '};', 'void (*const orre_extra_ctors[])(void) = {'])
+            words = function_signatures.get(key) if function_signatures else None
+            lines.append(f'  {{ UINT32_C({identifier}), f_{encoded}, {json.dumps(words) if words else "NULL"} }},')
+        lines.extend(['  { 0, NULL, NULL }', '};', 'void (*const orre_extra_ctors[])(void) = {'])
         for name in self.constructors:
             encoded = hashlib.sha256(name.encode()).hexdigest()[:24]; lines.append(f'  f_{encoded},')
         lines.extend(['  NULL', '};'])

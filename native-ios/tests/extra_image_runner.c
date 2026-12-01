@@ -43,7 +43,7 @@ int orre_extra_runtime_self_test(char *message, size_t capacity) {
     OrreExtraState invalid = {0};
     OrreExtraImage bad = orre_compiled_extra; bad.size = ORRE_EXTRA_SIZE + 1;
     CHECK(!orre_extra_load(&window, &bad, &invalid, error, sizeof(error)));
-    OrreExtraFunction duplicate[] = {{0x12000000, orre_compiled_extra.functions[0].native}, {0x12000000, orre_compiled_extra.functions[0].native}};
+    OrreExtraFunction duplicate[] = {{0x12000000, orre_compiled_extra.functions[0].native, NULL}, {0x12000000, orre_compiled_extra.functions[0].native, NULL}};
     bad = orre_compiled_extra; bad.functions = duplicate; bad.function_count = 2;
     CHECK(!orre_extra_load(&window, &bad, &invalid, error, sizeof(error)));
     orre_guest_window_close(&window);

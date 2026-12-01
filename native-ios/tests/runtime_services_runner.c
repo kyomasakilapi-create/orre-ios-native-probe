@@ -87,7 +87,7 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     unsigned nested_count=0; CHECK(orre_runtime_enqueue(&r,nested,&nested_count,0,0));
     CHECK(orre_runtime_poll(&r)==1 && nested_count==1 && r.pending==1);
     CHECK(orre_runtime_poll(&r)==1 && nested_count==2 && r.pending==0);
-    OrreFunctionEntry functions[]={{0x80003100,(OrreNativeFunction)completed,"completed",NULL}};
+    OrreFunctionEntry functions[]={{0x80003100,(OrreNativeFunction)completed,"completed",NULL,NULL}};
     CHECK(orre_dispatch_bind(&dispatch,&window,functions,1,NULL)); CHECK(orre_dispatch_set_current(&dispatch));
     CHECK(orre_dvd_bind(&dvd,&r,&dispatch,reader)); CHECK(!orre_runtime_unbind(&r));
     CHECK(!orre_dvd_bind(&dvd,&r,&dispatch,reader)); DVDInit(); CHECK(dvd.initialized);
