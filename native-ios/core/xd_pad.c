@@ -2,6 +2,9 @@
 #include "function_dispatch.h"
 #include <stdlib.h>
 #include <string.h>
+#ifdef ORRE_XD_BATTLE_SPEED
+#include "xd_battle_clock.h"
+#endif
 
 typedef struct {
     OrreRuntime *runtime;
@@ -98,6 +101,9 @@ uint32_t PADRead(void *status) {
     unsigned char *bytes = orre_guest_checked(state->runtime->window, status, ORRE_PAD_PORTS * 12, NULL);
     if (!bytes) abort();
     state->backend.read(state->backend.context, samples);
+#ifdef ORRE_XD_BATTLE_SPEED
+    orre_battle_clock_input(&samples[0]);
+#endif
     uint32_t rumble = 0;
     memset(bytes, 0, ORRE_PAD_PORTS * 12);
     for (unsigned i = 0; i < ORRE_PAD_PORTS; ++i) {
