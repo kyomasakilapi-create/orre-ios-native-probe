@@ -148,3 +148,10 @@
 - Macの修正前2候補は、`orre_rules_fightOutPokemonSetKaisuuJoutaiDataId` のABI照合で停止した。固定版から渡す条件IDは16ビット、ターン数は8ビット。橋渡しの宣言と定義の両方向をクラウドで照合し、拘束・交代・特性の合成実行も再確認した。 [修正前の拘束候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46618651772) [修正前の技吸収候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46618956186)
 - 最新の実測は **227件**。分類別内訳は戦闘拡張57、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。 [全体厳格リンクの実測](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617254485)
 - **次にやること**。技終了処理 `fcb589a` と修正版 `999e7c9`、防御側接続 `58c49da` の Mac 実測を確認する。確定した改善を `main` に反映する。続いて、`colo_ws_extended` の原作コールバックを型照合する。対象選択の種別 `0x11` と `0x12` は現在の修正版で型と合成実行を確認済み。原作 `HSD_Rand` と、固定版の対戦・協力プレイが持つ乱数状態の入口を実処理につなぐ。 [技終了](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342) [ABI修正版](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619303623) [防御側接続](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619487592)
+
+## 2026年12月1日（日本時間） — 拘束ABI修正後の再生成
+
+- コミット `999e7c9c107eedec0858b847e8233f9f3da2f5c9`
+- 未解決件数 **221件**（227件から6件減、作業開始時の335件から114件減）。原作552単位と固定 Metal で実測。技終了、拘束・交代制限、技吸収・ひるみ後の各2件を接続し、拘束ターンのABI照合も通過した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619303623)
+- 分類別内訳は戦闘拡張51、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。技終了のみの独立検証 `fcb589a` と、防御側の検索・急所後の特性 `58c49da` の Mac 診断結果を記録する。狭い整数引数の再発防止テストは `cd7d17f` に保存し、クラウドで型付き接続の13項目が合格した。続いて、`colo_ws_extended` に必要な原作コールバックのABIを照合し、原作 `HSD_Rand` と対戦・協力プレイの固定版乱数を接続する。 [技終了の独立検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342) [防御側接続](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619487592)
