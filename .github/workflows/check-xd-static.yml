@@ -154,7 +154,7 @@ jobs:
           assert len(perf) == 9 and perf.issubset(runtime['定義シンボル'])
           assert not missing.intersection(perf)
           card = {'_' + name for name in runtime['メモリーカードの型照合済み関数']}
-          assert len(card) == 13 and card.issubset(runtime['定義シンボル'])
+          assert len(card) == 20 and card.issubset(runtime['定義シンボル'])
           assert not missing.intersection(card)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])

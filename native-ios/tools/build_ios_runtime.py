@@ -12,7 +12,7 @@ from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4
                              MECHANICS_CALLBACKS, RULE_FUNCTIONS, add_memory_reset,
                              check_selected_rules, select_rules)
 from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
-from xd_card import CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
+from xd_card import CARD_EXPORTS, CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
 from xd_game_features import FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS, SHADOW_FUNCTIONS, TM_FUNCTIONS
 
 
@@ -258,11 +258,13 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(ARAM_FUNCTIONS)
             audit_sources[native/'renderer-check/xd_perf.cpp'] = []
             audit_symbols.update(PERF_FUNCTIONS)
-            card = port/'host/card.c'
+            card = output/'xd_card_provider.c'
+            card.write_text(f'#include {json.dumps(str(port / "host/card.c"))}\n'
+                            f'#include {json.dumps(str(native / "core/xd_card_mutations.c"))}\n', encoding='utf-8')
             audit_sources[card] = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'host'),
                                    '-include', native/'core/xd_card_memory.h',
                                    *(f'-D{name}={alias}' for name, alias in CARD_RENAMES.items())]
-            rule_units[card] = ({CARD_RENAMES.get(name, name) for name in CARD_FUNCTIONS}, CARD_IMPORTS)
+            rule_units[card] = (CARD_EXPORTS, CARD_IMPORTS)
             audit_sources[native/'core/xd_card_bridge.c'] = []
             audit_symbols.update(CARD_FUNCTIONS)
             audit_sources[native/'core/xd_locked_cache.c'] = []
@@ -332,6 +334,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         rows.append({'名前':name,'SHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
                      'ソース':(source.relative_to(native).as_posix() if source.is_relative_to(native)
                                else 'port/host/mtx.c + port/host/xd/sdk.c' if source.name == 'xd_matrix_provider.c'
+                               else 'port/host/card.c + core/xd_card_mutations.c' if source.name == 'xd_card_provider.c'
                                else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
