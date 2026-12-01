@@ -31,6 +31,7 @@ MATRIX_FUNCTIONS = frozenset('''
 FIFO_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size', 'colo_xd_frame_wait_abort'))
 LOCKED_CACHE_FUNCTIONS = frozenset('LCEnable LCStoreData LCQueueLength LCQueueWait'.split())
 GS_THREAD_FUNCTIONS = frozenset('PortGSthread_' + name for name in ('Create', 'SetArg', 'Run', 'SwitchToScheduler', 'Destroy'))
+PAD_FUNCTIONS = frozenset('PADInit PADRead PADReset PADRecalibrate PADSetAnalogMode PADSetSamplingCallback PADControlAllMotors SIProbe SIGetTypeAsync'.split())
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
                             'colo_console_frame', 'colo_xd_frame_time'))
@@ -263,6 +264,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(GS_THREAD_FUNCTIONS)
             audit_sources[native/'core/xd_cxx_compat.c'] = []
             audit_symbols.add('__copy')
+            audit_sources[native/'core/xd_pad.c'] = []
+            audit_sources[native/'core/xd_pad_apple.m'] = []
+            audit_symbols.update(PAD_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -282,7 +286,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
     for source in sources:
         name=source.parent.name+'_'+source.stem+'.o'; obj=objects/name
         flags=['-Wall','-Wextra','-Werror'] if source.parent.name=='core' else []
-        flags += {'.cpp':['-std=c++17',*extra_includes],'.c':['-std=c11'],'.S':[]}[source.suffix]
+        flags += {'.cpp':['-std=c++17',*extra_includes],'.c':['-std=c11'],'.S':[],'.m':['-std=c11','-fobjc-arc']}[source.suffix]
         command = [clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-O2',
              '-DORRE_RUNTIME_BUILD','-DZSTD_DISABLE_ASM','-DZSTD_LEGACY_SUPPORT=0','-Wno-deprecated-declarations',
              *flags,*audit_sources.get(source,[]),'-I'+str(native/'core'),'-I'+str(zstd/'lib')]
@@ -336,6 +340,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'TM・初期経験値の型照合済み関数':sorted(FEATURE_FUNCTIONS) if rules else [],
             'ロックドキャッシュの型照合済み関数':sorted(LOCKED_CACHE_FUNCTIONS) if rules else [],
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
+            '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
