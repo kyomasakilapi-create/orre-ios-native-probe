@@ -27,6 +27,7 @@ MATRIX_FUNCTIONS = frozenset('''
     C_QUATLerp C_QUATMtx PSQUATInverse
 '''.split()) | MATRIX_ABI_VARIANTS
 FIFO_CAPACITY_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size',))
+THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
                                    'DCStoreRangeNoSync', 'OSTicksToCalendarTime', 'PPCSync', '__OSReschedule',
                                    'colo_xd_alloc_failed', 'stricmp'))
@@ -216,6 +217,16 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
+            thp_flags = ['-std=gnu99', '-fno-strict-aliasing', '-fwrapv', '-DTARGET_PC=1', '-DGEKKO',
+                         '-DNDEBUG=1', '-DVERSION_GMSE01', '-include', port/'ext/port_headers/port_compat.h']
+            for path, exports in (('THPDec.c', {'THPInit', 'THPVideoDecode'}), ('THPAudio.c', {'THPAudioDecode'})):
+                source = port/'ext/sms_thp'/path
+                audit_sources[source] = [*thp_flags, *(f'-D{name}=orre_rules_{name}' for name in sorted(exports)),
+                                         '-DDCZeroRange=orre_rules_thp_zero']
+                rule_units[source] = ({'orre_rules_' + name for name in exports},
+                                      {'DCFlushRange', 'orre_rules_thp_zero', 'lrintf', 'memcpy', 'memset', '__memcpy_chk'})
+            audit_sources[native/'core/xd_thp.c'] = []
+            audit_symbols.update(THP_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -281,6 +292,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '行列・ベクトルの型照合済み関数':sorted(MATRIX_FUNCTIONS) if matrix else [],
             '戦闘ルールの型照合済み関数':sorted(RULE_FUNCTIONS) if rules else [],
             '通信対戦の型照合済み関数':sorted(ONLINE_FUNCTIONS) if rules else [],
+            '動画デコーダーの型照合済み関数':sorted(THP_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
