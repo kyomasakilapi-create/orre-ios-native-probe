@@ -221,7 +221,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
-            thp_flags = ['-std=gnu99', '-fno-strict-aliasing', '-fwrapv', '-DTARGET_PC=1', '-DGEKKO',
+            thp_flags = [*extra_includes, '-std=gnu99', '-fno-strict-aliasing', '-fwrapv', '-DTARGET_PC=1', '-DGEKKO',
                          '-DNDEBUG=1', '-DVERSION_GMSE01', '-include', port/'ext/port_headers/port_compat.h']
             for path, exports in (('THPDec.c', {'THPInit', 'THPVideoDecode'}), ('THPAudio.c', {'THPAudioDecode'})):
                 source = port/'ext/sms_thp'/path
