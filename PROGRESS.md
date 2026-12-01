@@ -443,3 +443,10 @@
 - 分類別内訳はFIFO、戦闘拡張、通信対戦、行列・ベクトル、音声・ARAM/DSP、メモリーカード、OS・CPU・キャッシュ、入力・シリアル、描画・映像・描画計測、DVD、リソース・文字・モデル、原作C++・ランタイムABI、XD固有連携、未分類が各0。
 - 合成データで初期ポケモンの既定種、別種の選択、ランダマイザー優先、保存後の選択状態の解除を確認した。先行実行で重複した原作文面アダプターを検出し、既存の実装を共有した。 [先行実行](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46649600100)
 - **次にやること**。分離FIFOとMMIOのMac実行検証 `436bcde` と、固定版のディスク・全関数表を起動入口へつなぐMac向け検証 `dcec651` を確認する。引き継ぎ規則ではROMは本人のiPhone上に保持するため、Mac CIでの実ROM起動は未実施。 [FIFO実行検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650355154) [Mac向け起動準備](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650987637)
+
+## 2026年12月1日（日本時間） — GX再初期化・MMIOのMac実行検証
+
+- コミット `436bcde4e8447d08e63b416b0c7c660dbae9521b`
+- 未解決件数の最新の全体実測は `a242ccf` の **0件**（全分類0件）。`436bcde` はMacでFIFO SDK 298項目、通知・保存128項目、XD FIFO 374項目が成功した。実GPUでGXInitとGXAbortFrame、分離CPU/GP FIFOからの再初期化、未配信通知の取消、CP（0xCC000000）とPI（0xCC003014）の読出し、32ビットBE出力を確認した。 [全体厳格リンク](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650256409) [MacのFIFO実行検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650355154)
+- 全ゲームの起動用接続で、固定版ディスクの照合後にOS、DVD、VI、GXが同じ関数表を使う。クラウド合成検査では版不一致の拒否、初期化順、関数表の共有、終了後の解放を確認した。
+- **次にやること**。Mac起動検証プログラムの生成・リンク・Metal初期化 `dcec651` と、頂点配列・表示リスト追加後のiPhone厳格リンク `e847d1f` を確認する。原作のISO/RVZは引き継ぎ規則で本人のiPhoneに保持するため、実ROMを使ったMac CI起動は未実施。 [Mac向け起動準備](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650987637) [頂点配列と表示リスト](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46651363350)
