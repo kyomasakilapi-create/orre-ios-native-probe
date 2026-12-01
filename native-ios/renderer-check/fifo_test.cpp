@@ -151,6 +151,32 @@ static int cycle(const char *directory,int round) {
     if(!orre_fifo_sdk_end())return 1;
 #endif
     CHECK(orre_xd_fifo_close(s));life.fifo=nullptr;CHECK(!orre_sms_fifo_guard_active()&&!orre_sms_fifo_recording());CHECK(orre_runtime_poll(&runtime)==0&&callback.calls==2);
+    life.fifo=orre_xd_fifo_open(&runtime);s=life.fifo;CHECK(s);
+    CHECK(orre_xd_fifo_discard_gp(s));
+    CHECK(orre_xd_fifo_init(s,o0,b0,1024));
+    CHECK(orre_xd_fifo_init(s,o1,b1,1024));
+    CHECK(orre_xd_fifo_pointers(s,o0,b0+32,b0+64));
+    CHECK(orre_xd_fifo_gpu(s,o0));
+    CHECK(orre_xd_fifo_save(s,o2,1));
+    CHECK(orre_xd_fifo_cpu(s,o1));
+    auto *writeCursor=GXPC_FifoRecordPtr();
+    const uint32_t separatePi=orre_xd_fifo_pi_write(s);
+    int discardNotifications=0;
+    CHECK(orre_xd_fifo_breakpoint(s,b0+32,noop,&discardNotifications,99));
+    CHECK(orre_xd_fifo_run(s)&&runtime.pending==1);
+    CHECK(orre_xd_fifo_discard_gp(s));
+    CHECK(!runtime.pending&&orre_runtime_poll(&runtime)==0&&discardNotifications==0);
+    CHECK(GXPC_FifoRecordPtr()==writeCursor&&orre_xd_fifo_pi_write(s)==separatePi);
+    CHECK(orre_read_be32(o0+20)==fifoBase&&orre_read_be32(o0+24)==fifoBase&&orre_read_be32(o0+28)==0);
+    OrreXdFifoInfo discarded{};
+    CHECK(!orre_xd_fifo_info(s,o2,&discarded));
+    CHECK(orre_xd_fifo_cpu(s,o0));
+    CHECK(orre_xd_fifo_pointers(s,o0,b0+64,b0+96));
+    CHECK(orre_xd_fifo_discard_gp(s));
+    CHECK(orre_xd_fifo_info(s,o0,&discarded)&&discarded.cpu&&discarded.gpu);
+    CHECK(discarded.read==fifoBase&&discarded.write==fifoBase&&discarded.count==0);
+    CHECK(orre_xd_fifo_pi_write(s)==(fifoBase&0x03ffffffu));
+    CHECK(orre_xd_fifo_close(s));life.fifo=nullptr;
     // 書込で失効した保存記述子と、移動後も有効な保存記述子を個別に検査する。
     life.fifo=orre_xd_fifo_open(&runtime);s=life.fifo;CHECK(s);
     CHECK(orre_xd_fifo_init(s,o0,b0,1024));

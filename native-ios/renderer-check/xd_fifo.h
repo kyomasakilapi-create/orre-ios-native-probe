@@ -20,6 +20,7 @@ int orre_xd_fifo_retain(OrreXdFifo *state);
 int orre_xd_fifo_release(OrreXdFifo *state);
 int orre_xd_fifo_save(OrreXdFifo *state,void *object,int gpu);
 int orre_xd_fifo_cancel_breakpoint(OrreXdFifo *state);
+int orre_xd_fifo_discard_gp(OrreXdFifo *state);
 int orre_xd_fifo_init(OrreXdFifo *state,void *object,void *buffer,uint32_t size);
 int orre_xd_fifo_pointers(OrreXdFifo *state,void *object,void *read,void *write);
 int orre_xd_fifo_limits(OrreXdFifo *state,void *object,uint32_t high,uint32_t low);

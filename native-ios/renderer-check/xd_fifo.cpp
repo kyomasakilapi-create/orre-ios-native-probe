@@ -220,6 +220,24 @@ extern "C" int orre_xd_fifo_cancel_breakpoint(OrreXdFifo *s) {
     orre_runtime_remove_events(s->runtime,notification,s);s->pending=false;s->pendingSequence=0;s->armed=false;s->hit=false;
     s->stop=0;s->callback=nullptr;s->context=nullptr;s->token=0;return 1;
 }
+extern "C" int orre_xd_fifo_discard_gp(OrreXdFifo *s) {
+    if(!ready(s)||s->dispatching||s->runtime->polling)return 0;
+    if(!s->gpu)return 1;
+    Buffer *b=find(s,s->gpu);
+    if(!b)return fail(s,"GP FIFO記述子が不一致です",true);
+    if(b->version==UINT64_MAX)return fail(s,"FIFOの内容世代が上限に達しました");
+    if(!orre_xd_fifo_cancel_breakpoint(s))return 0;
+    s->versions.at(b->base)=++b->version;
+    b->origin=0;
+    b->produced=b->committed=b->consumed=0;
+    store(s,*b);
+    if(s->cpu==s->gpu) {
+        s->wrapOrigin=0;
+        s->pi=b->base&0x03ffffffu;
+    }
+    s->error="";
+    return 1;
+}
 extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     if(!ready(s) || !s->gpu)return 0;Buffer *b=find(s,s->gpu);if(!b)return fail(s,"GP FIFO記述子が不一致です",true);
     uint64_t available=b->committed-b->consumed,amount=available;
