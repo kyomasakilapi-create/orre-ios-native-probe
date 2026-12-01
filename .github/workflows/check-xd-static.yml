@@ -75,7 +75,8 @@ jobs:
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
           python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
-            --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin"
+            --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin" \
+            --gameplay-audit "$root/build/native-ios-xd-audit"
           python3 native-ios/tools/audit_static_link.py --root "$root" --prepared "$prepared" \
             --bindings "$bindings" --runtime "$runtime" --iphoneos-sdk "$sdk"
           python3 - "$root" <<'PY'
@@ -84,6 +85,7 @@ jobs:
           import sys
           root = Path(sys.argv[1])
           bindings = json.loads((root / 'build/native-ios-xd-bindings/manifest.json').read_text())
+          runtime = json.loads((root / 'build/native-ios-runtime-fifo/runtime-manifest.json').read_text())
           report = json.loads((root / 'reports/native-ios-xd-link-fifo.json').read_text())
           aliases = bindings['FIFO接続']
           missing = set(report['未解決シンボル'])
@@ -95,6 +97,9 @@ jobs:
           assert not missing.intersection('_' + name for name in aliases.keys() - exceptions)
           assert '_colo_mmio_read16' not in missing
           assert not missing.intersection({'_orre_xd_fifo_sdk_bind_game', '_orre_disc_revision_is_pinned_xd', '_orre_compiled_extra'})
+          gameplay = {'_' + name for name in runtime['戦闘拡張の型照合済み関数']}
+          assert len(gameplay) == 8 and gameplay.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(gameplay)
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY
