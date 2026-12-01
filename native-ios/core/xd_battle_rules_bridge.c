@@ -227,6 +227,7 @@ uint32_t colo_gen4_type(void *battler, uint32_t type) {
 void orre_rules_colo_gen4_move_starts(uint32_t, uint32_t);
 void orre_rules_colo_gen4_move_proceeds(uint32_t);
 void orre_rules_colo_gen4_substitute_hit(uint32_t, uint32_t);
+void orre_rules_colo_gen4_after_move_items(uint32_t);
 
 void colo_gen4_move_starts(void *unused, uint32_t move) {
     (void)unused;
@@ -240,6 +241,10 @@ void colo_gen4_move_proceeds(void *attacker) {
 
 void colo_gen4_substitute_hit(void *defender, uint32_t damage) {
     orre_rules_colo_gen4_substitute_hit(battler_address(defender), damage);
+}
+
+void colo_gen4_after_move_items(void *attacker) {
+    orre_rules_colo_gen4_after_move_items(battler_address(attacker));
 }
 
 uint32_t wazaCheckDarkWaza(uint16_t);
@@ -269,6 +274,10 @@ uint8_t fightOutPokemonIsUseHensinBuff(void *);
 void fightOutPokemonSetHensinPokemonStatusId(void *, uint16_t, uint32_t, uint8_t);
 void fightSeq_CallWazaSeq(void *);
 void *fightTargetGetPtrAsNowFightType(uint16_t, void *);
+uint32_t fightFloorGetStatus(void *, uint16_t, uint16_t, uint16_t);
+uint16_t fightOutPokemonGetUseWazaDataId(void *);
+void wazaSetStatus(void *, uint16_t, uint16_t, uint32_t, uint32_t);
+_Bool fightWazaIsHit(void *);
 
 uint32_t orre_rules_wazaCheckDarkWaza(uint32_t move) { return wazaCheckDarkWaza((uint16_t)move); }
 uint8_t orre_rules_waza_GetZokuseiKindData(uint32_t move) { return waza_GetZokuseiKindData((uint16_t)move); }
@@ -370,4 +379,20 @@ uint32_t orre_rules_fightTargetGetPtrAsNowFightType(uint32_t kind, uint32_t inde
     // この接続で使うのは、現在の攻撃側を引数なしで得る種別0x11だけ。
     if (kind != 0x11 || index) abort();
     return battler_address(fightTargetGetPtrAsNowFightType((uint16_t)kind, NULL));
+}
+
+uint32_t orre_rules_fightFloorGetStatus(uint32_t floor, uint32_t id, uint32_t field, uint32_t sub) {
+    return fightFloorGetStatus(guest_battler(floor), (uint16_t)id, (uint16_t)field, (uint16_t)sub);
+}
+
+uint16_t orre_rules_fightOutPokemonGetUseWazaDataId(uint32_t address) {
+    return fightOutPokemonGetUseWazaDataId(guest_battler(address));
+}
+
+void orre_rules_wazaSetStatus(uint32_t address, uint32_t id, uint32_t field, uint32_t sub, uint32_t value) {
+    wazaSetStatus(guest_battler(address), (uint16_t)id, (uint16_t)field, sub, value);
+}
+
+uint8_t orre_rules_fightWazaIsHit(uint32_t address) {
+    return fightWazaIsHit(guest_battler(address));
 }
