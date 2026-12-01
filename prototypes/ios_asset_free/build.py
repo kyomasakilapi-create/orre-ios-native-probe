@@ -124,7 +124,7 @@ def build(probe_root: Path, output: Path, build_number: int) -> None:
     runtime_object = work / "runtime_check.o"
     run(["xcrun", "--sdk", "iphoneos", "clang", *common, "-std=c11", "-c", str(HERE / "runtime_check.c"), "-o", str(runtime_object)])
     run(["xcrun", "--sdk", "iphoneos", "clang", *common, "-std=gnu11", "-fobjc-arc", str(HERE / "main.m"), *objects, str(runtime_object),
-         "-framework", "UIKit", "-framework", "Foundation", "-framework", "Metal", "-framework", "MetalKit", "-framework", "UniformTypeIdentifiers", "-framework", "AVFoundation",
+         "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics", "-framework", "Metal", "-framework", "MetalKit", "-framework", "UniformTypeIdentifiers", "-framework", "AVFoundation",
          "-Wl,-undefined,error", "-Wl,-no_adhoc_codesign", "-o", str(app / EXECUTABLE)])
     info = plistlib.loads((HERE / "Info.plist").read_bytes())
     if info["CFBundleIdentifier"] != BUNDLE_ID or info["CFBundleShortVersionString"] != VERSION:
