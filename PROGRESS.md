@@ -20,3 +20,17 @@
 - 未解決件数 **294件**（326件から32件減）。原作552単位と固定 Metal で実測。新規の未解決シンボルとその他のリンクエラーはともに0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46609975804)
 - 分類別内訳は戦闘拡張103、通信対戦34、OS・CPU・キャッシュ28、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 13、リソース・文字・モデル8、行列・ベクトル7、FIFO 1、DVD 0。
 - **次にやること**。世代ルールと技分類14件の候補 `bf8a163b0060d22db43463ad18fde74f078faa79` を Mac で照合し、残件を再集計する。残る戦闘拡張は、原作の天候・特性・状態変更のコールバックを型照合して順次接続する。 [検証中の Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46610596381)
+
+## 2026年12月1日（日本時間） — 世代ルールと技分類の接続
+
+- コミット `bf8a163b0060d22db43463ad18fde74f078faa79`
+- 未解決件数 **280件**（294件から14件減）。原作552単位と固定 Metal で実測。固定版の戦闘ルール14件を接続し、原作のコールバック4件の型も照合した。新規の未解決シンボルとその他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46610596381)
+- 分類別内訳は戦闘拡張89、通信対戦34、OS・CPU・キャッシュ28、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 13、リソース・文字・モデル8、行列・ベクトル7、FIFO 1、DVD 0。
+- **次にやること**。特性・天候・状態の7件を、原作コールバックの型を確認して接続する。
+
+## 2026年12月1日（日本時間） — 特性・天候・状態の接続
+
+- コミット `6d7def715a47abea85cea69c46e0e94f6d7499fb`
+- 未解決件数 **273件**（280件から7件減）。原作552単位と固定 Metal で実測。特性、技のタイプ、天候、自己暗示、重さによる技威力の処理を接続した。新規の未解決シンボルとその他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611056326)
+- 分類別内訳は戦闘拡張82、通信対戦34、OS・CPU・キャッシュ28、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 13、リソース・文字・モデル8、行列・ベクトル7、FIFO 1、DVD 0。
+- **次にやること**。四元数・レイヤーFIFO容量、キャッシュ・文字列互換、逆行列・回転軸の3候補の Mac 診断を結果ごとに記録する。戦闘の残件は原作ポインターとゲストアドレスが交差するコールバックの用途・型を照合して接続する。 [四元数とFIFO](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611521732) [キャッシュと文字列](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46611790129) [逆行列と回転軸](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46612201045)
