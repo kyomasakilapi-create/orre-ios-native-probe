@@ -341,7 +341,7 @@ if __name__ == '__main__':
     parser.add_argument('--matrix-abi', action='store_true', help='型が異なる行列SDK呼出しを照合済みの実装へ切り替える')
     parser.add_argument('--xd-rel', action='store_true', help='XDのREL起動・終了フックを接続する')
     parser.add_argument('--xd-menu', action='store_true', help='XDのメニュー周期を接続する')
-    parser.add_argument('--xd-player', action='store_true', help='XDの主人公の選択・保存フックを接続する')
+    parser.add_argument('--xd-player', action='store_true', help='XDの主人公と初期ポケモンの選択・保存を接続する')
     parser.add_argument('--xd-text', action='store_true', help='XDのフォント帳を接続する')
     parser.add_argument('--xd-deck', action='store_true', help='XDのデッキ登録を接続する')
     args = parser.parse_args()
