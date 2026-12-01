@@ -25,6 +25,8 @@ MATRIX_FUNCTIONS = frozenset('''
     C_QUATLerp C_QUATMtx PSQUATInverse
 '''.split())
 FIFO_CAPACITY_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size',))
+HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
+                                   'DCStoreRangeNoSync', 'stricmp'))
 
 
 def check_abi(inputs, implementations, names, imports=()):
@@ -153,8 +155,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                     {'orre_rules_' + name for name in MECHANICS_CALLBACKS})
             audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
             audit_symbols.update(RULE_FUNCTIONS)
+        audit_sources[native/'renderer-check/host_compat.cpp'] = []
+        audit_symbols.update(HOST_COMPAT_FUNCTIONS)
         sources.extend(source for source in audit_sources if source != fifo_sdk)
-        sources.append(native/'renderer-check/host_compat.cpp')
     elif matrix or rules:
         raise ValueError('追加の接続には原作のABI照合が必要です')
     rows=[]; files=[]
@@ -204,6 +207,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '戦闘拡張の型照合済み関数':sorted(BATTLE_GAMEPLAY) if gameplay_audit else [],
             '行列・ベクトルの型照合済み関数':sorted(MATRIX_FUNCTIONS) if matrix else [],
             '戦闘ルールの型照合済み関数':sorted(RULE_FUNCTIONS) if rules else [],
+            'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
