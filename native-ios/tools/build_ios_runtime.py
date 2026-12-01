@@ -15,6 +15,7 @@ from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
 from xd_card import CARD_EXPORTS, CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
 from xd_rel import interpreter_provider
 from xd_resource_packs import PACK_FUNCTIONS, PACK_CALLBACKS, PACK_UNITS
+from xd_player import PLAYER_CALLBACKS, PLAYER_FUNCTIONS, PLAYER_UNITS, coop_player_provider
 from xd_game_features import (EXP_PANEL_RENAMES, FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS,
                               QUICK_MENU_FUNCTIONS, SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS,
                               exp_panel_provider, inter_font_provider, quick_menu_provider)
@@ -245,18 +246,21 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, set(imports.split()))
             audit_sources[native/'core/xd_online_bridge.c'] = []
-            for path, (exports, imports, renames) in (FEATURE_UNITS | PACK_UNITS).items():
+            for path, (exports, imports, renames) in (FEATURE_UNITS | PACK_UNITS | PLAYER_UNITS).items():
                 source = port/'host'/path
                 if path == 'quickmoves.c':
                     source = quick_menu_provider(source, output/'xd_quick_menu.c')
                 if path == 'exppanel.c':
                     source = exp_panel_provider(source, output/'xd_exp_panel.c')
+                if path == 'coop.c':
+                    source = coop_player_provider(source, output/'xd_coop_player.c')
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, imports)
             audit_sources[native/'core/xd_game_features.c'] = []
             audit_sources[native/'core/xd_resource_pack.c'] = []
-            audit_sources[native/'core/dvd_services.c'] = ['-DORRE_XD_ASSET_PACKS']
-            audit_symbols.update(FEATURE_FUNCTIONS | PACK_FUNCTIONS)
+            audit_sources[native/'core/xd_player_bridge.c'] = []
+            audit_sources[native/'core/dvd_services.c'] = ['-DORRE_XD_ASSET_PACKS', '-DORRE_XD_PLAYER']
+            audit_symbols.update(FEATURE_FUNCTIONS | PACK_FUNCTIONS | PLAYER_FUNCTIONS)
             sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
@@ -378,13 +382,15 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'port/host/quickmoves.c' if source.name == 'xd_quick_menu.c'
                                else 'port/host/exppanel.c' if source.name == 'xd_exp_panel.c'
                                else 'port/ext/inter/Inter-SemiBold.ttf' if source.name == 'xd_inter_font.S'
+                               else 'port/host/coop.c' if source.name == 'xd_coop_player.c'
                                else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
-                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS |
+                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | PLAYER_CALLBACKS |
+                  DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS |
                   {'hsdIsDescendantOf'} if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
@@ -409,6 +415,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '対戦メニューの型照合済み関数':sorted(QUICK_MENU_FUNCTIONS) if rules else [],
             '経験値パネルの型照合済み関数':sorted(EXP_PANEL_RENAMES.values()) if rules else [],
             'ポケスポット・モデルの型照合済み関数':sorted(PACK_FUNCTIONS) if rules else [],
+            '主人公・対戦モデルの型照合済み関数':sorted(PLAYER_FUNCTIONS) if rules else [],
             'ロックドキャッシュの型照合済み関数':sorted(LOCKED_CACHE_FUNCTIONS) if rules else [],
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
             '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],

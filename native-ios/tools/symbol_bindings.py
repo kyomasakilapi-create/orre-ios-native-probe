@@ -137,6 +137,31 @@ def bind_quick_menu_tick(text):
     return output + '\ndeclare void @orre_rules_quick_menu_tick()\n'
 
 
+def bind_player_hook(text, save):
+    """保存完了時に選択を刻み、メニューの描画順に主人公の選択画面を重ねる。"""
+    name = 'savedataCreate' if save else 'menuOffScreenDraw'
+    args = 'ptr %save, ptr %name' if save else ''
+    hook = 'orre_rules_player_save_created' if save else 'colo_xd_player_draw'
+    count = 0
+
+    def bind(match):
+        nonlocal count
+        head = match[0].splitlines()[0]
+        fn = NAME.search(head)
+        if not fn or fn[1] != name:
+            return match[0]
+        if save and '(ptr noundef %save, ptr noundef %name)' not in head:
+            raise ValueError('原作のセーブ作成時の引数が一致しません')
+        body, inserted = re.subn(r'^  ret void$', f'  call void @{hook}({args})\n  ret void', match[0], flags=re.M)
+        count += inserted
+        return body
+
+    output = FUNCTION.sub(bind, text)
+    if count != 1:
+        raise ValueError('原作の主人公選択の終了箇所が一致しません: ' + name)
+    return output + f'\ndeclare void @{hook}({"ptr, ptr" if save else ""})\n'
+
+
 def normalize_ppc_sync(text):
     """引数のない同期命令に残った、旧コンパイラー由来の可変引数表記を外す。"""
     if '@PPCSync(' not in text:

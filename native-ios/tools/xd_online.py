@@ -1,4 +1,5 @@
 """固定版の対戦ロビー、協力参加と再生の入口を選ぶ。"""
+from xd_player import TRAINER_ADAPTERS
 
 ONLINE_FUNCTIONS = frozenset('''
     colo_online_title colo_online_wanted colo_online_enabled colo_online_effect_roll_le
@@ -73,11 +74,13 @@ ONLINE_UNITS = {
                      STATUS_ADAPTERS.keys() - ACTION_ENTRY_POINTS) |
                     {'orre_rules_online_title', 'orre_rules_online_rule', 'orre_rules_online_rand',
                      'orre_rules_online_team_rand', 'orre_rules_online_hp_numbers', 'colo_online_pick_cursor'} |
-                    set(STATUS_ADAPTERS.values()) | {ACTION_ADAPTERS[n] for n in ACTION_ENTRY_POINTS}, '''
+                    set(STATUS_ADAPTERS.values()) | {ACTION_ADAPTERS[n] for n in ACTION_ENTRY_POINTS} |
+                    {'orre_rules_trainer_model', 'orre_rules_trainer_sequence', 'colo_hd_models_open', 'colo_xd_serve_pkx'}, '''
         GSinputButtonsChanged GSinputButtonsPressed GSthreadSwitch __error __memcpy_chk _exit atoi bcmp
         colo_cross_make colo_cross_member colo_digest_log colo_digest_make colo_digest_parse
         colo_fatal colo_gen4_rules colo_log colo_rules_item colo_rules_move colo_rules_species
-        colo_xd_item colo_xd_move colo_xd_species
+        colo_disc_read colo_disc_rebuild colo_fst_count colo_fst_entry colo_fst_name colo_language_open
+        colo_coop_partner_hero colo_xd_item colo_xd_move colo_xd_species colo_xd_player_model colo_xd_player_open
         colo_netcoop_battle_begin colo_netcoop_guest colo_netcoop_irekae colo_netcoop_irekae_local
         colo_netcoop_note colo_netcoop_rand colo_netcoop_title
         colo_replay_hooks colo_replay_line colo_replay_turn colo_time_ticks
@@ -85,16 +88,19 @@ ONLINE_UNITS = {
         menuCBBios_LockContext menuColosseumBattleExit menuTopOpenFlashBack soundOpenPlay GSsndPlay
         toolentryTaisenInitPokemonOrder toolentryTaisenSetEtnryPokemonOrder toolentryTaisenEntryPokemon
         toolentryTaisengetEtnryPokemonOrderNum toolentryTaisenGetEtnryPokemonOrder
-        connect fclose fflush fgets fopen getenv ioctl memcmp memcpy menuColosseumBattle menuTitleBattlePreReadCheck
+        calloc connect fclose fflush fgets fopen fread free fseek ftell getenv ioctl malloc memcmp memcpy
+        menuColosseumBattle menuTitleBattlePreReadCheck
         orre_rules_low_alloc orre_rules_online_create_save orre_rules_online_describe_code
         orre_rules_online_is_code orre_rules_online_item_data orre_rules_online_memory
         orre_rules_read8 orre_rules_read16 orre_rules_read32
         orre_rules_write8 orre_rules_write16 orre_rules_write32 recv send setsockopt snprintf socket sscanf strchr
         strcmp strcspn strlen strncmp strstr strtol vsnprintf
-    ''' + ' '.join(sorted({'orre_rules_' + n for n in VERSUS_ADAPTERS} | set(ACTION_ADAPTERS.values()))), {
+    ''' + ' '.join(sorted({'orre_rules_' + n for n in VERSUS_ADAPTERS} | set(ACTION_ADAPTERS.values()) |
+                         set(TRAINER_ADAPTERS.values()))), {
         **{name: 'orre_rules_' + name for name in VERSUS_ADAPTERS},
         **STATUS_ADAPTERS,
         **ACTION_ADAPTERS,
+        **TRAINER_ADAPTERS,
         'savedataCreate': 'orre_rules_online_create_save',
         'itemDataBiosGetPtr': 'orre_rules_online_item_data',
         'colo_online_title': 'orre_rules_online_title',
