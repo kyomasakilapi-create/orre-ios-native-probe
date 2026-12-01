@@ -101,7 +101,7 @@ jobs:
           bindings="$root/build/native-ios-xd-bindings"
           runtime="$root/build/native-ios-runtime-fifo"
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi --xd-rel --xd-menu --xd-player
+          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi --xd-rel --xd-menu --xd-player --xd-text
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
             --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin" \
             --gameplay-audit "$root/build/native-ios-xd-audit" --matrix --rules

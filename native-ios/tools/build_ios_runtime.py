@@ -16,6 +16,7 @@ from xd_card import CARD_EXPORTS, CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
 from xd_rel import interpreter_provider
 from xd_resource_packs import PACK_FUNCTIONS, PACK_CALLBACKS, PACK_UNITS
 from xd_player import PLAYER_CALLBACKS, PLAYER_FUNCTIONS, PLAYER_UNITS, coop_player_provider
+from xd_text import FONT_EXPORTS, FONT_IMPORTS, GLYPH_EXPORTS, GLYPH_IMPORTS, TEXT_FUNCTIONS, font_provider
 from xd_game_features import (EXP_PANEL_RENAMES, FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS,
                               QUICK_MENU_FUNCTIONS, SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS,
                               exp_panel_provider, inter_font_provider, quick_menu_provider)
@@ -195,7 +196,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         commit = next(row['commit'] for row in expected['repositories'] if row['path']=='repos/pokemon-colosseum')
         if subprocess.check_output(['git','-C',str(port),'rev-parse','HEAD'],text=True).strip()!=commit:
             raise ValueError('戦闘拡張の固定版が一致しません')
-        subprocess.run(['git','-C',str(port),'diff','--quiet','HEAD','--','host','ext/inter'],check=True)
+        subprocess.run(['git','-C',str(port),'diff','--quiet','HEAD','--','host','ext/inter','ext/stb'],check=True)
         audit_symbols.update(BATTLE_GAMEPLAY)
         fifo_sdk = native/'renderer-check/xd_fifo_sdk.cpp'
         audit_sources[fifo_sdk] = []
@@ -256,11 +257,17 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                     source = coop_player_provider(source, output/'xd_coop_player.c')
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, imports)
+            font = font_provider(port/'host/hdfont.c', output/'xd_font_provider.c')
+            glyph = port/'host/hdtext.c'
+            for source, exports, imports in ((font, FONT_EXPORTS, FONT_IMPORTS), (glyph, GLYPH_EXPORTS, GLYPH_IMPORTS)):
+                audit_sources[source] = online_flags
+                rule_units[source] = (exports, imports)
+            audit_sources[native/'core/xd_text_bridge.c'] = []
             audit_sources[native/'core/xd_game_features.c'] = []
             audit_sources[native/'core/xd_resource_pack.c'] = []
             audit_sources[native/'core/xd_player_bridge.c'] = []
             audit_sources[native/'core/dvd_services.c'] = ['-DORRE_XD_ASSET_PACKS', '-DORRE_XD_PLAYER']
-            audit_symbols.update(FEATURE_FUNCTIONS | PACK_FUNCTIONS | PLAYER_FUNCTIONS)
+            audit_symbols.update(FEATURE_FUNCTIONS | PACK_FUNCTIONS | PLAYER_FUNCTIONS | TEXT_FUNCTIONS)
             sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
@@ -383,6 +390,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'port/host/exppanel.c' if source.name == 'xd_exp_panel.c'
                                else 'port/ext/inter/Inter-SemiBold.ttf' if source.name == 'xd_inter_font.S'
                                else 'port/host/coop.c' if source.name == 'xd_coop_player.c'
+                               else 'port/host/hdfont.c' if source.name == 'xd_font_provider.c'
                                else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})

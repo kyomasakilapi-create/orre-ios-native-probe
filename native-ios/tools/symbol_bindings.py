@@ -162,6 +162,16 @@ def bind_player_hook(text, save):
     return output + f'\ndeclare void @{hook}({"ptr, ptr" if save else ""})\n'
 
 
+def bind_font_hooks(text):
+    opened = re.compile(r'^(define [^\n]*\bptr @GSmsgFontOpen\(ptr noundef %first\)[^\n]*\{\n.*?)(^  ret ptr )', re.M | re.S)
+    closing = re.compile(r'^(define [^\n]*\bi32 @GSmsgFontClose\(ptr noundef %blk\)[^\n]*\{\nentry:\n)', re.M)
+    text, open_count = opened.subn(r'\1  call void @orre_xd_font_opened(ptr %first)\n\2', text)
+    text, close_count = closing.subn(r'\1  call void @orre_xd_font_closing(ptr %blk)\n', text)
+    if (open_count, close_count) != (1, 1):
+        raise ValueError('原作フォント帳の開閉箇所が一致しません')
+    return text + '\ndeclare void @orre_xd_font_opened(ptr)\ndeclare void @orre_xd_font_closing(ptr)\n'
+
+
 def normalize_ppc_sync(text):
     """引数のない同期命令に残った、旧コンパイラー由来の可変引数表記を外す。"""
     if '@PPCSync(' not in text:
