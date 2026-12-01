@@ -170,6 +170,12 @@ jobs:
           quick_menu = {'_' + name for name in runtime['対戦メニューの型照合済み関数']}
           assert bindings['メニュー周期接続'] and len(quick_menu) == 5
           assert not missing.intersection(quick_menu | {'_orre_rules_quick_menu_tick'})
+          panel = {'_' + name for name in runtime['経験値パネルの型照合済み関数']}
+          assert len(panel) == 3 and panel.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(panel)
+          packs = {'_' + name for name in runtime['ポケスポット・モデルの型照合済み関数']}
+          assert len(packs) == 4 and packs.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(packs)
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY
@@ -218,7 +224,7 @@ jobs:
           required = {'_' + name for name in bindings['FIFO接続'].values()}
           required.update({'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
                            '_GXPC_Write32', '_GXPC_ExtOverlaySet', '_GXPC_GetLastFrameStats', '_orre_sms_gx_restore_revision_state',
-                           '_GXPC_ButtonPrompt',
+                           '_GXPC_ButtonPrompt', '_GXPC_GamePanel', '_GXPC_GamePanelSize', '_GXPC_GamePanelTop',
                            '_colo_bundle_find', '_colo_bundle_list', '_colo_bundle_load',
                            '_GXPC_GetWidescreen', '_GXPC_NoteWidenedProjection', '_colo_xd_camera_in_part'})
           assert not set(report['未解決シンボル']).intersection(required)

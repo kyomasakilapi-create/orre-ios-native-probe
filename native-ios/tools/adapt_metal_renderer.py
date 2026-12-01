@@ -26,6 +26,18 @@ def adapt(source,pins,bridge=False,fifo=False):
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
     if bridge:
         if fifo:
+            patch('ext/sms_gx/CMakeLists.txt', 'else()\n    message(STATUS "sms_gx: SDL2 not found - no window support")',
+                  'else()\n    if(APPLE)\n        target_sources(sms_gx PRIVATE src/gx_game_panel.cpp)\n    endif()\n'
+                  '    message(STATUS "sms_gx: SDL2 not found - no window support")')
+            patch('ext/sms_gx/src/gx_game_panel.h', '#ifdef SMS_GX_HAVE_SDL2',
+                  '#if defined(SMS_GX_HAVE_SDL2) || defined(__APPLE__)')
+            patch('ext/sms_gx/src/gx_render.cpp', '#include "gx_internal.h"',
+                  '#include "gx_internal.h"\n#include "gx_game_panel.h"')
+            patch('ext/sms_gx/src/gx_render.cpp',
+                  '    glBindFramebuffer(GL_FRAMEBUFFER, g_presentFbo);\n    memset(&s_stats, 0, sizeof(s_stats));',
+                  '    glBindFramebuffer(GL_FRAMEBUFFER, g_presentFbo);\n'
+                  '#ifndef SMS_GX_HAVE_SDL2\n    gx::gamePanelRender(winW, winH);\n#endif\n'
+                  '    memset(&s_stats, 0, sizeof(s_stats));')
             patch('ext/sms_gx/src/gx_fifo.cpp','static uint8_t* s_redirect = nullptr;',
                   'static uint8_t* s_redirect = nullptr;\nstatic int (*s_orreFifoGuard)(uint32_t) = nullptr;')
             patch('ext/sms_gx/src/gx_fifo.cpp','    if (s_redirect) {\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)',

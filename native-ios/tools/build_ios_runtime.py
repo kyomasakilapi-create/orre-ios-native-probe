@@ -14,8 +14,10 @@ from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4
 from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
 from xd_card import CARD_EXPORTS, CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
 from xd_rel import interpreter_provider
-from xd_game_features import (FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS, QUICK_MENU_FUNCTIONS,
-                              SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS, quick_menu_provider)
+from xd_resource_packs import PACK_FUNCTIONS, PACK_CALLBACKS, PACK_UNITS
+from xd_game_features import (EXP_PANEL_RENAMES, FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS,
+                              QUICK_MENU_FUNCTIONS, SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS,
+                              exp_panel_provider, inter_font_provider, quick_menu_provider)
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -192,7 +194,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         commit = next(row['commit'] for row in expected['repositories'] if row['path']=='repos/pokemon-colosseum')
         if subprocess.check_output(['git','-C',str(port),'rev-parse','HEAD'],text=True).strip()!=commit:
             raise ValueError('戦闘拡張の固定版が一致しません')
-        subprocess.run(['git','-C',str(port),'diff','--quiet','HEAD','--','host'],check=True)
+        subprocess.run(['git','-C',str(port),'diff','--quiet','HEAD','--','host','ext/inter'],check=True)
         audit_symbols.update(BATTLE_GAMEPLAY)
         fifo_sdk = native/'renderer-check/xd_fifo_sdk.cpp'
         audit_sources[fifo_sdk] = []
@@ -205,14 +207,17 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_projection_bridge.c'] = []
             audit_symbols.update(MATRIX_FUNCTIONS)
         if rules:
+            audit_sources[upstream] += [f'-D{name}={alias}' for name, alias in EXP_PANEL_RENAMES.items()]
+            sources.append(inter_font_provider(port/'ext/inter/Inter-SemiBold.ttf', output/'xd_inter_font.S'))
             gen4 = port/'host/gen4.c'
             mechanics = port/'host/mechanics.c'
             audit_sources[gen4] = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'host'),
                                    '-include', native/'core/xd_rules_memory.h', '-Dcolo_low_alloc=orre_rules_low_alloc',
                                    *(f'-D{name}=orre_rules_{name}' for name in sorted(GEN4_ADAPTERS | GEN4_CALLBACKS | {'colo_gen4_sync'}))]
             renamed = MECHANICS_CALLBACKS | {'colo_mechanics_special_defense'}
-            audit_sources[mechanics] = ['-std=gnu11', '-DCOLO_XD=1', *(
-                f'-D{name}=orre_rules_{name}' for name in sorted(renamed))]
+            audit_sources[mechanics] = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'host'),
+                                        '-include', native/'core/xd_online_memory.h', '-Dcolo_gen4_sync=orre_rules_colo_gen4_sync',
+                                        *(f'-D{name}=orre_rules_{name}' for name in sorted(renamed))]
             rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_ADAPTERS) | {'orre_rules_clear_memory', 'orre_rules_colo_gen4_sync'} |
                                {'orre_rules_' + name for name in GEN4_ADAPTERS},
                                {'colo_mechanics_generation', 'colo_move_category', 'colo_rules_move', 'colo_log', 'getenv', 'strcmp',
@@ -222,11 +227,13 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                 'orre_rules_item_row_buffer', 'memcpy', 'colo_fatal', 'colo_fight_HSD_Rand',
                                 'colo_cheat_battle_damage', 'strlen', 'strtoul'} |
                                {'orre_rules_' + name for name in GEN4_CALLBACKS})
-            rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category',
+            rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_mechanics_sync', 'colo_move_category',
                                      'colo_rules_move', 'colo_rules_item', 'colo_rules_species',
                                      'colo_xd_move', 'colo_xd_item', 'colo_xd_species',
                                      'orre_rules_colo_mechanics_special_defense'},
-                                    {'colo_log', 'getenv', 'malloc', 'strcmp', 'memcpy'} |
+                                    {'colo_log', 'getenv', 'malloc', 'strcmp', 'memcpy', 'memcmp', 'bcmp', 'colo_xd_move_row',
+                                     'orre_rules_read8', 'orre_rules_read32', 'orre_rules_write8',
+                                     'orre_rules_online_memory', 'orre_rules_colo_gen4_sync'} |
                                     {'orre_rules_' + name for name in MECHANICS_CALLBACKS})
             audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
             audit_sources[native/'core/xd_battle_random.c'] = []
@@ -238,14 +245,18 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, set(imports.split()))
             audit_sources[native/'core/xd_online_bridge.c'] = []
-            for path, (exports, imports, renames) in FEATURE_UNITS.items():
+            for path, (exports, imports, renames) in (FEATURE_UNITS | PACK_UNITS).items():
                 source = port/'host'/path
                 if path == 'quickmoves.c':
                     source = quick_menu_provider(source, output/'xd_quick_menu.c')
+                if path == 'exppanel.c':
+                    source = exp_panel_provider(source, output/'xd_exp_panel.c')
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, imports)
             audit_sources[native/'core/xd_game_features.c'] = []
-            audit_symbols.update(FEATURE_FUNCTIONS)
+            audit_sources[native/'core/xd_resource_pack.c'] = []
+            audit_sources[native/'core/dvd_services.c'] = ['-DORRE_XD_ASSET_PACKS']
+            audit_symbols.update(FEATURE_FUNCTIONS | PACK_FUNCTIONS)
             sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
@@ -259,7 +270,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                       {'DCFlushRange', 'orre_rules_thp_zero', 'lrintf', 'memcpy', 'memset', '__memcpy_chk'})
             audit_sources[native/'core/xd_thp.c'] = []
             audit_symbols.update(THP_FUNCTIONS)
-            audit_sources[native/'core/xd_frame.c'] = ['-DORRE_XD_BATTLE_SPEED']
+            audit_sources[native/'core/xd_frame.c'] = ['-DORRE_XD_BATTLE_SPEED', '-DORRE_XD_ASSET_PACKS']
             audit_sources[native/'core/video.c'] = []
             audit_symbols.update(FRAME_FUNCTIONS)
             audit_sources[native/'core/xd_aram.c'] = []
@@ -365,13 +376,15 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'port/host/card.c + core/xd_card_mutations.c' if source.name == 'xd_card_provider.c'
                                else 'port/host/ppcint.c' if source.name == 'xd_rel_interpreter.c'
                                else 'port/host/quickmoves.c' if source.name == 'xd_quick_menu.c'
+                               else 'port/host/exppanel.c' if source.name == 'xd_exp_panel.c'
+                               else 'port/ext/inter/Inter-SemiBold.ttf' if source.name == 'xd_inter_font.S'
                                else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
-                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS |
+                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS |
                   {'hsdIsDescendantOf'} if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
@@ -394,6 +407,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'スナッチ・色違いの型照合済み関数':sorted(SHADOW_FUNCTIONS) if rules else [],
             'カードの拡張印の型照合済み関数':sorted(SAVE_STAMP_FUNCTIONS) if rules else [],
             '対戦メニューの型照合済み関数':sorted(QUICK_MENU_FUNCTIONS) if rules else [],
+            '経験値パネルの型照合済み関数':sorted(EXP_PANEL_RENAMES.values()) if rules else [],
+            'ポケスポット・モデルの型照合済み関数':sorted(PACK_FUNCTIONS) if rules else [],
             'ロックドキャッシュの型照合済み関数':sorted(LOCKED_CACHE_FUNCTIONS) if rules else [],
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
             '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],
@@ -404,6 +419,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
+    if rules:
+        shutil.copyfile(port/'ext/inter/LICENSE.txt', output/'Inter-LICENSE.txt')
     print(json.dumps({k:v for k,v in report.items() if k not in ('オブジェクト','定義シンボル')},ensure_ascii=False,indent=2))
 
 
