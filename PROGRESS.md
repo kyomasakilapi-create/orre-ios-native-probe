@@ -213,3 +213,11 @@
 - 確定している未解決件数は **182件**。分類別内訳は通信対戦33、描画・映像・描画計測25、音声・ARAM/DSP 20、メモリーカード20、XD固有連携20、OS・CPU・キャッシュ19、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - クラウドで、固定版の協力 UDP の参加と往復、対戦ロビー TCP の初期設定、対戦ルールの反映、受信したシードでの戦闘乱数を確認した。Mac でのロビー単独試験は Apple SDK の `__memcpy_chk` を許容する前の依存照合で停止した。 [ロビー単独](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46626362399)
 - **次にやること**。起動条件と Apple SDK 修正後の Mac 実測を照合する。固定版の VS モード、対戦オブジェクトとチーム作成を接続し、原作のチーム生成と協力プレイ開始から同じ乱数状態を使うことを確認する。 [起動条件](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46625691144) [Apple SDK 修正版](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46627065249)
+
+## 2026年12月1日（日本時間） — 対戦ロビーと戦闘の開始時刻・シード
+
+- コミット `9e2bdbe8c02de7163e108f3ad3729db056c7eb6b`
+- 未解決件数 **173件**（182件から9件減、作業開始時の335件から162件減）。原作552単位と固定 Metal で実測。ロビー・対戦ルール・戦闘開始時刻・乱数の通信対戦10件を接続し、新たに通知描画の `GXPC_ExtOverlaySet` が1件残った。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46627065249)
+- 分類別内訳は描画・映像・描画計測26、通信対戦23、音声・ARAM/DSP 20、メモリーカード20、XD固有連携20、OS・CPU・キャッシュ19、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- 起動条件の単独診断はランナーを取得できなかったため、件数はこの同変更を含むコミットで確認した。 [起動条件の単独診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46625691144)
+- **次にやること**。描画・映像の `GXPC_ExtOverlaySet` を iOS の描画経路へ接続する。VSモードのチーム生成・HP表示・残り時間はクラウド検査を終え、Mac では `crossplay.c` の Apple 固有 `memset_pattern16` を追加して再実行する。原作の起動試験は未実施。 [VSモードの修正前診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46627602209)
