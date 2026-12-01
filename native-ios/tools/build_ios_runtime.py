@@ -213,6 +213,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, set(imports.split()))
             audit_sources[native/'core/xd_online_bridge.c'] = []
+            sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
