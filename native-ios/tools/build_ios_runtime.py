@@ -26,7 +26,7 @@ MATRIX_FUNCTIONS = frozenset('''
 '''.split()) | MATRIX_ABI_VARIANTS
 FIFO_CAPACITY_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size',))
 HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
-                                   'DCStoreRangeNoSync', 'PPCSync', 'stricmp'))
+                                   'DCStoreRangeNoSync', 'OSTicksToCalendarTime', 'PPCSync', 'stricmp'))
 
 
 def check_abi(inputs, implementations, names, imports=()):
@@ -196,6 +196,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
             audit_symbols.update(RULE_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
+        audit_sources[native/'core/xd_calendar.c'] = []
         audit_symbols.update(HOST_COMPAT_FUNCTIONS)
         # 同じ固定版の描画部が任意のリソースを探す入口。既存の描画検査でもこの提供元を使う。
         audit_sources[port/'host/bundle.c'] = ['-std=gnu11']
