@@ -1,18 +1,27 @@
 // UIKit/MTKView setup follows the MIT-licensed Orre iOS prototype contributors.
 // See the pinned native-ios/LICENSE embedded in the built Info.plist.
+#import <Foundation/Foundation.h>
+#import <CoreFoundation/CoreFoundation.h>
+#ifndef ORRE_PACK_SELFTEST
 #import <UIKit/UIKit.h>
 #import <MetalKit/MetalKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <AVFoundation/AVFoundation.h>
 #import <simd/simd.h>
+#endif
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
+#ifndef ORRE_PACK_SELFTEST
 #include "runtime_core.h"
 #include "runtime_check.h"
+#endif
 
+#ifndef ORRE_PACK_SELFTEST
 typedef struct { vector_float4 position, color; } ProbeVertex;
 typedef struct { matrix_float4x4 mvp; vector_float4 tint; } ProbeUniforms;
+#endif
 
 static NSError *ProbeError(NSString *message) {
     return [NSError errorWithDomain:@"OrreAssetFreeProbe" code:1 userInfo:@{NSLocalizedDescriptionKey: message}];
@@ -62,13 +71,49 @@ static NSDictionary *ReadSmallJSON(NSURL *url, NSError **error) {
     if (!data || data.length > 65536) {
         if (error && !*error) *error = ProbeError(@"JSONは64KiB以下にしてください。"); return nil;
     }
-    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
+    NSError *parseError = nil;
+    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:&parseError];
+    if (!parsed) {
+        if (error) *error = ProbeError(@"内容をJSONとして読めません。GitHubのWebページではなく、JSONファイル本体を保存してください。"); return nil;
+    }
     if (![parsed isKindOfClass:NSDictionary.class]) {
         if (error && !*error) *error = ProbeError(@"JSONの最上位はobjectである必要があります。"); return nil;
     }
     return parsed;
 }
 
+#ifdef ORRE_PACK_SELFTEST
+#define PACK_CHECK(condition, name) do { if (!(condition)) { fprintf(stderr, "FAIL: pack %s\n", name); return 1; } ++checks; } while (0)
+int main(void) { @autoreleasepool {
+    unsigned checks = 0; NSError *error = nil;
+    NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES] URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    PACK_CHECK([NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:NO attributes:nil error:&error], "temporary directory");
+    NSMutableDictionary *valid = [DefaultPack() mutableCopy]; valid[@"pack_version"] = @2;
+    valid[@"label"] = @"自作パック導入テスト"; valid[@"cube_color"] = @[@0.3,@0.8,@1.0,@1.0]; valid[@"rotation_speed"] = @1.2;
+    NSData *json = [NSJSONSerialization dataWithJSONObject:valid options:0 error:&error];
+    for (NSString *name in @[@"pack.json",@"pack.json.txt",@"pack"]) {
+        NSURL *url = [directory URLByAppendingPathComponent:name]; error = nil;
+        PACK_CHECK([json writeToURL:url options:NSDataWritingAtomic error:&error], "fixture write");
+        NSDictionary *read = ReadSmallJSON(url,&error);
+        PACK_CHECK(read && ValidatePack(read,&error) && [read isEqualToDictionary:valid], "content accepted regardless of extension");
+    }
+    NSMutableDictionary *bad = [valid mutableCopy]; bad[@"schema_version"] = @99;
+    PACK_CHECK(!ValidatePack(bad,&error), "schema99 rejected");
+    bad = [valid mutableCopy]; bad[@"schema_version"] = @YES;
+    PACK_CHECK(!ValidatePack(bad,&error), "boolean schema rejected");
+    bad = [valid mutableCopy]; bad[@"cube_color"] = @[@2,@0,@0,@1];
+    PACK_CHECK(!ValidatePack(bad,&error), "invalid color rejected");
+    bad = [valid mutableCopy]; [bad removeObjectForKey:@"pack_id"];
+    PACK_CHECK(!ValidatePack(bad,&error), "missing key rejected");
+    NSURL *url = [directory URLByAppendingPathComponent:@"misnamed.json"];
+    for (NSData *data in @[[ @"<html>GitHub page</html>" dataUsingEncoding:NSUTF8StringEncoding], [@"{\"schema_version\":" dataUsingEncoding:NSUTF8StringEncoding], [@"[]" dataUsingEncoding:NSUTF8StringEncoding], [NSMutableData dataWithLength:65537]]) {
+        error = nil; PACK_CHECK([data writeToURL:url options:NSDataWritingAtomic error:&error], "malformed fixture write");
+        PACK_CHECK(ReadSmallJSON(url,&error) == nil && error != nil, "nonpack and oversized content rejected");
+    }
+    PACK_CHECK([NSFileManager.defaultManager removeItemAtURL:directory error:&error], "fixture cleanup");
+    printf("PASS: native pack %u checks\n",checks); return 0;
+} }
+#else
 static NSString *RunNativeRuntimeTest(void) {
     char message[1024]; orre_assetfree_runtime_selftest(message, sizeof(message));
     return [NSString stringWithUTF8String:message] ?: @"FAIL：結果を日本語へ変換できません。";
@@ -89,6 +134,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) UILabel *runtimeStatus;
 @property(nonatomic,strong) UILabel *saveStatus;
 @property(nonatomic,strong) UILabel *packStatus;
+@property(nonatomic,strong) UILabel *packFeedback;
 @property(nonatomic,strong) UIButton *runtimeButton;
 @property(nonatomic,strong) UIButton *saveButton;
 @property(nonatomic,strong) UIButton *packButton;
@@ -128,6 +174,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
         [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:16], [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-16],
         [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]]];
     self.status = [self label:@"日本語・タッチ・Metal・保存を確認する素材なしアプリです。" stack:stack];
+    [self label:[NSString stringWithFormat:@"版 %@ / build %@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"],[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]] stack:stack];
     [self label:@"表示は自作キューブです。原作ゲームと第7世代戦闘は未実装です。" stack:stack];
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     self.metalView = [[MTKView alloc] initWithFrame:CGRectZero device:device]; self.metalView.delegate = self;
@@ -139,6 +186,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.runtimeButton = [self button:@"自作runtimeを検証" action:@selector(runRuntime) stack:stack];
     self.packStatus = [self label:@"自作pack：標準" stack:stack];
     self.packButton = [self button:@"自作JSON packを取り込む" action:@selector(selectPack) stack:stack];
+    self.packFeedback = [self label:@"ファイルの内容を検査します。保存済みの自作JSONを選んでください。" stack:stack];
     self.saveStatus = [self label:@"保存：読み込み中" stack:stack];
     self.saveButton = [self button:@"タッチ回数を保存（＋1）" action:@selector(incrementSave) stack:stack];
     [self button:@"自作確認音を再生" action:@selector(playTone) stack:stack];
@@ -220,7 +268,10 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     [self refreshLabels];
 }
 - (void)selectPack {
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeJSON] asCopy:YES]; picker.delegate = self;
+    // Some download/provider routes label valid JSON as text or generic data.
+    // Selection is broad; ReadSmallJSON/ValidatePack remain the acceptance gate.
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES]; picker.delegate = self;
+    self.packFeedback.text = @"保存済みの自作JSONを選択してください。クラウドのファイルは先に端末へダウンロードしてください。";
     [self presentViewController:picker animated:YES completion:nil];
 }
 - (void)playTone {
@@ -247,7 +298,14 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     NSDictionary *previous = self.pack;
     if (valid) { self.pack = candidate; valid = [self persist:&error]; if (!valid) self.pack = previous; }
     self.status.text = valid ? @"PASS：自作JSON packを導入・保存しました。" : [NSString stringWithFormat:@"拒否：%@",error.localizedDescription ?: @"不正なpack"];
+    self.packFeedback.text = self.status.text;
     [self refreshLabels];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:valid ? @"取り込み完了" : @"取り込みできませんでした" message:self.status.text preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleDefault handler:nil]];
+    [controller dismissViewControllerAnimated:YES completion:^{ [self presentViewController:alert animated:YES completion:nil]; }];
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
+    (void)controller; self.packFeedback.text = @"選択をキャンセルしました。導入済みパックは維持しています。";
 }
 - (void)showLicense {
     NSString *notice = [NSBundle.mainBundle objectForInfoDictionaryKey:@"OrreThirdPartyLicense"] ?: @"ライセンス文がありません。ビルドを確認してください。";
@@ -268,3 +326,4 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 }
 @end
 int main(int argc,char **argv) { @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass(ProbeAppDelegate.class)); } }
+#endif

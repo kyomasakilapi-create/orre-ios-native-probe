@@ -123,6 +123,13 @@ def build(probe_root: Path, output: Path, build_number: int) -> None:
     native_result = run([str(native_check)])
     if not native_result.startswith("PASS:"):
         raise RuntimeError("Native Mac runtime fixture did not return PASS")
+    pack_check = work / "pack-host-check"
+    run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Wextra", "-DORRE_PACK_SELFTEST=1",
+         str(HERE / "main.m"), "-framework", "Foundation", "-framework", "CoreFoundation", "-o", str(pack_check)])
+    pack_result = run([str(pack_check)])
+    if not pack_result.startswith("PASS: native pack"):
+        raise RuntimeError("Native Mac JSON pack fixture did not return PASS")
+    print(pack_result)
     app = output / "Payload" / f"{EXECUTABLE}.app"
     app.mkdir(parents=True)
     common = ["-arch", "arm64", "-isysroot", sdk, "-miphoneos-version-min=17.4", "-O2", "-Wall", "-Wextra", "-Wno-deprecated-declarations", "-DORRE_RUNTIME_BUILD=1", "-I", str(probe_root / "native-ios/core")]
@@ -168,7 +175,7 @@ def build(probe_root: Path, output: Path, build_number: int) -> None:
     report = {"schema_version": 1, "status": "PASS", "scope": "unsigned self-authored app compilation and IPA inspection only", "bundle_id": BUNDLE_ID, "version": VERSION, "build_number": build_number,
               "source_commit": pins["source_commit"], "source_hashes": pins["files"], "app_source_hashes": {name: sha256(HERE / name) for name in ("main.m", "preview.metal", "runtime_check.c", "runtime_check.h", "Info.plist", "build.py", "pins.json")},
               "xcode": xcode, "sdk_version": sdk_version, "build_host": platform.machine(), "macho": macho, "ipa_filename": ipa.name, "ipa_bytes": ipa.stat().st_size, "ipa_sha256": sha256(ipa),
-              "bundle_files": {name: sha256(app / name) for name in sorted(APP_FILES)}, "mac_runtime_selftest": native_result, "runtime_selftest": "NOT_RUN on device", "signing": "NOT_RUN", "installation": "NOT_RUN", "launch": "NOT_RUN", "touch": "NOT_RUN", "metal_rendering": "NOT_RUN", "japanese_ui": "NOT_RUN", "audio": "NOT_RUN", "pack_import": "NOT_RUN", "save_restore": "NOT_RUN", "offline": "NOT_RUN", "update_save_retention": "NOT_RUN", "stages": stages}
+              "bundle_files": {name: sha256(app / name) for name in sorted(APP_FILES)}, "mac_runtime_selftest": native_result, "mac_pack_selftest": pack_result, "runtime_selftest": "NOT_RUN on device", "signing": "NOT_RUN", "installation": "NOT_RUN", "launch": "NOT_RUN", "touch": "NOT_RUN", "metal_rendering": "NOT_RUN", "japanese_ui": "NOT_RUN", "audio": "NOT_RUN", "pack_import": "NOT_RUN", "save_restore": "NOT_RUN", "offline": "NOT_RUN", "update_save_retention": "NOT_RUN", "stages": stages}
     (output / "build-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": "PASS", "ipa": str(ipa), "sha256": report["ipa_sha256"], "report": str(output / "build-report.json")}, ensure_ascii=False))
 
@@ -177,7 +184,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--probe-root", type=Path, required=True)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--build-number", type=int, default=2)
+    parser.add_argument("--build-number", type=int, default=3)
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args()
     probe_root = args.probe_root.resolve()

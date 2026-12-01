@@ -20,7 +20,7 @@ SOURCE_REPO = "kyomasakilapi-create/orre-ios-native-probe"
 DESTINATION = "git@github.com:kyomasakilapi-create/orre-ios-device-builds.git"
 HOSTS_SHA256 = "c73ac5d045cd2a359d2202b79b551fb22a638463d5ddbe5ed59b1b3998869c88"
 BUNDLE_ID = "dev.orre.assetfreeprobe"
-BUILD_NUMBER = "2"
+BUILD_NUMBER = "3"
 APP_NAME = "OrreAssetFreeProbe"
 IPA_FILENAME = f"{APP_NAME}-0.1.0-{BUILD_NUMBER}-unsigned.ipa"
 RESOURCES = ["probe.metallib", "Probe-MIT-LICENSE.txt"]
@@ -35,7 +35,7 @@ def validate_result(result):
             result["bundle"].get("name") != APP_NAME or result["bundle"].get("display_name") != APP_NAME or
             result["bundle"]["identifier"] != BUNDLE_ID or result["provisioning_profile"] != "ABSENT" or
             {item["path"] for item in result["inventory"]} != EXPECTED_PACKAGE):
-        raise ValueError("delivery requires the exact four-file unprofiled app build 0.1.0/2 with ASCII SideStore registration name")
+        raise ValueError("delivery requires the exact four-file unprofiled app build 0.1.0/3 with ASCII SideStore registration name")
 
 
 def preflight(ipa, hosts, environ):
@@ -116,7 +116,7 @@ def deliver(ipa, hosts):
         (target / "self-authored-pack.json").write_text(json.dumps(fixture_pack, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (target / "invalid-pack.json").write_text(json.dumps(dict(fixture_pack, schema_version=99), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         (target / "README.md").write_text(
-            "# 素材なし起動検証 0.1.0 / build 2\n\n"
+            "# 素材なし起動検証 0.1.0 / build 3\n\n"
             f"[未署名IPA]({IPA_FILENAME}) / [検査結果](inspection.json)\n\n"
             "[自作パック](self-authored-pack.json) / [拒否確認用の不正パック](invalid-pack.json)\n\n"
             "表示名OrreAssetFreeProbe。build 1のappIdNameエラー対策として英数字に変更。画面内は日本語です。\n"
