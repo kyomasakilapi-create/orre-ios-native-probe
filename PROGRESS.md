@@ -456,3 +456,10 @@
 - コミット `dcec651056cf11b7c72c591d6bd1fd4294433c6f`
 - 未解決件数 **0件**（全分類0件）。この候補でも原作552単位と固定MetalのiPhone向け厳格リンクは終了コード0、その他のリンクエラー0件。後続のMac起動用ジョブはワークフローから渡した引数の誤記で生成前に停止した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46650987637)
 - **次にやること**。誤記を修正した `4ba7db7` で全体厳格リンク、Mac起動用の再生成とリンク、ヘッドレスMetal初期化を照合する。頂点配列と表示リストは、原作関数表からMetalへ接続し、クラウドで原作552単位の生成と11,626件の静的登録を確認した。複数の実装候補が同じ原作アドレスを共用する36か所は、デストラクター等のABIを区別するまで推測で登録しない。 [修正版のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46652051804)
+
+## 2026年12月1日（日本時間） — Macの原作起動検証プログラムとMetal初期化
+
+- コミット `4ba7db7ebc23a8fb7450928f1fdebd4ab07dfe66`
+- 未解決件数 **0件**（全分類0件、その他のリンクエラー0件）。原作552単位と固定MetalをiPhone SDKでリンクし、同じ552単位をMac向けにも再生成して厳格リンクした。MacのヘッドレスMetal初期化は終了コード0。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46652051804)
+- 原作の頂点配列と表示リストを実Metalへ接続し、11,626件の静的関数表を生成した。原作データでの実行と画面表示は未実施。引き継ぎ規則でROMは本人のiPhone上に保持するため、Mac CIの入力ディスクは提供されていない。 [頂点配列・表示リストのリンク検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46651363350)
+- **次にやること**。デストラクターの型を別々に保持する `a4674e3` のMac全体厳格リンクと起動準備を再確認する。実ROMを使った起動試験は、本人が検証先を確定した後に行う。 [デストラクターのMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46653261983)
