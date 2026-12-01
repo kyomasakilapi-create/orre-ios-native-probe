@@ -7,9 +7,27 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from symbol_bindings import Scalar, Signature, binding_ir, parse_signature, restore_unload_arguments, retain_functions
 from native_test_support import native_tools
+from build_symbol_bindings import rewrite_hologram_fifo
 
 
 class BindingTests(unittest.TestCase):
+    def test_hologram_writes_two_zero_halfwords(self):
+        ir = """define void @synthetic() {
+  call void @colo_wgpipe_i16(i16 0)
+  %loaded = call i16 @colo_mmio_read16(i32 -872382464)
+  %coord = or i16 %loaded, 0
+  call void @colo_wgpipe_i16(i16 %coord)
+  ret void
+}
+"""
+        text = rewrite_hologram_fifo(ir)
+        self.assertEqual(text.count('call void @colo_wgpipe_i16(i16 0)'), 2)
+        self.assertNotIn('@colo_mmio_read16', text)
+        with self.assertRaises(ValueError):
+            rewrite_hologram_fifo(ir.replace('ret void', 'call void @other(i16 %coord)\n  ret void'))
+        with self.assertRaises(ValueError):
+            rewrite_hologram_fifo(ir.replace('-872382464', '-872402924'))
+
     def test_argument_extension_attributes(self):
         _, sig = parse_signature('declare zeroext i8 @example(i16 noundef zeroext, ptr noundef) #2')
         self.assertEqual(sig.declaration('target'), 'declare zeroext i8 @target(i16 zeroext, ptr)')

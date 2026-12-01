@@ -91,6 +91,7 @@ jobs:
           assert len(aliases) == 18
           assert not missing.intersection('_' + name for name in aliases.values())
           assert not missing.intersection('_' + name for name in aliases.keys() - exceptions)
+          assert '_colo_mmio_read16' not in missing
           assert not report['その他のエラー']
           print('FIFO SDK 17種類とPI読出しのアダプターが厳格リンクで解決しました。')
           PY

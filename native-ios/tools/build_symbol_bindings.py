@@ -25,6 +25,26 @@ RETAIN = {
 }
 
 
+def rewrite_hologram_fifo(text):
+    """書込ポートへのゼロの連鎖代入を、明示的な2回の書込に変える。"""
+    pair = re.compile(
+        r'^(  call void @colo_wgpipe_i16\(i16 0\)\n)'
+        r'  (%[-.\w]+) = call i16 @colo_mmio_read16\(i32 -872382464\)\n'
+        r'  (%[-.\w]+) = or i16 \2, 0\n'
+        r'  call void @colo_wgpipe_i16\(i16 \3\)$', re.M)
+    matches = list(pair.finditer(text))
+    if len(matches) != 1:
+        raise ValueError('ホログラムのFIFOゼロ書込を一意に確認できません')
+    match = matches[0]
+    # SSA値が他でも使われる場合は書き換えない。
+    start = text.rfind('\ndefine ', 0, match.start()) + 1
+    function = text[start:text.index('\n}', match.end())]
+    for value in match.group(2, 3):
+        if len(re.findall(r'(?<![-.\w])' + re.escape(value) + r'(?![-.\w])', function)) != 2:
+            raise ValueError('ホログラムのFIFO読み戻し値に別の利用箇所があります')
+    return text[:match.start()] + match[1] + match[1].rstrip('\n') + text[match.end():]
+
+
 def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     sdk = {name: shape for name, shape in FIFO_SIGNATURES.items() if '_' + name in undefined}
     shapes = {**sdk, 'colo_mmio_read32': ('i32', ('i32',))}
@@ -113,6 +133,7 @@ def build(root, clang=None, fifo=False):
     aliases = {}
     if fifo:
         before = texts.copy()
+        texts['game_menuHologram'] = rewrite_hologram_fifo(texts['game_menuHologram'])
         aliases = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
         replacement_units.update(unit for unit in texts if texts[unit] != before[unit])
     clang = compiler(root, clang)
@@ -165,7 +186,7 @@ def build(root, clang=None, fifo=False):
               '静的関数表': len(entries), '曖昧で登録しないアドレス': ambiguous,
               '関数表SHA256': hashlib.sha256((output / 'function_registry.o').read_bytes()).hexdigest(),
               'ディスパッチャSHA256': hashlib.sha256((output / 'function_dispatch.o').read_bytes()).hexdigest(),
-              'ディスパッチャの全体リンク': '起動時の状態設定とOS統合が未完了のため、今回の全体診断には未追加',
+              'ディスパッチャの全体リンク': '厳格リンク診断で選択可能。原作の起動時登録は未実装',
               '入力マニフェストSHA256': hashlib.sha256((prepared / 'manifest.json').read_bytes()).hexdigest(),
               'ゲーム起動': '未実装'}
     (output / 'manifest.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')

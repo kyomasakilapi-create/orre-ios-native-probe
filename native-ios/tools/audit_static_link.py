@@ -116,6 +116,8 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
         undefined.update(re.findall(r'^\s*"([^"]+)", referenced from:', log, re.M))
     undefined = sorted(undefined)
     other = Counter(line.split('error: ', 1)[1] for line in log.splitlines() if 'error: ' in line and 'undefined symbol:' not in line)
+    if sdk:
+        other.update(re.findall(r'^duplicate symbol [^\n]+', log, re.M))
     if linked.returncode and not (undefined or other):
         raise RuntimeError('リンク診断が失敗し、原因を分類できませんでした: ' + log[-600:])
     summary = {'段階': '既にコンパイル可能な単位と追加データ登録のリンク診断',
