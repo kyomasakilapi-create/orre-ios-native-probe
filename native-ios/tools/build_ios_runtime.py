@@ -13,6 +13,7 @@ from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4
                              check_selected_rules, select_rules)
 from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
 from xd_card import CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
+from xd_game_features import FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -221,6 +222,12 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, set(imports.split()))
             audit_sources[native/'core/xd_online_bridge.c'] = []
+            for path, (exports, imports, renames) in FEATURE_UNITS.items():
+                source = port/'host'/path
+                audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
+                rule_units[source] = (exports, imports)
+            audit_sources[native/'core/xd_game_features.c'] = []
+            audit_symbols.update(FEATURE_FUNCTIONS)
             sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
@@ -299,7 +306,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
-        check_abi(inputs, audit_ir, audit_symbols, GAME_CALLBACKS | ONLINE_CALLBACKS if rules else ())
+        check_abi(inputs, audit_ir, audit_symbols, GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'
@@ -317,6 +324,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'ARAMの型照合済み関数':sorted(ARAM_FUNCTIONS) if rules else [],
             '描画計測の型照合済み関数':sorted(PERF_FUNCTIONS) if rules else [],
             'メモリーカードの型照合済み関数':sorted(CARD_FUNCTIONS) if rules else [],
+            'TM・初期経験値の型照合済み関数':sorted(FEATURE_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

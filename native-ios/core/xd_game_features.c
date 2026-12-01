@@ -1,0 +1,95 @@
+#include "runtime_core.h"
+#include <stdlib.h>
+
+void *orre_rules_online_memory(uint32_t address);
+
+static uint32_t address_of(const void *pointer) {
+    if (!pointer) return 0;
+    OrreRuntime *runtime = orre_runtime_current();
+    uint32_t address;
+    if (!runtime || !orre_guest_checked(runtime->window, pointer, 1, &address)) abort();
+    return address;
+}
+
+uint8_t itemDataBiosGetKind(void *);
+uint32_t itemDataBiosGetDoc(void *);
+uint32_t itemDataBiosGetName(void *);
+uint32_t itemDataBiosGetWazaMachineNo(void *);
+void *wazaDataBiosGetPtr(uint16_t);
+uint32_t wazaDataBiosGetName(void *);
+void *GStextureLoad(void *);
+uint32_t menuSubCalcColor(void *, void *);
+int32_t winSpriteGetLayerID(void *, void *);
+void *GSresGetResourceAllGroup(uint32_t);
+void GSresRegisterResource(void *, uint32_t, uint32_t, void *);
+void winSpriteDrawTexture(void *, void *);
+uint8_t pokemonDB_GetGrowDataId(uint16_t);
+void *pokemonGrowDataBiosGetPtr(uint8_t);
+uint32_t pokemonGrowDataBiosGetExp(void *, uint8_t);
+void orre_rules_tm_tab(uint32_t, uint32_t, uint32_t);
+
+uint8_t orre_rules_itemDataBiosGetKind(uint32_t data) {
+    return itemDataBiosGetKind(orre_rules_online_memory(data));
+}
+
+uint32_t orre_rules_itemDataBiosGetDoc(uint32_t data) {
+    return itemDataBiosGetDoc(orre_rules_online_memory(data));
+}
+
+uint32_t orre_rules_itemDataBiosGetName(uint32_t data) {
+    return itemDataBiosGetName(orre_rules_online_memory(data));
+}
+
+uint32_t orre_rules_itemDataBiosGetWazaMachineNo(uint32_t data) {
+    return itemDataBiosGetWazaMachineNo(orre_rules_online_memory(data));
+}
+
+uint32_t orre_rules_wazaDataBiosGetPtr(uint32_t move) {
+    return address_of(wazaDataBiosGetPtr((uint16_t)move));
+}
+
+uint32_t orre_rules_wazaDataBiosGetName(uint32_t data) {
+    return wazaDataBiosGetName(orre_rules_online_memory(data));
+}
+
+uint32_t orre_rules_GStextureLoad(uint32_t data) {
+    return address_of(GStextureLoad(orre_rules_online_memory(data)));
+}
+
+uint32_t orre_rules_menuSubCalcColor(uint32_t window, uint32_t sprite) {
+    return menuSubCalcColor(orre_rules_online_memory(window), orre_rules_online_memory(sprite));
+}
+
+int32_t orre_rules_winSpriteGetLayerID(uint32_t window, uint32_t sprite) {
+    return winSpriteGetLayerID(orre_rules_online_memory(window), orre_rules_online_memory(sprite));
+}
+
+uint32_t orre_rules_GSresGetResourceAllGroup(uint32_t id) {
+    return address_of(GSresGetResourceAllGroup(id));
+}
+
+void orre_rules_GSresRegisterResource(uint32_t data, uint32_t group, uint32_t id, uint32_t free_callback) {
+    // 固定版のメニュー画像は専用のMEM1領域に残るので、原作へ解放処理を渡さない。
+    if (free_callback) abort();
+    GSresRegisterResource(orre_rules_online_memory(data), group, id, NULL);
+}
+
+void orre_rules_winSpriteDrawTexture(uint32_t window, uint32_t sprite) {
+    winSpriteDrawTexture(orre_rules_online_memory(window), orre_rules_online_memory(sprite));
+}
+
+uint32_t orre_rules_pokemonDB_GetGrowDataId(uint16_t species) {
+    return pokemonDB_GetGrowDataId(species);
+}
+
+uint32_t orre_rules_pokemonGrowDataBiosGetPtr(uint8_t growth) {
+    return address_of(pokemonGrowDataBiosGetPtr(growth));
+}
+
+uint32_t orre_rules_pokemonGrowDataBiosGetExp(uint32_t growth, uint8_t level) {
+    return pokemonGrowDataBiosGetExp(orre_rules_online_memory(growth), level);
+}
+
+void colo_tm_tab(void *window, void *sprite, uint32_t description) {
+    orre_rules_tm_tab(address_of(window), address_of(sprite), description);
+}
