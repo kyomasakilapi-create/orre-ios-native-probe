@@ -30,6 +30,7 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_crit_check colo_gen4_future_damage colo_gen4_beat_up colo_gen4_vanished
     colo_gen4_redirect colo_gen4_spread_next colo_gen4_metronome
     colo_gen4_after_damage colo_gen4_items_on_hit colo_gen4_after_move_held_items colo_gen4_destiny_knot
+    colo_gen4_resist_berry_hit colo_xd_damage_log
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -54,6 +55,7 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_after_type colo_gen4_future_damage colo_gen4_beat_up colo_gen4_vanished
     colo_gen4_redirect colo_gen4_spread_next colo_gen4_metronome
     colo_gen4_after_damage colo_gen4_items_on_hit colo_gen4_after_move_held_items colo_gen4_destiny_knot
+    colo_gen4_resist_berry_hit
 '''.split())
 ROW_ADAPTERS = frozenset(('colo_gen4_ability_row', 'colo_gen4_item_row'))
 GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | ROW_ADAPTERS | {'colo_effect_script', 'colo_gen4_battle_start', 'colo_ws_extended'}
@@ -88,10 +90,11 @@ GEN4_CALLBACKS = frozenset('''
     fightFloorCheckFightOutPokemonPtrAryJoutaiDataId fightFloorCheckFightOutPokemonPtrAryPokemonTokuseiDataId
     fightFloorGetValidFightOutPokemonCount pokemonGetMezamerupower tenkouDataBiosGetSolarFlag wazaCheckDarkWaza
     fightOutPokemonGetNicknamePtr fightOutPokemonGetSex fightTargetGetTragetPtrToRelativeHostSideFightTargetId
+    GSmsgOpen
 '''.split())
 MECHANICS_CALLBACKS = frozenset(('wazaCheckDarkWaza', 'waza_GetZokuseiKindData', 'zokuseiBiosGetWazaKind',
                                  'fightOutPokemonIsZokuseiDataId'))
-GAME_CALLBACKS = GEN4_CALLBACKS | MECHANICS_CALLBACKS | {'HSD_Rand'}
+GAME_CALLBACKS = GEN4_CALLBACKS | MECHANICS_CALLBACKS | {'HSD_Rand', 'fightOutPokemonIsGcHeroFightOutPokemon', 'pokemon_GetHp'}
 
 FUNCTION = re.compile(r'^define ([^@\n]+)@(\w+)\(', re.M)
 EXTERNAL_CALL = re.compile(r'^declare [^@\n]+@([\w.]+)\(', re.M)
@@ -101,7 +104,7 @@ def add_memory_reset(text):
     stores = []
     for name in sorted(ROW_ADAPTERS):
         stores.append(cache_reset(text, f'orre_rules_{name}.rows', r'i32 0\b'))
-    for name in ('ws_area', 'ws_used', 'hurt_by.saved', 'used_type.out'):
+    for name in ('ws_area', 'ws_used', 'hurt_by.saved', 'used_type.out', 'msg_group'):
         stores.append(cache_reset(text, name, r'i32 0\b'))
     stores.append(cache_reset(text, 'pending', r'(?:i1 false|i32 0)\b'))
     for name in ('game_scripts', 'effect_scripts'):

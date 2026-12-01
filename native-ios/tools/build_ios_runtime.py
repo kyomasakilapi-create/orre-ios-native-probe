@@ -35,9 +35,12 @@ PAD_FUNCTIONS = frozenset('PADInit PADRead PADReset PADRecalibrate PADSetAnalogM
 DSP_FUNCTIONS = frozenset('DSPInit DSPAddTask DSPCancelTask DSPCheckMailToDSP DSPSendMailToDSP'.split())
 DSP_CALLBACKS = frozenset(('salAiGetDest', 'colo_musyx_mix'))
 AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AIStopDMA'.split())
+HSD_FUNCTIONS = frozenset(('hsdForgetClassLibrary', 'hsdObjIsDescendantOf'))
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
-                            'colo_console_frame', 'colo_xd_frame_time'))
+                            'colo_console_frame', 'colo_xd_frame_time', 'colo_fps', 'colo_vi_is_half_tick',
+                            'colo_vi_whole_frame', 'colo_xd_frame_whole', 'colo_xd_lock_hold',
+                            'colo_xd_unlocked_time', 'colo_xd_whole_frame_time'))
 ARAM_FUNCTIONS = frozenset(('ARInit', 'ARGetSize', 'ARGetBaseAddress', 'ARGetDMAStatus',
                            'ARQInit', 'ARQGetChunkSize', 'ARQSetChunkSize', 'ARQPostRequest', 'colo_aram_base'))
 PERF_FUNCTIONS = frozenset(('PERFInit', 'PERFStartFrame', 'PERFEndFrame', 'PERFPreDraw', 'PERFPostDraw',
@@ -200,17 +203,18 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             mechanics = port/'host/mechanics.c'
             audit_sources[gen4] = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'host'),
                                    '-include', native/'core/xd_rules_memory.h', '-Dcolo_low_alloc=orre_rules_low_alloc',
-                                   *(f'-D{name}=orre_rules_{name}' for name in sorted(GEN4_ADAPTERS | GEN4_CALLBACKS))]
+                                   *(f'-D{name}=orre_rules_{name}' for name in sorted(GEN4_ADAPTERS | GEN4_CALLBACKS | {'colo_gen4_sync'}))]
             renamed = MECHANICS_CALLBACKS | {'colo_mechanics_special_defense'}
             audit_sources[mechanics] = ['-std=gnu11', '-DCOLO_XD=1', *(
                 f'-D{name}=orre_rules_{name}' for name in sorted(renamed))]
-            rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_ADAPTERS) | {'orre_rules_clear_memory'} |
+            rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_ADAPTERS) | {'orre_rules_clear_memory', 'orre_rules_colo_gen4_sync'} |
                                {'orre_rules_' + name for name in GEN4_ADAPTERS},
                                {'colo_mechanics_generation', 'colo_move_category', 'colo_rules_move', 'colo_log', 'getenv', 'strcmp',
                                 'colo_gen4_move_count', 'colo_gen4_move_flags',
                                 'orre_rules_low_alloc', 'orre_rules_write32', 'orre_rules_write16',
                                 'orre_rules_write8', 'orre_rules_read32', 'orre_rules_read16', 'orre_rules_read8',
-                                'orre_rules_item_row_buffer', 'memcpy', 'colo_fatal', 'colo_fight_HSD_Rand'} |
+                                'orre_rules_item_row_buffer', 'memcpy', 'colo_fatal', 'colo_fight_HSD_Rand',
+                                'colo_cheat_battle_damage', 'strlen', 'strtoul'} |
                                {'orre_rules_' + name for name in GEN4_CALLBACKS})
             rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category',
                                      'colo_rules_move', 'colo_rules_item', 'colo_rules_species',
@@ -248,6 +252,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_thp.c'] = []
             audit_symbols.update(THP_FUNCTIONS)
             audit_sources[native/'core/xd_frame.c'] = []
+            audit_sources[native/'core/video.c'] = []
             audit_symbols.update(FRAME_FUNCTIONS)
             audit_sources[native/'core/xd_aram.c'] = []
             audit_symbols.update(ARAM_FUNCTIONS)
@@ -278,6 +283,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_ai.c'] = []
             audit_sources[native/'core/xd_ai_apple.c'] = []
             audit_symbols.update(AI_FUNCTIONS)
+            audit_sources[native/'core/xd_hsd_class.c'] = []
+            audit_symbols.update(HSD_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -331,7 +338,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
-                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS if rules else ())
+                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS | {'hsdIsDescendantOf'} if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'

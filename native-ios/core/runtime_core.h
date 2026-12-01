@@ -16,7 +16,9 @@ typedef void (*OrreEventFunction)(void *context, int32_t result, uint32_t token)
 typedef struct { OrreEventFunction function; void *context; int32_t result; uint32_t token; } OrreRuntimeEvent;
 typedef struct {
     uint32_t vsync, previous_vsync, retrace, console_step;
-    float carry;
+    uint32_t whole_retraces;
+    float carry, measured_length, frame_length;
+    int fps, between_retraces;
 } OrreXdFrameTiming;
 typedef struct {
     OrreGuestWindow *window;

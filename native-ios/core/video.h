@@ -32,4 +32,6 @@ uint32_t VIGetScanMode(void);
 void *VISetPreRetraceCallback(void *callback);
 void *VISetPostRetraceCallback(void *callback);
 void VIWaitForRetrace(void);
+int32_t colo_fps(void);
+int32_t colo_vi_is_half_tick(void);
 #endif
