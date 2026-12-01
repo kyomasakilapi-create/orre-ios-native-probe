@@ -14,7 +14,7 @@ ONLINE_CALLBACKS = frozenset('''
 ONLINE_UNITS = {
     'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title'}) |
                     {'orre_rules_online_title', 'orre_rules_online_rand', 'orre_rules_online_team_rand'}, '''
-        GSthreadSwitch __error _exit atoi bcmp colo_fatal colo_gen4_rules colo_log
+        GSthreadSwitch __error __memcpy_chk _exit atoi bcmp colo_fatal colo_gen4_rules colo_log
         colo_netcoop_battle_begin colo_netcoop_guest colo_netcoop_rand colo_netcoop_title
         colo_replay_hooks colo_replay_line colo_time_ticks
         connect fflush getenv ioctl memcmp memcpy menuColosseumBattle menuTitleBattlePreReadCheck
@@ -30,7 +30,7 @@ ONLINE_UNITS = {
         'colo_describe_code': 'orre_rules_online_describe_code',
     }),
     'netcoop.c': ({'colo_netcoop_guest', 'colo_netcoop_title', 'colo_netcoop_rand', 'colo_netcoop_battle_begin'}, '''
-        GSthreadSwitch GXPC_ExtOverlaySet VIGetRetraceCount calloc colo_exp_all_rules_changed
+        GSthreadSwitch GXPC_ExtOverlaySet VIGetRetraceCount __memcpy_chk calloc colo_exp_all_rules_changed
         colo_log colo_randomizer_rules_changed colo_randomizer_species colo_shiny_rules_changed
         floorLink free getenv malloc memcpy mp_clock_ms mp_config_from_env mp_link mp_link_message
         mp_local_slot mp_players mp_poll_event mp_send mp_start orre_rules_coop_create_save orre_rules_coop_current_thread

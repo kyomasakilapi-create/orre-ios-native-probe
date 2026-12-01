@@ -245,7 +245,10 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             selected.write_text(select_rules(llvm, exports), encoding='utf-8')
             ir_command = [clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-O2','-x','ir']
             optimized = run([*ir_command,'-S','-emit-llvm',selected,'-o','-'])
-            check_selected_rules(optimized, exports, imports)
+            try:
+                check_selected_rules(optimized, exports, imports)
+            except ValueError as error:
+                raise ValueError(f'{source.name}: {error}') from error
             selected.write_text(optimized, encoding='utf-8')
             audit_ir.append(optimized)
             run([*ir_command,'-c',selected,'-o',obj])
