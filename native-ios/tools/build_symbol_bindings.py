@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from symbol_bindings import (CAMERA_ENTRY_POINTS, Scalar, Signature, parse_signature, word_signature, binding_ir, isolate_camera_entries,
+from symbol_bindings import (CAMERA_ENTRY_POINTS, Scalar, Signature, parse_signature, word_signature, binding_ir, bind_rel_hooks, isolate_camera_entries,
                              normalize_matrix_abi, normalize_ppc_sync, restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
@@ -117,7 +117,7 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     return aliases, dict(writes)
 
 
-def build(root, clang=None, fifo=False, matrix_abi=False):
+def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False):
     root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
     prepared = root / 'build/native-ios-xd-link-prepared'
     output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
@@ -224,6 +224,10 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
                 replacement_units.add(unit)
         if camera_entries != CAMERA_ENTRY_POINTS.keys():
             raise ValueError('カメラの原作定義が不足しています')
+    if xd_rel:
+        unit = 'game_pxdvs_GSAPI_GSfsys_GSfsys2'
+        texts[unit] = bind_rel_hooks(texts[unit])
+        replacement_units.add(unit)
     clang = compiler(root, clang)
     def compile(source, obj):
         result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
@@ -283,6 +287,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
         obj.with_suffix('.log').write_bytes(r.stdout + r.stderr)
         if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', errors='replace')[-2000:])
     result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': aliases,
+              'RELフック接続': 2 if xd_rel else 0,
               'FIFO直接書込数': fifo_writes,
               '追加オブジェクト': 'build/native-ios-xd-bindings/bindings.o',
               '追加SHA256': hashlib.sha256((output / 'bindings.o').read_bytes()).hexdigest(),
@@ -303,5 +308,6 @@ if __name__ == '__main__':
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--fifo-sdk', action='store_true', help='型を確認したFIFOとPIの参照を実装の接続先へ切り替える')
     parser.add_argument('--matrix-abi', action='store_true', help='型が異なる行列SDK呼出しを照合済みの実装へ切り替える')
+    parser.add_argument('--xd-rel', action='store_true', help='XDのREL起動・終了フックを接続する')
     args = parser.parse_args()
-    build(args.root, args.clang, args.fifo_sdk, args.matrix_abi)
+    build(args.root, args.clang, args.fifo_sdk, args.matrix_abi, args.xd_rel)

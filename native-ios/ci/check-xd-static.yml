@@ -101,7 +101,7 @@ jobs:
           bindings="$root/build/native-ios-xd-bindings"
           runtime="$root/build/native-ios-runtime-fifo"
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi
+          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi --xd-rel
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
             --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin" \
             --gameplay-audit "$root/build/native-ios-xd-audit" --matrix --rules
@@ -160,6 +160,10 @@ jobs:
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)
           assert '_OSReport' in runtime['定義シンボル'] and '_OSReport' not in missing
+          rel = {'_' + name for name in runtime['RELの型照合済み関数']}
+          assert bindings['RELフック接続'] == 2 and len(rel) == 2
+          assert (rel | {'_orre_rel_call'}).issubset(runtime['定義シンボル'])
+          assert not missing.intersection(rel | {'_orre_rel_call'})
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY

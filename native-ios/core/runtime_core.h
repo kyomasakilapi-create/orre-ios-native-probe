@@ -38,6 +38,8 @@ typedef struct {
     uint32_t aram_chunk_size;
     int aram_initialized, aram_queue_initialized;
     void *xd_gs_threads;
+    uint32_t rel_stack;
+    unsigned rel_depth;
     void *pad_context;
     void (*pad_sample)(void *context);
     void (*pad_dispose)(void *context);
