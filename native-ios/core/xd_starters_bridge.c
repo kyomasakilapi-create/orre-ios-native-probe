@@ -5,7 +5,6 @@ void *orre_rules_online_memory(uint32_t address);
 void colo_starters_ask(void);
 void *GSmemAllocAlign(uint32_t size, uint16_t alignment);
 void GSmemFree(void *pointer);
-void *GSmsgGetGSchar(uint32_t key);
 void *GSgfxVFBuildTemp(int32_t position_type, int32_t dimensions, uint8_t normals, int32_t normal_type,
                        uint8_t colors, int32_t color_type, uint8_t textures, int32_t texture_type, int32_t format);
 void GSgfxSelectTexture(uint8_t map, void *texture);
@@ -31,8 +30,6 @@ uint32_t orre_rules_GSmemAllocAlign(uint32_t size, uint16_t alignment) {
     return address_of(GSmemAllocAlign(size, alignment), size);
 }
 void orre_rules_GSmemFree(uint32_t pointer) { GSmemFree(orre_rules_online_memory(pointer)); }
-
-uint32_t orre_rules_GSmsgGetGSchar(uint32_t key) { return address_of(GSmsgGetGSchar(key), 2); }
 
 uint32_t orre_rules_GSgfxVFBuildTemp(int32_t position_type, int32_t dimensions, int32_t normals, int32_t normal_type,
                                     int32_t colors, int32_t color_type, int32_t textures, int32_t texture_type, int32_t format) {
