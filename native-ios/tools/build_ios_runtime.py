@@ -14,8 +14,9 @@ from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4
 from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
 from xd_card import CARD_EXPORTS, CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
 from xd_rel import interpreter_provider
-from xd_game_features import (FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS, QUICK_MENU_FUNCTIONS,
-                              SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS, quick_menu_provider)
+from xd_game_features import (EXP_PANEL_RENAMES, FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS,
+                              QUICK_MENU_FUNCTIONS, SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS,
+                              exp_panel_provider, inter_font_provider, quick_menu_provider)
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -192,7 +193,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         commit = next(row['commit'] for row in expected['repositories'] if row['path']=='repos/pokemon-colosseum')
         if subprocess.check_output(['git','-C',str(port),'rev-parse','HEAD'],text=True).strip()!=commit:
             raise ValueError('戦闘拡張の固定版が一致しません')
-        subprocess.run(['git','-C',str(port),'diff','--quiet','HEAD','--','host'],check=True)
+        subprocess.run(['git','-C',str(port),'diff','--quiet','HEAD','--','host','ext/inter'],check=True)
         audit_symbols.update(BATTLE_GAMEPLAY)
         fifo_sdk = native/'renderer-check/xd_fifo_sdk.cpp'
         audit_sources[fifo_sdk] = []
@@ -205,6 +206,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_projection_bridge.c'] = []
             audit_symbols.update(MATRIX_FUNCTIONS)
         if rules:
+            audit_sources[upstream] += [f'-D{name}={alias}' for name, alias in EXP_PANEL_RENAMES.items()]
+            sources.append(inter_font_provider(port/'ext/inter/Inter-SemiBold.ttf', output/'xd_inter_font.S'))
             gen4 = port/'host/gen4.c'
             mechanics = port/'host/mechanics.c'
             audit_sources[gen4] = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'host'),
@@ -242,6 +245,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                 source = port/'host'/path
                 if path == 'quickmoves.c':
                     source = quick_menu_provider(source, output/'xd_quick_menu.c')
+                if path == 'exppanel.c':
+                    source = exp_panel_provider(source, output/'xd_exp_panel.c')
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, imports)
             audit_sources[native/'core/xd_game_features.c'] = []
@@ -365,6 +370,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'port/host/card.c + core/xd_card_mutations.c' if source.name == 'xd_card_provider.c'
                                else 'port/host/ppcint.c' if source.name == 'xd_rel_interpreter.c'
                                else 'port/host/quickmoves.c' if source.name == 'xd_quick_menu.c'
+                               else 'port/host/exppanel.c' if source.name == 'xd_exp_panel.c'
+                               else 'port/ext/inter/Inter-SemiBold.ttf' if source.name == 'xd_inter_font.S'
                                else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
@@ -394,6 +401,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'スナッチ・色違いの型照合済み関数':sorted(SHADOW_FUNCTIONS) if rules else [],
             'カードの拡張印の型照合済み関数':sorted(SAVE_STAMP_FUNCTIONS) if rules else [],
             '対戦メニューの型照合済み関数':sorted(QUICK_MENU_FUNCTIONS) if rules else [],
+            '経験値パネルの型照合済み関数':sorted(EXP_PANEL_RENAMES.values()) if rules else [],
             'ロックドキャッシュの型照合済み関数':sorted(LOCKED_CACHE_FUNCTIONS) if rules else [],
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
             '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],
@@ -404,6 +412,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
+    if rules:
+        shutil.copyfile(port/'ext/inter/LICENSE.txt', output/'Inter-LICENSE.txt')
     print(json.dumps({k:v for k,v in report.items() if k not in ('オブジェクト','定義シンボル')},ensure_ascii=False,indent=2))
 
 

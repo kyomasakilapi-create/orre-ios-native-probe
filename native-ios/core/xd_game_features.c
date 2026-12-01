@@ -153,3 +153,38 @@ int8_t orre_rules_stick_y(uint32_t device, uint32_t mode) {
 int32_t colo_prompt_sprite(const void *window, const void *sprite, int32_t after) {
     return orre_rules_prompt_sprite(buffer_address(window, 8), buffer_address(sprite, 0x78), after);
 }
+
+uint32_t GSinputButtonsPressed(uint32_t device);
+void *fightPokemonGetNicknamePtr(void *pokemon);
+uint8_t figthPokemonGetLevel(void *pokemon);
+uint32_t figthPokemonGetExp(void *pokemon);
+uint32_t fightPokemonGetLevelToExp(void *pokemon, uint8_t level);
+int32_t menuFaceLoadFromID(uint16_t face, void *callback, void *argument);
+int32_t soundOpenPlayME(uint32_t id, uint32_t time, uint32_t volume);
+
+uint16_t orre_rules_exp_pad_held(void) { return (uint16_t)GSinputButtonsPressed(1); }
+
+uint32_t orre_rules_fightPokemonGetNicknamePtr(uint32_t pokemon) {
+    return address_of(fightPokemonGetNicknamePtr(orre_rules_online_memory(pokemon)));
+}
+
+uint32_t orre_rules_figthPokemonGetLevel(uint32_t pokemon) {
+    return figthPokemonGetLevel(orre_rules_online_memory(pokemon));
+}
+
+uint32_t orre_rules_figthPokemonGetExp(uint32_t pokemon) {
+    return figthPokemonGetExp(orre_rules_online_memory(pokemon));
+}
+
+uint32_t orre_rules_fightPokemonGetLevelToExp(uint32_t pokemon, uint32_t level) {
+    return fightPokemonGetLevelToExp(orre_rules_online_memory(pokemon), (uint8_t)level);
+}
+
+int32_t orre_rules_menuFaceLoadFromID(uint16_t face, uint32_t callback, uint32_t argument) {
+    return menuFaceLoadFromID(face, callback ? orre_rules_online_memory(callback) : NULL,
+                             argument ? orre_rules_online_memory(argument) : NULL);
+}
+
+void orre_rules_soundOpenPlayME(uint32_t id, uint32_t time, uint32_t volume) {
+    (void)soundOpenPlayME(id, time, volume);
+}
