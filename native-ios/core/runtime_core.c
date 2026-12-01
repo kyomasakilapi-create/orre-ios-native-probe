@@ -22,6 +22,7 @@ int orre_runtime_bind(OrreRuntime *r, OrreGuestWindow *window, const OrreDiscBoo
 int orre_runtime_unbind(OrreRuntime *r) {
     if (!orre_runtime_active(r) || r!=current || r->pending || r->polling || r->dependents) return 0;
     free(r->xd_gs_threads);
+    if (r->pad_dispose) r->pad_dispose(r->pad_context);
     --r->window->runtime_users; current=NULL; *r=(OrreRuntime){0}; return 1;
 }
 int orre_runtime_enqueue(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {

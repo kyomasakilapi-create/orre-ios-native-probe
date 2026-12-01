@@ -75,6 +75,10 @@ static size_t dispatch(void *context,uint64_t now) {
         v->present(v->present_context,&frame); v->runtime->interrupts=0;
     }
     invoke(v,v->post);
+    if (v->runtime->pad_sample) {
+        v->runtime->pad_sample(v->runtime->pad_context);
+        v->runtime->interrupts=0;
+    }
 #if defined(__APPLE__) && defined(__aarch64__)
     if(atomic_load(&v->waiters)) OSWakeupThread(memory(v,v->queue,8));
 #else

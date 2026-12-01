@@ -96,6 +96,8 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
         args += ['-syslibroot', str(Path(sdk).resolve()), '-lSystem']
         if fifo_runtime:
             args += ['-lc++']
+            if runtime_report.get('入力・シリアルの型照合済み関数'):
+                args += ['-lobjc', '-framework', 'Foundation', '-framework', 'GameController', '-framework', 'CoreHaptics']
     else:
         args += ['--error-limit=0']
     args += ['-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects), *runtime_args]
