@@ -5,6 +5,7 @@ ONLINE_FUNCTIONS = frozenset('''
     colo_online_colosseum_turn_end colo_online_weight colo_online_own_menus colo_online_hides_hp
     colo_online_build_teams colo_online_battle_timer_start
     colo_online_versus colo_online_rule
+    colo_online_hp_numbers colo_online_battle_time_left colo_online_time_out_draw
 '''.split())
 
 ONLINE_CALLBACKS = frozenset('''
@@ -24,11 +25,13 @@ VERSUS_ADAPTERS = PARTY_CALLBACKS | frozenset('''
     fightEncountDataBiosGetFightKind fightEncountDataBiosGetPtr menuCB_FlashStart winMsgOpen heroCreate
     gamedataGetStatus pokemonCreate pokemonResetBasisStatus heroAddPokemon pokemonCreateRndFit heroCatchPokemon
     fightKindDataBiosGetPtr
+    fightFloorGetFightOutPokemonPtrToFightTrainerPtr fightFloorGetValidFightSidePtr fightSideGetValidFightTrainerPtr
 '''.split())
 
 ONLINE_UNITS = {
-    'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title', 'colo_online_rule'}) |
-                    {'orre_rules_online_title', 'orre_rules_online_rule', 'orre_rules_online_rand', 'orre_rules_online_team_rand'}, '''
+    'xd/online.c': ((ONLINE_FUNCTIONS - {'colo_online_title', 'colo_online_rule', 'colo_online_hp_numbers'}) |
+                    {'orre_rules_online_title', 'orre_rules_online_rule', 'orre_rules_online_rand',
+                     'orre_rules_online_team_rand', 'orre_rules_online_hp_numbers'}, '''
         GSthreadSwitch __error __memcpy_chk _exit atoi bcmp colo_cross_make colo_cross_member
         colo_fatal colo_gen4_rules colo_log colo_rules_item colo_rules_move colo_rules_species
         colo_xd_item colo_xd_move colo_xd_species
@@ -49,6 +52,7 @@ ONLINE_UNITS = {
         'itemDataBiosGetPtr': 'orre_rules_online_item_data',
         'colo_online_title': 'orre_rules_online_title',
         'colo_online_rule': 'orre_rules_online_rule',
+        'colo_online_hp_numbers': 'orre_rules_online_hp_numbers',
         'colo_online_rand': 'orre_rules_online_rand',
         'colo_online_team_rand': 'orre_rules_online_team_rand',
         'colo_is_code': 'orre_rules_online_is_code',

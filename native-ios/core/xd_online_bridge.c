@@ -92,6 +92,7 @@ void orre_rules_online_describe_code(uint64_t address, char *output, size_t capa
 }
 
 uint32_t orre_rules_online_rule(void);
+int32_t orre_rules_online_hp_numbers(uint32_t battler);
 uint8_t GSfloorPush(uint32_t);
 void menuCBBios_InitTrainerFromHero(void *, void *, uint16_t);
 uint8_t fightTrainerDB_GetKindDataId(uint16_t);
@@ -114,6 +115,10 @@ void *fightKindDataBiosGetPtr(uint16_t);
 
 void *colo_online_rule(void) {
     return optional_guest_pointer(orre_rules_online_rule());
+}
+
+int32_t colo_online_hp_numbers(void *battler) {
+    return orre_rules_online_hp_numbers(guest_address(battler, 1));
 }
 
 void orre_rules_GSfloorPush(uint32_t floor) {
