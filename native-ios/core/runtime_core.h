@@ -15,6 +15,10 @@ typedef struct {
 typedef void (*OrreEventFunction)(void *context, int32_t result, uint32_t token);
 typedef struct { OrreEventFunction function; void *context; int32_t result; uint32_t token; } OrreRuntimeEvent;
 typedef struct {
+    uint32_t vsync, previous_vsync, retrace, console_step;
+    float carry;
+} OrreXdFrameTiming;
+typedef struct {
     OrreGuestWindow *window;
     uint64_t generation, start_ns, last_ns;
     OrreClockNanoseconds clock;
@@ -27,6 +31,7 @@ typedef struct {
     int battle_seed_active;
     OrreBattleRandomDraw battle_random_draw;
     void *battle_random_context;
+    OrreXdFrameTiming xd_frame;
     void (*safepoint)(void *context);
     void *safepoint_context;
     OrreRuntimeSource sources[ORRE_SOURCE_LIMIT];
