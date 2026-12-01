@@ -12,7 +12,7 @@ import subprocess
 from xd_static_tools import compiler, compiler_include, linker
 
 
-def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None, dispatch=False, sdk=None):
+def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None, dispatch=False, sdk=None, renderer=None):
     root = Path(root).resolve()
     if dispatch and (not bindings or runtime):
         raise ValueError('単独のディスパッチャ診断には型付き接続を指定してください。SDK基盤には同じディスパッチャが含まれます')
@@ -98,13 +98,28 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
     else:
         args += ['--error-limit=0']
     args += ['-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects), *runtime_args]
+    if renderer:
+        if not fifo_runtime:
+            raise ValueError('Metal診断にはFIFOアダプターを含むSDK基盤が必要です')
+        directory = Path(renderer).resolve()
+        library = Path(json.loads((directory / 'renderer-targets.json').read_text())['library']).resolve()
+        if not library.is_relative_to(directory) or library.name != 'libsms_gx.a' or not library.is_file():
+            raise ValueError('Metalライブラリーの出力先が一致しません')
+        glslang = sorted((directory / '_vkdeps/glslang-build').rglob('*.a'))
+        required = {'libglslang.a', 'libSPIRV.a', 'libglslang-default-resource-limits.a'}
+        if not required.issubset({path.name for path in glslang}):
+            raise ValueError('固定シェーダー依存のライブラリーが足りません')
+        args += ['-force_load', str(library), *map(str, glslang), '-lobjc']
+        for name in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics', 'UIKit'):
+            args += ['-framework', name]
     response = output / 'link.rsp'
     response.write_text('\n'.join('"' + arg.replace('\\', '/').replace('"', '\\"') + '"' for arg in args) + '\n', encoding='utf-8')
     # lldのドライバー選択はレスポンスファイル展開より前に行われる。
     link_command = linker(root, ld) if ld or not sdk else ['xcrun', '--sdk', 'iphoneos', 'ld']
     linked = subprocess.run([*link_command, '@' + str(response)], capture_output=True)
     log = (linked.stdout + linked.stderr).decode('utf-8', errors='replace')
-    label = ('native-ios-xd-link-fifo' if fifo_runtime else 'native-ios-xd-link-runtime' if runtime
+    label = ('native-ios-xd-link-metal' if renderer else 'native-ios-xd-link-fifo' if fifo_runtime
+             else 'native-ios-xd-link-runtime' if runtime
              else 'native-ios-xd-link-dispatch' if dispatch
              else 'native-ios-xd-link-bound' if bindings else 'native-ios-xd-link-prepared' if prepared
              else 'native-ios-xd-link-diagnostic')
@@ -125,6 +140,7 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
                '型付きの名称接続': bool(bindings),
                '自作iOS SDK基盤を追加': bool(runtime), 'iOS libSystemを追加': bool(sdk),
                'FIFO呼出しの切替': fifo, 'XD FIFOアダプターを追加': fifo_runtime,
+               'Metalライブラリーを追加': bool(renderer),
                'ディスパッチャを追加': bool(dispatch or runtime),
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '未解決シンボル': undefined,
@@ -143,5 +159,7 @@ if __name__ == '__main__':
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     parser.add_argument('--iphoneos-sdk', help='Apple ldとlibSystemで診断するiPhone SDKのパス')
+    parser.add_argument('--renderer-build', help='固定Metal描画部をビルドしたCMakeディレクトリー')
     args = parser.parse_args()
-    audit(args.root, args.prepared, args.bindings, args.runtime, args.clang, args.linker, args.dispatch, args.iphoneos_sdk)
+    audit(args.root, args.prepared, args.bindings, args.runtime, args.clang, args.linker,
+          args.dispatch, args.iphoneos_sdk, args.renderer_build)

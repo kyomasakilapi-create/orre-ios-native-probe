@@ -96,6 +96,40 @@ jobs:
           assert not report['その他のエラー']
           print('FIFO SDK 17種類とPI読出しのアダプターが厳格リンクで解決しました。')
           PY
+      - name: 固定Metalライブラリーを含めてリンク診断
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/xd-audit"
+          source="$RUNNER_TEMP/xd-metal-source"
+          build="$RUNNER_TEMP/xd-metal-build"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          python3 - "$source" <<'PY'
+          import sys
+          sys.path.insert(0, 'native-ios/tools')
+          from fetch_metal_renderer import fetch
+          from adapt_metal_renderer import adapt
+          source = sys.argv[1]
+          adapt(source, fetch(source), bridge=True, fifo=True)
+          PY
+          cmake -S native-ios/renderer-check -B "$build" -G Ninja \
+            -DORRE_RENDERER_SOURCE="$source" -DORRE_RENDERER_BRIDGE=ON -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
+            -DCMAKE_OSX_SYSROOT="$sdk"
+          cmake --build "$build" --target sms_gx --parallel 3 > "$RUNNER_TEMP/xd-metal-build.log" 2>&1
+          python3 native-ios/tools/audit_static_link.py --root "$root" \
+            --prepared "$root/build/native-ios-xd-link-prepared" --bindings "$root/build/native-ios-xd-bindings" \
+            --runtime "$root/build/native-ios-runtime-fifo" --iphoneos-sdk "$sdk" --renderer-build "$build"
+          python3 - "$root/reports/native-ios-xd-link-metal.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          report = json.loads(Path(sys.argv[1]).read_text())
+          assert not set(report['未解決シンボル']).intersection(
+              {'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_orre_sms_gx_restore_revision_state'})
+          assert not report['その他のエラー']
+          print('FIFOアダプターから固定Metal描画部への参照が厳格リンクで解決しました。')
+          PY
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -105,5 +139,6 @@ jobs:
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-prepared.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-runtime.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-fifo.json
+            ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-metal.json
           retention-days: 1
           if-no-files-found: ignore
