@@ -9,6 +9,8 @@ import subprocess
 from symbol_bindings import parse_signature, binding_ir, restore_unload_arguments, retain_functions
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
+from extra_data import replace_symbols
+from prepare_fifo_sdk import SIGNATURES as FIFO_SIGNATURES
 
 
 INTEGER_ADAPTATIONS = {
@@ -23,7 +25,43 @@ RETAIN = {
 }
 
 
-def build(root, clang=None):
+def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
+    sdk = {name: shape for name, shape in FIFO_SIGNATURES.items() if '_' + name in undefined}
+    shapes = {**sdk, 'colo_mmio_read32': ('i32', ('i32',))}
+    aliases = {name: 'orre_xd_' + name for name in sdk}
+    aliases['colo_mmio_read32'] = 'orre_xd_mmio_read32'
+    symbol = re.compile(r'@(' + '|'.join(aliases) + r')(?![-\w.$])')
+    seen = {}
+    for unit, text in texts.items():
+        for line in text.splitlines():
+            match = symbol.search(line)
+            if not match:
+                continue
+            name = match[1]
+            declaration = line.startswith('declare ')
+            if not declaration and not re.search(r'\bcall\b', line[:match.start()]):
+                raise ValueError(f'{unit}: 未対応のFIFO参照 {name}')
+            called, signature = parse_signature(line)
+            shape = (signature.result.kind, tuple(arg.kind for arg in signature.arguments))
+            if called != name or shape != shapes[name] or signature.result.extension or any(arg.extension for arg in signature.arguments):
+                raise ValueError(f'{unit}: FIFO参照の型が一致しません: {name}')
+            if name == 'colo_mmio_read32' and not declaration and not re.search(r'\(i32 -872402924\)', line):
+                raise ValueError(f'{unit}: 未対応の32ビットMMIO読出し')
+            seen[name] = signature
+        texts[unit] = replace_symbols(text, aliases)
+    if seen.keys() != aliases.keys():
+        raise ValueError('未確認のFIFO接続先があります: ' + str(sorted(aliases.keys() - seen.keys())))
+    for name in sdk:
+        address = addresses.get(name, 0)
+        if not 0x80003100 <= address < 0x81800000 or address & 3 or byaddr.get(address):
+            raise ValueError(f'FIFO関数の原作アドレスが欠落または重複しています: {name}')
+        target = aliases[name]
+        byaddr[address].add(target)
+        definitions[target] = seen[name]
+    return aliases
+
+
+def build(root, clang=None, fifo=False):
     root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
     prepared = root / 'build/native-ios-xd-link-prepared'
     output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
@@ -36,7 +74,7 @@ def build(root, clang=None):
         if hashlib.sha256(path.read_bytes()).hexdigest() != row['元IRのSHA256']: raise ValueError('元IRのハッシュが一致しません')
         raw_inputs[row['単位']] = path.read_text(encoding='utf-8')
     expected, _ = resolve(raw_inputs.items())
-    texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}; rows = []
+    texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}
     for row in plan['単位別']:
         unit = row['単位']; obj = root / row['オブジェクト']
         if hashlib.sha256(obj.read_bytes()).hexdigest() != row['SHA256']: raise ValueError('オブジェクトのハッシュが一致しません: ' + unit)
@@ -71,6 +109,12 @@ def build(root, clang=None):
         wrappers.append(binding_ir(name, source, target, destination, name in INTEGER_ADAPTATIONS))
         declarations[target] = destination.declaration(target)
         bindings.append({'元の名前': name, '接続先': target, '原作アドレス': f'{address:08X}', '整数の型適応': name in INTEGER_ADAPTATIONS})
+    replacement_units = {'game_floorRead', *RETAIN}
+    aliases = {}
+    if fifo:
+        before = texts.copy()
+        aliases = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
+        replacement_units.update(unit for unit in texts if texts[unit] != before[unit])
     clang = compiler(root, clang)
     def compile(source, obj):
         result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
@@ -81,7 +125,7 @@ def build(root, clang=None):
     path.write_text('\n'.join(declarations.values()) + '\n\n' + '\n'.join(wrappers), encoding='utf-8', newline='\n')
     compile(path, output / 'bindings.o')
     replacements = {}; replacement_hashes = {}
-    for unit in ['game_floorRead', *RETAIN]:
+    for unit in sorted(replacement_units):
         source = output / (unit + '.ll'); obj = output / (unit + '.o')
         source.write_text(texts[unit], encoding='utf-8', newline='\n'); compile(source, obj)
         replacements[unit] = obj.relative_to(root).as_posix()
@@ -114,7 +158,7 @@ def build(root, clang=None):
         r = subprocess.run([*command, str(source), '-o', str(obj)], capture_output=True)
         obj.with_suffix('.log').write_bytes(r.stdout + r.stderr)
         if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', errors='replace')[-2000:])
-    result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2,
+    result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': aliases,
               '追加オブジェクト': 'build/native-ios-xd-bindings/bindings.o',
               '追加SHA256': hashlib.sha256((output / 'bindings.o').read_bytes()).hexdigest(),
               '置換単位': replacements, '置換ハッシュ': replacement_hashes, 'ODR保持関数': 4,
@@ -131,5 +175,6 @@ def build(root, clang=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--root', required=True)
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
+    parser.add_argument('--fifo-sdk', action='store_true', help='型を確認したFIFOとPIの参照を実装の接続先へ切り替える')
     args = parser.parse_args()
-    build(args.root, args.clang)
+    build(args.root, args.clang, args.fifo_sdk)

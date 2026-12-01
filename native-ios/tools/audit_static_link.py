@@ -44,11 +44,13 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
                 raise ValueError('準備済みの入力ハッシュが一致しません: ' + unit)
             objects[unit] = obj
     binding_objects = []
+    fifo = False
     if bindings:
         if not prepared: raise ValueError('接続コードには準備済みの入力が必要です')
         directory = Path(bindings).resolve()
         if directory != root / 'build/native-ios-xd-bindings': raise ValueError('固定のローカル接続フォルダーを指定してください')
         connections = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+        fifo = bool(connections.get('FIFO接続'))
         if hashlib.sha256((Path(prepared) / 'manifest.json').read_bytes()).hexdigest() != connections['入力マニフェストSHA256']:
             raise ValueError('接続コードの入力が変わっています')
         for filename, expected in [('bindings.o', connections['追加SHA256']),
@@ -67,13 +69,18 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
                 raise ValueError('ディスパッチャのハッシュが一致しません')
             binding_objects.append(dispatcher)
     runtime_args = []
+    fifo_runtime = False
     if runtime:
         if not bindings: raise ValueError('SDK基盤の診断には型付き接続コードも指定してください')
         directory = Path(runtime).resolve()
-        if directory != root / 'build/native-ios-runtime-sdk': raise ValueError('固定のSDK基盤フォルダーを指定してください')
-        sdk = json.loads((directory / 'runtime-manifest.json').read_text(encoding='utf-8'))
+        if directory not in {root / 'build/native-ios-runtime-sdk', root / 'build/native-ios-runtime-fifo'}:
+            raise ValueError('固定のSDK基盤フォルダーを指定してください')
+        runtime_report = json.loads((directory / 'runtime-manifest.json').read_text(encoding='utf-8'))
+        fifo_runtime = bool(runtime_report.get('XD FIFOアダプター'))
+        if fifo_runtime and (not fifo or not sdk):
+            raise ValueError('FIFOアダプターの診断にはFIFO接続とiPhone SDKが必要です')
         library = directory / 'libOrreRuntime.a'
-        if (sdk['CPU'],sdk['プラットフォーム']) != ('arm64','iOS') or hashlib.sha256(library.read_bytes()).hexdigest()!=sdk['SHA256']:
+        if (runtime_report['CPU'],runtime_report['プラットフォーム']) != ('arm64','iOS') or hashlib.sha256(library.read_bytes()).hexdigest()!=runtime_report['SHA256']:
             raise ValueError('SDK基盤のCPU・形式・ハッシュが一致しません')
         runtime_args = ['-force_load',str(library)]
     # 実際の上流リンク順で渡す。強い重複定義はエラーにする。
@@ -86,6 +93,8 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
             '-e', '_colo_game_main', '-undefined', 'error']
     if sdk:
         args += ['-syslibroot', str(Path(sdk).resolve()), '-lSystem']
+        if fifo_runtime:
+            args += ['-lc++']
     else:
         args += ['--error-limit=0']
     args += ['-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects), *runtime_args]
@@ -95,7 +104,8 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
     link_command = linker(root, ld) if ld or not sdk else ['xcrun', '--sdk', 'iphoneos', 'ld']
     linked = subprocess.run([*link_command, '@' + str(response)], capture_output=True)
     log = (linked.stdout + linked.stderr).decode('utf-8', errors='replace')
-    label = ('native-ios-xd-link-runtime' if runtime else 'native-ios-xd-link-dispatch' if dispatch
+    label = ('native-ios-xd-link-fifo' if fifo_runtime else 'native-ios-xd-link-runtime' if runtime
+             else 'native-ios-xd-link-dispatch' if dispatch
              else 'native-ios-xd-link-bound' if bindings else 'native-ios-xd-link-prepared' if prepared
              else 'native-ios-xd-link-diagnostic')
     (root / 'reports' / (label + '.log')).write_text(log, encoding='utf-8')
@@ -112,6 +122,7 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
                '既知の提供元を明示': bool(prepared),
                '型付きの名称接続': bool(bindings),
                '自作iOS SDK基盤を追加': bool(runtime), 'iOS libSystemを追加': bool(sdk),
+               'FIFO呼出しの切替': fifo, 'XD FIFOアダプターを追加': fifo_runtime,
                'ディスパッチャを追加': bool(dispatch or runtime),
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '未解決シンボル': undefined,

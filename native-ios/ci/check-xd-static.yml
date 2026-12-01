@@ -64,6 +64,36 @@ jobs:
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" --output "$runtime"
           python3 native-ios/tools/audit_static_link.py --root "$root" --prepared "$prepared" \
             --bindings "$bindings" --runtime "$runtime" --iphoneos-sdk "$sdk"
+      - name: 実際のFIFOアダプターを含めて再診断
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/xd-audit"
+          prepared="$root/build/native-ios-xd-link-prepared"
+          bindings="$root/build/native-ios-xd-bindings"
+          runtime="$root/build/native-ios-runtime-fifo"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk
+          python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
+            --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin"
+          python3 native-ios/tools/audit_static_link.py --root "$root" --prepared "$prepared" \
+            --bindings "$bindings" --runtime "$runtime" --iphoneos-sdk "$sdk"
+          python3 - "$root" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1])
+          bindings = json.loads((root / 'build/native-ios-xd-bindings/manifest.json').read_text())
+          report = json.loads((root / 'reports/native-ios-xd-link-fifo.json').read_text())
+          aliases = bindings['FIFO接続']
+          missing = set(report['未解決シンボル'])
+          exceptions = {'GXInit'} # アダプターが呼ぶレンダラーの初期化関数
+          assert len(aliases) == 18
+          assert not missing.intersection('_' + name for name in aliases.values())
+          assert not missing.intersection('_' + name for name in aliases.keys() - exceptions)
+          assert not report['その他のエラー']
+          print('FIFO SDK 17種類とPI読出しのアダプターが厳格リンクで解決しました。')
+          PY
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -72,5 +102,6 @@ jobs:
           path: |
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-prepared.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-runtime.json
+            ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-fifo.json
           retention-days: 1
           if-no-files-found: ignore
