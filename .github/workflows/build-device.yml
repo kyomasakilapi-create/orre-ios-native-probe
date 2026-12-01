@@ -7,8 +7,8 @@ on:
       runner:
         description: 無料の標準Mac環境のみ
         type: choice
-        options: [macos-15]
-        default: macos-15
+        options: [macos-15-intel]
+        default: macos-15-intel
       deliver:
         description: 既存の本人専用非公開Gitへ保存（Actions Artifactなし）
         type: boolean
@@ -28,8 +28,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.repository == 'kyomasakilapi-create/orre-ios-native-probe' && github.event.repository.private == false && inputs.runner == 'macos-15' && !inputs.game_gx && !inputs.fifo_sdk
-    runs-on: macos-15
+    if: github.repository == 'kyomasakilapi-create/orre-ios-native-probe' && github.event.repository.private == false && inputs.runner == 'macos-15-intel' && !inputs.game_gx && !inputs.fifo_sdk
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - name: 指定コミットの公開コードだけ取得
