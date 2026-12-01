@@ -35,6 +35,27 @@ extern "C" int orre_fifo_sdk_gx_init_test(OrreXdFifo *s,OrreGuestWindow *w) {
     OrreXdFifoInfo fifo{};
     VERIFY(orre_xd_fifo_info(s,object,&fifo)&&fifo.cpu&&fifo.gpu);
     VERIFY(fifo.base==ORRE_MEM1_BASE+0x60000&&fifo.size==0x10000&&fifo.count==0);
+
+    auto *previousCpu=w->mem1+0x1500;
+    auto *replacement=w->mem1+0x70000;
+    VERIFY(orre_xd_fifo_init(s,previousCpu,replacement,0x10000));
+    orre_xd_GXSetCPUFifo(previousCpu);
+    orre_game_colo_wgpipe_i8(0);
+    unsigned notifications=0;
+    VERIFY(orre_xd_fifo_breakpoint(s,args.buffer,[](void *context,int32_t,uint32_t) {
+        ++*static_cast<unsigned *>(context);
+    },&notifications,0));
+    VERIFY(orre_xd_fifo_run(s)&&orre_runtime_current()->pending==1);
+    VERIFY(!orre_xd_fifo_reinitialize(s,object,replacement+1,0x10000));
+    VERIFY(orre_xd_GXGetCPUFifo()==previousCpu&&orre_xd_GXGetGPFifo()==object&&orre_runtime_current()->pending==1);
+    args.buffer=replacement;
+    VERIFY(orre_guest_stack_call(w,initializeGx,&args,&returned,error,sizeof(error))&&returned==&args);
+    VERIFY(orre_xd_fifo_info(s,object,&fifo)&&fifo.cpu&&fifo.gpu&&fifo.base==ORRE_MEM1_BASE+0x70000);
+    VERIFY(fifo.read==fifo.base&&fifo.write==fifo.base&&fifo.count==0&&!fifo.breakpoint&&!fifo.wrapped);
+    VERIFY(orre_xd_mmio_read32(0xcc003014)==0x70000&&orre_xd_mmio_read16(0xcc000000)==14);
+    VERIFY(orre_read_be32(out)==address&&orre_read_be32(out+4)==address&&orre_read_be32(out+8)==address);
+    VERIFY(!orre_xd_fifo_info(s,previousCpu,&fifo)&&previousCpu[32]==0&&previousCpu[33]==0);
+    VERIFY(orre_runtime_poll(orre_runtime_current())==0&&notifications==0);
     VERIFY(orre_xd_fifo_sdk_unbind());
     return 1;
 }
