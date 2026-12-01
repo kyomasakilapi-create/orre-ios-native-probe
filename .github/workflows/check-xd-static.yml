@@ -108,8 +108,9 @@ jobs:
           assert len(rules) == 26 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
-          assert len(compat) == 5 and compat.issubset(runtime['定義シンボル'])
+          assert len(compat) == 6 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)
+          assert '_OSReport' in runtime['定義シンボル'] and '_OSReport' not in missing
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY

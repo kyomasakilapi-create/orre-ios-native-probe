@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
-from symbol_bindings import MATRIX_ABI_VARIANTS, normalize_matrix_abi, parse_signature
+from symbol_bindings import MATRIX_ABI_VARIANTS, normalize_matrix_abi, normalize_ppc_sync, parse_signature
 from xd_battle_rules import (GAME_CALLBACKS, GEN4_CALLBACKS, GEN4_FUNCTIONS, GEN4_POINTER_ARGUMENTS,
                              MECHANICS_CALLBACKS, RULE_FUNCTIONS, check_selected_rules, select_rules)
 
@@ -26,7 +26,7 @@ MATRIX_FUNCTIONS = frozenset('''
 '''.split()) | MATRIX_ABI_VARIANTS
 FIFO_CAPACITY_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size',))
 HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
-                                   'DCStoreRangeNoSync', 'stricmp'))
+                                   'DCStoreRangeNoSync', 'PPCSync', 'stricmp'))
 
 
 def check_abi(inputs, implementations, names, imports=()):
@@ -54,6 +54,8 @@ def check_abi(inputs, implementations, names, imports=()):
     callback_definitions = set()
     for path in inputs:
         text = path.read_text(encoding='utf-8')
+        if 'PPCSync' in names:
+            text = normalize_ppc_sync(text)
         if MATRIX_ABI_VARIANTS <= names:
             text = normalize_matrix_abi(text)
         for line in text.splitlines():
@@ -72,6 +74,23 @@ def check_abi(inputs, implementations, names, imports=()):
         raise ValueError(f'呼出元が不足しています: {sorted(names - seen)}')
     if callback_definitions != callbacks.keys():
         raise ValueError(f'原作コールバックが不足しています: {sorted(callbacks.keys() - callback_definitions)}')
+
+
+def check_report_abi(inputs, implementations):
+    definitions = sum(len(re.findall(r'^define .*\bvoid @OSReport\(ptr[^,]*, \.\.\.\)', ir, re.M))
+                      for ir in implementations)
+    calls = 0
+    for path in inputs:
+        for line in path.read_text(encoding='utf-8').splitlines():
+            if '@OSReport(' not in line:
+                continue
+            if re.match(r'^declare .*\bvoid @OSReport\(ptr[^,]*, \.\.\.\)', line):
+                continue
+            if not re.search(r'\bcall void \(ptr, \.\.\.\) @OSReport\(ptr\b', line):
+                raise ValueError(f'{path.parent.name}: OSReportのApple可変引数ABIが一致しません')
+            calls += 1
+    if definitions != 1 or not calls:
+        raise ValueError('OSReportのApple可変引数ABIを確認できません')
 
 
 def matrix_provider(source, quaternion_source, output):
@@ -199,8 +218,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
-        check_abi(sorted(Path(gameplay_audit).glob('*/ios.ll')), audit_ir, audit_symbols,
-                  GAME_CALLBACKS if rules else ())
+        inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
+        check_abi(inputs, audit_ir, audit_symbols, GAME_CALLBACKS if rules else ())
+        check_report_abi(inputs, audit_ir)
     library=output/'libOrreRuntime.a'
     run(['xcrun','libtool','-static','-o',library,*files])
     symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})

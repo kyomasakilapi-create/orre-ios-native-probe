@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 from symbol_bindings import (CAMERA_ENTRY_POINTS, parse_signature, binding_ir, isolate_camera_entries,
-                             normalize_matrix_abi, restore_unload_arguments, retain_functions)
+                             normalize_matrix_abi, normalize_ppc_sync, restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
 from extra_data import replace_symbols
@@ -158,6 +158,11 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
         texts['game_menuHologram'] = rewrite_hologram_fifo(texts['game_menuHologram'])
         aliases, fifo_writes = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
         replacement_units.update(unit for unit in texts if texts[unit] != before[unit])
+        for unit, text in texts.items():
+            normalized = normalize_ppc_sync(text)
+            if normalized != text:
+                texts[unit] = normalized
+                replacement_units.add(unit)
     if matrix_abi:
         camera_entries = set()
         for unit, text in texts.items():
