@@ -4,12 +4,14 @@
 uint64_t orre_guest_base;
 static uint32_t twice(uint32_t n) { return n * 2; }
 static float plus_half(float n) { return n + 0.5f; }
+static void notification(void) {}
 int main(void) {
     const uintptr_t base = UINT64_C(0x10000000000);
     OrreGuestWindow window = {0}; window.reservation = (void *)base; window.mem1 = (void *)(base + 0x80000000);
     window.extra = (void *)(base + 0x10000000); window.generation = 1; orre_guest_base = base;
     OrreFunctionEntry entries[] = {{0x80003100, (OrreNativeFunction)twice, "twice", NULL},
-                                   {0x80003110, (OrreNativeFunction)plus_half, "half", "f"}};
+                                   {0x80003110, (OrreNativeFunction)plus_half, "half", "f"},
+                                   {0x80003120, notification, "notification", ""}};
     OrreDispatchState state = {0}; int count = 0;
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"関数表の検証失敗：行%d\n",__LINE__); return 1; } ++count; } while(0)
     CHECK(!orre_dispatch_bind(NULL, &window, entries, 2, NULL));
@@ -34,10 +36,15 @@ int main(void) {
     OrreExtraFunction extra_fn = {0x12000000, (OrreNativeFunction)twice};
     OrreExtraImage image = {0}; image.functions = &extra_fn; image.function_count = 1;
     OrreExtraState extra = {&image, &window, 1, window.generation};
-    CHECK(orre_dispatch_bind(&state, &window, entries, 2, &extra));
+    CHECK(orre_dispatch_bind(&state, &window, entries, 3, &extra));
     CHECK(orre_dispatch_lookup(&state, base + 0x12000000) == (OrreNativeFunction)twice);
     CHECK(orre_dispatch_lookup(&state, base + 0x12000004) == NULL);
+    CHECK(orre_dispatch_lookup_callback(&state, 0x80003120) == notification);
+    CHECK(orre_dispatch_lookup_callback(&state, 0x80003100) == NULL);
+    CHECK(orre_dispatch_lookup_callback(&state, 0x80003110) == NULL);
+    CHECK(orre_dispatch_lookup_callback(&state, 0x12000000) == NULL);
     ++window.generation;
+    CHECK(orre_dispatch_lookup_callback(&state, 0x80003120) == NULL);
     CHECK(orre_dispatch_lookup(&state, base + 0x80003100) == NULL);
     CHECK(!orre_dispatch_set_current(&state));
     CHECK(!orre_dispatch_bind(&state, &window, entries, 2, &extra));

@@ -97,7 +97,9 @@ def build(root):
         name = next(iter(names)); identifier = 'f_' + hashlib.sha256(name.encode()).hexdigest()[:24]
         table.append('extern void ' + identifier + '(void) __asm__(ORRE_LABEL(' + json.dumps(name) + '));')
         signature = definitions[name]; floating = 'NULL'
-        if signature and any(arg.kind in ('float', 'double') for arg in signature.arguments):
+        if signature and signature.result.kind == 'void' and not signature.arguments:
+            floating = '""'
+        elif signature and any(arg.kind in ('float', 'double') for arg in signature.arguments):
             floating = json.dumps(''.join({'float': 'f', 'double': 'd'}.get(arg.kind, 'i') for arg in signature.arguments))
         entries.append(f'  {{ UINT32_C({address}), {identifier}, {json.dumps(name)}, {floating} }},')
     table += ['const OrreFunctionEntry orre_retail_functions[] = {', *entries, '};',

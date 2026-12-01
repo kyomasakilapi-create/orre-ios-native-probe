@@ -43,12 +43,9 @@ void *pointer(uint32_t address) {auto *p=orre_guest_pointer(window,address,0);if
 OrreNativeFunction resolve(uint32_t address) {
     if(!address)return nullptr;
     if(dispatch.window!=window||dispatch.generation!=generation||address<0x80003100||address>=0x81800000||(address&3))rejected();
-    for(size_t i=0;i<dispatch.count;++i)if(dispatch.functions[i].address==address){
-        const auto& entry=dispatch.functions[i];
-        if(!entry.floating_parameters||entry.floating_parameters[0])rejected();
-        auto f=orre_dispatch_lookup(&dispatch,address);if(!f)rejected();return f;
-    }
-    rejected();
+    const auto f=orre_dispatch_lookup_callback(&dispatch,address);
+    if(!f)rejected();
+    return f;
 }
 void *invoke(void *p){auto f=*static_cast<OrreNativeFunction*>(p);f();return p;}
 void notified(void *,int32_t result,uint32_t) {

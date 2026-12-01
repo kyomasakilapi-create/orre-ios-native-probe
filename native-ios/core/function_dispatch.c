@@ -46,6 +46,10 @@ OrreNativeFunction orre_dispatch_lookup(const OrreDispatchState *state, uintptr_
     const OrreFunctionEntry *f = entry(state, address);
     return f ? f->native : (state->extra ? orre_extra_lookup(state->extra, address) : NULL);
 }
+OrreNativeFunction orre_dispatch_lookup_callback(const OrreDispatchState *state, uint32_t address) {
+    const OrreFunctionEntry *f = active(state) ? entry(state, address) : NULL;
+    return f && f->floating_parameters && !f->floating_parameters[0] ? f->native : NULL;
+}
 int orre_dispatch_set_current(OrreDispatchState *state) {
     if (state && !active(state)) return 0;
     current = state; return 1;
