@@ -73,7 +73,7 @@ jobs:
           bindings="$root/build/native-ios-xd-bindings"
           runtime="$root/build/native-ios-runtime-fifo"
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk
+          python3 native-ios/tools/build_symbol_bindings.py --root "$root" --fifo-sdk --matrix-abi
           python3 native-ios/tools/build_ios_runtime.py --native native-ios --zstd "$RUNNER_TEMP/xd-zstd" \
             --output "$runtime" --fifo-headers "$root/build/native-port-xd-pin" \
             --gameplay-audit "$root/build/native-ios-xd-audit" --matrix --rules
@@ -101,11 +101,15 @@ jobs:
           assert len(gameplay) == 8 and gameplay.issubset(runtime['定義シンボル'])
           assert not missing.intersection(gameplay)
           matrices = {'_' + name for name in runtime['行列・ベクトルの型照合済み関数']}
-          assert len(matrices) == 32 and matrices.issubset(runtime['定義シンボル'])
+          assert len(matrices) == 39 and matrices.issubset(runtime['定義シンボル'])
           assert not missing.intersection(matrices)
+          assert '_colo_xd_layer_fifo_size' in runtime['定義シンボル'] and '_colo_xd_layer_fifo_size' not in missing
           rules = {'_' + name for name in runtime['戦闘ルールの型照合済み関数']}
           assert len(rules) == 21 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
+          compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
+          assert len(compat) == 5 and compat.issubset(runtime['定義シンボル'])
+          assert not missing.intersection(compat)
           assert not report['その他のエラー']
           print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY

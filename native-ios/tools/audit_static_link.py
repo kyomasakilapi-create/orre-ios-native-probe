@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from xd_link_categories import count_link_categories
 from xd_static_tools import compiler, compiler_include, linker
 
 
@@ -143,7 +144,7 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
                'Metalライブラリーを追加': bool(renderer),
                'ディスパッチャを追加': bool(dispatch or runtime),
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
-               '未解決シンボル数': len(undefined), '未解決シンボル': undefined,
+               '未解決シンボル数': len(undefined), '分類別未解決件数': count_link_categories(undefined), '未解決シンボル': undefined,
                'その他のエラー': dict(other), '制限': ('既知の重複は明示的に解決した。OS・描画等の接続が未完成。' if prepared else 'OS・描画等の接続と重複関数の選択が未完成。') + '未解決を隠すオプションやスタブは使わない。'}
     (root / 'reports' / (label + '.json')).write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({k: v for k, v in summary.items() if k != '未解決シンボル'}, ensure_ascii=False, indent=2))

@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
-from symbol_bindings import parse_signature
+from symbol_bindings import MATRIX_ABI_VARIANTS, normalize_matrix_abi, parse_signature
 from xd_battle_rules import (GAME_CALLBACKS, GEN4_CALLBACKS, GEN4_FUNCTIONS, GEN4_POINTER_ARGUMENTS,
                              MECHANICS_CALLBACKS, RULE_FUNCTIONS, check_selected_rules, select_rules)
 
@@ -22,7 +22,11 @@ MATRIX_FUNCTIONS = frozenset('''
     PSMTXScale PSMTXScaleApply PSMTXTrans PSMTXTransApply PSMTXTranspose PSQUATMultiply
     PSVECAdd PSVECCrossProduct PSVECDistance PSVECDotProduct PSVECMag PSVECNormalize PSVECScale
     PSVECSquareDistance PSVECSquareMag PSVECSubtract
-'''.split())
+    C_QUATLerp C_QUATMtx PSQUATInverse
+'''.split()) | MATRIX_ABI_VARIANTS
+FIFO_CAPACITY_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size',))
+HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
+                                   'DCStoreRangeNoSync', 'stricmp'))
 
 
 def check_abi(inputs, implementations, names, imports=()):
@@ -49,7 +53,10 @@ def check_abi(inputs, implementations, names, imports=()):
         raise ValueError('原作側のコールバック宣言が不足しています')
     callback_definitions = set()
     for path in inputs:
-        for line in path.read_text(encoding='utf-8').splitlines():
+        text = path.read_text(encoding='utf-8')
+        if MATRIX_ABI_VARIANTS <= names:
+            text = normalize_matrix_abi(text)
+        for line in text.splitlines():
             if prefix.search(line):
                 name, signature = parse_signature(line)
                 if line.startswith('define ') or name not in signatures or signature != signatures[name]:
@@ -67,7 +74,7 @@ def check_abi(inputs, implementations, names, imports=()):
         raise ValueError(f'原作コールバックが不足しています: {sorted(callbacks.keys() - callback_definitions)}')
 
 
-def matrix_provider(source, output):
+def matrix_provider(source, quaternion_source, output):
     # 互換性を確認した本体を隔離して名前を変える。Apple固有の公開別名と、
     # 未接続のXDワイド画角コールバックを使う関数は、この単位から外す。
     text = source.read_text(encoding='utf-8')
@@ -78,9 +85,12 @@ def matrix_provider(source, output):
     discarded, after = perspective.split('void C_MTXOrtho(')
     if 'colo_xd_camera_in_part()' not in discarded:
         raise ValueError('固定版の画角処理が一致しません')
-    body = before + 'void C_MTXOrtho(' + after
+    quaternion_text = quaternion_source.read_text(encoding='utf-8')
+    _, quaternion_text = quaternion_text.split('void C_QUATLerp(')
+    quaternions, _ = quaternion_text.split('/* ---------------------------------------------------------------- the rest */')
+    body = before + 'void C_MTXOrtho(' + after + '\nvoid C_QUATLerp(' + quaternions
     symbols = set(re.findall(r'^(?:void|u32|f32) ((?:PS|C_)\w+)\(', body, re.M))
-    if not MATRIX_FUNCTIONS - {'C_VECDistance'} <= symbols:
+    if not MATRIX_FUNCTIONS - {'C_VECDistance', 'orre_xd_PSMTXRotRad_i32'} <= symbols:
         raise ValueError('固定版の行列・ベクトル提供元が不足しています')
     names = ''.join(f'#define {name} orre_mtx_{name}\n' for name in sorted(symbols))
     output.write_text(names + body, encoding='utf-8')
@@ -121,9 +131,12 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             raise ValueError('戦闘拡張の固定版が一致しません')
         subprocess.run(['git','-C',str(port),'diff','--quiet','HEAD','--','host'],check=True)
         audit_symbols.update(BATTLE_GAMEPLAY)
+        fifo_sdk = native/'renderer-check/xd_fifo_sdk.cpp'
+        audit_sources[fifo_sdk] = []
+        audit_symbols.update(FIFO_CAPACITY_FUNCTIONS)
         if matrix:
-            provider = matrix_provider(port/'host/mtx.c', output/'xd_matrix_provider.c')
-            audit_sources[provider] = ['-std=gnu11', '-ffp-contract=off', '-I'+str(port/'host'),
+            provider = matrix_provider(port/'host/mtx.c', port/'host/xd/sdk.c', output/'xd_matrix_provider.c')
+            audit_sources[provider] = ['-std=gnu11', '-fsigned-char', '-ffp-contract=off', '-I'+str(port/'host'),
                                        '-include', native/'core/xd_matrix_compat.h']
             audit_sources[native/'core/xd_matrix_bridge.c'] = []
             audit_symbols.update(MATRIX_FUNCTIONS)
@@ -145,7 +158,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                     {'orre_rules_' + name for name in MECHANICS_CALLBACKS})
             audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
             audit_symbols.update(RULE_FUNCTIONS)
-        sources += [*audit_sources, native/'renderer-check/host_compat.cpp']
+        audit_sources[native/'renderer-check/host_compat.cpp'] = []
+        audit_symbols.update(HOST_COMPAT_FUNCTIONS)
+        sources.extend(source for source in audit_sources if source != fifo_sdk)
     elif matrix or rules:
         raise ValueError('追加の接続には原作のABI照合が必要です')
     rows=[]; files=[]
@@ -179,7 +194,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         files.append(obj)
         rows.append({'名前':name,'SHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
                      'ソース':(source.relative_to(native).as_posix() if source.is_relative_to(native)
-                               else 'port/host/mtx.c' if source.name == 'xd_matrix_provider.c'
+                               else 'port/host/mtx.c + port/host/xd/sdk.c' if source.name == 'xd_matrix_provider.c'
                                else 'port/host/'+source.name if source in audit_sources
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
@@ -195,6 +210,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '戦闘拡張の型照合済み関数':sorted(BATTLE_GAMEPLAY) if gameplay_audit else [],
             '行列・ベクトルの型照合済み関数':sorted(MATRIX_FUNCTIONS) if matrix else [],
             '戦闘ルールの型照合済み関数':sorted(RULE_FUNCTIONS) if rules else [],
+            'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')

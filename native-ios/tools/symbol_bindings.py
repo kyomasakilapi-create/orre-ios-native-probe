@@ -80,6 +80,46 @@ def binding_ir(name, source, target, destination, integer_adaptation=False):
     lines.append('}'); return '\n'.join(lines) + '\n'
 
 
+MATRIX_ABI_VARIANTS = frozenset(('PSMTXInverse', 'PSMTXInvXpose', 'PSMTXRotRad', 'orre_xd_PSMTXRotRad_i32'))
+MATRIX_REFERENCE = re.compile(r'@(PSMTXInverse|PSMTXInvXpose|PSMTXRotRad)\b')
+
+
+def normalize_matrix_abi(text):
+    """捨てられた逆行列の戻り値と、charの回転軸に対する32ビット呼出しを整理する。"""
+    discarded = 0
+
+    def normalize(match):
+        nonlocal discarded
+        line = match[0]
+        name, signature = parse_signature(line)
+        if not line.startswith('declare ') and 'call ' not in line[:line.index('@')]:
+            raise ValueError(f'行列関数に未知の参照形式があります: {name}')
+        if name == 'PSMTXRotRad':
+            if signature.result != Scalar('void') or signature.arguments not in (
+                (Scalar('ptr'), Scalar('i8', 'signext'), Scalar('float')),
+                (Scalar('ptr'), Scalar('i32'), Scalar('float')),
+            ):
+                raise ValueError('回転軸のABIが一致しません')
+            if signature.arguments[1] == Scalar('i32'):
+                return line.replace('@PSMTXRotRad(', '@orre_xd_PSMTXRotRad_i32(', 1)
+        else:
+            if signature.arguments != (Scalar('ptr'), Scalar('ptr')) or signature.result not in (Scalar('void'), Scalar('i32')):
+                raise ValueError(f'逆行列のABIが一致しません: {name}')
+            if signature.result == Scalar('void'):
+                line = line.replace('void @' + name + '(', 'i32 @' + name + '(', 1)
+                if not line.startswith('declare '):
+                    # 名前付きの結果で既存の番号付きSSA値をずらさない。
+                    discarded += 1
+                    indent = len(line) - len(line.lstrip())
+                    line = line[:indent] + f'%orre.matrix.discard.{discarded} = ' + line[indent:]
+                return line
+        return line
+
+    if not MATRIX_REFERENCE.search(text):
+        return text
+    return re.sub(r'^.*@(PSMTXInverse|PSMTXInvXpose|PSMTXRotRad)\b.*$', normalize, text, flags=re.M)
+
+
 UNLOADS = {
     'colo.game_floorRead._ZL10_unloadWZXPvmm': 'Unload__12WazaSequenceFPUc',
     'colo.game_floorRead._ZL10_unloadPKXPvmm': 'Unload__13ModelSequenceFPUc',
