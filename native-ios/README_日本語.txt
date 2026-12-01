@@ -557,3 +557,12 @@ USA版XDの日本語化
   このビルドはdeliver=false。取得したのは独自診断と合成画像の12ファイルだけ。0.14.0のiPhone実行は未確認。
   GXInit、保存用FIFOスナップショット、retail callback、MMIO読取、全ゲーム登録表への接続は残っている。
   GP statusは同期式のソフトウェアFIFOの残量/停止状態を返す。GC実機の非同期ハードウェア状態の完全再現とは扱わない。
+
+工程24：本人専用0.14.0の配置・取得
+  本人が今回と今後の同条件の無料更新版の保存を承認した。同じ非公開保存先で、ROM/Apple認証/署名情報を含めない条件。
+  0.14.0を非公開配置し、取得IPAのSHA256/CRC・16同梱ファイル・8許諾原文・arm64/iOS・書込実行兼用なし・SDKの分離名参照を照合した。
+  実行ファイルは初回の成功した0.14.0とSHA256一致。診断画像6枚も目視済み画像とバイト一致。過去版を保持した。
+  https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46548753066
+  検証済みソース：0f59c35e054ea40bbee4717a64e250d644d48c1b、orre-probe-0.14.0-cloud-checked。
+  次はiPhoneで「FIFOとSDK接続を検証」を押し、FIFO246/SDK236項目と合成三角形、繰り返し実行を確認する。
+  同じdev.orre.nativeprobeへ上書きし、アプリは削除しない。ゲーム全体の起動は未実装。
