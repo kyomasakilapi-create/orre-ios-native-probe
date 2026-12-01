@@ -1,0 +1,120 @@
+#include "xd_ai.h"
+#include "function_dispatch.h"
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    OrreRuntime *runtime;
+    OrreAudioOutput output;
+    uint64_t due;
+    uint32_t address, length, callback;
+    int running;
+} AudioInterface;
+
+int colo_volume_master(void);
+
+static uint64_t next_dma(void *context) {
+    const AudioInterface *ai = context;
+    return ai->running ? ai->due : UINT64_MAX;
+}
+
+static void submit_pcm(AudioInterface *ai, const unsigned char *bytes, size_t frames) {
+    if (!ai->output.submit) return;
+    const int volume = colo_volume_master();
+    int16_t host[ORRE_AI_BLOCK * 2];
+    while (frames) {
+        size_t n = frames < ORRE_AI_BLOCK ? frames : ORRE_AI_BLOCK;
+        for (size_t i = 0; i < n * 2; ++i) {
+            int16_t pcm = bytes ? (int16_t)((uint16_t)bytes[i*2] << 8 | bytes[i*2+1]) : 0;
+            host[i] = (int16_t)((int)pcm * volume >> 8);
+        }
+        ai->output.submit(ai->output.context, host, n);
+        if (bytes) bytes += n * 4;
+        frames -= n;
+    }
+}
+
+static size_t dma_completed(void *context, uint64_t now) {
+    AudioInterface *ai = context;
+    if (!ai->running || now < ai->due) return 0;
+    size_t frames = ai->length ? ai->length / 4 : ORRE_AI_BLOCK;
+    const unsigned char *pcm = NULL;
+    if (ai->address && ai->length) {
+        pcm = orre_guest_pointer(ai->runtime->window, ai->address, ai->length);
+        if (!pcm) abort();
+    }
+    submit_pcm(ai, pcm, frames);
+    const uint64_t period = (uint64_t)frames * 10125 / 8;
+    // 遅れた期間の転送をまとめて再生せず、次のバッファーを原作に要求する。
+    uint64_t advancing = ai->due + period;
+    ai->due = advancing > now ? advancing : now + period;
+    if (ai->callback) ((void (*)(void))colo_fn_host(ai->callback))();
+    return 1;
+}
+
+static void dispose(void *context) {
+    AudioInterface *ai = context;
+    if (ai->output.dispose) ai->output.dispose(ai->output.context);
+    free(ai);
+}
+
+int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output) {
+    if (!orre_runtime_active(runtime) || runtime->audio.context || !output) return 0;
+    AudioInterface *ai = calloc(1, sizeof *ai);
+    if (!ai) return 0;
+    ai->runtime = runtime;
+    ai->output = *output;
+    runtime->audio = (OrreRuntimeSource){ai, next_dma, dma_completed};
+    runtime->audio_dispose = dispose;
+    return 1;
+}
+
+static AudioInterface *interface(void) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime) abort();
+    if (!runtime->audio.context) {
+        const char *audio = getenv("COLO_AUDIO");
+        int muted = (audio && !strcmp(audio, "0")) || getenv("SMS_HEADLESS") != NULL;
+        const OrreAudioOutput output = muted ? (OrreAudioOutput){0} : orre_ai_apple_output();
+        if (!orre_ai_bind(runtime, &output)) abort();
+    }
+    return runtime->audio.context;
+}
+
+void AIInit(void *stack) {
+    AudioInterface *ai = interface();
+    if (stack && !orre_guest_checked(ai->runtime->window, stack, 0, NULL)) abort();
+}
+
+void AIInitDMA(uint32_t address, uint32_t length) {
+    AudioInterface *ai = interface();
+    if (length & 31) abort();
+    uint32_t guest_address = address ? address | ORRE_MEM1_BASE : 0;
+    if (guest_address && !orre_guest_pointer(ai->runtime->window, guest_address, length)) abort();
+    ai->address = guest_address;
+    ai->length = length;
+}
+
+void *AIRegisterDMACallback(void *callback) {
+    AudioInterface *ai = interface();
+    uint32_t selected;
+    if (!orre_guest_logical(ai->runtime->window, callback, &selected)) abort();
+    if (selected) (void)colo_fn_host(selected);
+    uint32_t old = ai->callback;
+    ai->callback = selected;
+    return old ? (unsigned char *)ai->runtime->window->reservation + old : NULL;
+}
+
+void AIStartDMA(void) {
+    AudioInterface *ai = interface();
+    if (ai->running) return;
+    ai->running = 1;
+    ai->due = orre_runtime_ticks(ai->runtime);
+}
+
+void AIStopDMA(void) {
+    AudioInterface *ai = interface();
+    if (!ai->running) return;
+    ai->running = 0;
+    if (ai->output.stop) ai->output.stop(ai->output.context);
+}

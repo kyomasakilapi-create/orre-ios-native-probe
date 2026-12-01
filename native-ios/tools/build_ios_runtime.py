@@ -32,6 +32,9 @@ FIFO_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size', 'colo_xd_frame_wait_abort
 LOCKED_CACHE_FUNCTIONS = frozenset('LCEnable LCStoreData LCQueueLength LCQueueWait'.split())
 GS_THREAD_FUNCTIONS = frozenset('PortGSthread_' + name for name in ('Create', 'SetArg', 'Run', 'SwitchToScheduler', 'Destroy'))
 PAD_FUNCTIONS = frozenset('PADInit PADRead PADReset PADRecalibrate PADSetAnalogMode PADSetSamplingCallback PADControlAllMotors SIProbe SIGetTypeAsync'.split())
+DSP_FUNCTIONS = frozenset('DSPInit DSPAddTask DSPCancelTask DSPCheckMailToDSP DSPSendMailToDSP'.split())
+DSP_CALLBACKS = frozenset(('salAiGetDest', 'colo_musyx_mix'))
+AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AIStopDMA'.split())
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
                             'colo_console_frame', 'colo_xd_frame_time'))
@@ -267,6 +270,14 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_pad.c'] = []
             audit_sources[native/'core/xd_pad_apple.m'] = []
             audit_symbols.update(PAD_FUNCTIONS)
+            audit_sources[native/'core/xd_dsp.c'] = []
+            audit_symbols.update(DSP_FUNCTIONS | {'colo_volume_group'})
+            settings = port/'host/settings.c'
+            audit_sources[settings] = online_flags
+            rule_units[settings] = ({'colo_volume_master', 'colo_volume_group'}, {'getenv', 'atoi', 'strtol', 'colo_log'})
+            audit_sources[native/'core/xd_ai.c'] = []
+            audit_sources[native/'core/xd_ai_apple.c'] = []
+            audit_symbols.update(AI_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -319,7 +330,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
-        check_abi(inputs, audit_ir, audit_symbols, GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS if rules else ())
+        check_abi(inputs, audit_ir, audit_symbols,
+                  GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | DSP_CALLBACKS if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'
@@ -341,6 +353,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'ロックドキャッシュの型照合済み関数':sorted(LOCKED_CACHE_FUNCTIONS) if rules else [],
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
             '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],
+            'DSPの型照合済み関数':sorted(DSP_FUNCTIONS) if rules else [],
+            '音声DMAの型照合済み関数':sorted(AI_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
