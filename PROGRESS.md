@@ -76,3 +76,32 @@
 - 未解決件数 **250件**（252件から2件減）。原作552単位と固定 Metal で実測。PPCの同期要求をホストのメモリーバリアへ接続し、可変引数のOSログをApple arm64の呼出型で照合した。ログは既存の `colo_log` を通じて標準エラー出力へ送る。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613577484)
 - 分類別内訳は戦闘拡張77、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ22、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - **次にやること**。戦闘メンバー参照と装備・命中処理11件、命中率・タイプ判定2件、暦と再スケジュール各1件の Mac 診断を順に記録する。その後、戦闘スクリプトの書込みに使う低位ゲスト領域、戦闘乱数、原作の技・戦闘状態参照を接続する。 [装備と命中](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614108197) [命中率とタイプ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614379836) [暦](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614731736) [再スケジュール](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615003834)
+
+## 2026年12月1日（日本時間） — 戦闘メンバー・装備・命中条件
+
+- コミット `ae987d2a1edbc4c405d2874226a92b506118c82b`
+- 未解決件数 **239件**（250件から11件減）。原作552単位と固定 Metal で実測。戦闘メンバーとポケモンデータの相互参照を型照合し、連続技、装備、命中条件など11件を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614108197)
+- 分類別内訳は戦闘拡張66、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ22、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。命中率補正と戦闘中のタイプ選択を接続する。
+
+## 2026年12月1日（日本時間） — 命中率とタイプ判定
+
+- コミット `03a8364c6d0e8b24b605f97fcd004e68c6db971c`
+- 未解決件数 **237件**（239件から2件減）。原作552単位と固定 Metal で実測。命中率補正とタイプの判定を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614379836)
+- 分類別内訳は戦闘拡張64、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ22、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。ローカル暦の40バイト出力を原作構造体につなぐ。
+
+## 2026年12月1日（日本時間） — ローカル暦
+
+- コミット `79107f6076877ef12f3d7eb8f0329388c401fe52`
+- 未解決件数 **236件**（237件から1件減）。原作552単位と固定 Metal で実測。固定版と同じく本体のローカル時刻から暦を作り、原作構造体の各フィールドにビッグエンディアンで格納する。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614731736)
+- 分類別内訳は戦闘拡張64、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ21、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。原作が再スケジュールを明示的に要求したとき、既存の協調スレッド切替を呼ぶ。
+
+## 2026年12月1日（日本時間） — 協調再スケジュール
+
+- コミット `ea4d3ad297ce07eceb57b0ddff5fdb30085c0f1e`
+- 未解決件数 **235件**（236件から1件減）。原作552単位と固定 Metal で実測。割り込み中の切替を保留し、既存の安全な切替点へ接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615003834)
+- 分類別内訳は戦闘拡張64、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- 公開CIのIPA・バイナリー保存を止めた `4b29ecd` を反映し、Mac の合成データ、静的変換、協調スレッドの回帰検査と未署名アプリのビルドが成功した。公開保存は診断JSONのみ。 [Mac 回帰検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615437753)
+- **次にやること**。ヒープ診断 `2dec2de` と低位ゲスト領域・特性データ表 `eb86422` の実測件数を順に記録する。特性表の次はアイテム表の原作ABIとゲスト領域への書込みを確認し、戦闘スクリプトの確保、原作の戦闘対象選択と乱数へ進む。 [ヒープ診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615819904) [特性データ表](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616215398)
