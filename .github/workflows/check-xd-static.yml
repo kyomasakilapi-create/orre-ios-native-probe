@@ -116,7 +116,7 @@ jobs:
           assert not missing.intersection(rules)
           assert '_colo_online_team_rand' in runtime['定義シンボル'] and '_colo_online_team_rand' not in missing
           online = {'_' + name for name in runtime['通信対戦の型照合済み関数']}
-          assert len(online) == 10 and online.issubset(runtime['定義シンボル'])
+          assert len(online) == 15 and online.issubset(runtime['定義シンボル'])
           assert not missing.intersection(online)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
           assert len(compat) == 9 and compat.issubset(runtime['定義シンボル'])
