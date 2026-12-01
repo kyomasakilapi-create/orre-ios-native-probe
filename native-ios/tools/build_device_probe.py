@@ -33,11 +33,11 @@ def build(source,output,renderer_report,game=False,fifo=False):
             fifo_result=json.loads((output/'fifo-report.json').read_text(encoding='utf-8'))
             results=(fifo_result['実行検査数'],fifo_result['FIFO SDK検査数'],fifo_result['FIFO通知保存検査数'])
             rejections=fifo_result['FIFO SDK拒否条件']
-            if not fifo_result['成功'] or results!=(360,256,128) or len(rejections)!=10 or not all(rejections.values()):
+            if not fifo_result['成功'] or results!=(364,274,128) or len(rejections)!=10 or not all(rejections.values()):
                 raise RuntimeError('FIFO/SDK通知保存の実行成功記録が必要です')
             candidates=[row for row in fifo_result['FIFO SDK生成'] if row['対象']=='arm64-apple-ios17.4.0']
             assert len(candidates)==1;fifo_preparation=candidates[0]
-            assert fifo_preparation['SDK数']==19
+            assert fifo_preparation["SDK数"]==20
             assert hashlib.sha256((sdk_directory/'extra.o').read_bytes()).hexdigest()==fifo_preparation['静的オブジェクトSHA256']
             assert hashlib.sha256((fifo_directory/'extra.o').read_bytes()).hexdigest()==fifo_preparation['変換コールバックSHA256']
     pins=json.loads((native/'tools/metal-renderer-pins.json').read_text())

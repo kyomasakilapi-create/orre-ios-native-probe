@@ -1,4 +1,6 @@
 #include "xd_fifo_sdk.h"
+#include "renderer_namespace.h"
+#include <dolphin/gx.h>
 extern "C" {
 #include "guest_stack.h"
 void orre_sms_GXFlush(void);
@@ -12,6 +14,7 @@ OrreGuestWindow *window;
 uint64_t generation;
 OrreDispatchState dispatch{};
 uint32_t callback;
+void *initObject;
 bool notifying=false,ownsBreakpoint=false;
 [[noreturn]] void rejected() {std::fputs("FIFO SDK境界・所有・出力の条件を拒否しました。\n",stderr);std::abort();}
 OrreXdFifo *state() {
@@ -65,13 +68,29 @@ extern "C" int orre_xd_fifo_sdk_unbind(void) {
     if(!current || notifying || orre_xd_fifo_window(current)!=window || !window || generation!=window->generation)return 0;
     if(ownsBreakpoint&&!orre_xd_fifo_cancel_breakpoint(current))return 0;
     if(!orre_xd_fifo_release(current))return 0;
-    dispatch={};callback=0;ownsBreakpoint=false;
+    dispatch={};callback=0;ownsBreakpoint=false;initObject=nullptr;
     current=nullptr;window=nullptr;generation=0;return 1;
 }
 extern "C" int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *d) {
     if(!current||notifying||callback||!d||!window||orre_xd_fifo_window(current)!=window||d->window!=window||d->generation!=generation)return 0;
     OrreDispatchState next{};if(!orre_dispatch_bind(&next,window,d->functions,d->count,d->extra))return 0;
     dispatch=next;return 1;
+}
+extern "C" int orre_xd_fifo_sdk_init_object(void *object) {
+    if(!current||!object||initObject||notifying||orre_xd_fifo_window(current)!=window||
+       window->generation!=generation||orre_xd_fifo_fault(current))return 0;
+    uint32_t address=0;
+    if(!orre_guest_checked(window,object,128,&address)||(address&3)||
+       address<ORRE_MEM1_BASE||uint64_t(address)+128>uint64_t(ORRE_MEM1_BASE)+ORRE_MAIN_SIZE)return 0;
+    initObject=object;
+    return 1;
+}
+extern "C" void *orre_xd_GXInit(void *base,uint32_t size) {
+    auto *s=state();
+    if(!initObject||size<0x10000||bound(0)||bound(1)||orre_sms_fifo_recording()||
+       !orre_xd_fifo_init(s,initObject,base,size)||!GXInit(base,size)||
+       !orre_xd_fifo_gpu(s,initObject)||!orre_xd_fifo_cpu(s,initObject))rejected();
+    return initObject;
 }
 extern "C" void orre_xd_GXInitFifoBase(void *o,void *base,uint32_t size) {if(!orre_xd_fifo_init(state(),o,base,size))rejected();}
 extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {if(!orre_xd_fifo_pointers(state(),o,read,write))rejected();}

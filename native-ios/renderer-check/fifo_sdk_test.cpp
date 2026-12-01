@@ -14,6 +14,30 @@ static unsigned checks;
 const char *orre_fifo_sdk_test_mode;
 #define VERIFY(x) do {++checks;if(!(x)){std::fprintf(stderr,"FIFO SDK検査失敗 %d: %s\n",__LINE__,#x);return 0;}}while(0)
 struct Args {void *object,*buffer,*out;};
+extern "C" void orre_fifo_sdk_init_probe(void *base,void *out);
+static void *initializeGx(void *p) {
+    auto *args=static_cast<Args*>(p);
+    orre_fifo_sdk_init_probe(args->buffer,args->out);
+    return p;
+}
+extern "C" int orre_fifo_sdk_gx_init_test(OrreXdFifo *s,OrreGuestWindow *w) {
+    VERIFY(orre_xd_fifo_sdk_bind(s));
+    auto *object=w->mem1+0x1400;
+    Args args{object,w->mem1+0x60000,w->mem1+0x7000};
+    VERIFY(!orre_xd_fifo_sdk_init_object(object+1));
+    VERIFY(orre_xd_fifo_sdk_init_object(object));
+    char error[512];void *returned=nullptr;
+    VERIFY(orre_guest_stack_call(w,initializeGx,&args,&returned,error,sizeof(error))&&returned==&args);
+    auto *out=static_cast<unsigned char*>(args.out);
+    const uint32_t address=ORRE_MEM1_BASE+0x1400;
+    VERIFY(orre_read_be32(out)==address);
+    VERIFY(orre_read_be32(out+4)==address&&orre_read_be32(out+8)==address);
+    OrreXdFifoInfo fifo{};
+    VERIFY(orre_xd_fifo_info(s,object,&fifo)&&fifo.cpu&&fifo.gpu);
+    VERIFY(fifo.base==ORRE_MEM1_BASE+0x60000&&fifo.size==0x10000&&fifo.count==0);
+    VERIFY(orre_xd_fifo_sdk_unbind());
+    return 1;
+}
 static void *setup(void *p){auto *a=static_cast<Args*>(p);orre_fifo_sdk_probe(a->object,a->buffer,a->out);return p;}
 static void *query(void *p){auto *a=static_cast<Args*>(p);orre_fifo_sdk_read_probe(a->object,a->out);return p;}
 static int verify(OrreXdFifo *s,OrreGuestWindow *w,void *object,bool initialize) {

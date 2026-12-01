@@ -3,6 +3,7 @@ typedef unsigned int u32;
 extern void GXInitFifoBase(void *,void *,u32),GXInitFifoPtrs(void *,void *,void *),GXInitFifoLimits(void *,u32,u32);
 extern void GXSetCPUFifo(void *),GXSetGPFifo(void *),GXGetFifoPtrs(void *,void **,void **),GXGetFifoLimits(void *,u32 *,u32 *);
 extern void *GXGetCPUFifo(void),*GXGetGPFifo(void),*GXGetFifoBase(void *);
+extern void *GXInit(void *,u32);
 extern u32 GXGetFifoSize(void *);
 extern void GXGetGPStatus(unsigned char *,unsigned char *,unsigned char *,unsigned char *,unsigned char *);
 extern void GXGetFifoStatus(void *,unsigned char *,unsigned char *,u32 *,unsigned char *,unsigned char *,unsigned char *);
@@ -56,3 +57,8 @@ void orre_fifo_sdk_callback_three(void) {
     out[0]++;out[1]=(u32)(unsigned long)&local;out[2]=local;out[3]=orre_fifo_callback_rearm_bridge();
 }
 void orre_fifo_sdk_poll_probe(u32 *out){out[0]=orre_fifo_poll_bridge();}
+void orre_fifo_sdk_init_probe(void *base,u32 *out) {
+    out[0]=(u32)(unsigned long)GXInit(base,0x10000);
+    out[1]=(u32)(unsigned long)GXGetCPUFifo();
+    out[2]=(u32)(unsigned long)GXGetGPFifo();
+}

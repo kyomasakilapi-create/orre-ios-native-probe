@@ -9,6 +9,7 @@ from extra_data import replace_symbols
 from symbol_bindings import parse_signature
 
 SIGNATURES={
+    'GXInit':('ptr',('ptr','i32')),
     'GXInitFifoBase':('void',('ptr','ptr','i32')),'GXInitFifoPtrs':('void',('ptr',)*3),
     'GXInitFifoLimits':('void',('ptr','i32','i32')),'GXSetCPUFifo':('void',('ptr',)),
     'GXSetGPFifo':('void',('ptr',)),'GXGetCPUFifo':('ptr',()),'GXGetGPFifo':('ptr',()),
@@ -43,6 +44,6 @@ def prepare(clang,port,output,target,native):
     result={'対象':target,'SDK数':len(SIGNATURES),'全て型一致':True,'呼出名':aliases,'MMIO読出し':mmio,
             '入力SHA256':hashlib.sha256((native/'probes/fifo_sdk_probe.c').read_bytes()).hexdigest(),
             '静的オブジェクトSHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
-            '範囲':'自作32bit CからSDK型と一致する19アダプターへ直接接続。原作全ゲーム関数表は別途接続'}
+            '範囲':'自作32bit Cから型を照合したSDKアダプターへ直接接続。原作全ゲーム関数表は別途接続'}
     (output/'sdk-prepare-report.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return result

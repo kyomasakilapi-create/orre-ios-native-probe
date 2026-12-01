@@ -11,5 +11,5 @@ extern "C" int orre_fifo_device_test(const char *directory,unsigned char *rgba,s
     FILE *f=std::fopen(path,"rb");if(!f){std::snprintf(message,capacity,"検証したFIFO画像を開けませんでした。");return 1;}
     bool read=std::fread(rgba,1,bytes,f)==bytes;bool exact=std::fgetc(f)==EOF;int closed=std::fclose(f);
     if(!read||!exact||closed){std::snprintf(message,capacity,"FIFO画像の長さまたは読み込み結果が不正です。");return 1;}
-    std::snprintf(message,capacity,"%s\nFIFO SDK：%u項目成功。19種類のSDK型・BE出力を確認。\nFIFO通知/保存：%u項目成功。関数表の解決・独自スタック・通知取消・状態の保存と復元を確認。",detail,orre_fifo_sdk_checks(),orre_fifo_event_checks());return 0;
+    std::snprintf(message,capacity,"%s\nFIFO SDK：%u項目成功。20種類のSDK型・BE出力を確認。\nFIFO通知/保存：%u項目成功。関数表の解決・独自スタック・通知取消・状態の保存と復元を確認。",detail,orre_fifo_sdk_checks(),orre_fifo_event_checks());return 0;
 }
