@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from symbol_bindings import (CAMERA_ENTRY_POINTS, parse_signature, word_signature, binding_ir, isolate_camera_entries,
+from symbol_bindings import (CAMERA_ENTRY_POINTS, Scalar, Signature, parse_signature, word_signature, binding_ir, isolate_camera_entries,
                              normalize_matrix_abi, normalize_ppc_sync, restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
@@ -23,7 +23,22 @@ INTEGER_ADAPTATIONS = {
 RETAIN = {
     'game_menuHologram': ['_ZN9CMetaMenu16tutorialExitKickEv', '_ZN9CMetaMenu20isAnimationStateNoneEv'],
     'game_pxdvs_GSAPI_GSScript_tiga': ['_ZN8GSscript4Tiga7mappingEv', '_ZN8GSscript4Tiga9unmappingEv'],
+    'game_pxdvs_GSAPI_GSmath_GSmtx': ['_ZN5GSmtxC2Ev'],
+    'game_pxdvs_app_floor_floorFieldCamera': ['_ZN16GSBinWriteStreamD2Ev'],
 }
+GAME_ALLOCATORS = {
+    '_Znwj': 'orre_game_new', '_Znaj': 'orre_game_array_new',
+    '_ZdlPv': 'orre_game_delete', '_ZdaPv': 'orre_game_array_delete',
+    '_ZdlPvj': 'orre_game_sized_delete', '_ZdaPvj': 'orre_game_sized_array_delete',
+}
+EXPLICIT_ABI_BINDINGS = {
+    '__nw__FUl': 'orre_game_new', '__nwa__FUl': 'orre_game_array_new',
+    '_ZN5GSmtxC1Ev': '_ZN5GSmtxC2Ev', '_ZN16GSBinWriteStreamD1Ev': '_ZN16GSBinWriteStreamD2Ev',
+    '_ZNK13tagPeopleWork10isFollowerEv': 'isFollower__13tagPeopleWorkCFv',
+    '_ZNK13tagPeopleWork6isHeroEv': 'isHero__13tagPeopleWorkCFv',
+    '_ZNK13tagPeopleWork11isAnimBlendEv': 'isAnimBlend__13tagPeopleWorkCFv',
+}
+SIZED_DELETES = {'_ZdlPvj': 'orre_game_delete', '_ZdaPvj': 'orre_game_array_delete'}
 RENDERER_VERTEX_SIGNATURES = {
     'GXBegin': ('void', ('i32', 'i32', 'i16')),
     'GXClearVtxDesc': ('void', ()),
@@ -116,6 +131,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
         raw_inputs[row['単位']] = path.read_text(encoding='utf-8')
     expected, _ = resolve(raw_inputs.items())
     texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}
+    replacement_units = {'game_floorRead', *RETAIN}
     for row in plan['単位別']:
         unit = row['単位']; obj = root / row['オブジェクト']
         if hashlib.sha256(obj.read_bytes()).hexdigest() != row['SHA256']: raise ValueError('オブジェクトのハッシュが一致しません: ' + unit)
@@ -124,6 +140,11 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
         if text != expected[unit]: raise ValueError('準備済みIRが提供元の選択規則と一致しません: ' + unit)
         if unit == 'game_floorRead': text = restore_unload_arguments(text)
         if unit in RETAIN: text = retain_functions(text, RETAIN[unit])
+        # Metalやlibc++からのdeleteが、原作専用のゲストヒープへ入らないようにする。
+        isolated = replace_symbols(text, GAME_ALLOCATORS)
+        if isolated != text:
+            replacement_units.add(unit)
+            text = isolated
         texts[unit] = text; local = set()
         for line in text.splitlines():
             if not line.startswith(('define ', 'declare ')): continue
@@ -136,11 +157,39 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
                 local.add(name); definitions.setdefault(name, signature)
         report = json.loads((original / unit / 'rewrite.json').read_text(encoding='utf-8'))
         addresses = {**syms['funcs'], **report['funcaddr'], **report['localfn'], **report['cxxfn']}
+        addresses.update({alias: addresses[name] for name, alias in GAME_ALLOCATORS.items() if name in addresses})
         for name in local:
             if name in addresses: byaddr[addresses[name]].add(name)
     bindings = []; declarations = {}; wrappers = []
     for symbol in undefined:
         name = symbol[1:]; address = syms['funcs'].get(name); candidates = byaddr.get(address, set())
+        if name in EXPLICIT_ABI_BINDINGS or name in SIZED_DELETES:
+            target = (EXPLICIT_ABI_BINDINGS | SIZED_DELETES)[name]
+            public = GAME_ALLOCATORS.get(name, name)
+            if len(signatures[public]) != 1 or definitions.get(target) is None:
+                raise ValueError('C++の呼出型または提供元を確認できません: ' + name)
+            source, destination = next(iter(signatures[public])), definitions[target]
+            if name in SIZED_DELETES:
+                pointer = Scalar('ptr')
+                if (source != Signature(Scalar('void'), (pointer, Scalar('i32'))) or
+                        destination != Signature(Scalar('void'), (pointer,))):
+                    raise ValueError('サイズ付きdeleteのABIが一致しません: ' + name)
+                wrapper = (f'define void @{public}(ptr %pointer, i32 %size) {{\nentry:\n'
+                           f'  call void @{target}(ptr %pointer)\n  ret void\n}}\n')
+            elif target == 'isAnimBlend__13tagPeopleWorkCFv':
+                pointer = Scalar('ptr')
+                if (source != Signature(Scalar('i1', 'zeroext'), (pointer,)) or
+                        destination != Signature(Scalar('i8', 'zeroext'), (pointer,))):
+                    raise ValueError('アニメーション合成フラグのABIが一致しません')
+                wrapper = (f'define zeroext i1 @{public}(ptr %work) {{\nentry:\n'
+                           f'  %mode = call zeroext i8 @{target}(ptr %work)\n'
+                           '  %enabled = icmp ne i8 %mode, 0\n  ret i1 %enabled\n}\n')
+            else:
+                wrapper = binding_ir(public, source, target, destination)
+            wrappers.append(wrapper)
+            declarations[target] = destination.declaration(target)
+            bindings.append({'元の名前': name, '接続先': target, '新しい名前': public, 'ABI照合': True})
+            continue
         if not candidates: continue
         if len(candidates) != 1: raise ValueError('同じ原作アドレスの提供元を一意に決められません: ' + name)
         target = next(iter(candidates)); destination = definitions[target]
@@ -150,7 +199,6 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
         wrappers.append(binding_ir(name, source, target, destination, name in INTEGER_ADAPTATIONS))
         declarations[target] = destination.declaration(target)
         bindings.append({'元の名前': name, '接続先': target, '原作アドレス': f'{address:08X}', '整数の型適応': name in INTEGER_ADAPTATIONS})
-    replacement_units = {'game_floorRead', *RETAIN}
     aliases = {}
     fifo_writes = {}
     if fifo:
@@ -238,7 +286,8 @@ def build(root, clang=None, fifo=False, matrix_abi=False):
               'FIFO直接書込数': fifo_writes,
               '追加オブジェクト': 'build/native-ios-xd-bindings/bindings.o',
               '追加SHA256': hashlib.sha256((output / 'bindings.o').read_bytes()).hexdigest(),
-              '置換単位': replacements, '置換ハッシュ': replacement_hashes, 'ODR保持関数': 4,
+              '置換単位': replacements, '置換ハッシュ': replacement_hashes,
+              'ODR保持関数': sum(len(names) for names in RETAIN.values()),
               '静的関数表': len(entries), '曖昧で登録しないアドレス': ambiguous,
               '関数表SHA256': hashlib.sha256((output / 'function_registry.o').read_bytes()).hexdigest(),
               'ディスパッチャSHA256': hashlib.sha256((output / 'function_dispatch.o').read_bytes()).hexdigest(),

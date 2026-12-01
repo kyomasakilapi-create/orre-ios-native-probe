@@ -261,6 +261,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_gs_threads.c'] = []
             sources.append(native/'core/xd_gs_context_arm64.S')
             audit_symbols.update(GS_THREAD_FUNCTIONS)
+            audit_sources[native/'core/xd_cxx_compat.c'] = []
+            audit_symbols.add('__copy')
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
