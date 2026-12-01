@@ -1,6 +1,7 @@
 #include "xd_fifo_sdk.h"
 #include "renderer_namespace.h"
 #include <dolphin/gx.h>
+#include "sms_gx/gx_pc.h"
 extern "C" {
 #include "guest_stack.h"
 void orre_sms_GXFlush(void);
@@ -140,6 +141,9 @@ extern "C" uint32_t orre_xd_mmio_read32(uint32_t address) {
     if(address!=0xcc003014u)rejected();
     return orre_xd_fifo_pi_write(state());
 }
+extern "C" void orre_xd_wgpipe_i8(uint8_t value) {state();GXPC_Write8(value);}
+extern "C" void orre_xd_wgpipe_i16(uint16_t value) {state();GXPC_Write16(value);}
+extern "C" void orre_xd_wgpipe_i32(uint32_t value) {state();GXPC_Write32(value);}
 extern "C" void orre_xd_GXGetFifoStatus(void *o,void *high,void *low,void *count,void *cpu,void *gpu,void *wrap) {
     auto v=info(o);
     // 7引数のABIでも、全出力を先に確認してから書く。u8の隣接メモリーへu32を上書きしない。

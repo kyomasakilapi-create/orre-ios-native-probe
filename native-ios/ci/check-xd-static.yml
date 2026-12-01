@@ -88,13 +88,15 @@ jobs:
           aliases = bindings['FIFO接続']
           missing = set(report['未解決シンボル'])
           exceptions = {'GXInit'} # アダプターが呼ぶレンダラーの初期化関数
-          assert len(aliases) == 18
+          assert len(aliases) == 21
+          assert bindings['FIFO直接書込数'] == {'i8': 638, 'i16': 234, 'i32': 623}
           assert not missing.intersection('_' + name for name in aliases.values())
+          assert not missing.intersection({'_colo_wgpipe_i8', '_colo_wgpipe_i16', '_colo_wgpipe_i32'})
           assert not missing.intersection('_' + name for name in aliases.keys() - exceptions)
           assert '_colo_mmio_read16' not in missing
           assert not missing.intersection({'_orre_xd_fifo_sdk_bind_game', '_orre_disc_revision_is_pinned_xd', '_orre_compiled_extra'})
           assert not report['その他のエラー']
-          print('FIFO SDK 17種類とPI読出しのアダプターが厳格リンクで解決しました。')
+          print('FIFO SDK 17種類、PI読出し、3種類のFIFO書込が厳格リンクで解決しました。')
           PY
       - name: 固定Metalライブラリーを含めてリンク診断
         shell: bash
@@ -126,7 +128,8 @@ jobs:
           from pathlib import Path
           report = json.loads(Path(sys.argv[1]).read_text())
           assert not set(report['未解決シンボル']).intersection(
-              {'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_orre_sms_gx_restore_revision_state'})
+              {'_GXInit', '_GXPC_FifoRun', '_GXPC_FlushDirtyState', '_GXPC_Write8', '_GXPC_Write16',
+               '_GXPC_Write32', '_orre_sms_gx_restore_revision_state'})
           assert not report['その他のエラー']
           print('FIFOアダプターから固定Metal描画部への参照が厳格リンクで解決しました。')
           PY

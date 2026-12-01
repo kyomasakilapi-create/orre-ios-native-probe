@@ -1,6 +1,6 @@
 """ゲーム由来の静的接続・登録コードをローカルbuildへ生成する。公開・実行はしない。"""
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -50,8 +50,13 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     shapes = {**sdk, 'colo_mmio_read32': ('i32', ('i32',))}
     aliases = {name: 'orre_xd_' + name for name in sdk}
     aliases['colo_mmio_read32'] = 'orre_xd_mmio_read32'
+    for width in (8, 16, 32):
+        name = f'colo_wgpipe_i{width}'
+        shapes[name] = ('void', (f'i{width}',))
+        aliases[name] = f'orre_xd_wgpipe_i{width}'
     symbol = re.compile(r'@(' + '|'.join(aliases) + r')(?![-\w.$])')
     seen = {}
+    writes = Counter()
     for unit, text in texts.items():
         for line in text.splitlines():
             match = symbol.search(line)
@@ -68,7 +73,11 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
             if name == 'colo_mmio_read32' and not declaration and not re.search(r'\(i32 -872402924\)', line):
                 raise ValueError(f'{unit}: 未対応の32ビットMMIO読出し')
             seen[name] = signature
+            if not declaration and name.startswith('colo_wgpipe_'):
+                writes[name.removeprefix('colo_wgpipe_')] += 1
         texts[unit] = replace_symbols(text, aliases)
+        # Darwin arm64の32ビット未満の整数引数は呼出側で拡張する。
+        texts[unit] = re.sub(r'(@orre_xd_wgpipe_i(8|16)\(i\2)(?=[ )])', r'\1 zeroext', texts[unit])
     if seen.keys() != aliases.keys():
         raise ValueError('未確認のFIFO接続先があります: ' + str(sorted(aliases.keys() - seen.keys())))
     for name in sdk:
@@ -78,7 +87,7 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
         target = aliases[name]
         byaddr[address].add(target)
         definitions[target] = seen[name]
-    return aliases
+    return aliases, dict(writes)
 
 
 def build(root, clang=None, fifo=False):
@@ -131,10 +140,11 @@ def build(root, clang=None, fifo=False):
         bindings.append({'元の名前': name, '接続先': target, '原作アドレス': f'{address:08X}', '整数の型適応': name in INTEGER_ADAPTATIONS})
     replacement_units = {'game_floorRead', *RETAIN}
     aliases = {}
+    fifo_writes = {}
     if fifo:
         before = texts.copy()
         texts['game_menuHologram'] = rewrite_hologram_fifo(texts['game_menuHologram'])
-        aliases = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
+        aliases, fifo_writes = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
         replacement_units.update(unit for unit in texts if texts[unit] != before[unit])
     clang = compiler(root, clang)
     def compile(source, obj):
@@ -193,6 +203,7 @@ def build(root, clang=None, fifo=False):
         obj.with_suffix('.log').write_bytes(r.stdout + r.stderr)
         if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', errors='replace')[-2000:])
     result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': aliases,
+              'FIFO直接書込数': fifo_writes,
               '追加オブジェクト': 'build/native-ios-xd-bindings/bindings.o',
               '追加SHA256': hashlib.sha256((output / 'bindings.o').read_bytes()).hexdigest(),
               '置換単位': replacements, '置換ハッシュ': replacement_hashes, 'ODR保持関数': 4,
