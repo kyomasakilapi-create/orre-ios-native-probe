@@ -5,7 +5,8 @@ import sys
 import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from symbol_bindings import Scalar, Signature, binding_ir, parse_signature, restore_unload_arguments, retain_functions
+from symbol_bindings import (Scalar, Signature, binding_ir, isolate_camera_entries, normalize_matrix_abi,
+                             normalize_ppc_sync, parse_signature, restore_unload_arguments, retain_functions)
 from native_test_support import native_tools
 from build_symbol_bindings import rewrite_hologram_fifo
 
@@ -50,6 +51,43 @@ class BindingTests(unittest.TestCase):
 
     def test_missing_retained_definition_is_rejected(self):
         with self.assertRaisesRegex(ValueError, '保持対象'): retain_functions('', ['missing'])
+
+    def test_unused_inverse_result_keeps_unnamed_value_numbers(self):
+        source = '''declare void @PSMTXInverse(ptr, ptr)
+define i32 @synthetic(ptr %0) {
+  call void @PSMTXInverse(ptr %0, ptr %0)
+  %2 = add i32 1, 2
+  ret i32 %2
+}
+'''
+        result = normalize_matrix_abi(source)
+        self.assertIn('declare i32 @PSMTXInverse(ptr, ptr)', result)
+        self.assertIn('%orre.matrix.discard.1 = call i32 @PSMTXInverse(ptr %0, ptr %0)', result)
+        self.assertIn('%2 = add i32 1, 2', result)
+        self.assertEqual(normalize_matrix_abi(result), result)
+
+    def test_rotation_uses_the_adapter_only_for_a_wide_axis(self):
+        self.assertEqual(normalize_matrix_abi('declare void @PSMTXRotRad(ptr, i32, float)'),
+                         'declare void @orre_xd_PSMTXRotRad_i32(ptr, i32, float)')
+        narrow = 'declare void @PSMTXRotRad(ptr, i8 signext, float)'
+        self.assertEqual(normalize_matrix_abi(narrow), narrow)
+        with self.assertRaisesRegex(ValueError, '回転軸'):
+            normalize_matrix_abi(narrow.replace('signext', 'zeroext'))
+
+    def test_camera_calls_keep_the_public_name(self):
+        source = ("define void @GScameraLoadProjection(ptr %camera, ptr %layer) {\n  ret void\n}\n"
+                  "define void @synthetic(ptr %camera) {\n  call void @GScameraLoadProjection(ptr %camera, ptr null)\n  ret void\n}\n")
+        text, entries = isolate_camera_entries(source)
+        self.assertEqual(set(entries), {'GScameraLoadProjection'})
+        self.assertIn('define void @orre_xd_original_GScameraLoadProjection(', text)
+        self.assertIn('call void @GScameraLoadProjection(ptr %camera, ptr null)', text)
+        self.assertIn('declare void @GScameraLoadProjection(ptr, ptr)', text)
+
+    def test_ppc_sync_requires_an_empty_argument_list(self):
+        text = 'declare dso_local void @PPCSync(...)\n  call void () @PPCSync()'
+        self.assertEqual(normalize_ppc_sync(text), 'declare dso_local void @PPCSync()\n  call void @PPCSync()')
+        with self.assertRaisesRegex(ValueError, 'PPCSync'):
+            normalize_ppc_sync('  call void @PPCSync(i32 1)')
 
     def test_typed_calls_and_resource_pointer_execute(self):
         clang, cc, flags, host_flags, env, suffix = native_tools()
