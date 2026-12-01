@@ -90,6 +90,22 @@ CAMERA_ENTRY_POINTS = {
 CAMERA_REFERENCE = re.compile(r'@(' + '|'.join(CAMERA_ENTRY_POINTS) + r')\(')
 
 
+def normalize_ppc_sync(text):
+    """引数のない同期命令に残った、旧コンパイラー由来の可変引数表記を外す。"""
+    if '@PPCSync(' not in text:
+        return text
+
+    def normalize(match):
+        line = match[0]
+        if re.match(r'^declare .*\bvoid @PPCSync\((?:\.\.\.)?\)', line):
+            return line.replace('@PPCSync(...)', '@PPCSync()', 1)
+        if re.match(r'^\s*(?:tail )?call void(?: \(\))? @PPCSync\(\)', line):
+            return line.replace('void () @PPCSync()', 'void @PPCSync()', 1)
+        raise ValueError('引数なしのPPCSyncと異なる参照があります')
+
+    return re.sub(r'^.*@PPCSync\(.*$', normalize, text, flags=re.M)
+
+
 def isolate_camera_entries(text):
     """関数表と直接参照を保ち、カメラ情報を保持する橋渡しから原作定義を呼ぶ。"""
     replaced = {}
