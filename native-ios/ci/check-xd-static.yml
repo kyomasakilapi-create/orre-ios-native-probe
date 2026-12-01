@@ -108,7 +108,7 @@ jobs:
           assert len(rules) == 39 and rules.issubset(runtime['定義シンボル'])
           assert not missing.intersection(rules)
           compat = {'_' + name for name in runtime['ホスト互換の型照合済み関数']}
-          assert len(compat) == 7 and compat.issubset(runtime['定義シンボル'])
+          assert len(compat) == 8 and compat.issubset(runtime['定義シンボル'])
           assert not missing.intersection(compat)
           assert '_OSReport' in runtime['定義シンボル'] and '_OSReport' not in missing
           assert not report['その他のエラー']

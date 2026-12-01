@@ -53,6 +53,7 @@ uint32_t OSGetTick(void);
 int32_t OSDisableInterrupts(void);
 int32_t OSEnableInterrupts(void);
 int32_t OSRestoreInterrupts(int32_t level);
+void __OSReschedule(void);
 void *OSGetArenaLo(void);
 void *OSGetArenaHi(void);
 void OSSetArenaLo(void *pointer);

@@ -104,10 +104,14 @@ int orre_runtime_wait(OrreRuntime *r) {
 uint32_t OSGetTick(void) { return (uint32_t)OSGetTime(); }
 int32_t OSDisableInterrupts(void) { OrreRuntime *r=required(); int old=r->interrupts; r->interrupts=0; return old; }
 int32_t OSEnableInterrupts(void) { return OSRestoreInterrupts(1); }
+static void reschedule(OrreRuntime *r) {
+    if (r->interrupts && !r->polling && r->safepoint) r->safepoint(r->safepoint_context);
+}
+void __OSReschedule(void) { reschedule(required()); }
 int32_t OSRestoreInterrupts(int32_t level) {
     OrreRuntime *r=required(); int old=r->interrupts; r->interrupts=!!level;
     if(r->interrupts) orre_runtime_poll(r);
-    if(r->interrupts && !r->polling && r->safepoint) r->safepoint(r->safepoint_context);
+    reschedule(r);
     return old;
 }
 static uint32_t arena(size_t offset) { return orre_read_be32(required()->window->mem1+offset); }
