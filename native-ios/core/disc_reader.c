@@ -367,6 +367,12 @@ int orre_disc_reader_entry(OrreDiscReader *r, uint32_t entry, OrreDiscFile *file
     if (!file->directory) { file->offset = be32(p + 4); file->size = be32(p + 8); }
     return 1;
 }
+const char *orre_disc_reader_entry_name(OrreDiscReader *r, uint32_t entry) {
+    if (!ensure_fst(r) || entry >= r->fst_count) return NULL;
+    if (!entry) return "";
+    uint32_t name = be32(r->fst + (size_t)entry * 12) & 0xffffff;
+    return (const char *)r->fst + (size_t)r->fst_count * 12 + name;
+}
 static int sjis_lead(unsigned char c) { return (c >= 0x81 && c <= 0x9f) || (c >= 0xe0 && c <= 0xfc); }
 static unsigned char ascii_lower(unsigned char c) { return c >= 'A' && c <= 'Z' ? (unsigned char)(c + 32) : c; }
 static int same_component(const unsigned char *a, const unsigned char *b, size_t length) {

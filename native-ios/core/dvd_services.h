@@ -4,9 +4,10 @@
 #include "function_dispatch.h"
 #define ORRE_DVD_HANDLES 64
 typedef struct OrreDvd OrreDvd;
+typedef struct OrreDvdOverlay OrreDvdOverlay;
 typedef struct {
     OrreDvd *owner;
-    uint32_t address, entry, serial, callback;
+    uint32_t address, offset, size, serial, callback;
     int pending;
 } OrreDvdHandle;
 struct OrreDvd {
@@ -14,6 +15,9 @@ struct OrreDvd {
     OrreDispatchState *dispatch;
     OrreDiscReader *reader;
     uint64_t generation;
+    uint64_t disc_size, next_overlay_offset;
+    uint32_t disc_entries, next_entry;
+    OrreDvdOverlay *overlays;
     OrreDvdHandle handles[ORRE_DVD_HANDLES];
     uint32_t serial;
     size_t pending;
@@ -37,4 +41,17 @@ int32_t DVDGetCommandBlockStatus(void *info);
 int32_t DVDGetDriveStatus(void);
 void *DVDGetCurrentDiskID(void);
 void DVDSetAutoFatalMessaging(int32_t enabled);
+
+uint32_t colo_fst_count(void);
+const char *colo_fst_name(int32_t entry);
+int32_t colo_fst_entry(int32_t entry, uint32_t *offset, uint32_t *size, int32_t *directory);
+int32_t colo_fst_find(const char *path, uint32_t *offset, uint32_t *size);
+int64_t colo_disc_read(void *destination, uint64_t offset, uint64_t length);
+int32_t colo_disc_rebuild(int32_t entry, const uint8_t *head, uint32_t head_size, uint32_t from,
+                          const uint8_t *tail, uint32_t tail_size);
+int32_t colo_disc_overlay(int32_t entry, const uint8_t *head, uint32_t head_size,
+                          const uint8_t *tail, uint32_t tail_size);
+int32_t colo_disc_add_file(const char *name, const uint8_t *data, uint32_t size);
+int32_t colo_disc_add_space(const char *name, uint32_t capacity);
+int32_t colo_disc_fill(int32_t entry, const uint8_t *data, uint32_t size);
 #endif

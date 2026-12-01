@@ -38,6 +38,7 @@ int orre_disc_revision_is_pinned_xd(const OrreDiscRevision *revision);
  * '/'、'.'、'..'を扱う。ホストのファイルシステムへのパス変換は行わない。 */
 int orre_disc_reader_find(OrreDiscReader *reader, const char *path, OrreDiscFile *file);
 int orre_disc_reader_entry(OrreDiscReader *reader, uint32_t entry, OrreDiscFile *file);
+const char *orre_disc_reader_entry_name(OrreDiscReader *reader, uint32_t entry);
 /* ファイルの末尾を越える読取りは拒否する。非同期SDK APIの実装ではない。 */
 int orre_disc_reader_read_file(OrreDiscReader *reader, uint32_t entry, uint64_t offset, void *destination, size_t size);
 /* 初回配置専用。呼出側が新規に確保した24MiBの読み書き領域を初期化する。
