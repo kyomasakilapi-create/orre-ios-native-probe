@@ -17,6 +17,34 @@ static void *guest_battler(uint32_t address) {
     return pointer;
 }
 
+uint32_t orre_rules_low_alloc(uint32_t length) {
+    OrreRuntime *runtime = orre_runtime_current();
+    uint32_t address = runtime ? orre_guest_low_alloc(runtime->window, length) : 0;
+    if (!address) abort();
+    return address;
+}
+
+void orre_rules_write32(uint32_t address, uint32_t value) {
+    OrreRuntime *runtime = orre_runtime_current();
+    unsigned char *bytes = runtime ? orre_guest_pointer(runtime->window, address, 4) : NULL;
+    if (!bytes) abort();
+    orre_write_be32(bytes, value);
+}
+
+uint32_t orre_rules_colo_gen4_ability_row(uint16_t ability);
+void orre_rules_clear_ability_rows(void);
+
+uint32_t colo_gen4_ability_row(uint32_t ability) {
+    static uint64_t cached_generation;
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime) abort();
+    if (cached_generation != runtime->generation) {
+        orre_rules_clear_ability_rows();
+        cached_generation = runtime->generation;
+    }
+    return orre_rules_colo_gen4_ability_row((uint16_t)ability);
+}
+
 void orre_rules_colo_gen4_switched_in(uint32_t, uint32_t);
 int32_t orre_rules_colo_gen4_loafs(uint32_t, int32_t);
 uint32_t orre_rules_colo_gen4_move_unusable(uint32_t, uint16_t, uint32_t, uint32_t);

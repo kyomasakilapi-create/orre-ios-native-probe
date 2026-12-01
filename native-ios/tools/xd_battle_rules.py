@@ -14,6 +14,7 @@ GEN4_FUNCTIONS = frozenset('''
     colo_gen4_choice colo_gen4_berry_hp colo_gen4_type_hit colo_gen4_levitates colo_gen4_result_message
     colo_gen4_effect_ability colo_gen4_special_accuracy
     colo_gen4_accuracy colo_gen4_type
+    colo_gen4_ability_row
 '''.split())
 MECHANICS_FUNCTIONS = frozenset(('colo_move_category', 'colo_mechanics_special_defense'))
 RULE_FUNCTIONS = GEN4_FUNCTIONS | MECHANICS_FUNCTIONS
@@ -28,6 +29,7 @@ GEN4_POINTER_ARGUMENTS = GEN4_FUNCTIONS & frozenset('''
     colo_gen4_effect_ability colo_gen4_special_accuracy
     colo_gen4_accuracy colo_gen4_type
 '''.split())
+GEN4_ADAPTERS = GEN4_POINTER_ARGUMENTS | {'colo_gen4_ability_row'}
 GEN4_CALLBACKS = frozenset('''
     fightOutPokemonGetTokuseiDataId fightFloorGetNowTenkouDataId fightOutPokemonIsJoutaiDataId
     fightOutPokemonWriteJoutaiDataId figthOutPokemonGetPokemonDataId pokemonGetStatus
@@ -42,6 +44,16 @@ GAME_CALLBACKS = GEN4_CALLBACKS | MECHANICS_CALLBACKS
 
 FUNCTION = re.compile(r'^define ([^@\n]+)@(\w+)\(', re.M)
 EXTERNAL_CALL = re.compile(r'^declare [^@\n]+@([\w.]+)\(', re.M)
+
+
+def add_ability_row_reset(text):
+    cache = '@orre_rules_colo_gen4_ability_row.rows'
+    declarations = re.findall(r'^' + re.escape(cache) + r' = internal [^\n]*\bglobal i32 0\b', text, re.M)
+    if len(declarations) != 1:
+        raise ValueError('特性データの固定版キャッシュが一致しません')
+    return text + ('\ndefine void @orre_rules_clear_ability_rows() {\n'
+                   f'  store i32 0, ptr {cache}, align 4\n'
+                   '  ret void\n}\n')
 
 
 def select_rules(text, exports):

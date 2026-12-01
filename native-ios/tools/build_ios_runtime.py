@@ -8,8 +8,9 @@ import shutil
 import subprocess
 import sys
 from symbol_bindings import MATRIX_ABI_VARIANTS, normalize_matrix_abi, normalize_ppc_sync, parse_signature
-from xd_battle_rules import (GAME_CALLBACKS, GEN4_CALLBACKS, GEN4_FUNCTIONS, GEN4_POINTER_ARGUMENTS,
-                             MECHANICS_CALLBACKS, RULE_FUNCTIONS, check_selected_rules, select_rules)
+from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4_FUNCTIONS,
+                             MECHANICS_CALLBACKS, RULE_FUNCTIONS, add_ability_row_reset,
+                             check_selected_rules, select_rules)
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -181,14 +182,16 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         if rules:
             gen4 = port/'host/gen4.c'
             mechanics = port/'host/mechanics.c'
-            audit_sources[gen4] = ['-std=gnu11', '-DCOLO_XD=1', *(
-                f'-D{name}=orre_rules_{name}' for name in sorted(GEN4_POINTER_ARGUMENTS | GEN4_CALLBACKS))]
+            audit_sources[gen4] = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'host'),
+                                   '-include', native/'core/xd_rules_memory.h', '-Dcolo_low_alloc=orre_rules_low_alloc',
+                                   *(f'-D{name}=orre_rules_{name}' for name in sorted(GEN4_ADAPTERS | GEN4_CALLBACKS))]
             renamed = MECHANICS_CALLBACKS | {'colo_mechanics_special_defense'}
             audit_sources[mechanics] = ['-std=gnu11', '-DCOLO_XD=1', *(
                 f'-D{name}=orre_rules_{name}' for name in sorted(renamed))]
-            rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_POINTER_ARGUMENTS) |
-                               {'orre_rules_' + name for name in GEN4_POINTER_ARGUMENTS},
-                               {'colo_mechanics_generation', 'colo_move_category', 'colo_log', 'getenv', 'strcmp'} |
+            rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_ADAPTERS) | {'orre_rules_clear_ability_rows'} |
+                               {'orre_rules_' + name for name in GEN4_ADAPTERS},
+                               {'colo_mechanics_generation', 'colo_move_category', 'colo_log', 'getenv', 'strcmp',
+                                'orre_rules_low_alloc', 'orre_rules_write32'} |
                                {'orre_rules_' + name for name in GEN4_CALLBACKS})
             rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category',
                                      'orre_rules_colo_mechanics_special_defense'},
@@ -222,6 +225,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         if source in rule_units:
             exports, imports = rule_units[source]
             llvm = run([*command,'-S','-emit-llvm',source,'-o','-'])
+            if source.name == 'gen4.c':
+                llvm = add_ability_row_reset(llvm)
             selected = objects/(source.stem+'-selected.ll')
             selected.write_text(select_rules(llvm, exports), encoding='utf-8')
             ir_command = [clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-O2','-x','ir']

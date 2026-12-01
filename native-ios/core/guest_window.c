@@ -154,9 +154,45 @@ void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length) 
     return window->mem1 + offset;
 }
 
+uint32_t orre_guest_low_alloc(OrreGuestWindow *window, uint32_t length) {
+    if (!window || !window->generation || !length ||
+        orre_guest_base != (uint64_t)(uintptr_t)window->reservation) return 0;
+    const uint32_t start = window->low_next ? window->low_next : ORRE_LOW_BASE;
+    const uint64_t rounded = ((uint64_t)length + ORRE_LOW_PAGE - 1) & ~((uint64_t)ORRE_LOW_PAGE - 1);
+    if (rounded > ORRE_MEM1_BASE - start) return 0;
+    unsigned char *memory = (unsigned char *)window->reservation + start;
+#ifdef _WIN32
+    if (VirtualAlloc(memory, (SIZE_T)rounded, MEM_COMMIT, PAGE_READWRITE) != memory) return 0;
+#elif defined(__APPLE__)
+    if (vm_protect(mach_task_self(), (vm_address_t)(uintptr_t)memory, (vm_size_t)rounded,
+                   FALSE, VM_PROT_READ | VM_PROT_WRITE) != KERN_SUCCESS) return 0;
+#else
+    if (mprotect(memory, (size_t)rounded, PROT_READ | PROT_WRITE)) return 0;
+#endif
+    const uint32_t end = start + (uint32_t)rounded;
+    for (uint32_t page = (start - ORRE_LOW_BASE) / ORRE_LOW_PAGE;
+         page < (end - ORRE_LOW_BASE) / ORRE_LOW_PAGE; ++page) {
+        window->low_pages[page / 64] |= UINT64_C(1) << (page % 64);
+    }
+    // 固定版と同じく、確保範囲の間に読み書きできない64KiBを残す。
+    window->low_next = end == ORRE_MEM1_BASE ? end : end + ORRE_LOW_PAGE;
+    return start;
+}
+
+static void *low_data(OrreGuestWindow *window, uint32_t address, size_t length) {
+    if (length > ORRE_MEM1_BASE - address || !window->reservation) return NULL;
+    const uint32_t offset = address - ORRE_LOW_BASE;
+    const uint32_t last = (offset + (length ? (uint32_t)length - 1 : 0)) / ORRE_LOW_PAGE;
+    for (uint32_t page = offset / ORRE_LOW_PAGE; page <= last; ++page) {
+        if (!(window->low_pages[page / 64] & (UINT64_C(1) << (page % 64)))) return NULL;
+    }
+    return (unsigned char *)window->reservation + address;
+}
+
 void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length) {
     if (!window) return NULL;
     if (address >= ORRE_MEM1_BASE) return orre_guest_main(window, address, length);
+    if (address >= ORRE_LOW_BASE) return low_data(window, address, length);
     if (!window->extra || address < ORRE_EXTRA_BASE) return NULL;
     uint32_t offset = address - ORRE_EXTRA_BASE;
     if (offset > ORRE_EXTRA_SIZE || length > ORRE_EXTRA_SIZE - offset) return NULL;
