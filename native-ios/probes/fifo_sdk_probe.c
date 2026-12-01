@@ -6,6 +6,9 @@ extern void *GXGetCPUFifo(void),*GXGetGPFifo(void),*GXGetFifoBase(void *);
 extern u32 GXGetFifoSize(void *);
 extern void GXGetGPStatus(unsigned char *,unsigned char *,unsigned char *,unsigned char *,unsigned char *);
 extern void GXGetFifoStatus(void *,unsigned char *,unsigned char *,u32 *,unsigned char *,unsigned char *,unsigned char *);
+extern void GXSaveCPUFifo(void *),GXSaveGPFifo(void *),GXEnableBreakPt(void *),GXDisableBreakPt(void),GXFlush(void);
+extern void *GXSetBreakPtCallback(void *);
+extern u32 orre_fifo_poll_bridge(void),orre_fifo_callback_guard_bridge(void);
 void orre_fifo_sdk_read_probe(void *object,u32 *out) {
     out[0]=(u32)(unsigned long)GXGetFifoBase(object);out[1]=GXGetFifoSize(object);
     GXGetFifoPtrs(object,(void **)(out+2),(void **)(out+3));GXGetFifoLimits(object,out+4,out+5);
@@ -25,3 +28,24 @@ void orre_fifo_sdk_probe(void *object,unsigned char *buffer,u32 *out) {
     GXSetGPFifo(object);GXSetCPUFifo(object);
     orre_fifo_sdk_read_probe(object,out);
 }
+void orre_fifo_sdk_save_probe(void *cpu,void *gpu,u32 *out) {
+    GXFlush();GXSaveCPUFifo(cpu);GXSaveGPFifo(gpu);
+    out[0]=(u32)(unsigned long)GXGetFifoBase(cpu);out[1]=(u32)(unsigned long)GXGetFifoBase(gpu);
+    GXGetFifoPtrs(cpu,(void **)(out+2),(void **)(out+3));
+}
+void orre_fifo_sdk_callback_probe(void *callback,void *stop,u32 *out) {
+    out[0]=(u32)(unsigned long)GXSetBreakPtCallback(callback);
+    if(stop)GXEnableBreakPt(stop);else GXDisableBreakPt();
+}
+void orre_fifo_sdk_replace_probe(void *callback,u32 *out){out[0]=(u32)(unsigned long)GXSetBreakPtCallback(callback);}
+void orre_fifo_sdk_callback_one(void) {
+    volatile u32 local=0x13579bdfu;u32 *out=(u32 *)0x80008000u;
+    out[0]++;out[1]=(u32)(unsigned long)&local;out[2]=local;out[3]=orre_fifo_callback_guard_bridge();
+    GXDisableBreakPt();
+}
+void orre_fifo_sdk_callback_two(void) {
+    volatile u32 local=0x2468ace0u;u32 *out=(u32 *)0x80008000u;
+    out[0]++;out[1]=(u32)(unsigned long)&local;out[2]=local;out[3]=orre_fifo_callback_guard_bridge();
+    GXDisableBreakPt();
+}
+void orre_fifo_sdk_poll_probe(u32 *out){out[0]=orre_fifo_poll_bridge();}

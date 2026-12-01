@@ -168,7 +168,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         endif()
         target_compile_definitions(OrreNativeProbe PRIVATE ORRE_INTEGRATED_FIFO=1 ORRE_FIFO_SDK=1)
         target_sources(OrreNativeProbe PRIVATE renderer-check/xd_fifo.cpp renderer-check/xd_fifo_sdk.cpp
-          renderer-check/fifo_test.cpp renderer-check/fifo_sdk_test.cpp renderer-check/fifo_device.cpp
+          renderer-check/fifo_test.cpp renderer-check/fifo_sdk_test.cpp renderer-check/fifo_sdk_events.cpp renderer-check/fifo_device.cpp
           "${ORRE_DEVICE_FIFO}/extra.o" "${ORRE_DEVICE_FIFO_SDK}/extra.o")
       endif()
     endif()

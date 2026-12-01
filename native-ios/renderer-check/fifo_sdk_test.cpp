@@ -3,6 +3,8 @@ extern "C" {
 #include "guest_stack.h"
 void orre_fifo_sdk_probe(void *,void *,void *);
 void orre_fifo_sdk_read_probe(void *,void *);
+void orre_fifo_sdk_callback_one(void);
+void orre_game_colo_wgpipe_i8(unsigned char);
 }
 #include <cstdio>
 #include <cstdlib>
@@ -56,6 +58,17 @@ extern "C" int orre_fifo_sdk_begin(OrreXdFifo *s,OrreGuestWindow *w) {
         if(!std::strcmp(mode,"watermark"))orre_xd_GXInitFifoLimits(o,256,768);
         if(!std::strcmp(mode,"stale")){orre_xd_fifo_sdk_unbind();orre_xd_GXGetFifoSize(o);}
         if(!std::strcmp(mode,"thread")){std::thread t([o]{orre_xd_GXGetFifoSize(o);});t.join();}
+        if(!std::strcmp(mode,"callback"))orre_xd_GXSetBreakPtCallback(reinterpret_cast<void*>(uintptr_t(0x817ff000)));
+        if(!std::strcmp(mode,"callback-args")){
+            OrreFunctionEntry entry{0x817ff000,orre_fifo_sdk_callback_one,"引数付き拒否用","i"};OrreDispatchState d{};
+            if(!orre_dispatch_bind(&d,w,&entry,1,nullptr)||!orre_xd_fifo_sdk_dispatch(&d))return 0;
+            orre_xd_GXSetBreakPtCallback(reinterpret_cast<void*>(uintptr_t(0x817ff000)));
+        }
+        if(!std::strcmp(mode,"snapshot")){
+            auto *copy=w->mem1+0x1600;orre_xd_GXSaveCPUFifo(copy);orre_xd_GXSetGPFifo(nullptr);
+            orre_game_colo_wgpipe_i8(0);orre_xd_GXGetFifoSize(copy);
+        }
+        if(!std::strcmp(mode,"alias")){auto *copy=w->mem1+0x1600;orre_xd_GXSaveCPUFifo(copy);orre_xd_GXSetGPFifo(copy);}
         std::fputs("指定したFIFO SDK拒否条件が実行されませんでした。\n",stderr);return 0;
     }
     auto *out=w->mem1+0x7000;

@@ -17,6 +17,9 @@ static char failure[1024];
 extern "C" int orre_fifo_sdk_begin(OrreXdFifo *,OrreGuestWindow *),orre_fifo_sdk_query(OrreXdFifo *,OrreGuestWindow *,void *),orre_fifo_sdk_end(void);
 extern "C" void orre_fifo_sdk_checks_reset(void);
 extern "C" unsigned orre_fifo_sdk_checks(void);
+extern "C" int orre_fifo_sdk_events(OrreXdFifo *,OrreRuntime *,OrreGuestWindow *);
+extern "C" void orre_fifo_event_checks_reset(void);
+extern "C" unsigned orre_fifo_event_checks(void);
 #endif
 #define CHECK(x) do {++checks;if(!(x)){std::snprintf(failure,sizeof(failure),"XD FIFO検査失敗 %d: %s",__LINE__,#x);std::fprintf(stderr,"%s\n",failure);return 1;}}while(0)
 struct Callback {
@@ -121,6 +124,9 @@ static int cycle(const char *directory,int round) {
         if(wrap)CHECK(pixel(actual,12,12,8,16,32,0));
         if(round==0)CHECK(save(directory,wrap?"fifo-wrapped":"fifo-recorded",actual));
     }
+#ifdef ORRE_FIFO_SDK
+    if(!orre_fifo_sdk_events(s,&runtime,&w))return 1;
+#endif
     CHECK(orre_xd_fifo_cpu(s,o2));uint32_t read=orre_read_be32(o2+20);
     CHECK(orre_xd_fifo_breakpoint(s,orre_guest_pointer(&w,read,0),notified,&callback,99));CHECK(orre_xd_fifo_run(s)&&runtime.pending==1);
 #ifdef ORRE_FIFO_SDK
@@ -144,10 +150,12 @@ extern "C" int orre_xd_fifo_test(const char *directory,char *message,size_t size
     if(!directory||!message||!size)return 2;checks=0;failure[0]=0;
 #ifdef ORRE_FIFO_SDK
     orre_fifo_sdk_checks_reset();
+    orre_fifo_event_checks_reset();
 #endif
     if(cycle(directory,0)||cycle(directory,1)){std::snprintf(message,size,"%s",failure);return 1;}
 #ifdef ORRE_FIFO_SDK
-    std::printf("FIFO SDK：%u項目成功。13種類のSDK型、32bit BEポインター出力、u8フラグ、未読残量・折り返し・再初期化を確認。全ゲーム関数表は未切替です。\n",orre_fifo_sdk_checks());
+    std::printf("FIFO SDK：%u項目成功。19種類のSDK型、32bit BEポインター出力、u8フラグ、未読残量・折り返し・再初期化を確認。全ゲーム関数表は未切替です。\n",orre_fifo_sdk_checks());
+    std::printf("FIFO通知/保存：%u項目成功。登録関数の解決・独自スタックの通知・取消・保存と復元・古い内容の拒否を確認。\n",orre_fifo_event_checks());
 #endif
     std::snprintf(message,size,"XD FIFO：%d項目成功。変換Cの記録・GP実行・折り返し・BE記述子・遅延通知・独自スタック・未完/上書き拒否・再初期化を確認。全ゲームのSDK登録表は未接続です。",checks);return 0;
 }

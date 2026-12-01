@@ -13,7 +13,10 @@ SIGNATURES={
     'GXSetGPFifo':('void',('ptr',)),'GXGetCPUFifo':('ptr',()),'GXGetGPFifo':('ptr',()),
     'GXGetFifoPtrs':('void',('ptr',)*3),'GXGetFifoBase':('ptr',('ptr',)),
     'GXGetFifoSize':('i32',('ptr',)),'GXGetFifoLimits':('void',('ptr',)*3),
-    'GXGetGPStatus':('void',('ptr',)*5),'GXGetFifoStatus':('void',('ptr',)*7)}
+    'GXGetGPStatus':('void',('ptr',)*5),'GXGetFifoStatus':('void',('ptr',)*7),
+    'GXSaveCPUFifo':('void',('ptr',)),'GXSaveGPFifo':('void',('ptr',)),
+    'GXSetBreakPtCallback':('ptr',('ptr',)),'GXEnableBreakPt':('void',('ptr',)),
+    'GXDisableBreakPt':('void',()),'GXFlush':('void',())}
 
 def prepare(clang,port,output,target,native):
     output=Path(output);native=Path(native)
@@ -33,6 +36,6 @@ def prepare(clang,port,output,target,native):
     result={'対象':target,'SDK数':len(SIGNATURES),'全て型一致':True,'呼出名':aliases,
             '入力SHA256':hashlib.sha256((native/'probes/fifo_sdk_probe.c').read_bytes()).hexdigest(),
             '静的オブジェクトSHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
-            '範囲':'自作32bit CからSDK型と一致する13アダプターへ直接接続。原作全ゲーム関数表は別途接続'}
+            '範囲':'自作32bit CからSDK型と一致する19アダプターへ直接接続。原作全ゲーム関数表は別途接続'}
     (output/'sdk-prepare-report.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     return result

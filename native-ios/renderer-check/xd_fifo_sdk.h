@@ -4,10 +4,12 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#include "function_dispatch.h"
 /* SDKの32bit出力を明示的にBEへ書く。bind/unbindは描画所有スレッドで行い、
  * 必ずFIFO closeより先にunbindする。全ゲーム関数表は別途接続する。 */
 int orre_xd_fifo_sdk_bind(OrreXdFifo *state);
 int orre_xd_fifo_sdk_unbind(void);
+int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *dispatch);
 void orre_xd_GXInitFifoBase(void *object,void *base,uint32_t size);
 void orre_xd_GXInitFifoPtrs(void *object,void *read,void *write);
 void orre_xd_GXInitFifoLimits(void *object,uint32_t high,uint32_t low);
@@ -21,6 +23,12 @@ uint32_t orre_xd_GXGetFifoSize(void *object);
 void orre_xd_GXGetFifoLimits(void *object,void *high,void *low);
 void orre_xd_GXGetGPStatus(void *high,void *low,void *readIdle,void *commandIdle,void *breakpoint);
 void orre_xd_GXGetFifoStatus(void *object,void *high,void *low,void *count,void *cpu,void *gpu,void *wrap);
+void orre_xd_GXSaveCPUFifo(void *object);
+void orre_xd_GXSaveGPFifo(void *object);
+void *orre_xd_GXSetBreakPtCallback(void *callback);
+void orre_xd_GXEnableBreakPt(void *pointer);
+void orre_xd_GXDisableBreakPt(void);
+void orre_xd_GXFlush(void);
 #ifdef __cplusplus
 }
 #endif

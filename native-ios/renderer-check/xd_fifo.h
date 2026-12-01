@@ -16,6 +16,10 @@ typedef struct {
  * faultが立った後はcloseし、GXを再初期化してから再開する。外側からの表示リスト記録は未対応。 */
 OrreXdFifo *orre_xd_fifo_open(OrreRuntime *runtime);
 int orre_xd_fifo_close(OrreXdFifo *state);
+int orre_xd_fifo_retain(OrreXdFifo *state);
+int orre_xd_fifo_release(OrreXdFifo *state);
+int orre_xd_fifo_save(OrreXdFifo *state,void *object,int gpu);
+int orre_xd_fifo_cancel_breakpoint(OrreXdFifo *state);
 int orre_xd_fifo_init(OrreXdFifo *state,void *object,void *buffer,uint32_t size);
 int orre_xd_fifo_pointers(OrreXdFifo *state,void *object,void *read,void *write);
 int orre_xd_fifo_limits(OrreXdFifo *state,void *object,uint32_t high,uint32_t low);

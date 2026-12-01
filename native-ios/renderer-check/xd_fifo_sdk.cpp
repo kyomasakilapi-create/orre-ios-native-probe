@@ -1,10 +1,18 @@
 #include "xd_fifo_sdk.h"
+extern "C" {
+#include "guest_stack.h"
+void orre_sms_GXFlush(void);
+int orre_sms_fifo_recording(void);
+}
 #include <cstdio>
 #include <cstdlib>
 namespace {
 OrreXdFifo *current;
 OrreGuestWindow *window;
 uint64_t generation;
+OrreDispatchState dispatch{};
+uint32_t callback;
+bool notifying=false,ownsBreakpoint=false;
 [[noreturn]] void rejected() {std::fputs("FIFO SDK境界・所有・出力の条件を拒否しました。\n",stderr);std::abort();}
 OrreXdFifo *state() {
     if(!current || orre_xd_fifo_window(current)!=window || !window || window->generation!=generation || orre_xd_fifo_fault(current))rejected();
@@ -21,14 +29,42 @@ unsigned char *output(void *pointer,size_t length) {
 void word(unsigned char *pointer,uint32_t value) {if(pointer)orre_write_be32(pointer,value);}
 void byte(unsigned char *pointer,int value) {if(pointer)*pointer=static_cast<unsigned char>(value!=0);}
 void *pointer(uint32_t address) {auto *p=orre_guest_pointer(window,address,0);if(!p)rejected();return p;}
+OrreNativeFunction resolve(uint32_t address) {
+    if(!address)return nullptr;
+    if(dispatch.window!=window||dispatch.generation!=generation||address<0x80003100||address>=0x81800000||(address&3))rejected();
+    for(size_t i=0;i<dispatch.count;++i)if(dispatch.functions[i].address==address){
+        const auto& entry=dispatch.functions[i];
+        if(!entry.floating_parameters||entry.floating_parameters[0])rejected();
+        auto f=orre_dispatch_lookup(&dispatch,address);if(!f)rejected();return f;
+    }
+    rejected();
+}
+void *invoke(void *p){auto f=*static_cast<OrreNativeFunction*>(p);f();return p;}
+void notified(void *,int32_t result,uint32_t) {
+    state();if(result||notifying)rejected();if(!callback)return;
+    OrreNativeFunction f=resolve(callback);notifying=true;
+    if(window->stack_in_use)f();else {
+        char error[256];void *returned=nullptr;
+        if(!orre_guest_stack_call(window,invoke,&f,&returned,error,sizeof(error))||returned!=&f)rejected();
+    }
+    notifying=false;
+}
 }
 extern "C" int orre_xd_fifo_sdk_bind(OrreXdFifo *s) {
-    if(current || !orre_xd_fifo_window(s) || orre_xd_fifo_fault(s))return 0;
+    if(current || !orre_xd_fifo_window(s) || orre_xd_fifo_fault(s) || !orre_xd_fifo_retain(s))return 0;
     current=s;window=orre_xd_fifo_window(s);generation=window->generation;return 1;
 }
 extern "C" int orre_xd_fifo_sdk_unbind(void) {
-    if(!current || orre_xd_fifo_window(current)!=window || !window || generation!=window->generation)return 0;
+    if(!current || notifying || orre_xd_fifo_window(current)!=window || !window || generation!=window->generation)return 0;
+    if(ownsBreakpoint&&!orre_xd_fifo_cancel_breakpoint(current))return 0;
+    if(!orre_xd_fifo_release(current))return 0;
+    dispatch={};callback=0;ownsBreakpoint=false;
     current=nullptr;window=nullptr;generation=0;return 1;
+}
+extern "C" int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *d) {
+    if(!current||notifying||callback||!d||!window||orre_xd_fifo_window(current)!=window||d->window!=window||d->generation!=generation)return 0;
+    OrreDispatchState next{};if(!orre_dispatch_bind(&next,window,d->functions,d->count,d->extra))return 0;
+    dispatch=next;return 1;
 }
 extern "C" void orre_xd_GXInitFifoBase(void *o,void *base,uint32_t size) {if(!orre_xd_fifo_init(state(),o,base,size))rejected();}
 extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {if(!orre_xd_fifo_pointers(state(),o,read,write))rejected();}
@@ -55,4 +91,22 @@ extern "C" void orre_xd_GXGetFifoStatus(void *o,void *high,void *low,void *count
     // 7引数のABIでも、全出力を先に確認してから書く。u8の隣接メモリーへu32を上書きしない。
     auto *h=output(high,1),*l=output(low,1),*n=output(count,4),*c=output(cpu,1),*g=output(gpu,1),*w=output(wrap,1);
     byte(h,v.count>v.high);byte(l,v.count<v.low);word(n,v.count);byte(c,v.cpu);byte(g,v.gpu);byte(w,v.wrapped);
+}
+extern "C" void orre_xd_GXSaveCPUFifo(void *o){if(!orre_xd_fifo_save(state(),o,0))rejected();}
+extern "C" void orre_xd_GXSaveGPFifo(void *o){if(!orre_xd_fifo_save(state(),o,1))rejected();}
+extern "C" void *orre_xd_GXSetBreakPtCallback(void *value) {
+    state();uint32_t address=0;
+    if(value&&(!orre_guest_logical(window,value,&address)||!resolve(address)))rejected();
+    uint32_t previous=callback;callback=address;return reinterpret_cast<void*>(uintptr_t(previous));
+}
+extern "C" void orre_xd_GXEnableBreakPt(void *value) {
+    auto *s=state();if(!value||!orre_xd_fifo_breakpoint(s,value,notified,nullptr,0))rejected();ownsBreakpoint=true;
+}
+extern "C" void orre_xd_GXDisableBreakPt(void) {
+    if(!orre_xd_fifo_cancel_breakpoint(state()))rejected();
+    ownsBreakpoint=false;
+}
+extern "C" void orre_xd_GXFlush(void) {
+    if(!orre_xd_fifo_flush(state()))rejected();
+    if(!orre_sms_fifo_recording())orre_sms_GXFlush();
 }
