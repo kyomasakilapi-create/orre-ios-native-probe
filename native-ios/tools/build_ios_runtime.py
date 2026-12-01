@@ -11,6 +11,7 @@ from symbol_bindings import MATRIX_ABI_VARIANTS, normalize_matrix_abi, normalize
 from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4_FUNCTIONS,
                              MECHANICS_CALLBACKS, RULE_FUNCTIONS, add_memory_reset,
                              check_selected_rules, select_rules)
+from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -203,17 +204,15 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
             audit_sources[native/'core/xd_battle_random.c'] = []
             audit_sources[port/'host/gen4_data.c'] = ['-std=gnu11', '-DCOLO_XD=1']
-            online = port/'host/xd/online.c'
-            netcoop = port/'host/netcoop.c'
-            online_flags = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'ext/port_headers')]
-            audit_sources[online] = online_flags
-            audit_sources[netcoop] = online_flags
-            rule_units[online] = ({'colo_online_wanted'}, {'colo_netcoop_guest', 'getenv'})
-            rule_units[netcoop] = ({'colo_netcoop_guest'},
-                                   {'GXPC_ExtOverlaySet', 'VIGetRetraceCount', 'colo_log', 'getenv', 'malloc',
-                                    'mp_config_from_env', 'mp_link_message', 'mp_start', 'snprintf', 'strcmp'})
+            online_flags = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'ext/port_headers'),
+                            '-I'+str(port/'host'), '-include', native/'core/xd_online_memory.h']
+            for path, (exports, imports, renames) in ONLINE_UNITS.items():
+                source = port/'host'/path
+                audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
+                rule_units[source] = (exports, set(imports.split()))
+            audit_sources[native/'core/xd_online_bridge.c'] = []
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
-            audit_symbols.update(RULE_FUNCTIONS | {'colo_online_team_rand', 'colo_online_wanted'})
+            audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -263,7 +262,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
-        check_abi(inputs, audit_ir, audit_symbols, GAME_CALLBACKS if rules else ())
+        check_abi(inputs, audit_ir, audit_symbols, GAME_CALLBACKS | ONLINE_CALLBACKS if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'
@@ -275,6 +274,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '戦闘拡張の型照合済み関数':sorted(BATTLE_GAMEPLAY) if gameplay_audit else [],
             '行列・ベクトルの型照合済み関数':sorted(MATRIX_FUNCTIONS) if matrix else [],
             '戦闘ルールの型照合済み関数':sorted(RULE_FUNCTIONS) if rules else [],
+            '通信対戦の型照合済み関数':sorted(ONLINE_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
