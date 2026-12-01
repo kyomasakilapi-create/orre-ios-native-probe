@@ -287,3 +287,18 @@
 - 分類別内訳はXD固有連携16、戦闘拡張14、音声・ARAM/DSP 11、OS・CPU・キャッシュ10、通信対戦7、メモリーカード7、描画・映像・描画計測7、入力・シリアル5、リソース・文字・モデル5、原作C++・ランタイムABI 2、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - クラウドの合成入力でビッグエンディアンのPAD状態、アナログモード、再較正、振動指示、非同期通知を確認した。Apple側はiPhone SDKでコンパイル・リンク済み。コントローラー実機での操作は未試験。
 - **次にやること**。DSPのタスクと原作MusyX、音量設定を接続した `14e29c5` のMac実測を照合する。続いてAudio InterfaceのDMAとAppleの音声出力、XD固有のスナッチ・色違い判定を検証する。全体厳格リンク0件と原作起動試験は未達。 [DSPの Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46636033708)
+
+## 2026年12月1日（日本時間） — DSPと原作MusyXミキサー
+
+- コミット `14e29c57f8f425c07c63af270ae36897f07eb919`
+- 未解決件数 **78件**（84件から6件減）。DSPのタスク登録・キャンセル・メールボックスの5件と固定版の音量設定1件が解決した。CPUミキサーの出力先を原作の関数から取得し、競合するタスク通知は世代で無効にする。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46636033708)
+- 分類別内訳はXD固有連携16、戦闘拡張14、OS・CPU・キャッシュ10、通信対戦7、メモリーカード7、描画・映像・描画計測7、音声・ARAM/DSP 5、入力・シリアル5、リソース・文字・モデル5、原作C++・ランタイムABI 2、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。Audio InterfaceとAppleの音声出力まで含めたリンク診断を照合する。
+
+## 2026年12月1日（日本時間） — Audio InterfaceのDMAとAppleの音声出力
+
+- コミット `b8944bd17285ad84476a221464fcf06e7a5617d3`
+- 未解決件数 **73件**（78件から5件減、作業開始時の335件から262件減）。原作552単位・固定 Metal の厳格リンクで、音声・ARAM/DSPの未解決は0件。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46636470680)
+- 分類別内訳はXD固有連携16、戦闘拡張14、OS・CPU・キャッシュ10、通信対戦7、メモリーカード7、描画・映像・描画計測7、入力・シリアル5、リソース・文字・モデル5、原作C++・ランタイムABI 2、音声・ARAM/DSP 0、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- クラウドで32kHzステレオの5ミリ秒DMA、PCMのエンディアンと音量の変換、アドレス変更、停止後の通知停止を確認した。Apple AudioQueueはiPhone SDKでコンパイル・リンク済み。原作の音声再生とゲーム全体起動は未試験。
+- **次にやること**。スナッチ・色違いとダーク記録の `281a113`、HSDクラス解放と継承の `1a15965` をMacで照合する。その後、戦闘側の半減きのみ、ダメージ診断と原作メッセージ表を接続する。 [スナッチと色違い](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46636801507) [HSDクラス](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46637292985)
