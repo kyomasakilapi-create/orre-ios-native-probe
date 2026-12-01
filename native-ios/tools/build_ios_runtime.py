@@ -13,7 +13,7 @@ from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4
                              check_selected_rules, select_rules)
 from xd_online import ONLINE_CALLBACKS, ONLINE_FUNCTIONS, ONLINE_UNITS
 from xd_card import CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
-from xd_game_features import FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS
+from xd_game_features import FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS, SHADOW_FUNCTIONS, TM_FUNCTIONS
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -349,7 +349,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'ARAMの型照合済み関数':sorted(ARAM_FUNCTIONS) if rules else [],
             '描画計測の型照合済み関数':sorted(PERF_FUNCTIONS) if rules else [],
             'メモリーカードの型照合済み関数':sorted(CARD_FUNCTIONS) if rules else [],
-            'TM・初期経験値の型照合済み関数':sorted(FEATURE_FUNCTIONS) if rules else [],
+            'TM・初期経験値の型照合済み関数':sorted(TM_FUNCTIONS) if rules else [],
+            'スナッチ・色違いの型照合済み関数':sorted(SHADOW_FUNCTIONS) if rules else [],
             'ロックドキャッシュの型照合済み関数':sorted(LOCKED_CACHE_FUNCTIONS) if rules else [],
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
             '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],

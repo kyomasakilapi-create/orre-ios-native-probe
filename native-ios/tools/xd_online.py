@@ -81,7 +81,10 @@ ONLINE_UNITS = {
         'GSthreadGetCurrentThread': 'orre_rules_coop_current_thread',
     }),
     'randomizer.c': ({'colo_randomizer_species', 'colo_randomizer_rules_changed'}, 'orre_rules_read32', {}),
-    'shiny.c': ({'colo_shiny_rules_changed'}, '', {}),
+    'shiny.c': ({'colo_shiny_rules_changed', 'colo_xd_shadow_rare', 'colo_xd_shiny_check'}, '''
+        colo_log colo_cheat colo_online_enabled colo_shadowtrade_received getenv strcmp bcmp darkPokemonBiosGetRnd
+        orre_rules_online_savedata_status orre_rules_heroGetStatus
+    ''', {'savedataGetStatus': 'orre_rules_online_savedata_status', 'heroGetStatus': 'orre_rules_heroGetStatus'}),
     'replay.c': ({'colo_replay_hooks', 'colo_replay_line'}, '''
         GXPC_ExtOverlaySet _exit colo_log colo_time_ticks fflush snprintf sscanf strcmp strncmp
     ''', {}),

@@ -26,7 +26,10 @@ void winSpriteDrawTexture(void *, void *);
 uint8_t pokemonDB_GetGrowDataId(uint16_t);
 void *pokemonGrowDataBiosGetPtr(uint8_t);
 uint32_t pokemonGrowDataBiosGetExp(void *, uint8_t);
+uint32_t heroGetStatus(void *, uint32_t, uint16_t);
+void *darkPokemonGetDarkPokemon(uint32_t);
 void orre_rules_tm_tab(uint32_t, uint32_t, uint32_t);
+uint32_t orre_rules_shadow_side(uint32_t);
 
 uint8_t orre_rules_itemDataBiosGetKind(uint32_t data) {
     return itemDataBiosGetKind(orre_rules_online_memory(data));
@@ -92,4 +95,28 @@ uint32_t orre_rules_pokemonGrowDataBiosGetExp(uint32_t growth, uint8_t level) {
 
 void colo_tm_tab(void *window, void *sprite, uint32_t description) {
     orre_rules_tm_tab(address_of(window), address_of(sprite), description);
+}
+
+uint32_t orre_rules_heroGetStatus(uint32_t hero, uint32_t field, uint32_t index) {
+    return heroGetStatus(orre_rules_online_memory(hero), field, (uint16_t)index);
+}
+
+uint32_t orre_rules_darkPokemonGetDarkPokemon(uint32_t id) {
+    return address_of(darkPokemonGetDarkPokemon(id));
+}
+
+uint32_t orre_rules_shadow_side_table(uint32_t entry_size, uint32_t entries) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime || !entry_size || !entries || entries > UINT32_MAX / entry_size) return 0;
+    uint32_t length = entry_size * entries;
+    if (runtime->shadow_side_table)
+        return length == runtime->shadow_side_size ? runtime->shadow_side_table : 0;
+    runtime->shadow_side_table = orre_guest_low_alloc(runtime->window, length);
+    if (runtime->shadow_side_table) runtime->shadow_side_size = length;
+    return runtime->shadow_side_table;
+}
+
+void *colo_xd_shadow_side(uint32_t id) {
+    uint32_t address = orre_rules_shadow_side(id);
+    return address ? orre_rules_online_memory(address) : NULL;
 }
