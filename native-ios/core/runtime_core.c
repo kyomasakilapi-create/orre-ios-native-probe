@@ -23,6 +23,7 @@ int orre_runtime_unbind(OrreRuntime *r) {
     if (!orre_runtime_active(r) || r!=current || r->pending || r->polling || r->dependents) return 0;
     free(r->xd_gs_threads);
     if (r->pad_dispose) r->pad_dispose(r->pad_context);
+    if (r->audio_dispose) r->audio_dispose(r->audio.context);
     --r->window->runtime_users; current=NULL; *r=(OrreRuntime){0}; return 1;
 }
 int orre_runtime_enqueue(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {
@@ -41,6 +42,9 @@ size_t orre_runtime_poll(OrreRuntime *r) {
     if (!orre_runtime_active(r) || !r->interrupts || r->polling) return 0;
     r->polling=1; size_t count=0, budget=r->pending;
     uint64_t now=orre_runtime_ticks(r);
+    if (r->audio.dispatch) {
+        r->interrupts=0; count+=r->audio.dispatch(r->audio.context,now); r->interrupts=1;
+    }
     for(size_t i=0;i<r->source_count;++i) {
         r->interrupts=0; count+=r->sources[i].dispatch(r->sources[i].context,now); r->interrupts=1;
     }
@@ -97,6 +101,7 @@ int orre_runtime_wait(OrreRuntime *r) {
     int saved=r->interrupts; r->interrupts=1;
     if(orre_runtime_poll(r)) { r->interrupts=saved; return 1; }
     uint64_t deadline=UINT64_MAX;
+    if (r->audio.deadline) deadline=r->audio.deadline(r->audio.context);
     for(size_t i=0;i<r->source_count;++i) {
         uint64_t next=r->sources[i].deadline(r->sources[i].context);
         if(next<deadline) deadline=next;

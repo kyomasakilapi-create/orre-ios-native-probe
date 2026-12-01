@@ -34,6 +34,7 @@ GS_THREAD_FUNCTIONS = frozenset('PortGSthread_' + name for name in ('Create', 'S
 PAD_FUNCTIONS = frozenset('PADInit PADRead PADReset PADRecalibrate PADSetAnalogMode PADSetSamplingCallback PADControlAllMotors SIProbe SIGetTypeAsync'.split())
 DSP_FUNCTIONS = frozenset('DSPInit DSPAddTask DSPCancelTask DSPCheckMailToDSP DSPSendMailToDSP'.split())
 DSP_CALLBACKS = frozenset(('salAiGetDest', 'colo_musyx_mix'))
+AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AIStopDMA'.split())
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'colo_xd_frame_part',
                             'colo_console_frame', 'colo_xd_frame_time'))
@@ -274,6 +275,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             settings = port/'host/settings.c'
             audit_sources[settings] = online_flags
             rule_units[settings] = ({'colo_volume_master', 'colo_volume_group'}, {'getenv', 'atoi', 'strtol', 'colo_log'})
+            audit_sources[native/'core/xd_ai.c'] = []
+            audit_sources[native/'core/xd_ai_apple.c'] = []
+            audit_symbols.update(AI_FUNCTIONS)
         audit_sources[native/'renderer-check/host_compat.cpp'] = []
         audit_sources[native/'core/xd_calendar.c'] = []
         audit_sources[native/'core/xd_heap_log.c'] = []
@@ -350,6 +354,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             'GS協調スレッドの型照合済み関数':sorted(GS_THREAD_FUNCTIONS) if rules else [],
             '入力・シリアルの型照合済み関数':sorted(PAD_FUNCTIONS) if rules else [],
             'DSPの型照合済み関数':sorted(DSP_FUNCTIONS) if rules else [],
+            '音声DMAの型照合済み関数':sorted(AI_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')

@@ -98,6 +98,8 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
             args += ['-lc++']
             if runtime_report.get('入力・シリアルの型照合済み関数'):
                 args += ['-lobjc', '-framework', 'Foundation', '-framework', 'GameController', '-framework', 'CoreHaptics']
+            if runtime_report.get('音声DMAの型照合済み関数'):
+                args += ['-framework', 'AudioToolbox']
     else:
         args += ['--error-limit=0']
     args += ['-o', str(output / 'link-diagnostic'), *map(str, order), str(registry), *map(str, binding_objects), *runtime_args]
