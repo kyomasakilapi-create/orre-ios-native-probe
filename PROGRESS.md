@@ -265,3 +265,25 @@
 
 - 単独診断のコミット `e40be71ec443319905ecd7dc02729bdb4f490941` は **119件**。123件からキャッシュ4件が解決し、その他のリンクエラーは0件。分類別内訳は通信対戦18、XD固有連携16、OS・CPU・キャッシュ15、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、音声・ARAM/DSP 11、メモリーカード7、描画・映像・描画計測7、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。GSを含む最新の実測は前項の114件。 [ロックドキャッシュの単独 Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46633444264)
 - **次にやること**。通信対戦11関数の再実行 `5a22553`、原作C++のヒープとABI接続 `331b00b`、入力とSI検出 `4d5e9aa` の全体厳格リンクを確認する。クラウドでは対戦の25秒制限・眠り、C++の原作関数表再生成、合成コントローラーの較正・バイト配置・非同期通知を確認した。DSPのタスクと原作ミキサーを接続した `14e29c5` は原作ABIと合成試験を確認済み。次はAudio InterfaceのDMAとAppleの音声出力を接続する。 [通信対戦](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635545151) [原作C++](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635575908) [コントローラー](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635694650)
+
+## 2026年12月1日（日本時間） — 通信対戦の選出、時計と眠り
+
+- コミット `5a22553143f77b02bf4c613720fb19870f3d3c7d`
+- 未解決件数 **103件**（114件から11件減）。旧CIの15関数前提を更新し、通信対戦26関数のABIと原作552単位・固定 Metal の全体厳格リンクを確認した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635545151)
+- 分類別内訳はXD固有連携16、戦闘拡張14、入力・シリアル14、原作C++・ランタイムABI 12、音声・ARAM/DSP 11、OS・CPU・キャッシュ10、通信対戦7、メモリーカード7、描画・映像・描画計測7、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。原作C++のアロケーター、コンストラクター、デストラクターと旧ABIの接続を検証する。
+
+## 2026年12月1日（日本時間） — 原作C++のヒープとABI
+
+- コミット `331b00b1878e65cf5d6fdbad1317dfb3a2e6d2c0`
+- 未解決件数 **93件**（103件から10件減）。原作専用のC++アロケーターに独立した名前を付け、Metal・ホストC++のメモリー解放が原作ヒープに入らないようにした。残っていたコンストラクター・デストラクター、人物の判定、メモリーコピーを接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635575908)
+- 分類別内訳はXD固有連携16、戦闘拡張14、入力・シリアル14、音声・ARAM/DSP 11、OS・CPU・キャッシュ10、通信対戦7、メモリーカード7、描画・映像・描画計測7、リソース・文字・モデル5、原作C++・ランタイムABI 2、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。GameControllerとPAD・SIの検出を含む再生成と全体厳格リンクを照合する。
+
+## 2026年12月1日（日本時間） — コントローラー入力とSI検出
+
+- コミット `4d5e9aae9842d20d0652a0abc66241e6e16063c9`
+- 未解決件数 **84件**（93件から9件減、作業開始時の335件から251件減）。原作552単位と固定 Metal で実測。GameControllerによる入力と振動、原作のPAD状態・較正・通知とSIの非同期検出を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46635694650)
+- 分類別内訳はXD固有連携16、戦闘拡張14、音声・ARAM/DSP 11、OS・CPU・キャッシュ10、通信対戦7、メモリーカード7、描画・映像・描画計測7、入力・シリアル5、リソース・文字・モデル5、原作C++・ランタイムABI 2、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- クラウドの合成入力でビッグエンディアンのPAD状態、アナログモード、再較正、振動指示、非同期通知を確認した。Apple側はiPhone SDKでコンパイル・リンク済み。コントローラー実機での操作は未試験。
+- **次にやること**。DSPのタスクと原作MusyX、音量設定を接続した `14e29c5` のMac実測を照合する。続いてAudio InterfaceのDMAとAppleの音声出力、XD固有のスナッチ・色違い判定を検証する。全体厳格リンク0件と原作起動試験は未達。 [DSPの Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46636033708)
