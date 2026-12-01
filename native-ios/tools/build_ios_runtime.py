@@ -17,6 +17,7 @@ from xd_card import CARD_EXPORTS, CARD_FUNCTIONS, CARD_IMPORTS, CARD_RENAMES
 from xd_rel import interpreter_provider
 from xd_resource_packs import PACK_FUNCTIONS, PACK_CALLBACKS, PACK_UNITS
 from xd_player import PLAYER_CALLBACKS, PLAYER_FUNCTIONS, PLAYER_UNITS, coop_player_provider
+from xd_deck import DECK_ADAPTERS, DECK_EXPORTS, DECK_FUNCTIONS, DECK_IMPORTS, deck_provider
 from xd_text import FONT_EXPORTS, FONT_IMPORTS, GLYPH_EXPORTS, GLYPH_IMPORTS, TEXT_FUNCTIONS, font_provider
 from xd_game_features import (EXP_PANEL_RENAMES, FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS,
                               QUICK_MENU_FUNCTIONS, SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS,
@@ -252,9 +253,16 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                             '-I'+str(port/'host'), '-include', native/'core/xd_online_memory.h']
             for path, (exports, imports, renames) in ONLINE_UNITS.items():
                 source = port/'host'/path
+                if path == 'randomizer.c':
+                    source = deck_provider(source, output/'xd_deck_provider.c')
+                    exports = exports | DECK_EXPORTS
+                    imports = imports + ' ' + ' '.join(sorted(DECK_IMPORTS))
+                    renames = {**renames, **DECK_ADAPTERS, 'colo_deck_pokemon_rows': 'orre_rules_deck_rows'}
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, set(imports.split()))
             audit_sources[native/'core/xd_online_bridge.c'] = []
+            audit_sources[native/'core/xd_deck_bridge.c'] = []
+            audit_symbols.update(DECK_FUNCTIONS)
             for path, (exports, imports, renames) in (FEATURE_UNITS | PACK_UNITS | PLAYER_UNITS).items():
                 source = port/'host'/path
                 if path == 'quickmoves.c':
@@ -401,6 +409,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'port/ext/inter/Inter-SemiBold.ttf' if source.name == 'xd_inter_font.S'
                                else 'port/host/coop.c' if source.name == 'xd_coop_player.c'
                                else 'port/host/hdfont.c' if source.name == 'xd_font_provider.c'
+                               else 'port/host/randomizer.c' if source.name == 'xd_deck_provider.c'
                                else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
@@ -408,7 +417,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
                   GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | PLAYER_CALLBACKS |
-                  DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS |
+                  DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS | DECK_ADAPTERS.keys() |
                   {'hsdIsDescendantOf'} if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
