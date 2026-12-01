@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from symbol_bindings import (Scalar, Signature, binding_ir, isolate_camera_entries, normalize_matrix_abi,
                              normalize_ppc_sync, parse_signature, restore_unload_arguments, retain_functions)
 from native_test_support import native_tools
+from build_ios_runtime import check_provider_abi
 from build_symbol_bindings import rewrite_hologram_fifo
 
 
@@ -88,6 +89,13 @@ define i32 @synthetic(ptr %0) {
         self.assertEqual(normalize_ppc_sync(text), 'declare dso_local void @PPCSync()\n  call void @PPCSync()')
         with self.assertRaisesRegex(ValueError, 'PPCSync'):
             normalize_ppc_sync('  call void @PPCSync(i32 1)')
+
+    def test_provider_bridge_must_match_narrow_integer_arguments(self):
+        definition = 'define void @orre_rules_narrow(i32 %a, i16 zeroext %b, i8 zeroext %c) { ret void }'
+        correct = 'declare void @orre_rules_narrow(i32, i16 zeroext, i8 zeroext)'
+        check_provider_abi((definition, correct))
+        with self.assertRaisesRegex(ValueError, 'orre_rules_narrow'):
+            check_provider_abi((definition, 'declare void @orre_rules_narrow(i32, i32, i32)'))
 
     def test_typed_calls_and_resource_pointer_execute(self):
         clang, cc, flags, host_flags, env, suffix = native_tools()
