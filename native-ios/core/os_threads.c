@@ -335,7 +335,9 @@ void *OSSetIdleFunction(void *entry,void *parameter,void *stack,uint32_t size) {
     int can_create=entry && (!idle || idle->state==FINISHED);
     pthread_mutex_unlock(&m->lock);
     if(!can_create) return NULL;
-    const char *signature=orre_dispatch_word_signature(logical(m,entry));
+    uint32_t address;
+    if(!orre_guest_logical(m->runtime->window,entry,&address)) return NULL;
+    const char *signature=orre_dispatch_word_signature(address);
     if(!signature || (strcmp(signature,"v") && strcmp(signature,"vp"))) return NULL;
     if(!m->idle_thread) m->idle_thread=orre_guest_low_alloc(m->runtime->window,0x318);
     if(!m->idle_thread) return NULL;

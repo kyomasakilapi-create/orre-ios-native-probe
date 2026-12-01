@@ -47,8 +47,10 @@ RENDERER_VERTEX_SIGNATURES = {
     'GXClearVtxDesc': ('void', ()),
     'GXSetVtxDesc': ('void', ('i32', 'i32')),
     'GXSetVtxAttrFmt': ('void', ('i32', 'i32', 'i32', 'i32', 'i8')),
+    'GXSetArray': ('void', ('i32', 'ptr', 'i8')),
+    'GXCallDisplayList': ('void', ('ptr', 'i32')),
 }
-RENDERER_UNSIGNED_ARGUMENTS = {'GXBegin': 2, 'GXSetVtxAttrFmt': 4}
+RENDERER_UNSIGNED_ARGUMENTS = {'GXBegin': 2, 'GXSetVtxAttrFmt': 4, 'GXSetArray': 2}
 
 
 def rewrite_hologram_fifo(text):

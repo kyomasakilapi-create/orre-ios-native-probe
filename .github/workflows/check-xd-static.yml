@@ -1,6 +1,11 @@
 name: 原作XDのiPhone SDK厳格リンク診断
 on:
   workflow_dispatch:
+    inputs:
+      startup_host:
+        description: Mac用に原作起動の検証プログラムを生成しMetalを検査
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -118,7 +123,7 @@ jobs:
           aliases = bindings['FIFO接続']
           missing = set(report['未解決シンボル'])
           exceptions = {'GXInit'} # アダプターが呼ぶレンダラーの初期化関数
-          assert len(aliases) == 25
+          assert len(aliases) == 27
           assert bindings['FIFO直接書込数'] == {'i8': 638, 'i16': 234, 'i32': 623}
           assert not missing.intersection('_' + name for name in aliases.values() if name.startswith('orre_xd_'))
           assert not missing.intersection({'_colo_wgpipe_i8', '_colo_wgpipe_i16', '_colo_wgpipe_i32'})
@@ -232,8 +237,17 @@ jobs:
                            '_GXPC_GetWidescreen', '_GXPC_NoteWidenedProjection', '_colo_xd_camera_in_part'})
           assert not set(report['未解決シンボル']).intersection(required)
           assert not report['その他のエラー']
-          print('FIFOアダプターから固定Metal描画部への参照が厳格リンクで解決しました。')
+          assert report['入力単位数'] == 552 and report['リンク終了コード'] == 0
+          assert report['未解決シンボル数'] == 0
+          print('原作552単位と固定Metalの全体厳格リンクで未解決0件を確認しました。')
           PY
+      - name: Macで原作起動用のリンクとMetalを検証
+        if: inputs.startup_host
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 native-ios/tools/build_macos_startup.py --root "$RUNNER_TEMP/xd-audit" \
+            --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source"
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -244,5 +258,6 @@ jobs:
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-runtime.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-fifo.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-metal.json
+            ${{ runner.temp }}/xd-audit/reports/native-macos-xd-startup.json
           retention-days: 1
           if-no-files-found: ignore

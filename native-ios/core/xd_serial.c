@@ -141,7 +141,11 @@ int32_t SITransfer(int32_t channel, const void *request, uint32_t request_size, 
     uint32_t destination, handler;
     const uint8_t *bytes = orre_guest_checked(runtime->window, request, request_size, NULL);
     if (!bytes || !orre_guest_checked(runtime->window, reply, reply_size, &destination) ||
-        !orre_guest_logical(runtime->window, callback, &handler) || (handler && !colo_fn_host(handler))) return 0;
+        !orre_guest_logical(runtime->window, callback, &handler)) return 0;
+    if (handler) {
+        const char *signature = orre_dispatch_word_signature(handler);
+        if (!signature || strcmp(signature, "viip")) return 0;
+    }
     SiBus *bus = serial(runtime);
     if (!bus || bus->packets[channel].request_size) return 0;
     uint64_t now = orre_runtime_ticks(runtime);

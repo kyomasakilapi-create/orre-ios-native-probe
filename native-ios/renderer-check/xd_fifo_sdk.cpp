@@ -101,6 +101,9 @@ extern "C" int orre_xd_fifo_sdk_bind_game(OrreXdFifo *s,void *object,
     ownsDispatch=true;
     return 1;
 }
+extern "C" OrreDispatchState *orre_xd_fifo_sdk_game_dispatch(void) {
+    return ownsDispatch && current && orre_xd_fifo_window(current)==window ? &dispatch : nullptr;
+}
 extern "C" void *orre_xd_GXInit(void *base,uint32_t size) {
     auto *s=state();
     if(!initObject||notifying||!orre_xd_fifo_reinitialize(s,initObject,base,size)||!GXInit(base,size)||

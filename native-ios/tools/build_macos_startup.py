@@ -1,0 +1,111 @@
+"""厳格リンク済みの552単位から、Macの一時ディレクトリーへ原作起動検証を生成する。"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import subprocess
+
+from build_ios_runtime import build as build_runtime
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def run(arguments, timeout=180):
+    result = subprocess.run(list(map(str, arguments)), capture_output=True, text=True,
+                            encoding='utf-8', errors='replace', timeout=timeout)
+    if result.returncode:
+        raise RuntimeError((result.stdout + result.stderr)[-3500:])
+    return result.stdout
+
+
+def build(root, zstd, renderer_source):
+    root, zstd, renderer_source = (Path(value).resolve() for value in (root, zstd, renderer_source))
+    native = Path(__file__).resolve().parents[1]
+    reports = root / 'reports'
+    strict = read_json(reports / 'native-ios-xd-link-metal.json')
+    if strict['入力単位数'] != 552 or strict['リンク終了コード'] or strict['未解決シンボル数'] or strict['その他のエラー']:
+        raise ValueError('原作552単位のiPhone向け厳格リンク成功が必要です')
+    build_dir = root / 'build'
+    prepared = build_dir / 'native-ios-xd-link-prepared'
+    bindings = build_dir / 'native-ios-xd-bindings'
+    original = build_dir / 'native-ios-xd-audit'
+    port = build_dir / 'native-port-xd-pin'
+    extra = build_dir / 'native-ios-xd-extra'
+    mac = build_dir / 'native-macos-xd-startup'
+    objects = mac / 'objects'
+    objects.mkdir(parents=True, exist_ok=True)
+    runtime = mac / 'runtime'
+    build_runtime(native, zstd, runtime, port, original, matrix=True, rules=True, sdk_name='macosx')
+
+    sdk = run(['xcrun', '--sdk', 'macosx', '--show-sdk-path']).strip()
+    clang = run(['xcrun', '--sdk', 'macosx', '--find', 'clang']).strip()
+    clangpp = run(['xcrun', '--sdk', 'macosx', '--find', 'clang++']).strip()
+    target = ['-arch', 'arm64', '-isysroot', sdk, '-mmacosx-version-min=14.0']
+    replacements = read_json(bindings / 'manifest.json')['置換単位']
+    units = read_json(prepared / 'manifest.json')['単位別']
+    if len(units) != 552 or len({row['単位'] for row in units}) != 552:
+        raise ValueError('原作の入力単位が重複または不足しています')
+
+    def compile_unit(row):
+        unit = row['単位']
+        source = (root / replacements.get(unit, row['オブジェクト'])).with_suffix('.ll').resolve()
+        if not source.is_relative_to(build_dir) or not source.is_file():
+            raise ValueError('厳格リンクで使用したIRがありません: ' + unit)
+        output = objects / (unit + '.o')
+        run([clang, *target, '-O2', '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module',
+             '-c', source, '-o', output])
+        return output
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        ordered = list(pool.map(compile_unit, units))
+    include = ['-I' + str(native / 'core'), '-I' + str(native / 'renderer-check')]
+    for source in (extra / 'registry.c', bindings / 'bindings.ll', bindings / 'function_registry.c',
+                   native / 'renderer-check/xd_bootstrap.c'):
+        obj = objects / (source.stem + '.o')
+        run([clang, *target, '-O2', '-Wno-override-module', *include, '-c', source, '-o', obj])
+        ordered.append(obj)
+
+    metal = mac / 'metal'
+    run(['cmake', '-S', native / 'renderer-check', '-B', metal, '-G', 'Ninja',
+         '-DORRE_RENDERER_SOURCE=' + str(renderer_source), '-DORRE_RENDERER_BRIDGE=ON',
+         '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_OSX_ARCHITECTURES=arm64',
+         '-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0', '-DCMAKE_OSX_SYSROOT=' + sdk])
+    run(['cmake', '--build', metal, '--target', 'sms_gx', '--parallel', '3'], timeout=600)
+    renderer = Path(read_json(metal / 'renderer-targets.json')['library']).resolve()
+    dependencies = sorted((metal / '_vkdeps/glslang-build').rglob('*.a'))
+    required = {'libglslang.a', 'libSPIRV.a', 'libglslang-default-resource-limits.a'}
+    if not renderer.is_relative_to(metal) or not required <= {path.name for path in dependencies}:
+        raise ValueError('固定版のMac用Metalとシェーダー依存が揃っていません')
+    app = mac / 'OrreRetailStart'
+    main = objects / 'main.o'
+    run([clangpp, *target, '-std=c++17', '-O2', '-fobjc-arc', *include,
+         '-I' + str(renderer_source / 'ext/sms_gx/src'), '-I' + str(renderer_source / 'ext/sms_gx/include'),
+         '-c', native / 'renderer-check/xd_retail_runner.mm', '-o', main])
+    args = [*target, '-Wl,-undefined,error', '-o', app, main, *ordered,
+            '-Wl,-force_load,' + str(runtime / 'libOrreRuntime.a'), '-Wl,-force_load,' + str(renderer), *dependencies]
+    for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics',
+                      'GameController', 'CoreHaptics', 'AudioToolbox', 'AppKit'):
+        args.extend(('-framework', framework))
+    response = mac / 'startup.rsp'
+    response.write_text('\n'.join('"' + str(argument).replace('\\', '\\\\').replace('"', '\\"') + '"' for argument in args)
+                        + '\n', encoding='utf-8')
+    run([clangpp, '@' + str(response)])
+    result = subprocess.run([app, '--host-check'], capture_output=True, text=True, timeout=30)
+    host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in result.stdout.splitlines()
+    report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
+              'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
+    (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
+                                                        encoding='utf-8')
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not host_ready and result.returncode != 77:
+        raise RuntimeError('MacのMetal初期化検査が失敗しました')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('root', 'zstd', 'renderer-source'):
+        parser.add_argument('--' + name, required=True)
+    args = parser.parse_args()
+    build(args.root, args.zstd, args.renderer_source)

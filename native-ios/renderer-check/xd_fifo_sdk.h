@@ -14,6 +14,8 @@ int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *dispatch);
 int orre_xd_fifo_sdk_bind_game(OrreXdFifo *state, void *init_object,
                               const OrreFunctionEntry *functions, size_t count,
                               const OrreExtraState *extra);
+/* SDKとOS・DVD・VIで同じ関数表を借用する。SDK解除まで有効。 */
+OrreDispatchState *orre_xd_fifo_sdk_game_dispatch(void);
 /* --fifo-sdk付きの原作関数表に生成される。版照合・MEM1配置後、初期化関数の前に呼ぶ。 */
 int orre_retail_bind_fifo(OrreXdFifo *state, const OrreDiscRevision *revision, const OrreExtraState *extra);
 int orre_xd_fifo_sdk_init_object(void *object);
