@@ -138,10 +138,10 @@ def bind_quick_menu_tick(text):
 
 
 def bind_player_hook(text, save):
-    """保存完了時に選択を刻み、メニューの描画順に主人公の選択画面を重ねる。"""
+    """セーブ作成の前後とメニュー描画に、主人公と初期ポケモンの選択を接続する。"""
     name = 'savedataCreate' if save else 'menuOffScreenDraw'
     args = 'ptr %save, ptr %name' if save else ''
-    hook = 'orre_rules_player_save_created' if save else 'colo_xd_player_draw'
+    hook = 'orre_rules_player_save_created' if save else 'orre_rules_starters_draw'
     count = 0
 
     def bind(match):
@@ -152,14 +152,25 @@ def bind_player_hook(text, save):
             return match[0]
         if save and '(ptr noundef %save, ptr noundef %name)' not in head:
             raise ValueError('原作のセーブ作成時の引数が一致しません')
-        body, inserted = re.subn(r'^  ret void$', f'  call void @{hook}({args})\n  ret void', match[0], flags=re.M)
+        after = f'  call void @{hook}({args})\n'
+        body = match[0]
+        if save:
+            before = '  call void @orre_xd_starters_before_save(ptr %save, ptr %name)\n'
+            if body.count('\nentry:\n') != 1:
+                raise ValueError('原作のセーブ作成の入口が一致しません')
+            body = body.replace('\nentry:\n', '\nentry:\n' + before, 1)
+            after += '  call void @colo_starters_done()\n'
+        body, inserted = re.subn(r'^  ret void$', after + '  ret void', body, flags=re.M)
         count += inserted
         return body
 
     output = FUNCTION.sub(bind, text)
     if count != 1:
         raise ValueError('原作の主人公選択の終了箇所が一致しません: ' + name)
-    return output + f'\ndeclare void @{hook}({"ptr, ptr" if save else ""})\n'
+    output += f'\ndeclare void @{hook}({"ptr, ptr" if save else ""})\n'
+    if save:
+        output += '\ndeclare void @orre_xd_starters_before_save(ptr, ptr)\ndeclare void @colo_starters_done()\n'
+    return output
 
 
 def bind_font_hooks(text):

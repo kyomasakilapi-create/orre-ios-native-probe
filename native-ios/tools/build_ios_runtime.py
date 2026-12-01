@@ -18,6 +18,8 @@ from xd_rel import interpreter_provider
 from xd_resource_packs import PACK_FUNCTIONS, PACK_CALLBACKS, PACK_UNITS
 from xd_player import PLAYER_CALLBACKS, PLAYER_FUNCTIONS, PLAYER_UNITS, coop_player_provider
 from xd_deck import DECK_ADAPTERS, DECK_EXPORTS, DECK_FUNCTIONS, DECK_IMPORTS, deck_provider
+from xd_starters import (STARTERS_ADAPTERS, STARTERS_CALLBACKS, STARTERS_EXPORTS,
+                         STARTERS_FUNCTIONS, STARTERS_IMPORTS, starters_provider)
 from xd_text import FONT_EXPORTS, FONT_IMPORTS, GLYPH_EXPORTS, GLYPH_IMPORTS, TEXT_FUNCTIONS, font_provider
 from xd_game_features import (EXP_PANEL_RENAMES, FEATURE_CALLBACKS, FEATURE_FUNCTIONS, FEATURE_UNITS,
                               QUICK_MENU_FUNCTIONS, SAVE_STAMP_FUNCTIONS, SHADOW_FUNCTIONS, TM_FUNCTIONS,
@@ -271,6 +273,11 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                     source = exp_panel_provider(source, output/'xd_exp_panel.c')
                 if path == 'coop.c':
                     source = coop_player_provider(source, output/'xd_coop_player.c')
+                if path == 'starters.c':
+                    source = starters_provider(source, output/'xd_starters_provider.c')
+                    exports = exports | STARTERS_EXPORTS
+                    imports = imports | STARTERS_IMPORTS
+                    renames = {**renames, **STARTERS_ADAPTERS}
                 audit_sources[source] = [*online_flags, *(f'-D{name}={alias}' for name, alias in renames.items())]
                 rule_units[source] = (exports, imports)
             font = font_provider(port/'host/hdfont.c', output/'xd_font_provider.c')
@@ -282,8 +289,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_game_features.c'] = []
             audit_sources[native/'core/xd_resource_pack.c'] = []
             audit_sources[native/'core/xd_player_bridge.c'] = []
+            audit_sources[native/'core/xd_starters_bridge.c'] = []
             audit_sources[native/'core/dvd_services.c'] = ['-DORRE_XD_ASSET_PACKS', '-DORRE_XD_PLAYER']
-            audit_symbols.update(FEATURE_FUNCTIONS | PACK_FUNCTIONS | PLAYER_FUNCTIONS | TEXT_FUNCTIONS)
+            audit_symbols.update(FEATURE_FUNCTIONS | PACK_FUNCTIONS | PLAYER_FUNCTIONS | TEXT_FUNCTIONS | STARTERS_FUNCTIONS)
             sources.append(native/'renderer-check/extension_overlay.c')
             sources.extend(port/'host'/name for name in ('mp_net.cpp', 'mp_socket.cpp'))
             audit_symbols.update(RULE_FUNCTIONS | ONLINE_FUNCTIONS | {'colo_online_team_rand'})
@@ -410,6 +418,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'port/host/coop.c' if source.name == 'xd_coop_player.c'
                                else 'port/host/hdfont.c' if source.name == 'xd_font_provider.c'
                                else 'port/host/randomizer.c' if source.name == 'xd_deck_provider.c'
+                               else 'port/host/starters.c' if source.name == 'xd_starters_provider.c'
                                else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
@@ -417,7 +426,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
                   GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | PLAYER_CALLBACKS |
-                  DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS | DECK_ADAPTERS.keys() |
+                  DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS | DECK_ADAPTERS.keys() | STARTERS_CALLBACKS |
                   {'hsdIsDescendantOf'} if rules else ())
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
