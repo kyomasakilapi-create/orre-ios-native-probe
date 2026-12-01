@@ -76,3 +76,82 @@
 - 未解決件数 **250件**（252件から2件減）。原作552単位と固定 Metal で実測。PPCの同期要求をホストのメモリーバリアへ接続し、可変引数のOSログをApple arm64の呼出型で照合した。ログは既存の `colo_log` を通じて標準エラー出力へ送る。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46613577484)
 - 分類別内訳は戦闘拡張77、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ22、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
 - **次にやること**。戦闘メンバー参照と装備・命中処理11件、命中率・タイプ判定2件、暦と再スケジュール各1件の Mac 診断を順に記録する。その後、戦闘スクリプトの書込みに使う低位ゲスト領域、戦闘乱数、原作の技・戦闘状態参照を接続する。 [装備と命中](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614108197) [命中率とタイプ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614379836) [暦](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614731736) [再スケジュール](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615003834)
+
+## 2026年12月1日（日本時間） — 戦闘メンバー・装備・命中条件
+
+- コミット `ae987d2a1edbc4c405d2874226a92b506118c82b`
+- 未解決件数 **239件**（250件から11件減）。原作552単位と固定 Metal で実測。戦闘メンバーとポケモンデータの相互参照を型照合し、連続技、装備、命中条件など11件を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614108197)
+- 分類別内訳は戦闘拡張66、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ22、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。命中率補正と戦闘中のタイプ選択を接続する。
+
+## 2026年12月1日（日本時間） — 命中率とタイプ判定
+
+- コミット `03a8364c6d0e8b24b605f97fcd004e68c6db971c`
+- 未解決件数 **237件**（239件から2件減）。原作552単位と固定 Metal で実測。命中率補正とタイプの判定を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614379836)
+- 分類別内訳は戦闘拡張64、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ22、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。ローカル暦の40バイト出力を原作構造体につなぐ。
+
+## 2026年12月1日（日本時間） — ローカル暦
+
+- コミット `79107f6076877ef12f3d7eb8f0329388c401fe52`
+- 未解決件数 **236件**（237件から1件減）。原作552単位と固定 Metal で実測。固定版と同じく本体のローカル時刻から暦を作り、原作構造体の各フィールドにビッグエンディアンで格納する。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46614731736)
+- 分類別内訳は戦闘拡張64、通信対戦34、描画・映像・描画計測25、OS・CPU・キャッシュ21、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。原作が再スケジュールを明示的に要求したとき、既存の協調スレッド切替を呼ぶ。
+
+## 2026年12月1日（日本時間） — 協調再スケジュール
+
+- コミット `ea4d3ad297ce07eceb57b0ddff5fdb30085c0f1e`
+- 未解決件数 **235件**（236件から1件減）。原作552単位と固定 Metal で実測。割り込み中の切替を保留し、既存の安全な切替点へ接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615003834)
+- 分類別内訳は戦闘拡張64、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ20、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- 公開CIのIPA・バイナリー保存を止めた `4b29ecd` を反映し、Mac の合成データ、静的変換、協調スレッドの回帰検査と未署名アプリのビルドが成功した。公開保存は診断JSONのみ。 [Mac 回帰検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615437753)
+- **次にやること**。ヒープ診断 `2dec2de` と低位ゲスト領域・特性データ表 `eb86422` の実測件数を順に記録する。特性表の次はアイテム表の原作ABIとゲスト領域への書込みを確認し、戦闘スクリプトの確保、原作の戦闘対象選択と乱数へ進む。 [ヒープ診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615819904) [特性データ表](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616215398)
+
+## 2026年12月1日（日本時間） — ヒープの確保失敗診断
+
+- コミット `2dec2def4afcfb7db87d1d53ea88b137589e5805`
+- 未解決件数 **234件**（235件から1件減）。原作552単位と固定 Metal で実測。確保失敗時に空きヒープを調べ、範囲外の参照で集計を打ち切る診断を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46615819904)
+- 分類別内訳は戦闘拡張64、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。特性データ表に使う低位ゲストアドレスを、読み書き境界と再初期化を確認して接続する。
+
+## 2026年12月1日（日本時間） — 低位ゲスト領域と特性データ表
+
+- コミット `eb86422a23654aa9175ab49ebdbed132fabe0340`
+- 未解決件数 **233件**（234件から1件減）。原作552単位と固定 Metal で実測。低位ゲスト領域にガードを置き、固定版の特性表を生成する。クラウドで範囲、過大確保の拒否、別のゲスト窓を開いた後の表の再確保を確認した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616215398)
+- 分類別内訳は戦闘拡張63、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。アイテム表 `1443491`、技効果スクリプトの配置 `39185a0`、攻撃側の選択と技進行 `4aa3bb1` の Mac 診断結果を確認し、順に件数を記録する。その後、原作の戦闘乱数と通信対戦の乱数の入口を特定し、拡張戦闘スクリプトの実行を接続する。 [アイテム表](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616586175) [技効果スクリプト](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616928576)
+
+## 2026年12月1日（日本時間） — アイテム表
+
+- コミット `1443491e46d817bdd50b998a5b42ce4b894cee58`
+- 未解決件数 **232件**（233件から1件減）。原作552単位と固定 Metal で実測。原作のアイテム行をひな形として使い、原作の検索と拡張行の生成が再入しないようにした。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616586175)
+- 分類別内訳は戦闘拡張62、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。原作の技効果表を読み、拡張スクリプトをゲスト領域へ配置する。
+
+## 2026年12月1日（日本時間） — アイテム表と技効果スクリプト
+
+- コミット `39185a03f66c6d2aabc3c091fe89c1116023bf85`
+- 未解決件数 **231件**（232件から1件減）。原作552単位と固定 Metal で実測。原作のひな形を参照するアイテム表と、技効果表・拡張スクリプトの配置を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46616928576)
+- 分類別内訳は戦闘拡張61、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。原作が指定する攻撃側を取り出し、技開始・告知・進行・身代わりの連携を接続する。
+
+## 2026年12月1日（日本時間） — 攻撃側の選択と技進行
+
+- コミット `4aa3bb15a06d5968c0f431e23474fa3e1f12b19a`
+- 未解決件数 **227件**（231件から4件減）。原作552単位と固定 Metal で実測。攻撃側を取得する原作呼出しの種別 `0x11` と、技開始・告知・進行・身代わりの関数を接続した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617254485)
+- 分類別内訳は戦闘拡張57、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- `2de1947` の Apple arm64 回帰で、低位ゲストページ・実スタック切替・可変引数26項目と協調OSスレッド62項目が成功した。公開保存された成果物は診断JSON1点。 [Mac 回帰検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617651042)
+- **次にやること**。技終了時の命中・装備処理 `fcb589a`、拘束・交代制限 `8b65ba8`、技吸収・ひるみ後の処理 `921260f` の Mac 診断結果を順に照合する。3候補はクラウドで型照合と合成実行を終え、`codex/xd-battle-host` に保存済み。次の実装は `colo_ws_extended` の原作コールバック。対象選択は種別 `0x11` に加えて `0x12` を使い、どちらも第2引数が0であることを確認した。戦闘乱数では生成済みの `HSD_Rand` の定義を確認した。固定版の対戦・協力プレイの乱数状態と選択順を含めて接続する。 [技終了時の処理](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342) [拘束と交代](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46618651772) [技吸収とひるみ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46618956186)
+
+## 2026年12月1日（日本時間） — 拘束ターンのABI修正と再検証
+
+- 修正コミット `999e7c9c107eedec0858b847e8233f9f3da2f5c9`、続く防御側接続 `58c49da1a7e08c70aec2d218d4484f3a049ab2f2`。両方とも `codex/xd-battle-host` に保存した。
+- Macの修正前2候補は、`orre_rules_fightOutPokemonSetKaisuuJoutaiDataId` のABI照合で停止した。固定版から渡す条件IDは16ビット、ターン数は8ビット。橋渡しの宣言と定義の両方向をクラウドで照合し、拘束・交代・特性の合成実行も再確認した。 [修正前の拘束候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46618651772) [修正前の技吸収候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46618956186)
+- 最新の実測は **227件**。分類別内訳は戦闘拡張57、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。 [全体厳格リンクの実測](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617254485)
+- **次にやること**。技終了処理 `fcb589a` と修正版 `999e7c9`、防御側接続 `58c49da` の Mac 実測を確認する。確定した改善を `main` に反映する。続いて、`colo_ws_extended` の原作コールバックを型照合する。対象選択の種別 `0x11` と `0x12` は現在の修正版で型と合成実行を確認済み。原作 `HSD_Rand` と、固定版の対戦・協力プレイが持つ乱数状態の入口を実処理につなぐ。 [技終了](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342) [ABI修正版](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619303623) [防御側接続](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619487592)
+
+## 2026年12月1日（日本時間） — 拘束ABI修正後の再生成
+
+- コミット `999e7c9c107eedec0858b847e8233f9f3da2f5c9`
+- 未解決件数 **221件**（227件から6件減、作業開始時の335件から114件減）。原作552単位と固定 Metal で実測。技終了、拘束・交代制限、技吸収・ひるみ後の各2件を接続し、拘束ターンのABI照合も通過した。その他のリンクエラーは0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619303623)
+- 分類別内訳は戦闘拡張51、通信対戦34、描画・映像・描画計測25、XD固有連携21、音声・ARAM/DSP 20、メモリーカード20、OS・CPU・キャッシュ19、入力・シリアル14、原作C++・ランタイムABI 12、リソース・文字・モデル5、FIFO 0、行列・ベクトル0、DVD 0、未分類0。
+- **次にやること**。技終了のみの独立検証 `fcb589a` と、防御側の検索・急所後の特性 `58c49da` の Mac 診断結果を記録する。狭い整数引数の再発防止テストは `cd7d17f` に保存し、クラウドで型付き接続の13項目が合格した。続いて、`colo_ws_extended` に必要な原作コールバックのABIを照合し、原作 `HSD_Rand` と対戦・協力プレイの固定版乱数を接続する。 [技終了の独立検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46617926342) [防御側接続](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46619487592)
