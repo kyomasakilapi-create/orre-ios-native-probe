@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import sys
 from symbol_bindings import parse_signature
+from xd_battle_rules import (GAME_CALLBACKS, GEN4_FUNCTIONS, GEN4_POINTER_ARGUMENTS,
+                             RULE_FUNCTIONS, check_selected_rules, select_rules)
 
 
 BATTLE_GAMEPLAY = frozenset(('colo_infinite_tms', 'colo_exp_all_passes', 'colo_exp_all_begin',
@@ -23,9 +25,10 @@ MATRIX_FUNCTIONS = frozenset('''
 '''.split())
 
 
-def check_abi(inputs, implementations, names):
+def check_abi(inputs, implementations, names, imports=()):
     signatures = {}
     prefix = re.compile(r'@(' + '|'.join(sorted(names)) + r')\(')
+    callbacks = {}
     for text in implementations:
         for line in text.splitlines():
             if line.startswith('define ') and prefix.search(line):
@@ -33,11 +36,18 @@ def check_abi(inputs, implementations, names):
                 if name in signatures:
                     raise ValueError(f'実装が重複しています: {name}')
                 signatures[name] = signature
+            elif line.startswith('declare ') and imports:
+                name = re.search(r'@([\w.]+)\(', line)
+                if name and name[1] in imports:
+                    callbacks[name[1]] = parse_signature(line)[1]
     if signatures.keys() != names:
         raise ValueError(f'提供元が不足しています: {sorted(names - signatures.keys())}')
     seen = set()
     if len(inputs) != 552:
         raise ValueError('ABI照合には原作552単位が必要です')
+    if callbacks.keys() != set(imports):
+        raise ValueError('原作側のコールバック宣言が不足しています')
+    callback_definitions = set()
     for path in inputs:
         for line in path.read_text(encoding='utf-8').splitlines():
             if prefix.search(line):
@@ -45,8 +55,16 @@ def check_abi(inputs, implementations, names):
                 if line.startswith('define ') or name not in signatures or signature != signatures[name]:
                     raise ValueError(f'{path.parent.name}: ABIと提供元が一致しません: {name}')
                 seen.add(name)
+            elif callbacks and line.startswith('define '):
+                name = re.search(r'@([\w.]+)\(', line)
+                if name and name[1] in callbacks:
+                    if name[1] in callback_definitions or parse_signature(line)[1] != callbacks[name[1]]:
+                        raise ValueError(f'{path.parent.name}: 原作コールバックのABIが一致しません: {name[1]}')
+                    callback_definitions.add(name[1])
     if seen != names:
         raise ValueError(f'呼出元が不足しています: {sorted(names - seen)}')
+    if callback_definitions != callbacks.keys():
+        raise ValueError(f'原作コールバックが不足しています: {sorted(callbacks.keys() - callback_definitions)}')
 
 
 def matrix_provider(source, output):
@@ -69,7 +87,7 @@ def matrix_provider(source, output):
     return output
 
 
-def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False):
+def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,rules=False):
     if sys.platform!='darwin': raise RuntimeError('iPhone SDKがあるMacで実行してください')
     native,zstd,output=map(lambda p:Path(p).resolve(),(native,zstd,output)); output.mkdir(parents=True,exist_ok=True)
     objects=output/'objects'; objects.mkdir(exist_ok=True)
@@ -80,6 +98,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False)
     extra_includes=[]
     audit_sources = {}
     audit_symbols = set()
+    rule_units = {}
     if fifo_headers:
         ext=Path(fifo_headers).resolve()/'ext'
         for path in ('port_headers/port_include','sms_gx/port_include','sms_gx/include','dolphin_sdk/include'):
@@ -108,9 +127,26 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False)
                                        '-include', native/'core/xd_matrix_compat.h']
             audit_sources[native/'core/xd_matrix_bridge.c'] = []
             audit_symbols.update(MATRIX_FUNCTIONS)
+        if rules:
+            gen4 = port/'host/gen4.c'
+            mechanics = port/'host/mechanics.c'
+            audit_sources[gen4] = ['-std=gnu11', '-DCOLO_XD=1', *(
+                f'-D{name}=orre_rules_{name}' for name in sorted(GEN4_POINTER_ARGUMENTS))]
+            renamed = GAME_CALLBACKS | {'colo_mechanics_special_defense'}
+            audit_sources[mechanics] = ['-std=gnu11', '-DCOLO_XD=1', *(
+                f'-D{name}=orre_rules_{name}' for name in sorted(renamed))]
+            rule_units[gen4] = ((GEN4_FUNCTIONS - GEN4_POINTER_ARGUMENTS) |
+                               {'orre_rules_' + name for name in GEN4_POINTER_ARGUMENTS},
+                               {'colo_mechanics_generation'})
+            rule_units[mechanics] = ({'colo_mechanics_generation', 'colo_mechanics_load', 'colo_move_category',
+                                     'orre_rules_colo_mechanics_special_defense'},
+                                    {'colo_log', 'getenv', 'malloc', 'strcmp', 'memcpy'} |
+                                    {'orre_rules_' + name for name in GAME_CALLBACKS})
+            audit_sources[native/'core/xd_battle_rules_bridge.c'] = []
+            audit_symbols.update(RULE_FUNCTIONS)
         sources += [*audit_sources, native/'renderer-check/host_compat.cpp']
-    elif matrix:
-        raise ValueError('行列・ベクトルには原作のABI照合が必要です')
+    elif matrix or rules:
+        raise ValueError('追加の接続には原作のABI照合が必要です')
     rows=[]; files=[]
     def run(command):
         r=subprocess.run(list(map(str,command)),capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=90)
@@ -124,18 +160,31 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False)
         command = [clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-O2',
              '-DORRE_RUNTIME_BUILD','-DZSTD_DISABLE_ASM','-DZSTD_LEGACY_SUPPORT=0','-Wno-deprecated-declarations',
              *flags,*audit_sources.get(source,[]),'-I'+str(native/'core'),'-I'+str(zstd/'lib')]
-        if source in audit_sources:
-            audit_ir.append(run([*command,'-S','-emit-llvm',source,'-o','-']))
-        run([*command,'-c',source,'-o',obj])
+        if source in rule_units:
+            exports, imports = rule_units[source]
+            llvm = run([*command,'-S','-emit-llvm',source,'-o','-'])
+            selected = objects/(source.stem+'-selected.ll')
+            selected.write_text(select_rules(llvm, exports), encoding='utf-8')
+            ir_command = [clang,'-arch','arm64','-isysroot',sdk,'-miphoneos-version-min=17.4','-O2','-x','ir']
+            optimized = run([*ir_command,'-S','-emit-llvm',selected,'-o','-'])
+            check_selected_rules(optimized, exports, imports)
+            selected.write_text(optimized, encoding='utf-8')
+            audit_ir.append(optimized)
+            run([*ir_command,'-c',selected,'-o',obj])
+        else:
+            if source in audit_sources:
+                audit_ir.append(run([*command,'-S','-emit-llvm',source,'-o','-']))
+            run([*command,'-c',source,'-o',obj])
         files.append(obj)
         rows.append({'名前':name,'SHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
                      'ソース':(source.relative_to(native).as_posix() if source.is_relative_to(native)
                                else 'port/host/mtx.c' if source.name == 'xd_matrix_provider.c'
-                               else 'port/host/gameplay.c' if source in audit_sources
+                               else 'port/host/'+source.name if source in audit_sources
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
-        check_abi(sorted(Path(gameplay_audit).glob('*/ios.ll')), audit_ir, audit_symbols)
+        check_abi(sorted(Path(gameplay_audit).glob('*/ios.ll')), audit_ir, audit_symbols,
+                  GAME_CALLBACKS if rules else ())
     library=output/'libOrreRuntime.a'
     run(['xcrun','libtool','-static','-o',library,*files])
     symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
@@ -144,6 +193,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False)
             'バイト数':library.stat().st_size,'オブジェクト':rows,'定義シンボル':symbols,'XD FIFOアダプター':bool(fifo_headers),
             '戦闘拡張の型照合済み関数':sorted(BATTLE_GAMEPLAY) if gameplay_audit else [],
             '行列・ベクトルの型照合済み関数':sorted(MATRIX_FUNCTIONS) if matrix else [],
+            '戦闘ルールの型照合済み関数':sorted(RULE_FUNCTIONS) if rules else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
@@ -156,4 +206,5 @@ if __name__=='__main__':
     p.add_argument('--fifo-headers', help='固定版ポートのSDKヘッダーを使ってXD FIFOアダプターも加える')
     p.add_argument('--gameplay-audit', help='固定版の戦闘拡張を追加し、原作IRとABIを照合する')
     p.add_argument('--matrix', action='store_true', help='原作IRとABIを照合して行列・ベクトルを追加する')
-    a=p.parse_args();build(a.native,a.zstd,a.output,a.fifo_headers,a.gameplay_audit,a.matrix)
+    p.add_argument('--rules', action='store_true', help='原作IRとABIを照合して戦闘ルールを追加する')
+    a=p.parse_args();build(a.native,a.zstd,a.output,a.fifo_headers,a.gameplay_audit,a.matrix,a.rules)
