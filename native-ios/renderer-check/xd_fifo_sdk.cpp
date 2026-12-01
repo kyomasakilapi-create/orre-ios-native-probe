@@ -7,6 +7,7 @@ extern "C" {
 void orre_sms_GXFlush(void);
 int orre_sms_fifo_recording(void);
 void orre_sms_gx_restore_revision_state(void);
+void colo_log(const char *format, ...);
 }
 #include <cstdio>
 #include <cstdlib>
@@ -119,6 +120,20 @@ extern "C" uint32_t colo_xd_layer_fifo_size(int32_t layer, int32_t pass, uint32_
     const uint64_t capacity = static_cast<uint64_t>(size / 2) * 5;
     if (capacity > UINT32_MAX) rejected();
     return static_cast<uint32_t>(capacity);
+}
+extern "C" void colo_xd_frame_wait_abort(uint32_t xfb, int32_t phase, int32_t waited) {
+    OrreXdFifoInfo fifo{};
+    uint32_t gpAddress = 0;
+    if (current && window && window->generation == generation && !orre_xd_fifo_fault(current)) {
+        void *gp = orre_xd_fifo_bound(current, 1);
+        if (gp && orre_guest_logical(window, gp, &gpAddress))
+            orre_xd_fifo_info(current, gp, &fifo);
+    }
+    colo_log("gfx: %d回の再走査でフレームを破棄 (XFB %08x, 段階 %d, GP FIFO %08x, "
+             "未読 %u, ブレークポイント %s%s)\n",
+             static_cast<int>(waited), static_cast<unsigned>(xfb), static_cast<int>(phase),
+             static_cast<unsigned>(gpAddress), static_cast<unsigned>(fifo.count),
+             ownsBreakpoint ? "有効" : "無効", fifo.breakpoint ? "・到達" : "");
 }
 extern "C" void orre_xd_GXInitFifoBase(void *o,void *base,uint32_t size) {if(!orre_xd_fifo_init(state(),o,base,size))rejected();}
 extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {if(!orre_xd_fifo_pointers(state(),o,read,write))rejected();}

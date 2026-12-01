@@ -26,7 +26,7 @@ MATRIX_FUNCTIONS = frozenset('''
     PSVECSquareDistance PSVECSquareMag PSVECSubtract
     C_QUATLerp C_QUATMtx PSQUATInverse
 '''.split()) | MATRIX_ABI_VARIANTS
-FIFO_CAPACITY_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size',))
+FIFO_FUNCTIONS = frozenset(('colo_xd_layer_fifo_size', 'colo_xd_frame_wait_abort'))
 THP_FUNCTIONS = frozenset(('THPInit', 'THPVideoDecode', 'THPAudioDecode'))
 HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
                                    'DCStoreRangeNoSync', 'OSTicksToCalendarTime', 'PPCSync', '__OSReschedule',
@@ -173,7 +173,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         audit_symbols.update(BATTLE_GAMEPLAY)
         fifo_sdk = native/'renderer-check/xd_fifo_sdk.cpp'
         audit_sources[fifo_sdk] = []
-        audit_symbols.update(FIFO_CAPACITY_FUNCTIONS)
+        audit_symbols.update(FIFO_FUNCTIONS)
         if matrix:
             provider = matrix_provider(port/'host/mtx.c', port/'host/xd/sdk.c', output/'xd_matrix_provider.c')
             audit_sources[provider] = ['-std=gnu11', '-fsigned-char', '-ffp-contract=off', '-DCOLO_XD=1', '-I'+str(port/'host'),
