@@ -20,7 +20,7 @@ SOURCE_REPO = "kyomasakilapi-create/orre-ios-native-probe"
 DESTINATION = "git@github.com:kyomasakilapi-create/orre-ios-device-builds.git"
 HOSTS_SHA256 = "c73ac5d045cd2a359d2202b79b551fb22a638463d5ddbe5ed59b1b3998869c88"
 BUNDLE_ID = "dev.orre.assetfreeprobe"
-BUILD_NUMBER = "3"
+BUILD_NUMBER = "4"
 APP_NAME = "OrreAssetFreeProbe"
 IPA_FILENAME = f"{APP_NAME}-0.1.0-{BUILD_NUMBER}-unsigned.ipa"
 RESOURCES = ["probe.metallib", "Probe-MIT-LICENSE.txt"]
@@ -35,7 +35,7 @@ def validate_result(result):
             result["bundle"].get("name") != APP_NAME or result["bundle"].get("display_name") != APP_NAME or
             result["bundle"]["identifier"] != BUNDLE_ID or result["provisioning_profile"] != "ABSENT" or
             {item["path"] for item in result["inventory"]} != EXPECTED_PACKAGE):
-        raise ValueError("delivery requires the exact four-file unprofiled app build 0.1.0/3 with ASCII SideStore registration name")
+        raise ValueError("delivery requires the exact four-file unprofiled app build 0.1.0/4 with ASCII SideStore registration name")
 
 
 def preflight(ipa, hosts, environ):

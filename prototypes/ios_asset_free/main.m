@@ -7,6 +7,7 @@
 #import <MetalKit/MetalKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <AVFoundation/AVFoundation.h>
+#import "disc_import.h"
 #import <simd/simd.h>
 #endif
 #include <math.h>
@@ -135,6 +136,10 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) UILabel *saveStatus;
 @property(nonatomic,strong) UILabel *packStatus;
 @property(nonatomic,strong) UILabel *packFeedback;
+@property(nonatomic,strong) UILabel *discStatus;
+@property(nonatomic,strong) UIButton *discButton;
+@property(nonatomic,strong) OrreDiscStore *discStore;
+@property(nonatomic,strong) NSProgress *discProgress;
 @property(nonatomic,strong) UIButton *runtimeButton;
 @property(nonatomic,strong) UIButton *saveButton;
 @property(nonatomic,strong) UIButton *packButton;
@@ -187,11 +192,53 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.packStatus = [self label:@"自作pack：標準" stack:stack];
     self.packButton = [self button:@"自作JSON packを取り込む" action:@selector(selectPack) stack:stack];
     self.packFeedback = [self label:@"ファイルの内容を検査します。保存済みの自作JSONを選んでください。" stack:stack];
+    self.discStatus = [self label:@"ディスク：未導入。USBでこのアプリのDiscInboxへ配置してください。" stack:stack];
+    self.discButton = [self button:@"端末内DiscInboxからディスクを取り込む" action:@selector(selectDisc) stack:stack];
+    [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
+    NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    self.discStore=[[OrreDiscStore alloc] initWithSupport:support documents:documents];
+    NSError *discError=nil;
+    NSDictionary *current=[self.discStore current:&discError];
+    if (discError) { self.discStatus.text=discError.localizedDescription; self.discButton.enabled=NO; }
+    else if (current) self.discStatus.text=[NSString stringWithFormat:@"保持済み：%@ / rev%@。原作起動は未接続です。",current[@"game_id"],current[@"revision"]];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(backgroundDisc:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     self.saveStatus = [self label:@"保存：読み込み中" stack:stack];
     self.saveButton = [self button:@"タッチ回数を保存（＋1）" action:@selector(incrementSave) stack:stack];
     [self button:@"自作確認音を再生" action:@selector(playTone) stack:stack];
     [self button:@"ライセンスを表示" action:@selector(showLicense) stack:stack];
     [self loadSave]; [self runRuntime];
+}
+- (void)backgroundDisc:(NSNotification *)notification { (void)notification; [self.discProgress cancel]; }
+- (void)cancelDiscImport { [self.discProgress cancel]; }
+- (void)selectDisc {
+    NSError *error=nil; NSArray<NSURL *> *files=[self.discStore candidates:&error];
+    if (!files.count) {
+        self.discStatus.text=error.localizedDescription ?: @"DiscInboxにISO/RVZがありません。PCからUSBでこのアプリのDiscInboxへコピーしてください。iCloud/OneDriveは使いません。"; return;
+    }
+    UIAlertController *chooser=[UIAlertController alertControllerWithTitle:@"端末内ディスク" message:@"元ファイルは変更しません。取り込み後も原作起動は別の検証です。" preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSURL *url in files) [chooser addAction:[UIAlertAction actionWithTitle:url.lastPathComponent style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){ (void)action; [self importDisc:url]; }]];
+    [chooser addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+    chooser.popoverPresentationController.sourceView=self.discButton;
+    chooser.popoverPresentationController.sourceRect=self.discButton.bounds;
+    [self presentViewController:chooser animated:YES completion:nil];
+}
+- (void)importDisc:(NSURL *)url {
+    self.discButton.enabled=NO;
+    self.discProgress=[NSProgress progressWithTotalUnitCount:1];
+    self.discStatus.text=@"ディスクを端末内でコピー・検査中… 中断時は旧ディスクを維持します。";
+    NSProgress *progress=self.discProgress;
+    NSTimer *timer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *tick){
+        (void)tick; self.discStatus.text=[NSString stringWithFormat:@"端末内で取り込み中：%lld / %lld bytes",progress.completedUnitCount,progress.totalUnitCount];
+    }];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSError *error=nil;
+        NSDictionary *receipt=[self.discStore importURL:url progress:progress error:&error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [timer invalidate]; self.discButton.enabled=YES; self.discProgress=nil;
+            self.discStatus.text=receipt ? [NSString stringWithFormat:@"取り込み完了：%@ / rev%@ / %@ bytes\nバックアップ対象外。原作起動は未接続です。",receipt[@"game_id"],receipt[@"revision"],receipt[@"bytes"]] : (error.localizedDescription ?: @"取り込み失敗。旧ディスクを維持しました。");
+        });
+    });
 }
 - (void)configureMetal:(id<MTLDevice>)device {
     if (!device) { self.status.text = @"FAIL：Metal deviceを作成できません。"; return; }

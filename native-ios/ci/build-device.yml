@@ -44,12 +44,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 prototypes/ios_asset_free/build.py --probe-root "$PWD" --output "${RUNNER_TEMP}/asset-free-build" --build-number 3
+          python3 scripts/fetch_probe_zstd.py --target "${RUNNER_TEMP}/orre-probe-zstd"
+          python3 prototypes/ios_asset_free/build.py --probe-root "$PWD" --output "${RUNNER_TEMP}/asset-free-build" --build-number 4 --zstd-root "${RUNNER_TEMP}/orre-probe-zstd"
       - name: IPAを独立検査（署名や実機成功とは分ける）
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/inspect_ipa.py "${RUNNER_TEMP}/asset-free-build/OrreAssetFreeProbe-0.1.0-3-unsigned.ipa" \
+          python3 scripts/inspect_ipa.py "${RUNNER_TEMP}/asset-free-build/OrreAssetFreeProbe-0.1.0-4-unsigned.ipa" \
             --expected-bundle-id dev.orre.assetfreeprobe \
             --allow-resource probe.metallib --allow-resource Probe-MIT-LICENSE.txt \
             --output "${RUNNER_TEMP}/asset-free-build/ipa-inspection.json"
@@ -60,6 +61,6 @@ jobs:
           ORRE_DEVICE_DEPLOY_KEY: ${{ secrets.ORRE_DEVICE_DEPLOY_KEY }}
         run: >-
           python3 scripts/publish_asset_free_build.py
-          --ipa "${RUNNER_TEMP}/asset-free-build/OrreAssetFreeProbe-0.1.0-3-unsigned.ipa"
+          --ipa "${RUNNER_TEMP}/asset-free-build/OrreAssetFreeProbe-0.1.0-4-unsigned.ipa"
           --known-hosts native-ios/ci/delivery-known-hosts.txt
       # No upload-artifact, cache action, hosted signing, ROM or SDK downloads.
