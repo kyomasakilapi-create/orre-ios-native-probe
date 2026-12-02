@@ -197,6 +197,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.packFeedback = [self label:@"ファイルの内容を検査します。保存済みの自作JSONを選んでください。" stack:stack];
     self.discStatus = [self label:[NSString stringWithFormat:@"ディスク：未導入。手元のISO/RVZを%@へコピーしてください。",OrreDiscInboxLocation] stack:stack];
     self.discButton = [self button:@"端末内DiscInboxからディスクを取り込む" action:@selector(selectDisc) stack:stack];
+    [self.discButton setTitle:@"端末内で取り込み中…" forState:UIControlStateDisabled];
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
     self.lastRetailStatus = [self label:@"" stack:stack];
@@ -205,7 +206,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.discStore=[[OrreDiscStore alloc] initWithSupport:support documents:documents];
     NSError *discError=nil;
     NSDictionary *current=[self.discStore current:&discError];
-    if (discError) { self.discStatus.text=discError.localizedDescription; self.discButton.enabled=NO; }
+    if (discError) self.discStatus.text=discError.localizedDescription;
     else if (current) self.discStatus.text=[NSString stringWithFormat:@"保持済み：%@ / rev%@。%@",current[@"game_id"],current[@"revision"],
         [current[@"pinned_xd"] boolValue] ? @"原作を起動できます。" : @"この候補で起動できるのは北米版XDの固定リビジョンです。"];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(backgroundDisc:) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -233,9 +234,17 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     [self.navigationController pushViewController:orre_create_xd_retail_view(self.discStore) animated:YES];
 }
 - (void)selectDisc {
-    NSError *error=nil; NSArray<NSURL *> *files=[self.discStore candidates:&error];
-    if (!files.count) {
-        self.discStatus.text=error.localizedDescription ?: [NSString stringWithFormat:@"%@にISO/RVZをコピーしてください。",OrreDiscInboxLocation]; return;
+    NSError *error = nil;
+    NSArray<NSURL *> *files = [self.discStore candidates:&error];
+    if (error || !files.count) {
+        NSString *title = error ? @"DiscInboxを開けません" : @"DiscInboxにISO/RVZがありません";
+        NSString *message = error ? error.localizedDescription : [NSString stringWithFormat:
+            @"%@に端末内のISO/RVZをコピーし、もう一度このボタンを押してください。", OrreDiscInboxLocation];
+        self.discStatus.text = message;
+        UIAlertController *notice = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+        [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:notice animated:YES completion:nil];
+        return;
     }
     UIAlertController *chooser=[UIAlertController alertControllerWithTitle:@"端末内ディスク" message:@"取り込み後は「原作を起動」から確認できます。" preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSURL *url in files) [chooser addAction:[UIAlertAction actionWithTitle:url.lastPathComponent style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){ (void)action; [self importDisc:url]; }]];
