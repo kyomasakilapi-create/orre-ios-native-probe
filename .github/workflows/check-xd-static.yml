@@ -6,13 +6,21 @@ on:
         description: Mac用に原作起動の検証プログラムを生成しMetalを検査
         type: boolean
         default: false
+      device_boot:
+        description: 無ディスク試験とiPhone実機用IPAの検査
+        type: boolean
+        default: false
+      deliver_boot:
+        description: 検査済みIPAを本人専用リポジトリに保存
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   check:
     if: github.event.repository.private == false
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: 診断ツールを取得
         shell: bash
@@ -242,12 +250,30 @@ jobs:
           print('原作552単位と固定Metalの全体厳格リンクで未解決0件を確認しました。')
           PY
       - name: Macで原作起動用のリンクとMetalを検証
-        if: inputs.startup_host
+        if: inputs.startup_host || inputs.device_boot
         shell: bash
         run: |
           set -euo pipefail
           python3 native-ios/tools/build_macos_startup.py --root "$RUNNER_TEMP/xd-audit" \
             --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source"
+      - name: ディスク取り込みと無ディスク時のエラーをMacで試験し、iPhone用IPAを生成・検査
+        if: inputs.device_boot
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 native-ios/tools/build_ios_retail.py --root "$RUNNER_TEMP/xd-audit" \
+            --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source" \
+            --renderer-build "$RUNNER_TEMP/xd-metal-build" --output "$RUNNER_TEMP/xd-device-boot"
+      - name: 検査済みIPAを本人専用リポジトリに保存
+        if: inputs.device_boot && inputs.deliver_boot && github.repository == 'kyomasakilapi-create/orre-ios-native-probe'
+        shell: bash
+        env:
+          ORRE_DEVICE_DEPLOY_KEY: ${{ secrets.ORRE_DEVICE_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          python3 native-ios/tools/publish_device_build.py --expanded-retail \
+            --ipa "$RUNNER_TEMP/xd-device-boot/OrreAssetFreeProbe-0.1.1-b5-unsigned.ipa" \
+            --report "$RUNNER_TEMP/xd-audit/reports/native-ios-xd-device-boot.json"
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -259,5 +285,6 @@ jobs:
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-fifo.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-metal.json
             ${{ runner.temp }}/xd-audit/reports/native-macos-xd-startup.json
+            ${{ runner.temp }}/xd-audit/reports/native-ios-xd-device-boot.json
           retention-days: 1
           if-no-files-found: ignore

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shlex
 import shutil
 import subprocess
@@ -13,24 +14,45 @@ import zipfile
 
 TARGET='git@github.com:kyomasakilapi-create/orre-ios-device-builds.git'
 
-def publish(ipa,report):
+def validate_retail(ipa, value):
+    from build_ios_retail import BUILD, BUNDLE_FILES, BUNDLE_ID, EXECUTABLE, VERSION, inspect_ipa
+    source = os.environ.get('GITHUB_SHA', '')
+    if (not re.fullmatch(r'[0-9a-f]{40}', source) or value['ソースコミット'] != source
+            or (value['版'], value['ビルド番号'], value['バンドルID']) != (VERSION, BUILD, BUNDLE_ID)
+            or value['成功'] is not True or value['原作ROMの入力'] is not False
+            or value['実機向け厳格リンク未解決数'] != 0 or value['原作の静的生成単位数'] != 552
+            or not value['Mac無ディスク試験']['Metal初期化']
+            or not value['Mac合成ディスク試験']['原作のディスク選択'].startswith('PASS: retail disc opening ')
+            or not value['Mac合成ディスク試験']['ディスク取り込み'].startswith('PASS: disc import ')
+            or value['同梱ファイル'] != sorted(BUNDLE_FILES)
+            or ipa.name != f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
+            or inspect_ipa(ipa) != value['実行ファイルSHA256']):
+        raise RuntimeError('iPhone向け原作起動候補の検証記録が一致しません')
+    return Path('builds/expanded-retail') / f"{VERSION}-b{BUILD}-{source[:12]}-{value['IPA SHA256'][:12]}"
+
+
+def publish(ipa,report,expanded_retail=False):
     key=os.environ.get('ORRE_DEVICE_DEPLOY_KEY','')
     if not key: raise RuntimeError('承認済みの本人専用配置鍵が未設定です。配置は実行しません')
     ipa=Path(ipa).resolve(); report=Path(report).resolve(); value=json.loads(report.read_text(encoding='utf-8'))
     version=value['版']
-    if not value['成功'] or version not in ('0.12.0','0.13.0','0.14.0','0.15.0','0.16.0','0.17.0') or value['バンドルID']!='dev.orre.nativeprobe': raise RuntimeError('検証済みアプリではありません')
-    if version=='0.14.0' and (value.get('FIFO検査数')!=246 or not value.get('FIFO SDK検査数') or value.get('同梱ファイル数')!=16):raise RuntimeError('FIFOの確認記録がありません')
-    if version=='0.15.0' and (value.get('FIFO検査数')!=246 or not value.get('FIFO通知保存検査数') or value.get('FIFO SDK数')!=19 or value.get('同梱ファイル数')!=16):raise RuntimeError('SDK通知保存の確認記録がありません')
+    if ipa.stat().st_size > 90 * 1024 * 1024:
+        raise RuntimeError('本人専用配置のサイズ上限を超えています')
+    if ipa.stat().st_size != value['IPAバイト数'] or hashlib.sha256(ipa.read_bytes()).hexdigest() != value['IPA SHA256']:
+        raise RuntimeError('検証後にIPAが変わりました')
+    retail_path = validate_retail(ipa, value) if expanded_retail else None
     fifo_counts={'0.16.0':(364,274,128,20,16),'0.17.0':(374,274,128,21,16)}
-    if version in fifo_counts:
-        counts=tuple(value.get(name) for name in ('FIFO検査数','FIFO SDK検査数','FIFO通知保存検査数','FIFO SDK数','同梱ファイル数'))
-        if counts!=fifo_counts[version]:raise RuntimeError('GXとFIFO接続の確認記録がありません')
-    if ipa.stat().st_size!=value['IPAバイト数'] or hashlib.sha256(ipa.read_bytes()).hexdigest()!=value['IPA SHA256']: raise RuntimeError('検証後にIPAが変わりました')
-    if ipa.stat().st_size>90*1024*1024: raise RuntimeError('本人専用配置のサイズ上限を超えています')
-    with zipfile.ZipFile(ipa) as archive:
-        if archive.testzip() is not None: raise RuntimeError('IPAのCRCが不一致です')
-        info=plistlib.loads(archive.read('Payload/OrreNativeProbe.app/Info.plist'))
-        if info['CFBundleShortVersionString']!=version or info['CFBundleIdentifier']!='dev.orre.nativeprobe': raise RuntimeError('IPAの版とIDが不一致です')
+    if not expanded_retail:
+        if not value['成功'] or version not in ('0.12.0','0.13.0','0.14.0','0.15.0','0.16.0','0.17.0') or value['バンドルID']!='dev.orre.nativeprobe': raise RuntimeError('検証済みアプリではありません')
+        if version=='0.14.0' and (value.get('FIFO検査数')!=246 or not value.get('FIFO SDK検査数') or value.get('同梱ファイル数')!=16):raise RuntimeError('FIFOの確認記録がありません')
+        if version=='0.15.0' and (value.get('FIFO検査数')!=246 or not value.get('FIFO通知保存検査数') or value.get('FIFO SDK数')!=19 or value.get('同梱ファイル数')!=16):raise RuntimeError('SDK通知保存の確認記録がありません')
+        if version in fifo_counts:
+            counts=tuple(value.get(name) for name in ('FIFO検査数','FIFO SDK検査数','FIFO通知保存検査数','FIFO SDK数','同梱ファイル数'))
+            if counts!=fifo_counts[version]:raise RuntimeError('GXとFIFO接続の確認記録がありません')
+        with zipfile.ZipFile(ipa) as archive:
+            if archive.testzip() is not None: raise RuntimeError('IPAのCRCが不一致です')
+            info=plistlib.loads(archive.read('Payload/OrreNativeProbe.app/Info.plist'))
+            if info['CFBundleShortVersionString']!=version or info['CFBundleIdentifier']!='dev.orre.nativeprobe': raise RuntimeError('IPAの版とIDが不一致です')
     hosts=Path(__file__).resolve().parents[1]/'ci/delivery-known-hosts.txt'
     if not hosts.exists() or not all(line.startswith('github.com ssh-') or line.startswith('github.com ecdsa-') for line in hosts.read_text().splitlines()): raise RuntimeError('GitHub公開ホスト鍵が不正です')
     with tempfile.TemporaryDirectory(prefix='orre-device-delivery-') as temporary:
@@ -42,6 +64,9 @@ def publish(ipa,report):
             result=subprocess.run(['git',*map(str,args)],env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=120)
             if result.returncode: raise RuntimeError('本人専用Git配置に失敗しました。秘密鍵や生成物はログへ出力しません')
         run(['clone','--depth=1',TARGET,checkout])
+        if retail_path:
+            publish_retail(run, checkout, retail_path, ipa, value)
+            return
         builds=checkout/'builds'; builds.mkdir(exist_ok=True)
         destination=builds/ipa.name
         if destination.exists():
@@ -64,6 +89,32 @@ def publish(ipa,report):
             run(['-C',checkout,'push','origin','HEAD:main'])
     print('本人専用の非公開リポジトリへ検証済みIPAを配置しました。',flush=True)
 
+def publish_retail(run, checkout, relative, ipa, value):
+    directory = checkout / relative
+    ipa_path = directory / ipa.name
+    report = directory / 'build-report.json'
+    if directory.exists():
+        if (not ipa_path.is_file() or not report.is_file()
+                or hashlib.sha256(ipa_path.read_bytes()).hexdigest() != value['IPA SHA256']):
+            raise RuntimeError('同じ配置先の内容が一致しません')
+    else:
+        directory.mkdir(parents=True)
+        shutil.copyfile(ipa, ipa_path)
+        report.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        run(['-C', checkout, 'config', 'user.name', 'Orre Build'])
+        run(['-C', checkout, 'config', 'user.email', 'orre-build@users.noreply.github.com'])
+        run(['-C', checkout, 'add', '--', relative])
+        run(['-C', checkout, 'commit', '-m', '本人専用の原作起動候補を配置'])
+        try:
+            run(['-C', checkout, 'push', 'origin', 'HEAD:main'])
+        except RuntimeError:
+            run(['-C', checkout, 'fetch', '--depth=20', 'origin', 'main'])
+            run(['-C', checkout, 'rebase', 'FETCH_HEAD'])
+            run(['-C', checkout, 'push', 'origin', 'HEAD:main'])
+    print(f'本人専用配置を確認しました {relative / ipa.name}', flush=True)
+
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__); parser.add_argument('--ipa',required=True); parser.add_argument('--report',required=True)
-    args=parser.parse_args(); publish(args.ipa,args.report)
+    parser.add_argument('--expanded-retail', action='store_true')
+    args=parser.parse_args(); publish(args.ipa,args.report,args.expanded_retail)
