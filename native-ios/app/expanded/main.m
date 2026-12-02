@@ -195,7 +195,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.packStatus = [self label:@"自作pack：標準" stack:stack];
     self.packButton = [self button:@"自作JSON packを取り込む" action:@selector(selectPack) stack:stack];
     self.packFeedback = [self label:@"ファイルの内容を検査します。保存済みの自作JSONを選んでください。" stack:stack];
-    self.discStatus = [self label:@"ディスク：未導入。「ファイル」Appで端末内にあるディスクをこのアプリのDiscInboxへコピーしてください。" stack:stack];
+    self.discStatus = [self label:[NSString stringWithFormat:@"ディスク：未導入。手元のISO/RVZを%@へコピーしてください。",OrreDiscInboxLocation] stack:stack];
     self.discButton = [self button:@"端末内DiscInboxからディスクを取り込む" action:@selector(selectDisc) stack:stack];
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
@@ -235,7 +235,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 - (void)selectDisc {
     NSError *error=nil; NSArray<NSURL *> *files=[self.discStore candidates:&error];
     if (!files.count) {
-        self.discStatus.text=error.localizedDescription ?: @"DiscInboxにISO/RVZがありません。「ファイル」Appで「このiPhone内」からこのアプリのDiscInboxへコピーしてください。"; return;
+        self.discStatus.text=error.localizedDescription ?: [NSString stringWithFormat:@"%@にISO/RVZをコピーしてください。",OrreDiscInboxLocation]; return;
     }
     UIAlertController *chooser=[UIAlertController alertControllerWithTitle:@"端末内ディスク" message:@"取り込み後は「原作を起動」から確認できます。" preferredStyle:UIAlertControllerStyleActionSheet];
     for (NSURL *url in files) [chooser addAction:[UIAlertAction actionWithTitle:url.lastPathComponent style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){ (void)action; [self importDisc:url]; }]];

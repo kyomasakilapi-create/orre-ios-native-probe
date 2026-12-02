@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+NSString *const OrreDiscInboxLocation = @"「ファイル」Appの「このiPhone内」→「OrreAssetFreeProbe」→「DiscInbox」";
+
 static NSError *DiscError(NSString *message) {
     return [NSError errorWithDomain:@"OrreDiscImport" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
 }
@@ -108,7 +110,7 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
     NSNumber *link=nil,*regular=nil;
     if (!Inside(source,self.inbox) || ![source getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:error] || link.boolValue ||
         ![source getResourceValue:&regular forKey:NSURLIsRegularFileKey error:error] || !regular.boolValue) {
-        if (error) *error=DiscError(@"このiPhone内のDiscInboxへUSBで置いた通常ファイルを選んでください。"); return nil;
+        if (error) *error=DiscError([NSString stringWithFormat:@"%@にコピーした通常ファイルを選んでください。",OrreDiscInboxLocation]); return nil;
     }
     NSError *priorError=nil;
     (void)[self current:&priorError];

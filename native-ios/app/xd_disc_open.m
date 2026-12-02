@@ -33,7 +33,8 @@ static NSError *launchError(NSString *message) {
     NSError *problem = nil;
     NSDictionary *receipt = [store current:&problem];
     if (!receipt) {
-        if (error) *error = problem ?: launchError(@"起動するディスクがありません。DiscInboxから取り込んでください。");
+        if (error) *error = problem ?: launchError([NSString stringWithFormat:
+            @"起動するディスクがありません。%@にコピーしてから取り込んでください。", OrreDiscInboxLocation]);
         return nil;
     }
     if (![receipt[@"game_id"] isEqual:@"GXXE01"]) {

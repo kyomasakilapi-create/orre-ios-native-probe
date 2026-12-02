@@ -17,6 +17,7 @@ int main(int argc, char **argv) {
         NSError *error = nil;
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
         CHECK([error.localizedDescription containsString:@"起動するディスクがありません"]);
+        CHECK([error.localizedDescription containsString:OrreDiscInboxLocation]);
         CHECK([store prepare:NULL]);
         NSMutableData *fixture = [NSMutableData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]];
         CHECK(fixture.length >= 6);

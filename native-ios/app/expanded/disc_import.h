@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 
+FOUNDATION_EXPORT NSString *const OrreDiscInboxLocation;
+
 // Source files must already be in this app's on-device Documents/DiscInbox.
 // No file provider, upload, bookmark, game execution or in-place ROM editing.
 @interface OrreDiscStore : NSObject

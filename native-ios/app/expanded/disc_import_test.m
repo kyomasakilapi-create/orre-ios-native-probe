@@ -40,6 +40,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     NSURL *external=[base URLByAppendingPathComponent:@"outside.iso"];
     CHECK([fixture writeToURL:external options:0 error:nil]); error=nil;
     CHECK(![store importURL:external progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    CHECK([error.localizedDescription containsString:@"「ファイル」Appの「このiPhone内」→「OrreAssetFreeProbe」→「DiscInbox」"]);
     NSURL *symlink=[store.inbox URLByAppendingPathComponent:@"link.iso"];
     CHECK([NSFileManager.defaultManager createSymbolicLinkAtURL:symlink withDestinationURL:external error:nil]); error=nil;
     CHECK(![store importURL:symlink progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
