@@ -1,0 +1,203 @@
+"""承認済みのMac CIで合成試験を行い、本人専用の原作起動候補を作成する。"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import shlex
+import shutil
+import struct
+import subprocess
+import zipfile
+
+from build_disc_library import build as build_disc_library
+
+NATIVE = Path(__file__).resolve().parents[1]
+APP = NATIVE / 'app'
+EXPANDED = APP / 'expanded'
+EXECUTABLE = 'OrreAssetFreeProbe'
+BUNDLE_ID = 'dev.orre.assetfreeprobe'
+VERSION = '0.1.1'
+BUILD = '5'
+PREFIX = f'Payload/{EXECUTABLE}.app/'
+REPORT_NAME = 'native-ios-xd-device-boot.json'
+LICENSES = {
+    'Probe-MIT-LICENSE.txt', 'ZSTD_LICENSE.txt', 'Inter-LICENSE.txt',
+    'DOLPHIN_SDK_LICENSE.txt', 'PORT_HEADERS_LICENSE.txt', 'GLSLANG_LICENSE.txt',
+    'SPIRV_CROSS_LICENSE.txt', 'KHRONOS_GL_NOTICE.txt',
+}
+BUNDLE_FILES = {'Info.plist', EXECUTABLE, 'probe.metallib'} | LICENSES
+
+
+def run(*command):
+    return subprocess.check_output(list(map(str, command)), text=True).strip()
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def test_mac_disc(work, zstd):
+    fixture = bytearray(0x4000)
+    fixture[:6] = b'GC6E01'
+    struct.pack_into('>I', fixture, 0x1c, 0xc2339f3d)
+    struct.pack_into('>4I', fixture, 0x420, 0x1000, 0x2000, 12, 12)
+    struct.pack_into('>I', fixture, 0x1000, 0x100)
+    struct.pack_into('>I', fixture, 0x1048, 0x80003100)
+    struct.pack_into('>I', fixture, 0x1090, 4)
+    struct.pack_into('>I', fixture, 0x10e0, 0x80003100)
+    struct.pack_into('>3I', fixture, 0x2000, 0x01000000, 0, 1)
+    image = work / 'synthetic.iso'
+    image.write_bytes(fixture)
+    library = build_disc_library(NATIVE, zstd, work / 'host-disc')
+    clang = ['xcrun', '--sdk', 'macosx', 'clang', '-fobjc-arc', '-O2', '-DORRE_DISC_IMPORT_SELFTEST=1',
+             '-I', NATIVE / 'core', '-I', APP, '-I', EXPANDED]
+    records = {}
+    for key, sources, prefix in (
+        ('ディスク取り込み', [EXPANDED / 'disc_import_test.m'], 'PASS: disc import '),
+        ('原作のディスク選択', [NATIVE / 'tests/xd_disc_open_test.m', APP / 'xd_disc_open.m',
+                       EXPANDED / 'disc_import.m'], 'PASS: retail disc opening '),
+    ):
+        runner = work / f'host-check-{len(records)}'
+        run(*clang, *sources, EXPANDED / 'disc_policy.c', library, '-framework', 'Foundation', '-o', runner)
+        result = run(runner, image)
+        if not result.startswith(prefix):
+            raise RuntimeError('Macでのディスク検査が結果を返しませんでした')
+        records[key] = result
+        print(result, flush=True)
+    return records
+
+
+def compile_app(app, work, root, renderer_source):
+    sdk = run('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
+    xcrun = ['xcrun', '--sdk', 'iphoneos']
+    includes = [APP, EXPANDED, NATIVE / 'core', NATIVE / 'renderer-check',
+                renderer_source / 'ext/sms_gx/include', renderer_source / 'ext/sms_gx/src']
+    flags = ['-arch', 'arm64', '-isysroot', sdk, '-miphoneos-version-min=17.4', '-O2', '-DORRE_RUNTIME_BUILD=1']
+    for include in includes:
+        flags.extend(('-I', include))
+    objects = []
+    sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
+    sources += [APP / 'xd_disc_open.m', APP / 'xd_retail_view.mm', NATIVE / 'renderer-check/xd_bootstrap.c']
+    for source in sources:
+        obj = work / f'{source.stem}.o'
+        compiler = 'clang++' if source.suffix == '.mm' else 'clang'
+        language = {'c': ['-std=c11'], 'm': ['-std=gnu11', '-fobjc-arc'], 'mm': ['-std=c++17', '-fobjc-arc']}
+        run(*xcrun, compiler, *flags, *language[source.suffix[1:]], '-c', source, '-o', obj)
+        objects.append(obj)
+    args = shlex.split((root / 'build/native-ios-xd-extra/link.rsp').read_text(encoding='utf-8'))
+    entry = args.index('-e') + 1
+    if args[entry] != '_colo_game_main' or args[args.index('-undefined') + 1] != 'error':
+        raise RuntimeError('全体厳格リンクの入力を確認できません')
+    args[entry] = '_main'
+    args[args.index('-o') + 1] = str(app / EXECUTABLE)
+    run(*xcrun, 'ld', *args, '-no_adhoc_codesign', *objects,
+        '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation')
+    shader = work / 'probe.air'
+    run(*xcrun, 'metal', '-std=ios-metal2.3', '-mios-version-min=17.4',
+        '-c', EXPANDED / 'preview.metal', '-o', shader)
+    run(*xcrun, 'metallib', shader, '-o', app / 'probe.metallib')
+
+
+def copy_licenses(app, root, renderer_source, renderer_build):
+    runtime = root / 'build/native-ios-runtime-fifo'
+    notices = {'Probe-MIT-LICENSE.txt': NATIVE / 'LICENSE',
+               'ZSTD_LICENSE.txt': runtime / 'ZSTD_LICENSE.txt',
+               'Inter-LICENSE.txt': runtime / 'Inter-LICENSE.txt',
+               'DOLPHIN_SDK_LICENSE.txt': renderer_source / 'ext/dolphin_sdk/LICENSE',
+               'PORT_HEADERS_LICENSE.txt': renderer_source / 'ext/port_headers/LICENSE'}
+    for name, pattern in (
+        ('GLSLANG_LICENSE.txt', '_vkdeps/glslang-15.0.0.tar.gz.d/*/LICENSE.txt'),
+        ('SPIRV_CROSS_LICENSE.txt', '_vkdeps/spirv-cross-1.3.296.0.tar.gz.d/*/LICENSE'),
+    ):
+        path, = renderer_build.glob(pattern)
+        notices[name] = path
+    for name, path in notices.items():
+        shutil.copyfile(path, app / name)
+    blocks = []
+    for name in ('GL/glcorearb.h', 'KHR/khrplatform.h'):
+        header = (renderer_source / 'ext/sms_gx/third_party' / name).read_text(encoding='utf-8')
+        blocks.append('/*' + header.split('/*', 1)[1].split('*/', 1)[0] + '*/\n')
+    (app / 'KHRONOS_GL_NOTICE.txt').write_text('\n'.join(blocks), encoding='utf-8')
+
+
+def inspect_ipa(ipa):
+    with zipfile.ZipFile(ipa) as archive:
+        names = archive.namelist()
+        if len(names) != len(BUNDLE_FILES) or set(names) != {PREFIX + name for name in BUNDLE_FILES} or archive.testzip():
+            raise RuntimeError('IPAの同梱物またはCRCが不一致です')
+        info = plistlib.loads(archive.read(PREFIX + 'Info.plist'))
+        if (info.get('CFBundleIdentifier'), info.get('CFBundleExecutable'), info.get('CFBundleShortVersionString'),
+                info.get('CFBundleVersion'), info.get('CFBundleSupportedPlatforms'), info.get('UIFileSharingEnabled')) != (
+                BUNDLE_ID, EXECUTABLE, VERSION, BUILD, ['iPhoneOS'], True):
+            raise RuntimeError('IPAの識別子・版・対象プラットフォームまたはファイル共有が不一致です')
+        data = archive.read(PREFIX + EXECUTABLE)
+    if struct.unpack_from('<IIII', data) != (0xfeedfacf, 0x100000c, 0, 2):
+        raise RuntimeError('IPAにiPhone用arm64のMach-O実行ファイルがありません')
+    count, size = struct.unpack_from('<II', data, 16)
+    at = 32
+    ios = False
+    for _ in range(count):
+        command, length = struct.unpack_from('<II', data, at)
+        if length < 8 or not at + length <= 32 + size <= len(data) or command == 0x1d:
+            raise RuntimeError('Mach-Oのロードコマンドが不正か、署名が含まれています')
+        if command == 0x19:
+            for protection in struct.unpack_from('<ii', data, at + 56):
+                if protection & 6 == 6:
+                    raise RuntimeError('書き込みと実行を同時に許可するセグメントがあります')
+        if command == 0x32:
+            ios = struct.unpack_from('<I', data, at + 8)[0] == 2
+        at += length
+    if not ios or at != 32 + size:
+        raise RuntimeError('Mach-Oの対象が実機iOSと一致しません')
+    return hashlib.sha256(data).hexdigest()
+
+
+def build(root, zstd, renderer_source, renderer_build, output):
+    reports = root / 'reports'
+    strict = read_json(reports / 'native-ios-xd-link-metal.json')
+    if (strict['未解決シンボル数'], strict['リンク終了コード'], strict['入力単位数']) != (0, 0, 552):
+        raise RuntimeError('原作552単位のiPhone向け厳格リンク成功が必要です')
+    host = read_json(reports / 'native-macos-xd-startup.json')
+    if not host['macOS厳格リンク'] or not host['Metal初期化']:
+        raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
+    output.mkdir()
+    tests = test_mac_disc(output, zstd)
+    app = output / PREFIX
+    app.mkdir(parents=True)
+    compile_app(app, output, root, renderer_source)
+    info = plistlib.loads((EXPANDED / 'Info.plist').read_bytes())
+    notice = (NATIVE / 'LICENSE').read_text(encoding='utf-8')
+    info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2]})
+    (app / 'Info.plist').write_bytes(plistlib.dumps(info))
+    copy_licenses(app, root, renderer_source, renderer_build)
+    symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
+    required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_disc_reader_open',
+                '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc'}
+    if not required <= symbols:
+        raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')
+    ipa = output / f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
+    if {path.name for path in app.iterdir()} != BUNDLE_FILES:
+        raise RuntimeError('アプリの同梱物が予定と一致しません')
+    with zipfile.ZipFile(ipa, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in sorted(BUNDLE_FILES):
+            archive.write(app / name, PREFIX + name)
+    executable_hash = inspect_ipa(ipa)
+    report = {'成功': True, '版': VERSION, 'ビルド番号': BUILD, 'バンドルID': BUNDLE_ID,
+              'ソースコミット': os.environ.get('GITHUB_SHA', ''), 'Xcode': run('xcodebuild', '-version'),
+              '実機向け厳格リンク未解決数': strict['未解決シンボル数'], '原作の静的生成単位数': strict['入力単位数'],
+              'Mac無ディスク試験': host, 'Mac合成ディスク試験': tests,
+              '原作ROMの入力': False, '実機での原作起動': '未実施', '署名': '未署名',
+              '同梱ファイル': sorted(BUNDLE_FILES), 'IPAファイル名': ipa.name,
+              'IPAバイト数': ipa.stat().st_size, 'IPA SHA256': hashlib.sha256(ipa.read_bytes()).hexdigest(),
+              '実行ファイルSHA256': executable_hash}
+    (reports / REPORT_NAME).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    print(f'{VERSION} build {BUILD} のIPA検査に合格しました。', flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('root', 'zstd', 'renderer-source', 'renderer-build', 'output'):
+        parser.add_argument('--' + name, required=True, type=lambda value: Path(value).resolve())
+    build(**vars(parser.parse_args()))
