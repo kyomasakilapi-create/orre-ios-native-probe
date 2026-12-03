@@ -516,3 +516,11 @@
 - 原作552単位の厳格リンクは **未解決0件**（FIFO・GX・OS・DVD・オーディオを含む全分類0件、その他のリンクエラー0件）。Macで合成データによるアリーナ配置と段階通知、ヘッドレスMetal初期化、取り込み31項目、起動時のディスク選択15項目、IPA検査が合格した。実ROMは本人のiPhoneでのみ試験する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47011434790)
 - **0.1.1 / build 8** を本人専用の非公開コミット `ee625c2d83672b2ac6b1b6b1f548aedbb3553e40` に保存。4,538,470バイト、SHA-256 `2ff4d70379e46da5a5a108e96253e974289d4cd9ce0ce23f2d50d9413b274637`。実機での原作起動と最初の画面は未確認。
 - **次にやること**。本人のiPhoneで既存アプリをSideStoreからbuild 8へ更新し、取り込み済みのディスクで「原作を起動」を押す。終了する場合はアプリを開き直し、「前回の原作起動」の番号と文言を確認して次の調査を絞る。初回画面が出たら、アプリを開き直したときのディスク保持と機内モードでの起動を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/ee625c2d83672b2ac6b1b6b1f548aedbb3553e40/builds/expanded-retail/0.1.1-b8-504ccc500e1c-2ff4d70379e4/OrreAssetFreeProbe-0.1.1-b8-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — GSgfxHaltInitのクラッシュ修正と起動ログの共有
+
+- 検証コミットは `bc11c8736f58f61a272e317e5546fab49d3b10b2`。iPhoneのbuild 7で起きた `EXC_BAD_ACCESS` は、`GSgfxHaltInit` から呼ばれたコピー処理がゲーム内アドレス `0x802adcc8` をホストポインターとして読み取ったため。変換前の同関数に同じ問題が3件あった。コピー命令に渡すMEM1範囲の32ビット定数をホストのゲスト領域へ変換し、SDKのコールバックIDは32ビットのまま扱う。
+- Mac CIでは本番と同じ変換済みの `GSgfxHaltInit` を原作ROMなしで実行し、自作データの3件のベクターコピー（116・52・52バイト）を照合した。iPhone向け原作552単位の厳格リンクは **未解決0件**（FIFO・GX・OS・DVD・オーディオを含む全分類0件、その他のリンクエラー0件）。IR回帰13件、無ディスクでの固定メモリー配置とMetal初期化、取り込み31件、ディスク選択15件、起動ログの保存・再表示・書き出し12件、IPA検査が通った。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47013438902)
+- 起動の25か所と主要な結果を、各段階での経過秒とともに端末内へ記録する。ホームと原作画面の「起動ログ」で直近の1回を表示し、「共有」でテキストの写しを作る。アプリがログに書くのは版・ビルド番号、経過秒、定型の段階名と結果。端末、ファイル名、ROM、セーブ、署名情報は項目に持たない。
+- 修正版は **0.1.2 / build 8**。本人専用の非公開コミット `d9c91483e4e4a2549579e92f8ae3561212bd1652` に保存した。4,544,329バイト、IPA SHA-256 `a22b079f462c515b2ff3f4c9a6b80b5a2f5def4923cf3de473c9cb06f4575bdb`。iPhoneの実ROMによる最初の画面、画面からの共有操作は未確認。
+- **次にやること**。SideStoreで **0.1.2 / build 8** に更新し、取り込み済みのディスクで「原作を起動」。止まったらアプリを開き直し、「起動ログ」→「共有」で `Orre-startup-log.txt` を受け取る。初回画面に到達したら、音・入力、再起動後の保持と機内モードでの起動を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/d9c91483e4e4a2549579e92f8ae3561212bd1652/builds/expanded-retail/0.1.2-b8-bc11c8736f58-a22b079f462c/OrreAssetFreeProbe-0.1.2-b8-unsigned.ipa)
