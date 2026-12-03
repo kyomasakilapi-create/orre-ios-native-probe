@@ -128,6 +128,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_bool _framePending;
     BOOL _started;
     BOOL _firstFrame;
+    BOOL _selectedXfb;
+    BOOL _readXfb;
+    BOOL _xfbReadFailure;
 }
 
 - (instancetype)initWithStore:(OrreDiscStore *)store {
@@ -229,7 +232,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"描画オブジェクトを初期化", @"計測処理を初期化", @"描画完了の通知先を登録",
         @"一時停止処理を初期化", @"テクスチャーを初期化", @"モデルを初期化", @"パーツを初期化",
         @"材質クラスを初期化", @"カメラを初期化", @"照明を初期化", @"形状を初期化", @"パーティクルを初期化",
-        @"最初の描画リストを組み立て", @"最初のGPU処理を開始", @"最初の画面バッファーの描画完了を通知"};
+        @"最初の描画リストを組み立て", @"最初のGPU処理を開始", @"最初の画面バッファーの描画完了を通知",
+        @"起動用の協調スレッドを実行", @"ロゴ表示の処理を開始", @"起動用レイヤーを読み込み", @"戦闘システムを初期化"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
@@ -239,18 +243,30 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)presentFrame:(const OrreVideoFrame *)frame {
-    if (frame->black || !frame->yuyv || frame->retrace % 2 || _framePending.exchange(true)) return;
+    if (frame->black || !frame->yuyv || (_readXfb && frame->retrace % 2) || _framePending.exchange(true)) return;
     @autoreleasepool {
+        if (!_selectedXfb) {
+            _selectedXfb = YES;
+            [bootLog() recordPhase:@"映像出力が画面バッファーを選択しました。"];
+        }
         int width = 0, height = 0;
         if (!GXPC_PresentXFB(frame->yuyv, static_cast<int>(frame->width), static_cast<int>(frame->height)) ||
             !GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) ||
             width <= 0 || height <= 0 || width > 1024 || height > 1024) {
+            if (!_xfbReadFailure) {
+                _xfbReadFailure = YES;
+                [bootLog() recordPhase:@"画面バッファーに対応するMetalの画像を取得できませんでした。"];
+            }
             _framePending.store(false);
             return;
         }
         size_t stride = (size_t)width * 4;
         NSMutableData *pixels = [NSMutableData dataWithLength:stride * (size_t)height];
         if (!pixels || !GXPC_ReadXFB(frame->yuyv, (uint8_t *)pixels.mutableBytes, &width, &height)) {
+            if (!_xfbReadFailure) {
+                _xfbReadFailure = YES;
+                [bootLog() recordPhase:@"Metalの画像から画素を読み出せませんでした。"];
+            }
             _framePending.store(false);
             return;
         }
@@ -258,6 +274,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         bool visible = false;
         for (size_t i = 0; i < pixels.length; i += 4) {
             if (bytes[i] || bytes[i + 1] || bytes[i + 2]) { visible = true; break; }
+        }
+        if (!_readXfb) {
+            _readXfb = YES;
+            [bootLog() recordPhase:visible ? @"最初の画面から画素を読み出しました。" :
+                @"画素を読み出しました。最初の画面は黒です。"];
         }
         CGColorSpaceRef color = CGColorSpaceCreateDeviceRGB();
         CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);

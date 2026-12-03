@@ -86,7 +86,11 @@ STARTUP_CHECKPOINTS = {
         'GSresInit': 119, 'GSmsgInit': 120, 'GSmovieInit': 121, 'menuInit': 122, 'deckInit': 123,
         'pauseInit': 140, 'GStextureInit': 141, 'GSmodelInit': 142, 'GSpartInit': 143,
         'GSmaterialInit': 144, 'GScameraInit': 145, 'GSlightInit': 146, 'shapeInit': 147, 'GSparticleInit': 148,
-    }},
+    }, 'colo.game_pokecolo._ZL15_mainThreadExecmm': {'GSthreadExecuteAll': 152},
+        'colo.game_pokecolo._ZL13_pokecoloInitv': {
+            'menuNintendo': 153, 'floorLayerConfigLoad': 154, 'fightInit': 155,
+        },
+    },
 }
 
 

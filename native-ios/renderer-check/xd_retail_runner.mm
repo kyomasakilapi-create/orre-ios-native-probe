@@ -42,6 +42,18 @@ struct Observation {
     std::vector<uint8_t> pixels;
 };
 
+void verifyHandoff(void *context, const OrreVideoFrame *frame) {
+    if (frame->black || !frame->yuyv || frame->width != 640 || frame->height != 480) return;
+    int width = 0, height = 0;
+    if (!GXPC_PresentXFB(frame->yuyv, frame->width, frame->height) ||
+        !GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) || width != 640 || height != 480) return;
+    std::vector<uint8_t> pixels(static_cast<size_t>(width)*height*4);
+    if (!GXPC_ReadXFB(frame->yuyv, pixels.data(), &width, &height)) return;
+    const uint8_t *center = pixels.data() + 4*(width*(height/2)+width/2);
+    if (std::abs(int(center[0])-0x60) <= 4 && std::abs(int(center[1])-0xa0) <= 4 &&
+        std::abs(int(center[2])-0x30) <= 4) *static_cast<bool *>(context) = true;
+}
+
 void present(void *context, const OrreVideoFrame *frame) {
     if (frame->black || !frame->yuyv) return;
     auto &state = *static_cast<Observation *>(context);
@@ -78,9 +90,12 @@ int main(int argc, char **argv) {
             stopRenderer(nullptr);
             if (!haltCopied) return 1;
             std::puts("ORRE_XD_START halt-copy-ready");
-            const OrreXdBootHost fixture{nullptr, startRenderer, stopRenderer, nullptr, nullptr, nullptr};
+            bool videoHandoff = false;
+            const OrreXdBootHost fixture{&videoHandoff, startRenderer, stopRenderer, verifyHandoff, nullptr, nullptr};
             if (!orre_xd_boot_fifo_selftest(&fixture)) return 1;
             std::puts("ORRE_XD_START guest-fifo-ready");
+            if (!videoHandoff) return 1;
+            std::puts("ORRE_XD_START video-handoff-ready");
             if (!orre_xd_boot_perf_sync_selftest()) return 1;
             std::puts("ORRE_XD_START perf-sync-ready");
             if (!orre_xd_boot_material_selftest()) return 1;

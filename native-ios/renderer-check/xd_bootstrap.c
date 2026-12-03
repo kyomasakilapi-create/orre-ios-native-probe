@@ -4,6 +4,7 @@
 #include "guest_stack.h"
 #include "gx_copy.h"
 #include "os_alarm.h"
+#include "os_context.h"
 #include "os_threads.h"
 #include "xd_fifo_sdk.h"
 #include <stdio.h>
@@ -179,6 +180,8 @@ extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");
 extern void test_init_game_fifo(void *, void *, uint32_t) __asm__("__Z20GSgfxGPUInitFifoBaseP15GSgfx_GCFifoObjPvm");
 extern void test_send_layer(void *, void *) __asm__("__ZN10GSgfxLayer18SendFifoToRendererEP15_gsgfxLayerFifo");
 extern void test_process_block(void *, void *, void *) __asm__("__Z20GSgfxGPUProcessBlockP15GSgfx_GCFifoObjPvS1_");
+extern uint32_t test_build_xfb_copy(void *, void *) __asm__("__Z26GSgfxVideoBuildEFB2XFBCopyPvS_");
+extern _Bool test_set_xfb_ready(void *) __asm__("__Z21GSgfxVideoSetXFBReadyPv");
 extern void test_perfbar_init(uint8_t) __asm__("__Z16GSgfxPerfbarInith");
 extern void test_gpu_draw_sync(uint16_t) __asm__("_colo.game_pxdvs_GSAPI_GSgfxM_gpu._ZL20_gpuDrawSyncCallbackt");
 void GSmaterialInit(void);
@@ -267,6 +270,57 @@ static void fifo_test_notify(void *context, int32_t result, uint32_t token) {
     if (result == 0 && token == 7) ++*(unsigned *)context;
 }
 
+static int video_handoff_selftest(BootSession *session) {
+    OrreGuestWindow *memory = &session->memory;
+    unsigned char *video = orre_guest_mem1(memory, 0x804e6ba8, 0xa8);
+    unsigned char *commands = orre_guest_mem1(memory, 0x804e1b60, 96);
+    void *fifo = orre_guest_mem1(memory, 0x804e1bc0, 128);
+    void *buffers[] = {orre_guest_mem1(memory, 0x80600000, 640*480*2), orre_guest_mem1(memory, 0x80700000, 640*480*2)};
+    // 固定版の映像状態に合成のNTSC 640×480モードと2つのXFBを設定する。
+    orre_write_be32(video+4, 0x028001e0);
+    orre_write_be32(video+8, 0x01e00000);
+    orre_write_be32(video+0x0c, 0x00000280);
+    orre_write_be32(video+0x10, 0x01e00000);
+    orre_write_be32(video+0x3c, 1);
+    orre_write_be32(video+0x40, 0x80600000);
+    orre_write_be32(video+0x44, 3);
+    orre_write_be32(video+0x48, 0x80700000);
+    orre_write_be32(video+0x54, 0x804e6be4);
+    video[0x58] = 2;
+    video[0x59] = 60;
+    orre_write_be32(video+0x98, 0x3f800000);  // 縦拡大率1.0
+    orre_write_be32(video+0x9c, 0x60a030ff);  // 合成画面の色
+    orre_write_be32(video+0xa0, 0x00ffffff);
+
+    OrreDispatchState *dispatch = orre_xd_fifo_sdk_game_dispatch();
+    session->video = orre_video_bind(&session->runtime, dispatch,
+        orre_guest_mem1(memory, 0x80506000, 8), orre_guest_mem1(memory, 0x80506040, ORRE_CONTEXT_SIZE),
+        0, session->host->present, session->host->context, NULL, 0);
+    if (!session->video) return 0;
+    orre_context_switch(&session->runtime, 0x80506400);
+    VIInit();
+    VIConfigure(video);
+    VISetNextFrameBuffer(buffers[0]);
+    VISetPreRetraceCallback((void *)(uintptr_t)0x802af798);
+    VISetPostRetraceCallback((void *)(uintptr_t)0x802af65c);
+    VISetBlack(1);
+    VIFlush();
+
+    // 1回目のコピーで次のEFBを合成色にクリアし、2回目に表示候補のXFBへコピー。
+    for (unsigned i=0; i<2; ++i) {
+        memset(commands, 0, 96);
+        uint32_t length = test_build_xfb_copy(commands, buffers[i]);
+        if (!length || length>96 || (length&31)) return 0;
+        test_process_block(fifo, commands, commands+length);
+    }
+    if (!test_set_xfb_ready(buffers[1])) return 0;
+    VISetBlack(0);
+    VIFlush();
+    for (unsigned i=0; i<3 && VIGetCurrentFrameBuffer()!=buffers[1]; ++i)
+        if (!orre_runtime_wait(&session->runtime)) return 0;
+    return VIGetCurrentFrameBuffer()==buffers[1] && VIGetRetraceCount()>0;
+}
+
 static void *frame_fifo_selftest(void *argument) {
     BootSession *session = argument;
     OrreGuestWindow *memory = &session->memory;
@@ -312,7 +366,7 @@ static void *frame_fifo_selftest(void *argument) {
         printf("ORRE_XD_START fifo-frame-cycle %u\n", round+1);
     }
     puts("ORRE_XD_START frame-fifo-batch-ready");
-    return session;
+    return video_handoff_selftest(session) ? session : NULL;
 }
 
 int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host) {

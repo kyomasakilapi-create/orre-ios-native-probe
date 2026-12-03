@@ -562,3 +562,9 @@
 - 既存のMetal描画42項目、GX行列214項目、合成データによるGX描画とEFB/XFB 188項目、FIFO 374項目、FIFO SDK 298項目、通知・保存128項目、拒否条件10種類が合格。 [既存描画のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47043366922)
 - **0.1.2 / build 12** を本人専用の非公開コミット `e2ee731f91ddce3037d7499ad0c7ab58fcc2044d` に保存した。4,547,930バイト、IPA SHA-256 `ccc798ae7c0416675a6cf91570c39f83a6dfff6810d16404a47de9eff33c5dcf`。実ディスクによる初回画面はiPhoneでの確認待ち。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/e2ee731f91ddce3037d7499ad0c7ab58fcc2044d/builds/expanded-retail/0.1.2-b12-5bdaaf2336c3-ccc798ae7c04/build-report.json)
 - **次にやること**。SideStoreでbuild 12へ上書き更新し、取り込み済みのディスクで「原作を起動」。初回画面が出れば、音と操作、アプリの再起動、機内モードかつWi-Fiオフでの起動まで一度に確認する。途中で止まった場合はアプリを開き直し、「起動ログ」→「共有」でbuild 12のログを取得する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/e2ee731f91ddce3037d7499ad0c7ab58fcc2044d/builds/expanded-retail/0.1.2-b12-5bdaaf2336c3-ccc798ae7c04/OrreAssetFreeProbe-0.1.2-b12-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — build 12の実機で最初の描画完了通知へ到達
+
+- 本人のiPhoneで **0.1.2 / build 12** は初めて強制終了せず、最初の描画リスト（経過0.223秒）、GPU処理（0.224秒）、画面バッファーの描画完了通知（0.225秒）まで到達した。以前のFIFO異常終了を実機で通過した。初回画面の表示、音、操作、再起動と機内モードの実測結果は確認中。
+- Macの無ディスク試験を、原作関数が生成するEFB→XFBコピーからVI切替とMetalの画素読み出しまで拡張した。起動ログで原作側のロゴと初期化、VIのバッファー選択、Metal画素の読み出しを見分けられるよう変更した。
+- **次にやること**。Macで合成色を使う画面出力試験と原作552単位の厳格リンクを実行し、iPhoneでの表示結果と照合する。
