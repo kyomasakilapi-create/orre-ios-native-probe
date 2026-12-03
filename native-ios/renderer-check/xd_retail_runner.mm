@@ -108,6 +108,9 @@ int main(int argc, char **argv) {
             std::puts("ORRE_XD_START perf-sync-ready");
             if (!orre_xd_boot_material_selftest()) return 1;
             std::puts("ORRE_XD_START material-class-ready");
+            if (!orre_xd_boot_warning_fade_selftest()) return 1;
+            if (!orre_xd_boot_audio_selftest()) return 1;
+            std::puts("ORRE_XD_START audio-dma-ready");
             std::puts("ORRE_XD_START headless-metal-ready");
             return 0;
         }

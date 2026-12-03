@@ -7,6 +7,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithURL:(NSURL *)url;
 - (void)beginWithVersion:(NSString *)version build:(NSString *)build;
 - (void)recordPhase:(NSString *)phase;
+- (void)recordStartupStage:(NSString *)stage;
+- (void)recordAudioStage:(NSString *)stage;
+- (void)recordProgressAt:(NSUInteger)seconds video:(NSString *)video;
 - (nullable NSString *)text;
 - (nullable NSString *)lastPhase;
 - (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error;

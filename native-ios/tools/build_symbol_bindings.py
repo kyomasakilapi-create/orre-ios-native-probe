@@ -99,14 +99,29 @@ STARTUP_CHECKPOINTS = {
         'colo.game_menuLogoDemo._ZL13_NintendoInitv': {
             'colo.game_menuLogoDemo._ZL20_ProgressiveModeMainv': 158, 'fn_80087254': 158,
             'colo.game_menuLogoDemo._ZL22_ProgressiveModeChangev': 162,
-            '_Z18menuGSfsysInitWaitv': 165, 'GSfsysReadWait': 166, 'menuOpen': 167,
+            '_Z18menuGSfsysInitWaitv': 165, 'GSfsysReadWait': 166, 'menuOpen': 167, 'fadeSet': 173,
         },
         'colo.game_menuLogoDemo._ZL20_ProgressiveModeMainv': {'_ZL10_IsRestartv': 159},
         'fn_80087254': {'_ZL10_IsRestartv': 159},
         'colo.game_menuLogoDemo._ZL14_NormalModeSeqv': {'fadeCheck': 160, 'colo.game_menuLogoDemo._ZL9_menuWaitf': 161},
         'colo.game_menuLogoDemo._ZL20_NintendoWarningInitv': {'menuOpen': 163},
+        'colo.game_menuLogoDemo._ZL20_NintendoWarningExitv': {'menuCloseSync': 180},
         'colo.game_menuLogoDemo._ZL21_menuGSfsysInitThreadPv': {'GSfsysInit': 164},
-        'colo.game_menuLogoDemo._ZL13_NintendoMainv': {'GSsndInit': 168},
+        'colo.game_menuLogoDemo._ZL13_NintendoMainv': {
+            'GSsndInit': 168, 'soundInit': 169,
+            'colo.game_menuLogoDemo._ZL18_menuSoundReadWavemmmm': 170,
+            'colo.game_menuLogoDemo._ZL22_menuSoundReadWaveWaitv': (171, 172),
+        },
+        'colo.game_menuLogoDemo._ZL13_NintendoExitv': {
+            'fadeSet': 174, 'fadeCheck': (175, 176),
+        },
+    },
+    'game_pxdvs_GSAPI_GSsnd_GSsnd': {
+        'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL8_sndPlaymlhm': {
+            'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL11_sndPlayBGMP7SndDatamlhm': 177,
+            'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL10_sndPlaySEP7SndDatamh': 178,
+            'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL14_sndPlaySTREAMP7SndDatamlhm': 179,
+        },
     },
 }
 
@@ -116,9 +131,13 @@ def add_startup_checkpoints(text, functions):
         definition = re.compile(r'^define [^\n]*@' + re.escape(function) + r'\([^\n]*\n.*?^}', re.M | re.S)
         match, = definition.finditer(text)
         body = match[0]
-        for callee, number in checkpoints.items():
+        for callee, steps in checkpoints.items():
             call = re.compile(r'^(  )[^\n]*\bcall\b[^\n]*@' + re.escape(callee) + r'\(', re.M)
             callsite, = call.finditer(body)
+            number = steps if isinstance(steps, int) else steps[0]
+            if isinstance(steps, tuple):
+                end = body.index('\n', callsite.end()) + 1
+                body = body[:end] + f'  call void @orre_xd_startup_checkpoint(i32 {steps[1]})\n' + body[end:]
             index = callsite.start()
             body = body[:index] + f'  call void @orre_xd_startup_checkpoint(i32 {number})\n' + body[index:]
         text = text[:match.start()] + body + text[match.end():]

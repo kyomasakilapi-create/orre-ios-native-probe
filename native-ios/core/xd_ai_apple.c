@@ -10,7 +10,8 @@ typedef struct {
     AudioQueueRef queue;
     AudioQueueBufferRef buffers[BUFFERS];
     atomic_uint available;
-    int started, failed;
+    uint64_t retry_start_at;
+    int started, primed, failed;
 } AppleAudio;
 
 static void completed(void *context, AudioQueueRef queue, AudioQueueBufferRef buffer) {
@@ -47,29 +48,48 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     if (audio->failed || frames > ORRE_AI_BLOCK) return;
     if (!audio->queue && !prepare(audio)) {
         audio->failed = 1;
+        orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
         return;
     }
     unsigned mask = atomic_load_explicit(&audio->available, memory_order_acquire);
-    if (!mask) return;
-    unsigned i = (unsigned)__builtin_ctz(mask);
-    atomic_fetch_and_explicit(&audio->available, ~(1u << i), memory_order_acquire);
-    AudioQueueBufferRef buffer = audio->buffers[i];
-    memcpy(buffer->mAudioData, samples, frames * 4);
-    buffer->mAudioDataByteSize = (UInt32)(frames * 4);
-    if (AudioQueueEnqueueBuffer(audio->queue, buffer, 0, NULL)) {
-        atomic_fetch_or(&audio->available, 1u << i);
-        return;
+    if (mask) {
+        unsigned i = (unsigned)__builtin_ctz(mask);
+        atomic_fetch_and_explicit(&audio->available, ~(1u << i), memory_order_acquire);
+        AudioQueueBufferRef buffer = audio->buffers[i];
+        memcpy(buffer->mAudioData, samples, frames * 4);
+        buffer->mAudioDataByteSize = (UInt32)(frames * 4);
+        if (AudioQueueEnqueueBuffer(audio->queue, buffer, 0, NULL)) {
+            atomic_fetch_or(&audio->available, 1u << i);
+            orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
+        } else if (!audio->primed) {
+            audio->primed = 1;
+            orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ENQUEUED);
+        }
     }
-    if (!audio->started && !AudioQueueStart(audio->queue, NULL)) audio->started = 1;
+    if (audio->primed && !audio->started) {
+        const uint64_t now = orre_host_monotonic_ns(NULL);
+        // 開始が失敗すると使用済みバッファーは返らない。空きがない場合も再試行する。
+        if (now >= audio->retry_start_at) {
+            if (AudioQueueStart(audio->queue, NULL)) {
+                audio->retry_start_at = now + UINT64_C(250000000);
+                orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
+            } else {
+                audio->started = 1;
+                orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_STARTED);
+            }
+        }
+    }
 }
 
 static void stop(void *context) {
     AppleAudio *audio = context;
-    if (!audio->queue) return;
-    AudioQueueDispose(audio->queue, true);
+    if (audio->queue) AudioQueueDispose(audio->queue, true);
     audio->queue = NULL;
     atomic_store(&audio->available, 0);
     audio->started = 0;
+    audio->primed = 0;
+    audio->failed = 0;
+    audio->retry_start_at = 0;
 }
 
 static void dispose(void *context) {
@@ -80,7 +100,10 @@ static void dispose(void *context) {
 
 OrreAudioOutput orre_ai_apple_output(void) {
     AppleAudio *audio = calloc(1, sizeof *audio);
-    if (!audio) return (OrreAudioOutput){0};
+    if (!audio) {
+        orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
+        return (OrreAudioOutput){0};
+    }
     atomic_init(&audio->available, 0);
     return (OrreAudioOutput){audio, submit, stop, dispose};
 }

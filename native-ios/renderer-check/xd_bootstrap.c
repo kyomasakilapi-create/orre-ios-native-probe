@@ -27,7 +27,7 @@ typedef struct {
     OrreGXCopy *copy;
     char *error;
     size_t error_size;
-    uint32_t first_draw_steps;
+    uint64_t recorded_steps;
     int owns_memory, renderer, sdk, dvd_bound;
 } BootSession;
 
@@ -41,13 +41,13 @@ static void phase(BootSession *session, OrreXdBootPhase current) {
 }
 
 static void startup_checkpoint(void *context, uint32_t step) {
-    _Static_assert(ORRE_XD_STARTUP_LAST - ORRE_XD_FIRST_DRAW < 32, "起動段階を保存するビットの範囲");
+    _Static_assert(ORRE_XD_STARTUP_LAST - ORRE_XD_FIRST_DRAW < 64, "起動段階を保存するビットの範囲");
     BootSession *session = context;
     if (step < ORRE_XD_STARTUP_FIRST || step > ORRE_XD_STARTUP_LAST) return;
     if (step >= ORRE_XD_FIRST_DRAW) {
-        const uint32_t flag = UINT32_C(1) << (step - ORRE_XD_FIRST_DRAW);
-        if (session->first_draw_steps & flag) return;
-        session->first_draw_steps |= flag;
+        const uint64_t flag = UINT64_C(1) << (step - ORRE_XD_FIRST_DRAW);
+        if (session->recorded_steps & flag) return;
+        session->recorded_steps |= flag;
     }
     phase(session, (OrreXdBootPhase)step);
 }
@@ -184,6 +184,106 @@ int orre_xd_boot_memory_selftest(void) {
     if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
     orre_guest_window_close(&session.memory);
     return ready;
+}
+
+void menuNintendoWarningCtrl(void *window);
+void menuNintendoWarningButton(void *window);
+void GSgfxVideoSetLockFrameRate(uint32_t rate);
+void fadeInit(void);
+void fadeSet(uint16_t type, float time);
+int8_t fadeCheck(_Bool wait);
+void fadeDaemon(void);
+
+int orre_xd_boot_warning_fade_selftest(void) {
+    const OrreXdBootHost host = {0};
+    BootSession session = {.host = &host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ok = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic);
+    if (ok) {
+        unsigned char *window = orre_guest_mem1(&session.memory, 0x80501000, 0xc0);
+        unsigned char *warning_sequence = orre_guest_mem1(&session.memory, 0x804ea9e8, 4);
+        unsigned char *warning_timer = orre_guest_mem1(&session.memory, 0x804ea9e4, 4);
+        unsigned char *vsync_rate = orre_guest_mem1(&session.memory, 0x804e6ba8 + 89, 1);
+        unsigned char *fade_layer_slot = orre_guest_mem1(&session.memory, 0x804e1b10 + 7 * 4, 4);
+        *vsync_rate = 60;
+        GSgfxVideoSetLockFrameRate(29);
+        // 警告の入力待ちに入り、1フレームを0.5秒として残り1秒を進める。
+        window[1] = 2;
+        orre_write_be32(warning_sequence, 2);
+        orre_write_be32(warning_timer, UINT32_C(0x426c0000)); // 59.0f
+        menuNintendoWarningCtrl(window);
+        ok = orre_read_be32(warning_sequence) == 2;
+        menuNintendoWarningCtrl(window);
+        menuNintendoWarningButton(window);
+        ok = ok && orre_read_be32(warning_sequence) == 3 && window[0xa4] == 1;
+        if (ok) puts("ORRE_XD_START warning-timeout-ready");
+
+        fadeInit();
+        fadeSet(2, 0.5f);
+        fadeDaemon();
+        ok = ok && fadeCheck(0) == 1;
+        orre_write_be32(fade_layer_slot, 0x80502000);
+        fadeDaemon();
+        ok = ok && fadeCheck(0) == 0;
+        if (ok) puts("ORRE_XD_START logo-fade-ready");
+    }
+    release(&session);
+    return ok;
+}
+
+typedef struct {
+    uint64_t ns;
+    unsigned milestones, submitted;
+    int16_t left, right;
+} AudioFixture;
+
+static uint64_t audio_test_time(void *context) { return ((AudioFixture *)context)->ns; }
+
+static void audio_test_milestone(void *context, OrreXdBootPhase step) {
+    AudioFixture *fixture = context;
+    const unsigned number = step;
+    if (number >= ORRE_XD_AUDIO_AI_INIT && number <= ORRE_XD_AUDIO_NONZERO_PCM)
+        fixture->milestones |= 1u << (number - ORRE_XD_AUDIO_AI_INIT);
+}
+
+static void audio_test_submit(void *context, const int16_t *samples, size_t frames) {
+    AudioFixture *fixture = context;
+    if (frames != 8) return;
+    ++fixture->submitted;
+    fixture->left = samples[0];
+    fixture->right = samples[1];
+}
+
+int orre_xd_boot_audio_selftest(void) {
+    AudioFixture fixture = {0};
+    const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone};
+    const OrreAudioOutput output = {.context = &fixture, .submit = audio_test_submit};
+    BootSession session = {.host = &host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ok = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic);
+    if (ok) {
+        session.runtime.clock = audio_test_time;
+        session.runtime.clock_context = &fixture;
+        session.runtime.start_ns = session.runtime.last_ns = 0;
+        ok = orre_ai_bind(&session.runtime, &output);
+    }
+    if (ok) {
+        unsigned char *samples = orre_guest_mem1(&session.memory, 0x80501000, 32);
+        AIInit(NULL);
+        AIInitDMA(0x501000, 32);
+        AIStartDMA();
+        ok = orre_runtime_poll(&session.runtime) == 1 && fixture.submitted == 1 &&
+            fixture.milestones == 3 && !fixture.left && !fixture.right;
+        orre_write_be32(samples, UINT32_C(0x0100ff00));
+        fixture.ns = 1000000;
+        ok = orre_runtime_poll(&session.runtime) == 1 && ok && fixture.submitted == 2 &&
+            fixture.milestones == 7 && fixture.left == 256 && fixture.right == -256;
+        AIStopDMA();
+        fixture.ns += 1000000;
+        ok = ok && orre_runtime_poll(&session.runtime) == 0;
+    }
+    release(&session);
+    return ok;
 }
 
 extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");

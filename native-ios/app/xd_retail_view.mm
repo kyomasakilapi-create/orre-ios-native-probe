@@ -5,6 +5,7 @@
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
 #include <atomic>
+#include <initializer_list>
 
 static NSURL *bootCache(void) {
     NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
@@ -181,12 +182,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];
 }
 
-- (void)recordVideoProgressAfter:(int64_t)seconds {
+- (void)recordProgressAfter:(NSUInteger)seconds {
     __weak OrreRetailController *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         OrreRetailController *controller = weakSelf;
-        if (!controller || controller->_finished || controller->_firstFrame) return;
-        [bootLog() recordPhase:[NSString stringWithFormat:@"初回画面待ち（映像出力 %u回、画素取得 %u回、直近の描画 %u回）",
+        if (!controller || controller->_finished) return;
+        [bootLog() recordProgressAt:seconds video:[NSString stringWithFormat:@"%@（映像出力 %u回、画素取得 %u回、直近の描画 %u回）",
+            controller->_firstFrame ? @"黒以外の画面を表示済み" : @"初回画面待ち",
             controller->_videoCallbacks.load(), controller->_rgbaReads.load(), controller->_lastRenderDraws.load()]];
     });
 }
@@ -202,12 +204,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     NSBundle *bundle = NSBundle.mainBundle;
     [bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
                          build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
-    [bootLog() recordPhase:_status.text];
+    [bootLog() recordStartupStage:_status.text];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
-    [self recordVideoProgressAfter:3];
-    [self recordVideoProgressAfter:15];
-    [self recordVideoProgressAfter:65];
+    for (NSUInteger seconds : {15u, 30u, 60u, 70u}) [self recordProgressAfter:seconds];
 
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
@@ -263,12 +263,29 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"ロゴの前に映像の再走査を待機", @"ロゴの前の再走査待ちを通過", @"最初のフェードを待機",
         @"ロゴ前の時間待ちを開始", @"ロゴ前の映像モードを確定", @"警告画面を開く",
         @"ディスクのリソース管理を初期化", @"リソース管理の初期化を待機",
-        @"ロゴ用リソースの読み込みを待機", @"ロゴの画面を開く", @"原作の音声再生を準備"};
+        @"ロゴ用リソースの読み込みを待機", @"ロゴの画面を開く", @"原作の音声再生を準備",
+        @"ゲームの音声制御を初期化", @"音声サンプルのディスク読み込みを開始",
+        @"音声サンプルの読み込みを待機", @"音声サンプルの読み込み待ちを通過",
+        @"ロゴのフェードインを開始", @"ロゴのフェードアウトを開始",
+        @"ロゴのフェード完了を待機", @"ロゴのフェード完了待ちを通過",
+        @"原作がBGMの再生を要求", @"原作が効果音の再生を要求", @"原作がストリーム音声の再生を要求",
+        @"警告画面が閉じるのを待機",
+        @"音声デバイスの初期化に到達", @"音声DMAを開始",
+        @"無音以外のPCMを音声出力へ送信", @"iOSの音声キューへ最初のPCMを登録",
+        @"iOSの音声キューが再生を開始", @"iOSの音声キューでエラーを検出"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
         : phases[phase];
-    [bootLog() recordPhase:message];
+    const auto step = (unsigned)phase;
+    const bool audio = (step >= 168 && step <= ORRE_XD_AUDIO_SAMPLE_READY) ||
+        (step >= ORRE_XD_AUDIO_BGM && step <= ORRE_XD_AUDIO_STREAM) ||
+        step >= ORRE_XD_AUDIO_AI_INIT;
+    if (audio) {
+        [bootLog() recordAudioStage:message];
+        return;
+    }
+    [bootLog() recordStartupStage:message];
     dispatch_async(dispatch_get_main_queue(), ^{ self->_status.text = message; });
 }
 

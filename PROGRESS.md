@@ -589,3 +589,9 @@
 - 補助のMac検証でOSスレッド62項目、アラーム60項目、GX描画188項目、FIFO374項目、SDK298項目、通知・保存128項目、未登録スレッドを含む拒否条件を確認した。旧検証アプリの梱包は、実行結果のSDK298項目と梱包設定の274項目が一致せず停止した。 [OS・アラーム](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47074458917) [GX・FIFO](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47073636800)
 - **0.1.2 / build 15** を本人専用の非公開コミット `2b27f79c52832a9d399aa7735922c7d91f2635a9` に保存した。4,551,116バイト、IPA SHA-256 `67ff448dfb146ff141a8aa9e316334a6950488bbe6896df39f2eb6463e5ad9cd`。実機でクラッシュ箇所を通過することと、黒画面の解消は確認待ち。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/2b27f79c52832a9d399aa7735922c7d91f2635a9/builds/expanded-retail/0.1.2-b15-06fd3f79ce67-67ff448dfb14/build-report.json)
 - **次にやること**。本人のiPhoneでSideStoreからbuild 15に上書きし、取り込み済みディスクで「原作を起動」する。画面が出れば、最初に出た画面と音声・操作を確認する。黒画面が続く場合は70秒ほど待つか、アプリが終了した時点で「起動ログ」→「共有」からbuild 15のログを1回取得する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/2b27f79c52832a9d399aa7735922c7d91f2635a9/builds/expanded-retail/0.1.2-b15-06fd3f79ce67-67ff448dfb14/OrreAssetFreeProbe-0.1.2-b15-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — 警告・ディスク・フェード・音声をまとめて検証
+
+- build 14の63秒台の終了は、build 15の再走査中のFIFO修正で対処した。配布済みのbuild 15を保持し、今回の検証と診断はbuild 16にまとめる。原作の警告は入力がない場合に約60秒で先へ進む。
+- 警告の時間切れ・フェード・無音から非ゼロPCMへの変化を合成状態で検査する。DVDは合成ディスクで存在しないファイルと非同期読み込みを検査する。15・30・60・70秒時点にゲームの到達段階、画面、音声の最新段階を記録する。音声キューの開始に失敗したときはバッファーに空きがなくても再試行する。
+- **次にやること**。標準無料Mac Actionsで再生成、全体厳格リンク、追加した合成試験、IPAの検査と本人専用リポジトリへの保存を確認する。未解決件数と分類の再計測後、画面と音声の実機確認を1回にまとめる。

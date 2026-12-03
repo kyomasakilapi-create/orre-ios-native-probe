@@ -8,7 +8,7 @@ typedef struct {
     OrreAudioOutput output;
     uint64_t due;
     uint32_t address, length, callback;
-    int running;
+    int running, heard_pcm;
 } AudioInterface;
 
 int colo_volume_master(void);
@@ -27,6 +27,14 @@ static void submit_pcm(AudioInterface *ai, const unsigned char *bytes, size_t fr
         for (size_t i = 0; i < n * 2; ++i) {
             int16_t pcm = bytes ? (int16_t)((uint16_t)bytes[i*2] << 8 | bytes[i*2+1]) : 0;
             host[i] = (int16_t)((int)pcm * volume >> 8);
+        }
+        if (!ai->heard_pcm) {
+            for (size_t i = 0; i < n * 2; ++i) {
+                if (!host[i]) continue;
+                ai->heard_pcm = 1;
+                orre_xd_startup_checkpoint(ORRE_XD_AUDIO_NONZERO_PCM);
+                break;
+            }
         }
         ai->output.submit(ai->output.context, host, n);
         if (bytes) bytes += n * 4;
@@ -84,6 +92,7 @@ static AudioInterface *interface(void) {
 void AIInit(void *stack) {
     AudioInterface *ai = interface();
     if (stack && !orre_guest_checked(ai->runtime->window, stack, 0, NULL)) abort();
+    orre_xd_startup_checkpoint(ORRE_XD_AUDIO_AI_INIT);
 }
 
 void AIInitDMA(uint32_t address, uint32_t length) {
@@ -110,6 +119,7 @@ void AIStartDMA(void) {
     if (ai->running) return;
     ai->running = 1;
     ai->due = orre_runtime_ticks(ai->runtime);
+    orre_xd_startup_checkpoint(ORRE_XD_AUDIO_DMA_START);
 }
 
 void AIStopDMA(void) {

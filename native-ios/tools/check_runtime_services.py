@@ -33,7 +33,9 @@ def check(library,port=None):
             inputs += [obj,registry,assembly,native/'core/guest_stack.c']; defines+=['-DORRE_CONVERTED_RUNTIME_PROBE']
         exe=output/('check'+suffix)
         run([cc,*host_flags,'-std=c11','-O2','-Wall','-Wextra','-Werror',*defines,'-I'+str(native/'core'),*inputs,native/'tests/runtime_services_runner.c',library,'-o',exe])
-        print(run([exe,disc]).strip())
+        result = run([exe,disc]).strip()
+        print(result)
+        return result
 
 
 if __name__=='__main__':

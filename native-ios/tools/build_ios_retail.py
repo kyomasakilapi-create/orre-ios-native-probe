@@ -12,6 +12,7 @@ import subprocess
 import zipfile
 
 from build_disc_library import build as build_disc_library
+from check_runtime_services import check as check_dvd_services
 
 NATIVE = Path(__file__).resolve().parents[1]
 APP = NATIVE / 'app'
@@ -19,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '15'
+BUILD = '16'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -66,6 +67,7 @@ def test_mac_disc(work, zstd):
             raise RuntimeError('Macでのディスク検査が結果を返しませんでした')
         records[key] = result
         print(result, flush=True)
+    records['DVD制御と非同期読み込み'] = check_dvd_services(library)
     return records
 
 
@@ -174,7 +176,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
     if not all(host[key] for key in ('macOS厳格リンク', 'Metal初期化', '固定版の起動メモリー配置',
                                      '描画の例外ベクターコピー', 'XFB用FIFOの原作接続', '描画計測の同期通知',
                                      '材質クラスの継承初期化', '描画FIFOの連続転送',
-                                     '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し')):
+                                     '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し',
+                                     '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA')):
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)

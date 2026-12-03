@@ -4,6 +4,7 @@
 extern "C" {
 #endif
 #include "video.h"
+#include "xd_ai.h"
 
 typedef enum {
     ORRE_XD_DISC_VERIFIED,
@@ -13,7 +14,14 @@ typedef enum {
     ORRE_XD_ORIGINAL_RETURNED,
     ORRE_XD_STARTUP_FIRST = 100,
     ORRE_XD_FIRST_DRAW = 149,
-    ORRE_XD_STARTUP_LAST = 168,
+    ORRE_XD_AUDIO_DRIVER_INIT = 169,
+    ORRE_XD_AUDIO_SAMPLE_LOAD = 170,
+    ORRE_XD_AUDIO_SAMPLE_WAIT = 171,
+    ORRE_XD_AUDIO_SAMPLE_READY = 172,
+    ORRE_XD_AUDIO_BGM = 177,
+    ORRE_XD_AUDIO_SE = 178,
+    ORRE_XD_AUDIO_STREAM = 179,
+    ORRE_XD_STARTUP_LAST = ORRE_XD_AUDIO_QUEUE_ERROR,
 } OrreXdBootPhase;
 
 typedef struct {
@@ -32,6 +40,8 @@ int orre_xd_boot_memory_selftest(void);
 int orre_xd_boot_halt_copy_selftest(void);
 int orre_xd_boot_perf_sync_selftest(void);
 int orre_xd_boot_material_selftest(void);
+int orre_xd_boot_warning_fade_selftest(void);
+int orre_xd_boot_audio_selftest(void);
 int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host);
 #endif
 #ifdef __cplusplus

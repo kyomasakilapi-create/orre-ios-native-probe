@@ -3,6 +3,14 @@
 #include "runtime_core.h"
 
 enum { ORRE_AI_RATE = 32000, ORRE_AI_BLOCK = 160 };
+enum {
+    ORRE_XD_AUDIO_AI_INIT = 181,
+    ORRE_XD_AUDIO_DMA_START,
+    ORRE_XD_AUDIO_NONZERO_PCM,
+    ORRE_XD_AUDIO_QUEUE_ENQUEUED,
+    ORRE_XD_AUDIO_QUEUE_STARTED,
+    ORRE_XD_AUDIO_QUEUE_ERROR,
+};
 typedef struct {
     void *context;
     void (*submit)(void *context, const int16_t *samples, size_t frames);
@@ -12,4 +20,8 @@ typedef struct {
 
 int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output);
 OrreAudioOutput orre_ai_apple_output(void);
+void AIInit(void *stack);
+void AIInitDMA(uint32_t address, uint32_t length);
+void AIStartDMA(void);
+void AIStopDMA(void);
 #endif

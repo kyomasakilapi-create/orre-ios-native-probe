@@ -4,6 +4,8 @@
     NSURL *_url;
     NSMutableString *_attempt;
     NSTimeInterval _startedAt;
+    NSString *_startupStage;
+    NSString *_audioStage;
 }
 
 - (instancetype)initWithURL:(NSURL *)url {
@@ -14,18 +16,45 @@
 - (void)beginWithVersion:(NSString *)version build:(NSString *)build {
     @synchronized (self) {
         _startedAt = NSProcessInfo.processInfo.systemUptime;
+        _startupStage = nil;
+        _audioStage = nil;
         _attempt = [NSMutableString stringWithFormat:@"Orre 原作起動ログ\n版 %@ / build %@\n経過秒\t起動段階\n", version, build];
         [_attempt writeToURL:_url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     }
 }
 
+- (void)appendPhase:(NSString *)phase {
+    if (!_attempt || phase.length == 0 || _attempt.length >= 16384) return;
+    NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
+    [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
+    // 次の処理がクラッシュしても、ここまでの履歴を読み直せるようにする。
+    [_attempt writeToURL:_url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
 - (void)recordPhase:(NSString *)phase {
     @synchronized (self) {
-        if (!_attempt || phase.length == 0 || _attempt.length >= 16384) return;
-        NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
-        [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
-        // 次の処理がクラッシュしても、ここまでの履歴を読み直せるようにする。
-        [_attempt writeToURL:_url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        [self appendPhase:phase];
+    }
+}
+
+- (void)recordStartupStage:(NSString *)stage {
+    @synchronized (self) {
+        _startupStage = [stage copy];
+        [self appendPhase:stage];
+    }
+}
+
+- (void)recordAudioStage:(NSString *)stage {
+    @synchronized (self) {
+        _audioStage = [stage copy];
+        [self appendPhase:stage];
+    }
+}
+
+- (void)recordProgressAt:(NSUInteger)seconds video:(NSString *)video {
+    @synchronized (self) {
+        [self appendPhase:[NSString stringWithFormat:@"%lu秒時点｜進行 %@｜音声 %@｜映像 %@",
+            (unsigned long)seconds, _startupStage ?: @"開始準備中", _audioStage ?: @"初期化前", video]];
     }
 }
 

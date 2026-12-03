@@ -30,9 +30,13 @@ def validate_retail(ipa, value):
             or not value['Mac無ディスク試験']['描画FIFOの連続転送']
             or not value['Mac無ディスク試験']['補助スレッドの再走査とXFBコピー']
             or not value['Mac無ディスク試験']['映像出力とMetal画素の受け渡し']
+            or not value['Mac無ディスク試験']['警告画面の時間切れ']
+            or not value['Mac無ディスク試験']['ロゴのフェード進行']
+            or not value['Mac無ディスク試験']['合成PCMの音声DMA']
             or not value['Mac起動ログ試験'].startswith('PASS: startup log ')
             or not value['Mac合成ディスク試験']['原作のディスク選択'].startswith('PASS: retail disc opening ')
             or not value['Mac合成ディスク試験']['ディスク取り込み'].startswith('PASS: disc import ')
+            or not value['Mac合成ディスク試験']['DVD制御と非同期読み込み'].startswith('時刻・アリーナ・割り込み・DVD同期/非同期通知')
             or value['同梱ファイル'] != sorted(BUNDLE_FILES)
             or ipa.name != f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
             or inspect_ipa(ipa) != value['実行ファイルSHA256']):

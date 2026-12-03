@@ -93,6 +93,9 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     CHECK(!orre_dvd_bind(&dvd,&r,&dispatch,reader)); DVDInit(); CHECK(dvd.initialized);
     char *path=orre_guest_pointer(&window,0x10000200,32); memcpy(path,"folder/sample.bin",18);
     unsigned char *info=orre_guest_pointer(&window,0x80008000,60),*buffer=orre_guest_pointer(&window,0x80009000,32);
+    CHECK(!DVDOpen(buffer,info));
+    memcpy(buffer,"folder/missing.bin",19);
+    CHECK(!DVDOpen(buffer,info));
     CHECK(DVDConvertPathToEntrynum(path)==2); CHECK(DVDOpen(path,info));
     CHECK(orre_read_be32(info+0x30)==0x5000 && orre_read_be32(info+0x34)==8);
     memset(buffer,0xa5,32); CHECK(DVDReadPrio(info,buffer,32,0,2)==8);
@@ -100,6 +103,7 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     CHECK(DVDReadPrio(info,buffer,1,-1,2)==-1);
     CHECK(DVDReadPrio(info,(void *)(uintptr_t)(orre_guest_base+0x90000000),8,0,2)==-1);
     CHECK(DVDReadPrio(info,buffer,8,0,2)==8);
+    memset(buffer,0xa5,32);
     CHECK(OSDisableInterrupts()==1);
     CHECK(DVDReadAsyncPrio(info,buffer,32,0,(void *)(uintptr_t)(orre_guest_base+0x80003100),2));
     CHECK(callback_count==0 && DVDGetCommandBlockStatus(info)==1);
@@ -107,6 +111,7 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     CHECK(!DVDReadAsyncPrio(info,buffer,8,0,NULL,2));
     CHECK(OSRestoreInterrupts(1)==0);
     CHECK(callback_count==1 && callback_result==8 && callback_pointer==info && callback_interrupts==0);
+    CHECK(!memcmp(buffer,"example!",8) && buffer[8]==0xa5);
     CHECK(DVDGetCommandBlockStatus(info)==0 && callback_count==1);
     CHECK(DVDSeekAsyncPrio(info,4,(void *)(uintptr_t)0x80003100,2));
     CHECK(DVDGetDriveStatus()==0 && callback_count==2 && callback_result==0);
