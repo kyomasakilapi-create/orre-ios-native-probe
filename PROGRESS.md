@@ -628,5 +628,7 @@
 - 明示的なiOS音声セッション、AudioQueueの事前バッファーと再開確認、非ゼロPCMのバッファー返却を記録する。ストリーム要求の前後を記録し、間接呼出し拒否時には関数アドレスとアプリ内の呼出し位置を残す。実機の終了原因と音声の聴取は未確認。
 - Cloudで追加の合成試験に合格した。原作形式の記述子からBPの画像アドレスを送り、XFBから期待色2,016画素を取得した。音声キューは事前バッファー、非ゼロPCM返却、停止後の再開を確認した。固定版のストリーム要求は既開リソースの合成データで左右チャネル割当と非同期要求の復帰まで通った。
 - 検証対象のコミットは f1dbbf10c6c69d9ae1ab1808d1165a09eb185e16。標準macOS 15のランナーを割り当てられず、ジョブ開始前に終了した。標準macOS 26でも検証を再試行する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47184199087)
-- 標準macOS 26で再生成とiPhone向け厳格リンク（全分類0件）を確認した。Mac合成試験用のObjective-C++コードでGX SDKの型名が衝突したため、試験本体をC++に分離した。修正コミット145011261a04ef061c8050ca05e4b29aa576cefcをMacで再検証する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47188935203)
-- **次にやること**。build 19のMac合成試験・厳格リンクを通過し、本人専用IPAを保存したことを確認する。iPhoneでは画面、音、ストリーム開始後の動作を1回で確認する。
+- 標準macOS 26で再生成とiPhone向け厳格リンク（全分類0件）を確認した。Mac合成試験用のObjective-C++コードでGX SDKの型名が衝突したため、試験本体をC++に分離した。修正版はmacOS 15のランナーが先に割り当てられたため、待機中のmacOS 26ジョブは取り消した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47188935203)
+- エンジンコミット 3c798c27a832c097b80805e937bf0f253c0f9afe。標準無料のMac Actionsで原作552単位を再生成し、iPhone向け厳格リンクは**未解決0件**（FIFO、GX、OS、DVD、音声を含む全14分類）。Macの無ディスク試験で原作形式のテクスチャ記述子からFIFOを経由して期待色を描画できることを確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47189627555)
+- **0.1.2 / build 19** を本人専用非公開コミット 9454d157f73cde72c7d615e3733dd0c79a9c8d76 に保存した。4,555,396バイト、SHA-256 6ad59cb995a5d7b39bb83a9e6fea48cfb95b548b0c0316f30073ff6672c93306。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/9454d157f73cde72c7d615e3733dd0c79a9c8d76/builds/expanded-retail/0.1.2-b19-3c798c27a832-6ad59cb995a5/OrreAssetFreeProbe-0.1.2-b19-unsigned.ipa)
+- **次にやること**。本人のiPhoneでbuild 19へ上書きし、「原作を起動」→「警告を進める」を1回→90秒を目安に画面とBGM・効果音を確認→起動ログを共有する。途中で閉じた場合は再起動して原作を起動し直す前にログを共有する。映像が出た最初の段階、音の有無、ストリーム音声の要求後も動作したかを確認する。
