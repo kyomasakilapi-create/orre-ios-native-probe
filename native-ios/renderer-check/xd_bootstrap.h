@@ -31,6 +31,8 @@ typedef struct {
     OrreVideoPresent present;
     void (*milestone)(void *context, OrreXdBootPhase phase);
     void (*diagnostic)(void *context, const char *message);
+    int diagnostic_mode;
+    int (*take_warning_a)(void *context);
 } OrreXdBootHost;
 
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */
@@ -42,7 +44,7 @@ int orre_xd_boot_perf_sync_selftest(void);
 int orre_xd_boot_material_selftest(void);
 int orre_xd_boot_warning_fade_selftest(void);
 int orre_xd_boot_audio_selftest(void);
-int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host);
+int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host, int reject_active);
 #endif
 #ifdef __cplusplus
 }

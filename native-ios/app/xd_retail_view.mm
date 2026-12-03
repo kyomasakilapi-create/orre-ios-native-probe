@@ -1,3 +1,4 @@
+#include "xd_render_diagnostics.h"
 #import "xd_retail_view.h"
 #import "xd_disc_open.h"
 #import "xd_boot_log.h"
@@ -92,8 +93,9 @@ NSString *orre_xd_last_boot_message(void) {
 UIViewController *orre_create_xd_boot_log_view(void) { return [OrreBootLogController new]; }
 
 @interface OrreRetailController : UIViewController
-- (instancetype)initWithStore:(OrreDiscStore *)store;
+- (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics;
 - (void)reportPhase:(OrreXdBootPhase)phase;
+- (BOOL)takeWarningTap;
 - (void)presentFrame:(const OrreVideoFrame *)frame;
 @end
 
@@ -118,6 +120,10 @@ static void reportDiagnostic(void *, const char *message) {
     [bootLog() recordPhase:[NSString stringWithUTF8String:message]];
 }
 
+static int takeWarningTap(void *context) {
+    return [(__bridge OrreRetailController *)context takeWarningTap];
+}
+
 static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [(__bridge OrreRetailController *)context presentFrame:frame];
 }
@@ -130,6 +136,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
     std::atomic_uint _lastRenderDraws;
+    BOOL _diagnostics;
+    std::atomic_bool _warningTap;
+    std::atomic_bool _warningFinished;
     BOOL _started;
     BOOL _finished;
     BOOL _firstFrame;
@@ -140,10 +149,16 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     BOOL _xfbReadFailure;
     BOOL _recordedSwitch;
     const void *_lastReadXfb;
+    NSTimeInterval _nextVideoSummary;
 }
 
-- (instancetype)initWithStore:(OrreDiscStore *)store {
-    if ((self = [super initWithNibName:nil bundle:nil])) _store = store;
+- (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics {
+    if ((self = [super initWithNibName:nil bundle:nil])) {
+        _store = store;
+        _diagnostics = diagnostics;
+        _warningTap.store(false);
+        _warningFinished.store(false);
+    }
     return self;
 }
 
@@ -165,6 +180,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _screen.accessibilityLabel = @"原作の画面";
     _screen.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_status];
+    if (_diagnostics) {
+        _screen.userInteractionEnabled = YES;
+        [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
+    }
     [self.view addSubview:_screen];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
@@ -176,6 +195,19 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_screen.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:12],
         [_screen.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
     ]];
+}
+
+- (void)queueWarningTap:(UITapGestureRecognizer *)gesture {
+    if (gesture.state == UIGestureRecognizerStateRecognized && !_warningFinished.load() &&
+        !_warningTap.exchange(true)) {
+        [bootLog() recordPhase:@"画面のタップを受け付けました。警告画面の入力処理を待ちます。"];
+    }
+}
+
+- (BOOL)takeWarningTap {
+    if (_warningFinished.load() || !_warningTap.exchange(false)) return NO;
+    _warningFinished.store(true);
+    return YES;
 }
 
 - (void)openBootLog {
@@ -201,10 +233,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _videoCallbacks.store(0);
     _rgbaReads.store(0);
     _lastRenderDraws.store(0);
+    _nextVideoSummary = NSProcessInfo.processInfo.systemUptime + 1.0;
     NSBundle *bundle = NSBundle.mainBundle;
     [bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
                          build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
     [bootLog() recordStartupStage:_status.text];
+    if (_diagnostics) [bootLog() recordPhase:@"診断モードON。黒い画面をタップすると警告画面にAボタンを送ります。"];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
     for (NSUInteger seconds : {15u, 30u, 60u, 70u}) [self recordProgressAfter:seconds];
@@ -216,7 +250,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             NSString *message = error.localizedDescription;
             if (disc) {
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic};
+                    reportDiagnostic, _diagnostics, takeWarningTap};
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
                 if (completed) message = @"原作が終了しました。";
@@ -278,6 +312,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
         : phases[phase];
     const auto step = (unsigned)phase;
+    if (step == 165) _warningFinished.store(true);
     const bool audio = (step >= 168 && step <= ORRE_XD_AUDIO_SAMPLE_READY) ||
         (step >= ORRE_XD_AUDIO_BGM && step <= ORRE_XD_AUDIO_STREAM) ||
         step >= ORRE_XD_AUDIO_AI_INIT;
@@ -289,9 +324,29 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     dispatch_async(dispatch_get_main_queue(), ^{ self->_status.text = message; });
 }
 
+- (void)recordVideoSummary:(const OrreVideoFrame *)frame {
+    if (!_diagnostics) return;
+    const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (now < _nextVideoSummary) return;
+    _nextVideoSummary = now + 1.0;
+    OrreXdRenderSummary s{};
+    if (!orre_sms_gx_diagnostics_take(frame->yuyv, &s)) return;
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"映像診断｜フレーム %u 描画 合計%u 最小%u 最大%u｜TEV書込 %u テクスチャ読込指示 %u "
+         "未変換 %u 最終物理=%08x アップロード %u｜EFB 色画素 %u/%u｜"
+         "XFBコピー %ux%u RGBA8 色画素 %u/%u 採取先=%08x 最終コピー先=%08x 宛先不明 %u｜"
+         "VI表示先=%08x %ux%u ストライド%u 黒指定=%d XFB登録=%d 色画素 %u/%u",
+        s.frames, s.draws, s.min_draws, s.max_draws, s.tev_writes, s.texture_loads,
+        s.texture_unmapped, s.last_texture_physical, s.texture_uploads, s.efb.nonblack, s.efb.total,
+        s.width, s.height, s.copied_xfb.nonblack, s.copied_xfb.total, s.sampled_xfb, s.last_xfb,
+        s.copies_without_destination, frame->xfb_guest, frame->width, frame->height, frame->stride,
+        frame->black, s.displayed_xfb_exists, s.displayed_xfb.nonblack, s.displayed_xfb.total]];
+}
+
 - (void)presentFrame:(const OrreVideoFrame *)frame {
     _videoCallbacks.fetch_add(1, std::memory_order_relaxed);
     @autoreleasepool {
+        [self recordVideoSummary:frame];
         if (frame->black || !frame->yuyv) {
             if (!_initialBlack && !_selectedXfb) {
                 _initialBlack = YES;
@@ -373,6 +428,6 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 @end
 
-UIViewController *orre_create_xd_retail_view(OrreDiscStore *store) {
-    return [[OrreRetailController alloc] initWithStore:store];
+UIViewController *orre_create_xd_retail_view(OrreDiscStore *store, BOOL diagnostics) {
+    return [[OrreRetailController alloc] initWithStore:store diagnostics:diagnostics];
 }

@@ -94,7 +94,7 @@ static size_t dispatch(void *context,uint64_t now) {
     }
     if(v->present && v->active.configured) {
         VideoConfig *c=&v->active;
-        OrreVideoFrame frame={NULL,0,c->width,c->height,stride(c),v->count,c->black || !c->fb};
+        OrreVideoFrame frame={NULL,0,c->width,c->height,stride(c),v->count,c->black || !c->fb,c->fb};
         if(!frame.black) { frame.size=(size_t)frame.stride*frame.height; frame.yuyv=memory(v,c->fb,frame.size); }
         v->present(v->present_context,&frame); v->runtime->interrupts=0;
     }

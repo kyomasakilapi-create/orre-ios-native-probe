@@ -7,6 +7,7 @@
 #include "os_context.h"
 #include "os_threads.h"
 #include "xd_fifo_sdk.h"
+#include "xd_render_diagnostics.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,6 +57,11 @@ static void startup_diagnostic(void *context, const char *message) {
     if (session->host->diagnostic) session->host->diagnostic(session->host->context, message);
 }
 
+static int take_warning_a(void *context) {
+    BootSession *session = context;
+    return session->host->take_warning_a && session->host->take_warning_a(session->host->context);
+}
+
 static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     /* 固定移植版の COLO_XD_ARENA_HI。DOLの配置範囲と物理メモリーの公称値は24MiBのまま。 */
     void *ceiling = orre_guest_main(&session->memory, UINT32_C(0x81c00000), 0);
@@ -65,6 +71,8 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     session->runtime.xd_startup_checkpoint = startup_checkpoint;
     session->runtime.xd_startup_diagnostic = startup_diagnostic;
     session->runtime.xd_startup_context = session;
+    session->runtime.xd_diagnostic_mode = session->host->diagnostic_mode;
+    session->runtime.xd_take_warning_a = take_warning_a;
     return 1;
 }
 
@@ -87,6 +95,7 @@ static int initialize_services(BootSession *session, OrreDiscReader *reader, con
     if (!session->owns_memory) return failed(session, "Metalにゲストメモリーを登録できません。");
     session->renderer = session->host->start_renderer(session->host->context);
     if (!session->renderer) return failed(session, "Metalの初期化に失敗しました。");
+    orre_sms_gx_diagnostics_enable(session->host->diagnostic_mode);
     session->fifo = orre_xd_fifo_open(runtime);
     if (!session->fifo) return failed(session, "GX FIFOを確保できません。");
     session->sdk = orre_retail_bind_fifo(session->fifo, revision, &session->extra);
@@ -188,6 +197,20 @@ int orre_xd_boot_memory_selftest(void) {
 
 void menuNintendoWarningCtrl(void *window);
 void menuNintendoWarningButton(void *window);
+
+typedef struct { int queued, delivered; } WarningFixture;
+
+static int warning_test_take(void *context) {
+    WarningFixture *fixture = context;
+    if (!fixture->queued) return 0;
+    fixture->queued = 0;
+    return 1;
+}
+
+static void warning_test_log(void *context, const char *message) {
+    WarningFixture *fixture = context;
+    if (strstr(message, "Aボタン")) ++fixture->delivered;
+}
 void GSgfxVideoSetLockFrameRate(uint32_t rate);
 void fadeInit(void);
 void fadeSet(uint16_t type, float time);
@@ -195,7 +218,10 @@ int8_t fadeCheck(_Bool wait);
 void fadeDaemon(void);
 
 int orre_xd_boot_warning_fade_selftest(void) {
-    const OrreXdBootHost host = {0};
+    WarningFixture fixture = {0};
+    const OrreXdBootHost host = {
+        .context = &fixture, .diagnostic = warning_test_log, .take_warning_a = warning_test_take,
+    };
     BootSession session = {.host = &host};
     const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
     int ok = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic);
@@ -217,6 +243,19 @@ int orre_xd_boot_warning_fade_selftest(void) {
         menuNintendoWarningButton(window);
         ok = ok && orre_read_be32(warning_sequence) == 3 && window[0xa4] == 1;
         if (ok) puts("ORRE_XD_START warning-timeout-ready");
+
+        orre_write_be32(warning_sequence, 2);
+        window[0xa4] = 0;
+        fixture.queued = 1;
+        menuNintendoWarningButton(window);
+        ok = ok && window[0xa4] == 0 && fixture.queued && !fixture.delivered;
+        session.runtime.xd_diagnostic_mode = 1;
+        menuNintendoWarningButton(window);
+        ok = ok && window[0xa4] == 1 && !fixture.queued && fixture.delivered == 1;
+        window[0xa4] = 0;
+        menuNintendoWarningButton(window);
+        ok = ok && window[0xa4] == 0 && fixture.delivered == 1;
+        if (ok) puts("ORRE_XD_START warning-tap-ready");
 
         fadeInit();
         fadeSet(2, 0.5f);
@@ -466,6 +505,21 @@ static int video_handoff_selftest(BootSession *session) {
     VISetBlack(1);
     VIFlush();
 
+    // BPのTEV設定と、範囲外・正常なテクスチャアドレスを実際のコマンド解釈で確認する。
+    orre_sms_gx_diagnostics_enable(1);
+    extern unsigned int GXPC_FifoRun(const void *, unsigned int);
+    const unsigned char diagnostic_bp[] = {
+        0x61, 0xc0, 0, 0, 0,
+        0x61, 0x94, 0x10, 0, 0, // 0x02000000、ゲスト領域外
+        0x61, 0x94, 0x02, 0x88, 0, // 0x00510000、ゲスト領域内
+    };
+    if (GXPC_FifoRun(diagnostic_bp, sizeof diagnostic_bp) != sizeof diagnostic_bp) return 0;
+    OrreXdRenderSummary diagnostic;
+    if (!orre_sms_gx_diagnostics_take(NULL, &diagnostic) || diagnostic.frames ||
+        diagnostic.tev_writes != 1 || diagnostic.texture_loads != 2 ||
+        diagnostic.texture_unmapped != 1 || diagnostic.last_texture_physical != 0x00510000) return 0;
+    puts("ORRE_XD_START texture-tev-diagnostics-ready");
+
     // 黒を表示してから、別の合成色を交互に2つのXFBへ載せる。
     orre_write_be32(video+0x9c, 0x000000ff);
     if (!copy_to_test_xfb(commands, fifo, buffers[0])) return 0;
@@ -562,7 +616,7 @@ static void *frame_fifo_selftest(void *argument) {
     return video_handoff_selftest(session) ? session : NULL;
 }
 
-int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host) {
+int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host, int reject_active) {
     BootSession session = {.host = host};
     const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
     int ready = 0;
@@ -589,6 +643,21 @@ int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host) {
     orre_xd_GXInitFifoPtrs(xfb, commands, commands);
     if (!orre_xd_fifo_info(session.fifo, xfb, &before) || before.size!=0x10000 || before.count ||
         orre_xd_fifo_cpu(session.fifo, xfb)) goto done;
+    if (reject_active) {
+        if (reject_active == 1 && !orre_xd_fifo_gpu(session.fifo, xfb)) goto done;
+        orre_xd_GXInitFifoPtrs(xfb, commands + 1, commands + 1);
+        goto done;
+    }
+    if (host->diagnostic_mode) {
+        orre_xd_GXInitFifoPtrs(xfb, commands + 1, commands + 1);
+        for (unsigned i = 0; i < 11; ++i) orre_xd_GXInitFifoLimits(xfb, 33, 32);
+        if (session.runtime.xd_diagnostic_faults != 10 ||
+            !orre_xd_fifo_info(session.fifo, xfb, &after) ||
+            after.read != before.read || after.write != before.write ||
+            after.count != before.count || after.high != before.high || after.low != before.low)
+            goto done;
+        puts("ORRE_XD_START fifo-diagnostics-preserved");
+    }
     test_init_game_fifo(alternate, commands, 0x10000);
     if (orre_xd_fifo_pointers(session.fifo, alternate, commands, commands+128)) goto done;
     orre_xd_GXInitFifoPtrs(alternate, commands, commands+96);

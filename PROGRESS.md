@@ -588,7 +588,7 @@
 - build 15の検証コミット `06fd3f79ce677010cafed1abcaca9d3bd2936894`。Cloudでは旧版の借用拒否と、修正後の補助スレッドからのFIFO照会成功を再現した。Macでは原作の再走査コールバック、XFBコピーとFIFO完了通知を補助スレッドで通し、Metalで5画面目の合成色を確認した。原作552単位のiPhone向け全体厳格リンクは**未解決0件**。FIFO、描画・GX、OS、DVD、音声を含む全14分類と、その他のリンクエラーとも0件。取り込み31項目、ディスク選択15項目、起動ログ12項目、IPA検査も合格。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47074200061)
 - 補助のMac検証でOSスレッド62項目、アラーム60項目、GX描画188項目、FIFO374項目、SDK298項目、通知・保存128項目、未登録スレッドを含む拒否条件を確認した。旧検証アプリの梱包は、実行結果のSDK298項目と梱包設定の274項目が一致せず停止した。 [OS・アラーム](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47074458917) [GX・FIFO](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47073636800)
 - **0.1.2 / build 15** を本人専用の非公開コミット `2b27f79c52832a9d399aa7735922c7d91f2635a9` に保存した。4,551,116バイト、IPA SHA-256 `67ff448dfb146ff141a8aa9e316334a6950488bbe6896df39f2eb6463e5ad9cd`。実機でクラッシュ箇所を通過することと、黒画面の解消は確認待ち。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/2b27f79c52832a9d399aa7735922c7d91f2635a9/builds/expanded-retail/0.1.2-b15-06fd3f79ce67-67ff448dfb14/build-report.json)
-- **次にやること**。本人のiPhoneでSideStoreからbuild 15に上書きし、取り込み済みディスクで「原作を起動」する。画面が出れば、最初に出た画面と音声・操作を確認する。黒画面が続く場合は70秒ほど待つか、アプリが終了した時点で「起動ログ」→「共有」からbuild 15のログを1回取得する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/2b27f79c52832a9d399aa7735922c7d91f2635a9/builds/expanded-retail/0.1.2-b15-06fd3f79ce67-67ff448dfb14/OrreAssetFreeProbe-0.1.2-b15-unsigned.ipa)
+- build 15の実機試験依頼は取り消し。実機試験はbuild 18に集約する。
 
 ## 2026年12月3日（日本時間） — 警告・ディスク・フェード・音声をまとめて検証
 
@@ -596,7 +596,7 @@
 - 警告の時間切れ・フェード・無音から非ゼロPCMへの変化を合成状態で検査する。DVDは合成ディスクで存在しないファイルと非同期読み込みを検査する。15・30・60・70秒時点にゲームの到達段階、画面、音声の最新段階を記録する。音声キューの開始に失敗したときはバッファーに空きがなくても再試行する。
 - build 16の検証コミット `308d991a25e20f6fc10bcde13db8326a6be89964`。標準無料Mac Actionsで原作552単位を再生成し、iPhone向けの全体厳格リンクは**未解決0件**。FIFO、描画・GX、OS、DVD、音声を含む全14分類とその他のリンクエラーが0件だった。警告の時間切れ、ロゴのフェード完了、合成PCMの音声DMA、MetalとXFB画素の受け渡し、ディスク取り込み31項目、ディスク選択15項目、DVDなど234項目を2周、起動ログ16項目、IPA検査に合格した。Cloudの疑似AudioQueueでも開始失敗後に6バッファーが埋まるケースを再現し、再試行と停止後の再開を確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47076051849)
 - **0.1.2 / build 16** を本人専用の非公開コミット `8995ee91c989fb82e8d7f91bd8b1527d0aa86976` に保存した。4,551,860バイト、IPA SHA-256 `19d2c49fc3eacf62d69d1443ad507868c0486e71a92e96f535b4704638b0d821`。実ディスクの画面とBGM・効果音の出力はiPhoneで確認する。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8995ee91c989fb82e8d7f91bd8b1527d0aa86976/builds/expanded-retail/0.1.2-b16-308d991a25e2-19d2c49fc3ea/build-report.json)
-- **次にやること**。本人のiPhoneでSideStoreからbuild 16に上書きする。取り込み済みディスクで「原作を起動」を1回実行し、90秒ほどを目安に、最初に見えた画面とBGM・効果音の有無、アプリが閉じたかを確認する。起動ログを1回共有してもらい、映像と音声の到達段階を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8995ee91c989fb82e8d7f91bd8b1527d0aa86976/builds/expanded-retail/0.1.2-b16-308d991a25e2-19d2c49fc3ea/OrreAssetFreeProbe-0.1.2-b16-unsigned.ipa)
+- build 16の実機試験依頼は取り消し。実機試験はbuild 18に集約する。
 
 ## 2026年12月3日（日本時間） — 起動後の描画レイヤー変更とFIFOの再利用
 
@@ -604,4 +604,14 @@
 - 解放済みの描画レイヤーのFIFOを、別の大きさのFIFOとして再利用すると、以前の登録と重複しbuild 16と同じメッセージになることを合成状態で再現した。旧版の実機ログでは拒否条件の内訳は得られていない。変換した原作のレイヤー破棄処理から解放直前に呼び出し、元の記述子と同じ領域を参照するGPU・保存記述子をまとめて外す。Cloudでは読み取り・完了通知が残る場合の拒否と、完了後の再利用、別FIFOと固定のXFB用FIFOの維持を確認した。
 - build 17の検証コミット `34ab3eaa2b93653ab5b645672237a7a06418eba8`。標準無料Mac Actionsで552単位を再生成し、iPhone向け厳格リンクで**未解決0件**。FIFO、GX・描画、OS、DVD、音声を含む全14分類とその他のリンクエラーが0件。FIFOの解放・再利用後のGPU転送、MetalとXFBの画面転送、警告とフェード、合成PCM、取り込み31項目、ディスク選択15項目、DVDなど234項目を2周、起動ログ16項目、IPA検査に合格した。Cloudでは変換済みデストラクターの2か所で、元の解放処理より前にFIFOが登録から外れ、両方の領域を再利用できることも確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47086391728)
 - **0.1.2 / build 17** を本人専用の非公開コミット `576181b8e237d3b36c241ad82194181641811be0` に保存した。4,552,104バイト、IPA SHA-256 `a30654e09934c1770e94bf8c474e785f7d9297bea7d7c1d45cc91410540cee3c`。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/576181b8e237d3b36c241ad82194181641811be0/builds/expanded-retail/0.1.2-b17-34ab3eaa2b93-a30654e09934/build-report.json)
-- **次にやること**。本人のiPhoneでSideStoreからbuild 17へ上書きし、「原作を起動」を1回実行する。90秒ほどを目安に、前回の約64秒の停止を通過したか、画面とBGM・効果音が出たかを確認する。起動ログを1回共有してもらい、実機で止まった場合は新しく分けたFIFO拒否理由を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/576181b8e237d3b36c241ad82194181641811be0/builds/expanded-retail/0.1.2-b17-34ab3eaa2b93-a30654e09934/OrreAssetFreeProbe-0.1.2-b17-unsigned.ipa)
+- build 17の実機試験依頼は取り消し。実機試験はbuild 18に集約する。
+
+## 2026年12月3日（日本時間） — build 18の統合診断
+
+- iPhoneの再試験はbuild 18の1回に集約する。build 16では警告・ロゴの表示経路が動いても黒画面が続いた。音声キューの開始とロゴのフェード完了後、`GXInitFifoPtrs` が記述子を拒否して終了した。build 17の実機試験は未実施。
+- 診断の既定はON。設定のスイッチは次回起動から反映する。FIFO/GXの拒否と描画待ちタイムアウトの最初の10件は、経過時刻、呼出し元（シンボル名または実行イメージ内の位置）、読み取れるFIFO記述子の項目、判定理由を起動ログに保存する。
+- `GXInitFifoLimits` は既に一致する記述子のwatermarkだけを保持する。失敗時は値を書き換えていない。`GXInitFifoPtrs` は登録済みで未接続かつ未読のないFIFOに、同じ読取・書込位置が不正に渡った場合だけ、旧位置の空リングを保持する。描画待ちタイムアウトは既存の`GXAbortFrame`を通して破棄する。
+- FIFOの所有権が失われた場合、使用中・未読あり・未登録の記述子、出力先や保存先の範囲違反、描画状態の再初期化の失敗、接続・通知処理の失敗は終了する。返す値や読み始める位置を安全に決められないため。FIFOの破棄に失敗した場合も終了する。診断OFFでは従来の失敗時の終了を維持する。
+- VIの再走査ごとの機会に、約1秒単位でフレーム総数、1フレーム当たり描画数の範囲、描画合計、TEV書込、テクスチャ読込指示と変換不可数・アップロードを記録する。各区間の最初の表示コピーでクリア前のEFBとコピー後のRGBA8 XFBを測り、VIが選んだアドレス・黒指定・表示先XFBの色画素数と比較する。保存するのは数値だけ。
+- 画面のタップは、警告の入力処理があとから1回だけAボタンとして消費する。そのときに実際の入力到達を記録する。
+- **次にやること**。build 18のMac合成試験・厳格リンクと本人専用IPAの保存を確認する。その完了後、本人のiPhoneへbuild 18の実機試験だけを依頼する。

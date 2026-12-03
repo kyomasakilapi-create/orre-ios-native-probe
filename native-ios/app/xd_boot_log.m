@@ -24,7 +24,7 @@
 }
 
 - (void)appendPhase:(NSString *)phase {
-    if (!_attempt || phase.length == 0 || _attempt.length >= 16384) return;
+    if (!_attempt || phase.length == 0 || _attempt.length >= 131072) return;
     NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
     [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
     // 次の処理がクラッシュしても、ここまでの履歴を読み直せるようにする。

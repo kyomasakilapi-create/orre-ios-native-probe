@@ -199,6 +199,17 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.discButton = [self button:@"端末内DiscInboxからディスクを取り込む" action:@selector(selectDisc) stack:stack];
     [self.discButton setTitle:@"端末内で取り込み中…" forState:UIControlStateDisabled];
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"OrreDiagnostics": @YES}];
+    UISwitch *diagnostics = [UISwitch new];
+    diagnostics.on = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"];
+    diagnostics.accessibilityLabel = @"原作起動の診断モード";
+    [diagnostics addTarget:self action:@selector(changeDiagnostics:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *diagnosticsSetting = [UIStackView new];
+    diagnosticsSetting.spacing = 12;
+    diagnosticsSetting.alignment = UIStackViewAlignmentCenter;
+    [self label:@"原作起動の診断モード" stack:diagnosticsSetting];
+    [diagnosticsSetting addArrangedSubview:diagnostics];
+    [stack addArrangedSubview:diagnosticsSetting];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
     self.lastRetailStatus = [self label:@"" stack:stack];
     [self button:@"起動ログ" action:@selector(openBootLog) stack:stack];
@@ -230,9 +241,14 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     [super viewDidDisappear:animated];
     self.metalView.paused = YES;
 }
+- (void)changeDiagnostics:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreDiagnostics"];
+}
+
 - (void)startRetail {
     if (self.discProgress || !self.runtimeButton.enabled) return;
-    [self.navigationController pushViewController:orre_create_xd_retail_view(self.discStore) animated:YES];
+    [self.navigationController pushViewController:orre_create_xd_retail_view(self.discStore,
+        [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"]) animated:YES];
 }
 - (void)openBootLog {
     [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];

@@ -38,6 +38,23 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '    glBindFramebuffer(GL_FRAMEBUFFER, g_presentFbo);\n'
                   '#ifndef SMS_GX_HAVE_SDL2\n    gx::gamePanelRender(winW, winH);\n#endif\n'
                   '    memset(&s_stats, 0, sizeof(s_stats));')
+            patch('ext/sms_gx/src/gx_render.cpp', '#include "gx_game_panel.h"',
+                  '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <cstdlib>')
+            patch('ext/sms_gx/src/gx_render.cpp', 'static void copyEfb(uint32_t ctrl) {',
+                  '#include "xd_render_diagnostics.inc"\n\nstatic void copyEfb(uint32_t ctrl) {')
+            patch('ext/sms_gx/src/gx_render.cpp', '        s_lastXfb = dest;',
+                  '        recordDiagnosticCopy(dest, sw, sh);\n        s_lastXfb = dest;')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'void writeBP(uint32_t value) {',
+                  'extern "C" void orre_sms_gx_diagnostics_bp(unsigned, unsigned, uint32_t, int);\n'
+                  'void writeBP(uint32_t value) {')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) {',
+                  '    if ((reg >= BP_TEV_COLOR_ENV && reg < BP_TEV_REG + 8) ||\n'
+                  '        (reg >= BP_TEV_KSEL && reg < BP_TEV_KSEL + 8))\n'
+                  '        orre_sms_gx_diagnostics_bp(1, 0, 0, 0);\n'
+                  '    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) {')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
+                  '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));\n'
+                  '        orre_sms_gx_diagnostics_bp(0, 1, data << 5, g.texImage[map] != nullptr);')
             patch('ext/sms_gx/src/gx_fifo.cpp','static uint8_t* s_redirect = nullptr;',
                   'static uint8_t* s_redirect = nullptr;\nstatic int (*s_orreFifoGuard)(uint32_t) = nullptr;')
             patch('ext/sms_gx/src/gx_fifo.cpp','    if (s_redirect) {\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)',

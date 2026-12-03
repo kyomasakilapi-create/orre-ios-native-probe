@@ -14,6 +14,27 @@ void orre_xd_startup_diagnostic(const char *message) {
     OrreRuntime *r = orre_runtime_current();
     if (r && r->xd_startup_diagnostic) r->xd_startup_diagnostic(r->xd_startup_context, message);
 }
+int orre_xd_diagnostics_enabled(void) {
+    const OrreRuntime *r = orre_runtime_current();
+    return r && r->xd_diagnostic_mode;
+}
+
+unsigned orre_xd_reserve_fault_log(void) {
+    OrreRuntime *r = orre_runtime_current();
+    if (!r || !r->xd_diagnostic_mode || r->xd_diagnostic_faults >= 10) return 0;
+    return ++r->xd_diagnostic_faults;
+}
+
+uint32_t orre_xd_warning_buttons(uint32_t buttons) {
+    OrreRuntime *r = orre_runtime_current();
+    if (r && r->xd_diagnostic_mode && r->xd_take_warning_a &&
+        r->xd_take_warning_a(r->xd_startup_context)) {
+        orre_xd_startup_diagnostic("警告画面の入力処理がタップを受け取りました（Aボタン）。");
+        return buttons | UINT32_C(0x0100);
+    }
+    return buttons;
+}
+
 static OrreRuntime *required(void) { OrreRuntime *r=orre_runtime_current(); if(!r) abort(); return r; }
 int orre_runtime_bind(OrreRuntime *r, OrreGuestWindow *window, const OrreDiscBoot *boot,
                       OrreClockNanoseconds clock, void *context) {

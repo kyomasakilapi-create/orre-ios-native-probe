@@ -3,6 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import signal
 import subprocess
 
 from build_ios_runtime import build as build_runtime
@@ -106,6 +107,17 @@ def build(root, zstd, renderer_source):
     warning_ready = 'ORRE_XD_START warning-timeout-ready' in milestones
     fade_ready = 'ORRE_XD_START logo-fade-ready' in milestones
     audio_ready = 'ORRE_XD_START audio-dma-ready' in milestones
+    tap_ready = 'ORRE_XD_START warning-tap-ready' in milestones
+    pixel_ready = 'ORRE_XD_START pixel-diagnostics-ready' in milestones
+    texture_tev_ready = 'ORRE_XD_START texture-tev-diagnostics-ready' in milestones
+    fifo_diagnostics = 'ORRE_XD_START fifo-diagnostics-preserved' in milestones
+    if result.returncode == 0:
+        active = subprocess.run([app, '--host-reject-fifo'], capture_output=True, text=True, timeout=15)
+        disabled = subprocess.run([app, '--host-reject-fifo-disabled'], capture_output=True, text=True, timeout=15)
+        fifo_diagnostics = (fifo_diagnostics and active.returncode == -signal.SIGABRT
+                            and 'GX診断 1/10' in active.stdout and '継続不可' in active.stdout
+                            and 'gp=1' in active.stdout and disabled.returncode == -signal.SIGABRT
+                            and 'GX診断' not in disabled.stdout and 'FIFO SDK境界' in disabled.stderr)
     host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in milestones
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,
@@ -118,6 +130,10 @@ def build(root, zstd, renderer_source):
               '材質クラスの継承初期化': material_ready,
               '警告画面の時間切れ': warning_ready, 'ロゴのフェード進行': fade_ready,
               '合成PCMの音声DMA': audio_ready,
+              'FIFO診断の安全な継続と停止': fifo_diagnostics,
+              'EFB・XFB・VIの画素診断': pixel_ready,
+              'TEV設定とテクスチャ変換の診断': texture_tev_ready,
+              '警告画面のA入力': tap_ready,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
     (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
                                                         encoding='utf-8')
@@ -140,6 +156,11 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('Macの材質クラス初期化検査が失敗しました')
         if not (warning_ready and fade_ready and audio_ready):
             raise RuntimeError('Macの警告画面・フェード・音声DMA検査が失敗しました')
+        if not (fifo_diagnostics and pixel_ready and texture_tev_ready and tap_ready):
+            for line in milestones:
+                if line.startswith('ORRE_XD_START '):
+                    print(line)
+            raise RuntimeError('MacのFIFO・映像・警告入力の診断試験が失敗しました')
         if not host_ready:
             raise RuntimeError('MacのMetal初期化検査が失敗しました')
 

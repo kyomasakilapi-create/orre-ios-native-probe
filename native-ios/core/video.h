@@ -8,6 +8,7 @@ typedef struct {
     size_t size;
     uint32_t width,height,stride,retrace;
     int black;
+    uint32_t xfb_guest;
 } OrreVideoFrame;
 typedef void (*OrreVideoPresent)(void *context,const OrreVideoFrame *frame);
 /* 公称NTSC/MPAL/EURGB60は60000/1001Hz、PALは50Hz。iPhoneの物理走査線を再現しない。

@@ -34,6 +34,10 @@ def validate_retail(ipa, value):
             or not value['Mac無ディスク試験']['警告画面の時間切れ']
             or not value['Mac無ディスク試験']['ロゴのフェード進行']
             or not value['Mac無ディスク試験']['合成PCMの音声DMA']
+            or not value['Mac無ディスク試験']['FIFO診断の安全な継続と停止']
+            or not value['Mac無ディスク試験']['EFB・XFB・VIの画素診断']
+            or not value['Mac無ディスク試験']['TEV設定とテクスチャ変換の診断']
+            or not value['Mac無ディスク試験']['警告画面のA入力']
             or not value['Mac起動ログ試験'].startswith('PASS: startup log ')
             or not value['Mac合成ディスク試験']['原作のディスク選択'].startswith('PASS: retail disc opening ')
             or not value['Mac合成ディスク試験']['ディスク取り込み'].startswith('PASS: disc import ')

@@ -57,7 +57,7 @@ int orre_video_self_test(char *message,size_t capacity) {
 #define CHECK(x) do { if(!(x)) { snprintf(message,capacity,"画面更新/色変換の検証失敗：行%d %s",__LINE__,error); goto done; } ++checks; } while(0)
     unsigned char source[24]={16,128,235,128,81,90,81,240,0,0,0,0,41,240,41,110,145,54,145,34,0,0,0,0};
     unsigned char rgba[40]; memset(rgba,0xa5,sizeof(rgba));
-    OrreVideoFrame frame={source,sizeof(source),4,2,12,0,0};
+    OrreVideoFrame frame={source,sizeof(source),4,2,12,0,0,0};
     CHECK(orre_xfb_to_rgba(&frame,rgba,20,sizeof(rgba)));
     CHECK(rgba[0]==0 && rgba[1]==0 && rgba[2]==0 && rgba[3]==255);
     CHECK(rgba[4]==255 && rgba[5]==255 && rgba[6]==255 && rgba[7]==255);

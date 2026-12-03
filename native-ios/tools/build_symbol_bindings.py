@@ -144,6 +144,23 @@ def add_startup_checkpoints(text, functions):
     return text + '\ndeclare void @orre_xd_startup_checkpoint(i32)\n'
 
 
+def bind_warning_tap(text):
+    definition = re.compile(
+        r'^define [^\n]*@colo\.game_menuLogoDemo\._ZL32_menuNintendoWarningButtonNormalP14tagWINDOW_WORK\([^\n]*\n.*?^}',
+        re.M | re.S,
+    )
+    match, = definition.finditer(text)
+    mask = re.compile(r'^(  %[-.\w]+ = and i32 )(%[-.\w]+)(, 4080)$', re.M)
+    body, count = mask.subn(
+        lambda call: f'  %orre.warning.buttons = call i32 @orre_xd_warning_buttons(i32 {call[2]})\n'
+                     f'{call[1]}%orre.warning.buttons{call[3]}',
+        match[0],
+    )
+    if count != 1:
+        raise ValueError('警告画面のボタンマスクが固定版と一致しません')
+    return text[:match.start()] + body + text[match.end():] + '\ndeclare i32 @orre_xd_warning_buttons(i32)\n'
+
+
 def bind_layer_fifo_release(text):
     destructor = re.compile(r'^define [^\n]*@_ZN10GSgfxLayerD2Ev\([^\n]*\n.*?^}', re.M | re.S)
     match, = destructor.finditer(text)
@@ -379,6 +396,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         replacement_units.add(unit)
         unit = 'game_pxdvs_GSAPI_GSgfxM_layer'
         texts[unit] = bind_layer_fifo_release(texts[unit])
+        replacement_units.add(unit)
+        unit = 'game_menuLogoDemo'
+        texts[unit] = bind_warning_tap(texts[unit])
         replacement_units.add(unit)
         for unit, functions in STARTUP_CHECKPOINTS.items():
             texts[unit] = add_startup_checkpoints(texts[unit], functions)

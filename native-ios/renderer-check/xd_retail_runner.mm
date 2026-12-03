@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #include "xd_bootstrap.h"
+#include "xd_render_diagnostics.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
 #include <climits>
@@ -42,6 +43,23 @@ struct Observation {
     std::vector<uint8_t> pixels;
 };
 
+struct DiagnosticsFixture {
+    unsigned scans = 0, failures_logged = 0, copied_samples = 0;
+    bool damaged = false, saw_black_copy = false, saw_color_copy = false;
+};
+
+void verifyFifoReport(void *context, const char *message) {
+    auto &s = *static_cast<DiagnosticsFixture *>(context);
+    ++s.failures_logged;
+    s.damaged |= !std::strstr(message, "呼出し元") || std::strstr(message, "+0x0)") ||
+        !std::strstr(message, "obj=804e1bc0 base=804e1b60") ||
+        !std::strstr(message, s.failures_logged == 1 ? "要求rd=804e1b61" : "要求hi=33 lo=32");
+    if (std::strstr(message, "継続不可")) {
+        std::puts(message);
+        std::fflush(stdout);
+    }
+}
+
 void verifyHandoff(void *context, const OrreVideoFrame *frame) {
     if (frame->black || !frame->yuyv || frame->width != 640 || frame->height != 480) return;
     int width = 0, height = 0;
@@ -49,13 +67,29 @@ void verifyHandoff(void *context, const OrreVideoFrame *frame) {
     std::vector<uint8_t> pixels(static_cast<size_t>(width)*height*4);
     if (!GXPC_ReadXFB(frame->yuyv, pixels.data(), &width, &height)) return;
     const uint8_t *center = pixels.data() + 4*(width*(height/2)+width/2);
-    auto &scans = *static_cast<unsigned *>(context);
+    auto &fixture = *static_cast<DiagnosticsFixture *>(context);
+    auto &scans = fixture.scans;
     constexpr uint8_t expected[][3] = {
         {0, 0, 0}, {0x60, 0xa0, 0x30}, {0xb0, 0x40, 0x80}, {0x60, 0xa0, 0x30}, {0xb0, 0x40, 0x80},
     };
     if (scans == 5) return;
     for (unsigned channel = 0; channel < 3; ++channel)
         if (std::abs(int(center[channel]) - expected[scans][channel]) > 4) return;
+    OrreXdRenderSummary summary{};
+    const bool measured = orre_sms_gx_diagnostics_take(frame->yuyv, &summary);
+    const uint32_t viAddress = 0x80000000u + GXPC_PtrToPhys(frame->yuyv);
+    fixture.damaged |= !measured || !summary.displayed_xfb_exists || frame->xfb_guest != viAddress ||
+        summary.displayed_xfb.total != 640*480 ||
+        (summary.displayed_xfb.nonblack > 0) != (scans != 0);
+    if (summary.frames) {
+        ++fixture.copied_samples;
+        fixture.damaged |= !summary.efb.total || summary.width != 640 || summary.height != 480 ||
+            summary.copied_xfb.total != 640*480 || summary.copies_without_destination ||
+            (summary.sampled_xfb != 0x80600000 && summary.sampled_xfb != 0x80700000) ||
+            (summary.efb.nonblack > 0) != (summary.copied_xfb.nonblack > 0);
+        fixture.saw_black_copy |= summary.copied_xfb.nonblack == 0;
+        fixture.saw_color_copy |= summary.copied_xfb.nonblack != 0;
+    }
     ++scans;
 }
 
@@ -86,6 +120,14 @@ void present(void *context, const OrreVideoFrame *frame) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc == 2 && (!std::strcmp(argv[1], "--host-reject-fifo") ||
+                          !std::strcmp(argv[1], "--host-reject-fifo-disabled"))) {
+            DiagnosticsFixture state;
+            const int enabled = !std::strcmp(argv[1], "--host-reject-fifo");
+            const OrreXdBootHost fixture{&state, startRenderer, stopRenderer, nullptr, nullptr,
+                verifyFifoReport, enabled, nullptr};
+            return orre_xd_boot_fifo_selftest(&fixture, enabled ? 1 : 2) ? 0 : 1;
+        }
         if (argc == 2 && !std::strcmp(argv[1], "--host-check")) {
             std::setvbuf(stdout, nullptr, _IOLBF, 0);
             if (!orre_xd_boot_memory_selftest()) return 1;
@@ -95,15 +137,20 @@ int main(int argc, char **argv) {
             stopRenderer(nullptr);
             if (!haltCopied) return 1;
             std::puts("ORRE_XD_START halt-copy-ready");
-            unsigned videoHandoff = 0;
-            const OrreXdBootHost fixture{&videoHandoff, startRenderer, stopRenderer, verifyHandoff, nullptr, nullptr};
-            if (!orre_xd_boot_fifo_selftest(&fixture)) return 1;
+            DiagnosticsFixture videoHandoff;
+            const OrreXdBootHost fixture{&videoHandoff, startRenderer, stopRenderer, verifyHandoff, nullptr,
+                verifyFifoReport, 1, nullptr};
+            if (!orre_xd_boot_fifo_selftest(&fixture, 0)) return 1;
             std::puts("ORRE_XD_START guest-fifo-ready");
-            if (videoHandoff != 5) {
-                std::printf("ORRE_XD_START video-handoff-samples %u/5\n", videoHandoff);
+            if (videoHandoff.scans != 5 || videoHandoff.damaged || videoHandoff.copied_samples < 2 ||
+                !videoHandoff.saw_black_copy || !videoHandoff.saw_color_copy || videoHandoff.failures_logged != 10) {
+                std::printf("ORRE_XD_START video-handoff-samples %u/5 copies=%u black=%d color=%d reports=%u damaged=%d\n",
+                    videoHandoff.scans, videoHandoff.copied_samples, videoHandoff.saw_black_copy,
+                    videoHandoff.saw_color_copy, videoHandoff.failures_logged, videoHandoff.damaged);
                 return 1;
             }
             std::puts("ORRE_XD_START video-handoff-ready");
+            std::puts("ORRE_XD_START pixel-diagnostics-ready");
             if (!orre_xd_boot_perf_sync_selftest()) return 1;
             std::puts("ORRE_XD_START perf-sync-ready");
             if (!orre_xd_boot_material_selftest()) return 1;
@@ -128,7 +175,7 @@ int main(int argc, char **argv) {
         char error[512] = {};
         OrreDiscReader *reader = orre_disc_reader_open(readAt, file, static_cast<uint64_t>(info.st_size), error, sizeof error);
         Observation state;
-        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone, nullptr};
+        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone, nullptr, 0, nullptr};
         bool returned = reader && orre_xd_boot_retail(reader, &host, error, sizeof error);
         if (reader) orre_disc_reader_close(reader);
         std::fclose(file);

@@ -4,7 +4,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-UIViewController *orre_create_xd_retail_view(OrreDiscStore *store);
+UIViewController *orre_create_xd_retail_view(OrreDiscStore *store, BOOL diagnostics);
 NSString *orre_xd_last_boot_message(void);
 UIViewController *orre_create_xd_boot_log_view(void);
 #ifdef __cplusplus
