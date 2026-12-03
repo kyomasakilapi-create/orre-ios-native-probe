@@ -628,4 +628,5 @@
 - 明示的なiOS音声セッション、AudioQueueの事前バッファーと再開確認、非ゼロPCMのバッファー返却を記録する。ストリーム要求の前後を記録し、間接呼出し拒否時には関数アドレスとアプリ内の呼出し位置を残す。実機の終了原因と音声の聴取は未確認。
 - Cloudで追加の合成試験に合格した。原作形式の記述子からBPの画像アドレスを送り、XFBから期待色2,016画素を取得した。音声キューは事前バッファー、非ゼロPCM返却、停止後の再開を確認した。固定版のストリーム要求は既開リソースの合成データで左右チャネル割当と非同期要求の復帰まで通った。
 - 検証対象のコミットは f1dbbf10c6c69d9ae1ab1808d1165a09eb185e16。標準macOS 15のランナーを割り当てられず、ジョブ開始前に終了した。標準macOS 26でも検証を再試行する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47184199087)
+- 標準macOS 26で再生成とiPhone向け厳格リンク（全分類0件）を確認した。Mac合成試験用のObjective-C++コードでGX SDKの型名が衝突したため、試験本体をC++に分離した。修正コミット145011261a04ef061c8050ca05e4b29aa576cefcをMacで再検証する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47188935203)
 - **次にやること**。build 19のMac合成試験・厳格リンクを通過し、本人専用IPAを保存したことを確認する。iPhoneでは画面、音、ストリーム開始後の動作を1回で確認する。
