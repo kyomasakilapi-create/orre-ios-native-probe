@@ -138,7 +138,9 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) UILabel *packStatus;
 @property(nonatomic,strong) UILabel *packFeedback;
 @property(nonatomic,strong) UILabel *discStatus;
+@property(nonatomic,strong) UILabel *languageSourceStatus;
 @property(nonatomic,strong) UIButton *discButton;
+@property(nonatomic,strong) UIButton *languageSourceButton;
 @property(nonatomic,strong) UIButton *retailButton;
 @property(nonatomic,strong) UILabel *lastRetailStatus;
 @property(nonatomic,strong) OrreDiscStore *discStore;
@@ -196,8 +198,10 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.packButton = [self button:@"自作JSON packを取り込む" action:@selector(selectPack) stack:stack];
     self.packFeedback = [self label:@"ファイルの内容を検査します。保存済みの自作JSONを選んでください。" stack:stack];
     self.discStatus = [self label:[NSString stringWithFormat:@"ディスク：未導入。手元のISO/RVZを%@へコピーしてください。",OrreDiscInboxLocation] stack:stack];
-    self.discButton = [self button:@"端末内DiscInboxからディスクを取り込む" action:@selector(selectDisc) stack:stack];
+    self.discButton = [self button:@"実行用ディスクを取り込む" action:@selector(selectDisc:) stack:stack];
     [self.discButton setTitle:@"端末内で取り込み中…" forState:UIControlStateDisabled];
+    self.languageSourceStatus = [self label:@"日本語素材ディスク：未導入" stack:stack];
+    self.languageSourceButton = [self button:@"日本語素材ディスクを取り込む" action:@selector(selectDisc:) stack:stack];
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
     self.lastRetailStatus = [self label:@"" stack:stack];
@@ -210,6 +214,10 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     if (discError) self.discStatus.text=discError.localizedDescription;
     else if (current) self.discStatus.text=[NSString stringWithFormat:@"保持済み：%@ / rev%@。%@",current[@"game_id"],current[@"revision"],
         [current[@"pinned_xd"] boolValue] ? @"原作を起動できます。" : @"この候補で起動できるのは北米版XDの固定リビジョンです。"];
+    NSError *languageError=nil;
+    NSDictionary *language=[self.discStore currentLanguageSource:&languageError];
+    if (languageError) self.languageSourceStatus.text=languageError.localizedDescription;
+    else if (language) self.languageSourceStatus.text=@"日本語素材ディスク：GC6J01を保存済み";
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(backgroundDisc:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     self.saveStatus = [self label:@"保存：読み込み中" stack:stack];
     self.saveButton = [self button:@"タッチ回数を保存（＋1）" action:@selector(incrementSave) stack:stack];
@@ -237,43 +245,52 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 - (void)openBootLog {
     [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];
 }
-- (void)selectDisc {
+- (void)selectDisc:(UIButton *)sender {
+    OrreDiscRole role=sender==self.languageSourceButton ? OrreDiscLanguageSource : OrreDiscRuntime;
+    UILabel *status=role==OrreDiscRuntime ? self.discStatus : self.languageSourceStatus;
     NSError *error = nil;
     NSArray<NSURL *> *files = [self.discStore candidates:&error];
     if (error || !files.count) {
         NSString *title = error ? @"DiscInboxを開けません" : @"DiscInboxにISO/RVZがありません";
         NSString *message = error ? error.localizedDescription : [NSString stringWithFormat:
             @"%@に端末内のISO/RVZをコピーし、もう一度このボタンを押してください。", OrreDiscInboxLocation];
-        self.discStatus.text = message;
+        status.text = message;
         UIAlertController *notice = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
         [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
         [self presentViewController:notice animated:YES completion:nil];
         return;
     }
-    UIAlertController *chooser=[UIAlertController alertControllerWithTitle:@"端末内ディスク" message:@"取り込み後は「原作を起動」から確認できます。" preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSURL *url in files) [chooser addAction:[UIAlertAction actionWithTitle:url.lastPathComponent style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){ (void)action; [self importDisc:url]; }]];
+    NSString *title=role==OrreDiscRuntime ? @"実行用ディスク" : @"日本語素材ディスク";
+    NSString *message=role==OrreDiscRuntime ? @"北米版のISO/RVZを選んでください。" : @"日本版GC6J01のISO/RVZを選んでください。";
+    UIAlertController *chooser=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSURL *url in files) [chooser addAction:[UIAlertAction actionWithTitle:url.lastPathComponent style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){ (void)action; [self importDisc:url role:role]; }]];
     [chooser addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
-    chooser.popoverPresentationController.sourceView=self.discButton;
-    chooser.popoverPresentationController.sourceRect=self.discButton.bounds;
+    chooser.popoverPresentationController.sourceView=sender;
+    chooser.popoverPresentationController.sourceRect=sender.bounds;
     [self presentViewController:chooser animated:YES completion:nil];
 }
-- (void)importDisc:(NSURL *)url {
+- (void)importDisc:(NSURL *)url role:(OrreDiscRole)role {
+    if (self.discProgress) return;
     self.discButton.enabled=NO;
+    self.languageSourceButton.enabled=NO;
     self.retailButton.enabled=NO;
     self.discProgress=[NSProgress progressWithTotalUnitCount:1];
-    self.discStatus.text=@"ディスクを端末内でコピー・検査中… 中断時は旧ディスクを維持します。";
+    UILabel *status=role==OrreDiscRuntime ? self.discStatus : self.languageSourceStatus;
+    status.text=@"ディスクを端末内でコピー・検査中… 中断時は旧ディスクを維持します。";
     NSProgress *progress=self.discProgress;
     NSTimer *timer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *tick){
-        (void)tick; self.discStatus.text=[NSString stringWithFormat:@"端末内で取り込み中：%lld / %lld bytes",progress.completedUnitCount,progress.totalUnitCount];
+        (void)tick; status.text=[NSString stringWithFormat:@"端末内で取り込み中：%lld / %lld bytes",progress.completedUnitCount,progress.totalUnitCount];
     }];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         NSError *error=nil;
-        NSDictionary *receipt=[self.discStore importURL:url progress:progress error:&error];
+        NSDictionary *receipt=[self.discStore importURL:url role:role progress:progress error:&error];
         dispatch_async(dispatch_get_main_queue(), ^{
-            [timer invalidate]; self.discButton.enabled=YES; self.discProgress=nil;
+            [timer invalidate]; self.discButton.enabled=YES; self.languageSourceButton.enabled=YES; self.discProgress=nil;
             self.retailButton.enabled=self.runtimeButton.enabled;
-            self.discStatus.text=receipt ? [NSString stringWithFormat:@"取り込み完了：%@ / rev%@ / %@ bytes\n%@",receipt[@"game_id"],receipt[@"revision"],receipt[@"bytes"],
-                [receipt[@"pinned_xd"] boolValue] ? @"「原作を起動」を押してください。" : @"この候補で起動できるのは北米版XDの固定リビジョンです。"] : (error.localizedDescription ?: @"取り込み失敗。旧ディスクを維持しました。");
+            if (!receipt) status.text=error.localizedDescription ?: @"取り込み失敗。旧ディスクを維持しました。";
+            else if (role==OrreDiscLanguageSource) status.text=@"日本語素材ディスク：GC6J01を保存済み";
+            else status.text=[NSString stringWithFormat:@"取り込み完了：%@ / rev%@ / %@ bytes\n%@",receipt[@"game_id"],receipt[@"revision"],receipt[@"bytes"],
+                [receipt[@"pinned_xd"] boolValue] ? @"「原作を起動」を押してください。" : @"この候補で起動できるのは北米版XDの固定リビジョンです。"];
         });
     });
 }

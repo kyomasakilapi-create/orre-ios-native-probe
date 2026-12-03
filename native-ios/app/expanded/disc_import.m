@@ -49,6 +49,60 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
     return text;
 }
 
+static NSString *RoleName(OrreDiscRole role) {
+    return role==OrreDiscRuntime ? @"runtime" : @"language-source";
+}
+static BOOL MatchesRole(NSString *gameID, OrreDiscRole role) {
+    if (![gameID isKindOfClass:NSString.class]) return NO;
+    return role==OrreDiscRuntime ? [@[@"GC6E01",@"GXXE01"] containsObject:gameID] : [gameID isEqual:@"GC6J01"];
+}
+static BOOL IsDirectory(NSURL *url) {
+    struct stat info;
+    return lstat(url.fileSystemRepresentation,&info)==0 && S_ISDIR(info.st_mode);
+}
+static BOOL ReferenceExists(NSURL *url) {
+    struct stat info;
+    return lstat(url.fileSystemRepresentation,&info)==0 || errno!=ENOENT;
+}
+static NSDictionary *ReadReceipt(NSURL *url, NSError **error) {
+    int fd=open(url.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    if (fd<0 && errno==ENOENT) return nil;
+    struct stat info;
+    NSData *data=nil;
+    if (fd>=0) {
+        if (!fstat(fd,&info) && S_ISREG(info.st_mode) && info.st_size>0 && info.st_size<=8192) {
+            NSMutableData *bytes=[NSMutableData dataWithLength:(NSUInteger)info.st_size];
+            if (ReadAt(&fd,0,bytes.mutableBytes,bytes.length)) data=bytes;
+        }
+        close(fd);
+    }
+    id receipt=data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:error] : nil;
+    if (![receipt isKindOfClass:NSDictionary.class]) {
+        if (error && !*error) *error=DiscError(@"ディスク管理情報を確認できません。");
+        return nil;
+    }
+    return receipt;
+}
+static BOOL PublishReceipt(NSDictionary *receipt, NSURL *manifest, NSProgress *progress, NSError **error) {
+    NSData *data=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:error];
+    NSURL *pending=[manifest.URLByDeletingLastPathComponent URLByAppendingPathComponent:
+        [NSUUID.UUID.UUIDString stringByAppendingString:@".pending"]];
+    if (!data || data.length>8192 || ![data writeToURL:pending options:NSDataWritingWithoutOverwriting error:error]) return NO;
+    BOOL published=NO;
+    if (Exclude(pending,error)) {
+        int fd=open(pending.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW);
+        BOOL synced=fd>=0 && fsync(fd)==0;
+        if (fd>=0) close(fd);
+        published=synced && !progress.cancelled && !TestFault("before-commit") &&
+            rename(pending.fileSystemRepresentation,manifest.fileSystemRepresentation)==0;
+    }
+    if (!published) {
+        [NSFileManager.defaultManager removeItemAtURL:pending error:nil];
+        if (error && !*error) *error=DiscError(@"ディスク参照を切り替えられません。以前の選択を維持します。");
+    }
+    return published;
+}
+
 @implementation OrreDiscStore
 - (instancetype)initWithSupport:(NSURL *)support documents:(NSURL *)documents {
     if ((self=[super init])) {
@@ -58,13 +112,23 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
     return self;
 }
 - (BOOL)prepare:(NSError **)error {
-    for (NSURL *url in @[self.root,self.inbox]) {
-        if (![NSFileManager.defaultManager createDirectoryAtURL:url withIntermediateDirectories:YES attributes:nil error:error] || !Exclude(url,error)) {
+    NSURL *sources=[self directoryForRole:OrreDiscLanguageSource];
+    for (NSURL *url in @[self.root,self.inbox,sources]) {
+        if (![NSFileManager.defaultManager createDirectoryAtURL:url withIntermediateDirectories:YES attributes:nil error:error] ||
+            !IsDirectory(url) || !Exclude(url,error)) {
             if (error && !*error) *error=DiscError(@"素材フォルダをバックアップ対象外にできません。");
             return NO;
         }
     }
     return YES;
+}
+- (NSURL *)directoryForRole:(OrreDiscRole)role {
+    return role==OrreDiscRuntime ? self.root :
+        [self.root URLByAppendingPathComponent:@"language-sources" isDirectory:YES];
+}
+- (NSURL *)manifestForRole:(OrreDiscRole)role {
+    return [[self directoryForRole:role] URLByAppendingPathComponent:
+        (role==OrreDiscRuntime ? @"active-runtime.json" : @"selected-source.json")];
 }
 - (NSArray<NSURL *> *)candidates:(NSError **)error {
     if (![self prepare:error]) return nil;
@@ -78,33 +142,70 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
     }
     return [result sortedArrayUsingComparator:^NSComparisonResult(NSURL *a,NSURL *b){return [a.lastPathComponent compare:b.lastPathComponent];}];
 }
-- (NSDictionary *)current:(NSError **)error {
-    if (![self prepare:error]) return nil;
-    NSURL *manifest=[self.root URLByAppendingPathComponent:@"active.json"];
-    if (![NSFileManager.defaultManager fileExistsAtPath:manifest.path]) return nil;
-    NSNumber *size=nil;
-    if (![manifest getResourceValue:&size forKey:NSURLFileSizeKey error:error] || size.unsignedLongLongValue>8192) {
-        if (error && !*error) *error=DiscError(@"ディスク管理情報の長さが不正です。"); return nil;
-    }
-    NSData *data=[NSData dataWithContentsOfURL:manifest options:0 error:error];
-    id receipt=data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:error] : nil;
-    if (![receipt isKindOfClass:NSDictionary.class] || ![receipt[@"schema_version"] isEqual:@1] ||
+- (NSDictionary *)resolveReceipt:(NSDictionary *)receipt role:(OrreDiscRole)role legacy:(BOOL)legacy error:(NSError **)error {
+    if (![receipt[@"schema_version"] isEqual:(legacy ? @1 : @2)] ||
+        (!legacy && (![receipt[@"role"] isEqual:RoleName(role)] || ![receipt[@"disc_number"] isEqual:@0])) ||
+        (receipt[@"legacy_root"] && (legacy || role!=OrreDiscLanguageSource || ![receipt[@"legacy_root"] isEqual:@YES])) ||
         ![receipt[@"directory"] isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:receipt[@"directory"]] ||
         ![@[@"disc.iso",@"disc.rvz"] containsObject:receipt[@"filename"]] ||
-        ![@[@"GC6J01",@"GC6E01",@"GXXE01"] containsObject:receipt[@"game_id"]]) {
+        !MatchesRole(receipt[@"game_id"],role) || ![receipt[@"revision"] isEqual:@0] ||
+        ![receipt[@"region"] isEqual:(role==OrreDiscRuntime ? @"US" : @"JP")]) {
         if (error) *error=DiscError(@"ディスク管理情報が不正です。既存ファイルは保持します。"); return nil;
     }
-    NSURL *folder=[self.root URLByAppendingPathComponent:receipt[@"directory"] isDirectory:YES];
+    NSURL *base=(legacy || receipt[@"legacy_root"]) ? self.root : [self directoryForRole:role];
+    NSURL *folder=[base URLByAppendingPathComponent:receipt[@"directory"] isDirectory:YES];
     NSURL *disc=[folder URLByAppendingPathComponent:receipt[@"filename"]];
-    NSNumber *actual=nil;
-    if (!Inside(disc,self.root) || ![disc getResourceValue:&actual forKey:NSURLFileSizeKey error:error] ||
-        ![actual isEqual:receipt[@"bytes"]] || !Exclude(folder,error) || !Exclude(disc,error)) {
+    struct stat info;
+    if (!Inside(disc,base) || !IsDirectory(folder) || lstat(disc.fileSystemRepresentation,&info) ||
+        !S_ISREG(info.st_mode) || ![@(info.st_size) isEqual:receipt[@"bytes"]] || !Exclude(folder,error) || !Exclude(disc,error)) {
         if (error && !*error) *error=DiscError(@"保持済みディスクの参照が不正です。"); return nil;
     }
     NSMutableDictionary *result=[receipt mutableCopy]; result[@"local_url"]=disc; return result;
 }
+- (BOOL)migrateLegacy:(NSError **)error {
+    // Every role import calls this before its own commit. An existing v2 reference
+    // therefore means v1 was already handled. The v1 file is kept for rollback.
+    if (ReferenceExists([self manifestForRole:OrreDiscRuntime]) ||
+        ReferenceExists([self manifestForRole:OrreDiscLanguageSource])) return YES;
+    NSURL *legacy=[self.root URLByAppendingPathComponent:@"active.json"];
+    if (!ReferenceExists(legacy)) return YES;
+    NSDictionary *receipt=ReadReceipt(legacy,error);
+    if (!receipt) return NO;
+    OrreDiscRole role=[receipt[@"game_id"] isEqual:@"GC6J01"] ? OrreDiscLanguageSource : OrreDiscRuntime;
+    if (![self resolveReceipt:receipt role:role legacy:YES error:error]) return NO;
+    NSMutableDictionary *updated=[receipt mutableCopy];
+    updated[@"schema_version"]=@2;
+    updated[@"disc_number"]=@0;
+    updated[@"role"]=RoleName(role);
+    if (role==OrreDiscLanguageSource) updated[@"legacy_root"]=@YES;
+    return PublishReceipt(updated,[self manifestForRole:role],nil,error);
+}
+- (NSDictionary *)currentForRole:(OrreDiscRole)role error:(NSError **)error {
+    @synchronized (OrreDiscStore.class) {
+        if (![self prepare:error] || ![self migrateLegacy:error]) return nil;
+        NSDictionary *receipt=ReadReceipt([self manifestForRole:role],error);
+        return receipt ? [self resolveReceipt:receipt role:role legacy:NO error:error] : nil;
+    }
+}
+- (NSDictionary *)current:(NSError **)error {
+    return [self currentForRole:OrreDiscRuntime error:error];
+}
+- (NSDictionary *)currentLanguageSource:(NSError **)error {
+    return [self currentForRole:OrreDiscLanguageSource error:error];
+}
 - (NSDictionary *)importURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error {
-    // Serial caller: the UI permits one transaction; old UUID directories remain intact.
+    return [self importURL:source role:OrreDiscRuntime progress:progress error:error];
+}
+- (NSDictionary *)importURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error {
+    @synchronized (OrreDiscStore.class) {
+        return [self performImport:source role:role progress:progress error:error];
+    }
+}
+- (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error {
+    if (role!=OrreDiscRuntime && role!=OrreDiscLanguageSource) {
+        if (error) *error=DiscError(@"ディスクの用途が不正です。");
+        return nil;
+    }
     NSFileManager *fm=NSFileManager.defaultManager;
     if (![self prepare:error]) return nil;
     NSNumber *link=nil,*regular=nil;
@@ -113,11 +214,12 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
         if (error) *error=DiscError([NSString stringWithFormat:@"%@にコピーした通常ファイルを選んでください。",OrreDiscInboxLocation]); return nil;
     }
     NSError *priorError=nil;
-    (void)[self current:&priorError];
+    (void)[self currentForRole:role error:&priorError];
     if (priorError) { if (error) *error=priorError; return nil; }
     NSString *identifier=NSUUID.UUID.UUIDString;
-    NSURL *stage=[self.root URLByAppendingPathComponent:[@"staging-" stringByAppendingString:identifier] isDirectory:YES];
-    NSURL *installed=[self.root URLByAppendingPathComponent:identifier isDirectory:YES];
+    NSURL *directory=[self directoryForRole:role];
+    NSURL *stage=[directory URLByAppendingPathComponent:[@"staging-" stringByAppendingString:identifier] isDirectory:YES];
+    NSURL *installed=[directory URLByAppendingPathComponent:identifier isDirectory:YES];
     int input=-1, output=-1; BOOL published=NO, moved=NO; OrreDiscReader *reader=NULL;
     NSDictionary *receipt=nil; NSError *failure=nil;
     do {
@@ -125,7 +227,7 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
         struct stat before={0},after={0};
         if (input<0 || fstat(input,&before) || !S_ISREG(before.st_mode) || before.st_size<0x440 || before.st_size>UINT64_C(2000000000)) { failure=DiscError(@"入力サイズまたはファイル形式が不正です。"); break; }
         NSNumber *freeBytes=nil;
-        if (![self.root getResourceValue:&freeBytes forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:&failure] ||
+        if (![directory getResourceValue:&freeBytes forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:&failure] ||
             freeBytes.longLongValue<before.st_size+64*1024*1024) { if (!failure) failure=DiscError(@"取り込み用の空き容量が不足しています。"); break; }
         if (![fm createDirectoryAtURL:stage withIntermediateDirectories:NO attributes:nil error:&failure] || !Exclude(stage,&failure)) break;
         NSURL *temporary=[stage URLByAppendingPathComponent:@"disc.part"];
@@ -171,7 +273,13 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
         if (reader) { orre_disc_reader_close(reader); reader=NULL; }
         if (candidate>=0) close(candidate);
         if (!valid || progress.cancelled) { if (!failure) failure=DiscError(@"取り込みを中断しました。"); break; }
+        NSString *gameID=[NSString stringWithUTF8String:revision.game_id];
+        if (!MatchesRole(gameID,role)) {
+            failure=DiscError(role==OrreDiscRuntime ? @"実行用には北米版を選んでください。" : @"日本語素材用には日本版GC6J01を選んでください。");
+            break;
+        }
         unsigned char digest[CC_SHA256_DIGEST_LENGTH]; CC_SHA256_Final(digest,&hash);
+        NSString *sha256=Hex(digest,sizeof(digest));
         NSString *filename=layout.rvz ? @"disc.rvz" : @"disc.iso";
         NSURL *stagedDisc=[stage URLByAppendingPathComponent:filename];
         if (![fm moveItemAtURL:temporary toURL:stagedDisc error:&failure] || !Exclude(stagedDisc,&failure) ||
@@ -179,27 +287,18 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
         moved=YES;
         if (TestFault("after-move")) { failure=DiscError(@"Injected install interruption"); break; }
         if (!Exclude(installed,&failure) || !Exclude([installed URLByAppendingPathComponent:filename],&failure)) break;
-        receipt=@{@"schema_version":@1,@"directory":identifier,@"filename":filename,@"game_id":[NSString stringWithUTF8String:revision.game_id],
-                  @"region":revision.game_id[3]=='J' ? @"JP" : @"US",@"revision":@(revision.revision),@"bytes":@(copied),
-                  @"sha256":Hex(digest,sizeof(digest)),@"dol_sha1":Hex(revision.dol_sha1,20),@"pinned_xd":@(pinned)};
-        NSData *metadata=[NSJSONSerialization dataWithJSONObject:receipt options:0 error:&failure];
-        NSURL *pending=[self.root URLByAppendingPathComponent:[identifier stringByAppendingString:@".pending"]];
-        if (!metadata || ![metadata writeToURL:pending options:NSDataWritingWithoutOverwriting error:&failure] || !Exclude(pending,&failure)) break;
-        int metadataFD=open(pending.path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW);
-        BOOL synced=metadataFD>=0 && fsync(metadataFD)==0;
-        if (metadataFD>=0) close(metadataFD);
-        if (!synced) { failure=DiscError(@"管理情報を確定できません。旧参照は維持しています。"); break; }
-        if (TestFault("before-commit")) { failure=DiscError(@"Injected manifest interruption"); break; }
-        // Same-volume rename is the sole commit point. No old image is removed.
-        if (progress.cancelled || rename(pending.path.fileSystemRepresentation,[[self.root URLByAppendingPathComponent:@"active.json"] path].fileSystemRepresentation)) { failure=DiscError(@"ディスク参照を切り替えられません。旧参照は維持しています。"); break; }
-        published=YES;
+        receipt=@{@"schema_version":@2,@"role":RoleName(role),@"directory":identifier,@"filename":filename,@"game_id":gameID,
+                  @"region":revision.game_id[3]=='J' ? @"JP" : @"US",@"disc_number":@(revision.disc_number),
+                  @"revision":@(revision.revision),@"bytes":@(copied),
+                  @"sha256":sha256,@"dol_sha1":Hex(revision.dol_sha1,20),@"pinned_xd":@(pinned)};
+        published=PublishReceipt(receipt,[self manifestForRole:role],progress,&failure);
     } while (0);
     if (input>=0) close(input);
     if (output>=0) close(output);
     if (!published) {
         // Only this transaction's UUID directory is removable; never previous data.
         NSURL *abandoned=moved ? installed : stage;
-        if (Inside(abandoned,self.root)) [fm removeItemAtURL:abandoned error:nil];
+        if (Inside(abandoned,directory)) [fm removeItemAtURL:abandoned error:nil];
         if (error) *error=failure ?: DiscError(@"取り込みを完了できませんでした。既存参照は維持しています。");
         return nil;
     }

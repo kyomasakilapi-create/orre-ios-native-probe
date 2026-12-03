@@ -58,6 +58,86 @@ int main(int argc,char **argv) { @autoreleasepool {
     for (NSURL *url in @[store.root,store.inbox,current[@"local_url"]]) {
         NSNumber *flag=nil; CHECK([url getResourceValue:&flag forKey:NSURLIsExcludedFromBackupKey error:nil] && flag.boolValue);
     }
+
+    // Reopen a v1 installation exactly as an app update would find it.
+    NSURL *legacy=[store.root URLByAppendingPathComponent:@"active.json"];
+    NSURL *runtimeManifest=[store.root URLByAppendingPathComponent:@"active-runtime.json"];
+    NSURL *save=[support URLByAppendingPathComponent:@"test-save.bin"];
+    NSData *saved=[@"fixture save" dataUsingEncoding:NSUTF8StringEncoding];
+    CHECK([saved writeToURL:save options:0 error:nil]);
+    NSMutableDictionary *old=[first mutableCopy];
+    old[@"schema_version"]=@1;
+    [old removeObjectsForKeys:@[@"role",@"disc_number"]];
+    NSData *oldBytes=[NSJSONSerialization dataWithJSONObject:old options:0 error:nil];
+    CHECK([oldBytes writeToURL:legacy options:0 error:nil]);
+    CHECK([NSFileManager.defaultManager removeItemAtURL:runtimeManifest error:nil]);
+    setenv("ORRE_TEST_DISC_FAULT","before-commit",1); error=nil;
+    CHECK(![reopened current:&error] && error && !ReferenceExists(runtimeManifest));
+    CHECK([[NSData dataWithContentsOfURL:legacy] isEqual:oldBytes]);
+    unsetenv("ORRE_TEST_DISC_FAULT"); error=nil;
+    current=[reopened current:&error];
+    CHECK([current[@"schema_version"] isEqual:@2] && [current[@"role"] isEqual:@"runtime"] && !error);
+    CHECK([current[@"directory"] isEqual:first[@"directory"]]);
+    CHECK([[NSData dataWithContentsOfURL:legacy] isEqual:oldBytes]);
+    CHECK([[NSData dataWithContentsOfURL:save] isEqual:saved]);
+    CHECK(![reopened currentLanguageSource:&error] && !error);
+
+    NSMutableData *jpFixture=[fixture mutableCopy];
+    memcpy(jpFixture.mutableBytes,"GC6J01",6);
+    NSURL *jpSource=[store.inbox URLByAppendingPathComponent:@"jp-fixture.iso"];
+    CHECK([jpFixture writeToURL:jpSource options:0 error:nil]);
+    CHECK(![store importURL:jpSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    error=nil;
+    CHECK(![store importURL:source role:OrreDiscLanguageSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    error=nil;
+    NSDictionary *jp=[store importURL:jpSource role:OrreDiscLanguageSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error];
+    CHECK([jp[@"game_id"] isEqual:@"GC6J01"] && [jp[@"role"] isEqual:@"language-source"] && !error);
+    NSDictionary *selected=[reopened currentLanguageSource:&error];
+    CHECK([selected[@"directory"] isEqual:jp[@"directory"]] && !error);
+    CHECK([[selected[@"local_url"] pathComponents] containsObject:@"language-sources"]);
+    NSData *runtimeBytes=[NSData dataWithContentsOfURL:runtimeManifest];
+    CHECK(runtimeBytes && [[[reopened current:nil] objectForKey:@"directory"] isEqual:first[@"directory"]]);
+    for (NSString *fault in @[@"backup",@"after-copy",@"after-move",@"before-commit"]) {
+        setenv("ORRE_TEST_DISC_FAULT",fault.UTF8String,1); error=nil;
+        CHECK(![store importURL:jpSource role:OrreDiscLanguageSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+        unsetenv("ORRE_TEST_DISC_FAULT");
+        CHECK([[[store currentLanguageSource:nil] objectForKey:@"directory"] isEqual:jp[@"directory"]]);
+        CHECK([[NSData dataWithContentsOfURL:runtimeManifest] isEqual:runtimeBytes]);
+    }
+    CHECK(![store importURL:jpSource role:OrreDiscLanguageSource progress:cancelled error:&error] && error);
+    CHECK([[NSData dataWithContentsOfURL:save] isEqual:saved]);
+    CHECK([[NSData dataWithContentsOfURL:selected[@"local_url"]] isEqual:jpFixture]);
+    for (NSURL *url in @[[store directoryForRole:OrreDiscLanguageSource],selected[@"local_url"]]) {
+        NSNumber *flag=nil; CHECK([url getResourceValue:&flag forKey:NSURLIsExcludedFromBackupKey error:nil] && flag.boolValue);
+    }
+
+    // A v1 Japanese selection becomes a source and keeps its original file.
+    OrreDiscStore *oldJPStore=[[OrreDiscStore alloc] initWithSupport:[base URLByAppendingPathComponent:@"legacy-jp"] documents:documents];
+    CHECK([oldJPStore prepare:nil]);
+    NSMutableDictionary *oldJP=[jp mutableCopy];
+    oldJP[@"schema_version"]=@1;
+    [oldJP removeObjectsForKeys:@[@"role",@"disc_number"]];
+    NSURL *oldFolder=[oldJPStore.root URLByAppendingPathComponent:oldJP[@"directory"] isDirectory:YES];
+    CHECK([NSFileManager.defaultManager createDirectoryAtURL:oldFolder withIntermediateDirectories:NO attributes:nil error:nil]);
+    NSURL *oldDisc=[oldFolder URLByAppendingPathComponent:oldJP[@"filename"]];
+    CHECK([jpFixture writeToURL:oldDisc options:0 error:nil]);
+    CHECK([[NSJSONSerialization dataWithJSONObject:oldJP options:0 error:nil]
+        writeToURL:[oldJPStore.root URLByAppendingPathComponent:@"active.json"] options:0 error:nil]);
+    error=nil;
+    CHECK(![oldJPStore current:&error] && !error);
+    CHECK([[[oldJPStore currentLanguageSource:&error] objectForKey:@"local_url"] isEqual:oldDisc] && !error);
+    CHECK([oldJPStore importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && !error);
+    CHECK([[[oldJPStore currentLanguageSource:&error] objectForKey:@"local_url"] isEqual:oldDisc] && !error);
+
+    // Both receipt and material paths reject links, including links to a sibling inside the store.
+    NSURL *selectedURL=selected[@"local_url"];
+    NSURL *originalURL=[selectedURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"held.iso"];
+    CHECK([NSFileManager.defaultManager moveItemAtURL:selectedURL toURL:originalURL error:nil]);
+    CHECK([NSFileManager.defaultManager createSymbolicLinkAtURL:selectedURL withDestinationURL:originalURL error:nil]);
+    error=nil;
+    CHECK(![reopened currentLanguageSource:&error] && error);
+    CHECK([[[reopened current:nil] objectForKey:@"directory"] isEqual:first[@"directory"]]);
+    CHECK([[NSData dataWithContentsOfURL:save] isEqual:saved]);
     printf("PASS: disc import %u checks\n",checks);
     // Only our unique temporary fixture directory is removed.
     CHECK([NSFileManager.defaultManager removeItemAtURL:base error:nil]);

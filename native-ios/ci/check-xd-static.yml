@@ -266,6 +266,11 @@ jobs:
           python3 native-ios/tools/build_ios_retail.py --root "$RUNNER_TEMP/xd-audit" \
             --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source" \
             --renderer-build "$RUNNER_TEMP/xd-metal-build" --output "$RUNNER_TEMP/xd-device-boot"
+      - name: 合成ディスクの取り込みと参照の互換性を試験
+        if: inputs.startup_host && !inputs.device_boot
+        run: |
+          python3 native-ios/tools/build_ios_retail.py --check-discs \
+            --zstd "$RUNNER_TEMP/xd-zstd" --output "$RUNNER_TEMP/xd-disc-check"
       - name: 検査済みIPAを本人専用リポジトリに保存
         if: inputs.device_boot && inputs.deliver_boot && github.repository == 'kyomasakilapi-create/orre-ios-native-probe'
         shell: bash

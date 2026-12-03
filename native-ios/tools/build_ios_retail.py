@@ -218,6 +218,18 @@ def build(root, zstd, renderer_source, renderer_build, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check-discs', action='store_true')
     for name in ('root', 'zstd', 'renderer-source', 'renderer-build', 'output'):
-        parser.add_argument('--' + name, required=True, type=lambda value: Path(value).resolve())
-    build(**vars(parser.parse_args()))
+        parser.add_argument('--' + name, required=name in ('zstd', 'output'), type=lambda value: Path(value).resolve())
+    args = vars(parser.parse_args())
+    if args.pop('check_discs'):
+        args['output'].mkdir(parents=True, exist_ok=True)
+        test_mac_disc(args['output'], args['zstd'])
+        run('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-miphoneos-version-min=17.4',
+            '-fobjc-arc', '-fsyntax-only', '-I', APP, '-I', EXPANDED, '-I', NATIVE / 'core',
+            EXPANDED / 'disc_import.m', EXPANDED / 'main.m')
+        print('ディスク取り込みと画面のiPhone SDKコンパイル検査に合格しました。', flush=True)
+    else:
+        if any(value is None for value in args.values()):
+            parser.error('IPA生成には --root、--renderer-source、--renderer-build が必要です')
+        build(**args)
