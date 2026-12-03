@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include "disc_reader.h"
 
 FOUNDATION_EXPORT NSString *const OrreDiscInboxLocation;
 
@@ -6,6 +7,9 @@ typedef NS_ENUM(NSInteger, OrreDiscRole) {
     OrreDiscRuntime,
     OrreDiscLanguageSource,
 };
+// Compilers are app-owned and synchronous. The readers are valid only during this call.
+typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
+    OrreDiscReader *runtime, OrreDiscReader *source, NSProgress *progress, NSError **error);
 
 // Source files must already be in this app's on-device Documents/DiscInbox.
 // No file provider, upload, bookmark, game execution or in-place ROM editing.
@@ -19,4 +23,7 @@ typedef NS_ENUM(NSInteger, OrreDiscRole) {
 - (NSDictionary *)currentLanguageSource:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;
+- (NSDictionary *)currentLanguagePack:(NSError **)error;
+- (NSDictionary *)generateLanguagePackWithRecipe:(NSUInteger)recipe progress:(NSProgress *)progress
+                                         compiler:(OrreLanguagePackCompiler)compiler error:(NSError **)error;
 @end

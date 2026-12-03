@@ -3,6 +3,15 @@
 #include "disc_import.m"
 #include <stdio.h>
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL: disc transaction line %d\n",__LINE__); return 1; } ++checks; } while(0)
+
+static NSData *FixtureMember(OrreDiscReader *reader) {
+    OrreDiscFile file;
+    unsigned char bytes[4];
+    if (!orre_disc_reader_find(reader,"fixture.dat",&file) || file.directory || file.size!=sizeof(bytes) ||
+        !orre_disc_reader_read_file(reader,file.entry,0,bytes,sizeof(bytes))) return nil;
+    return [NSData dataWithBytes:bytes length:sizeof(bytes)];
+}
+
 int main(int argc,char **argv) { @autoreleasepool {
     if (argc!=2) return 2;
     unsigned checks=0; NSError *error=nil;
@@ -84,6 +93,7 @@ int main(int argc,char **argv) { @autoreleasepool {
 
     NSMutableData *jpFixture=[fixture mutableCopy];
     memcpy(jpFixture.mutableBytes,"GC6J01",6);
+    memcpy((unsigned char *)jpFixture.mutableBytes+0x2400,"CD34",4);
     NSURL *jpSource=[store.inbox URLByAppendingPathComponent:@"jp-fixture.iso"];
     CHECK([jpFixture writeToURL:jpSource options:0 error:nil]);
     CHECK(![store importURL:jpSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
@@ -128,6 +138,73 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK([[[oldJPStore currentLanguageSource:&error] objectForKey:@"local_url"] isEqual:oldDisc] && !error);
     CHECK([oldJPStore importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && !error);
     CHECK([[[oldJPStore currentLanguageSource:&error] objectForKey:@"local_url"] isEqual:oldDisc] && !error);
+
+    // The compiler below exercises the two real native readers with authored bytes.
+    // It is a transaction fixture, not a Japanese text or font codec.
+    CHECK(![reopened currentLanguagePack:&error] && !error);
+    __block unsigned compiledCount=0;
+    __weak OrreDiscStore *weakStore=store;
+    __block BOOL refusedConcurrent=NO;
+    OrreLanguagePackCompiler compile=^NSDictionary *(OrreDiscReader *us, OrreDiscReader *jp, NSProgress *progress, NSError **problem) {
+        NSData *original=FixtureMember(us), *japanese=FixtureMember(jp);
+        if (![original isEqual:[@"AB12" dataUsingEncoding:NSUTF8StringEncoding]] ||
+            ![japanese isEqual:[@"CD34" dataUsingEncoding:NSUTF8StringEncoding]]) {
+            if (problem) *problem=DiscError(@"Fixture input mismatch");
+            return nil;
+        }
+        ++compiledCount;
+        NSError *busy=nil;
+        refusedConcurrent=![weakStore generateLanguagePackWithRecipe:3 progress:progress compiler:nil error:&busy] &&
+            [busy.localizedDescription containsString:@"生成中"];
+        return @{@"text.txt":japanese,@"font.bin":original};
+    };
+    NSDictionary *pack=[store generateLanguagePackWithRecipe:1 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error];
+    CHECK(pack && !error && compiledCount==1 && refusedConcurrent);
+    CHECK([pack[@"inputs"][@"runtime_sha256"] isEqual:first[@"sha256"]] && [pack[@"inputs"][@"source_sha256"] isEqual:jp[@"sha256"]]);
+    CHECK([[reopened currentLanguagePack:&error][@"directory"] isEqual:pack[@"directory"]] && !error);
+    NSURL *packFolder=[[store packDirectory] URLByAppendingPathComponent:pack[@"directory"] isDirectory:YES];
+    CHECK([[NSData dataWithContentsOfURL:[packFolder URLByAppendingPathComponent:@"text.txt"]] isEqual:[@"CD34" dataUsingEncoding:NSUTF8StringEncoding]]);
+    for (NSURL *url in @[[store packDirectory],packFolder,[store packManifest]]) {
+        NSNumber *flag=nil; CHECK([url getResourceValue:&flag forKey:NSURLIsExcludedFromBackupKey error:nil] && flag.boolValue);
+    }
+    CHECK([[[store generateLanguagePackWithRecipe:1 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error]
+        objectForKey:@"directory"] isEqual:pack[@"directory"]] && compiledCount==1 && !error);
+    NSData *activePack=[NSData dataWithContentsOfURL:[store packManifest]];
+    for (NSString *fault in @[@"after-pack-output",@"before-pack-commit"]) {
+        setenv("ORRE_TEST_DISC_FAULT",fault.UTF8String,1); error=nil;
+        CHECK(![store generateLanguagePackWithRecipe:2 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error] && error);
+        unsetenv("ORRE_TEST_DISC_FAULT");
+        CHECK([[NSData dataWithContentsOfURL:[store packManifest]] isEqual:activePack]);
+    }
+    OrreLanguagePackCompiler cancel=^NSDictionary *(OrreDiscReader *us, OrreDiscReader *jp, NSProgress *progress, NSError **problem) {
+        NSDictionary *result=compile(us,jp,progress,problem);
+        [progress cancel];
+        return result;
+    };
+    error=nil;
+    CHECK(![store generateLanguagePackWithRecipe:2 progress:[NSProgress progressWithTotalUnitCount:1] compiler:cancel error:&error] && error);
+    CHECK([[NSData dataWithContentsOfURL:[store packManifest]] isEqual:activePack]);
+    OrreLanguagePackCompiler oversized=^NSDictionary *(OrreDiscReader *us, OrreDiscReader *jp, NSProgress *progress, NSError **problem) {
+        (void)us; (void)jp; (void)progress; (void)problem;
+        NSData *tooLarge=[NSMutableData dataWithLength:PackFileLimit+1];
+        return @{@"text.txt":tooLarge,@"font.bin":tooLarge};
+    };
+    error=nil;
+    CHECK(![store generateLanguagePackWithRecipe:2 progress:[NSProgress progressWithTotalUnitCount:1] compiler:oversized error:&error] && error);
+    CHECK([[NSData dataWithContentsOfURL:[store packManifest]] isEqual:activePack]);
+    NSMutableData *tampered=[jpFixture mutableCopy];
+    ((unsigned char *)tampered.mutableBytes)[0x2400]^=1;
+    CHECK([tampered writeToURL:selected[@"local_url"] options:0 error:nil]);
+    unsigned beforeTamper=compiledCount;
+    error=nil;
+    CHECK(![store generateLanguagePackWithRecipe:1 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error] && error);
+    CHECK(compiledCount==beforeTamper && [[NSData dataWithContentsOfURL:[store packManifest]] isEqual:activePack]);
+    CHECK([jpFixture writeToURL:selected[@"local_url"] options:0 error:nil]);
+    error=nil;
+    NSDictionary *nextPack=[store generateLanguagePackWithRecipe:2 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error];
+    CHECK(nextPack && !error && ![nextPack[@"directory"] isEqual:pack[@"directory"]]);
+    CHECK(IsDirectory(packFolder) && [[NSData dataWithContentsOfURL:save] isEqual:saved] &&
+        [[NSData dataWithContentsOfURL:runtimeManifest] isEqual:runtimeBytes]);
 
     // Both receipt and material paths reject links, including links to a sibling inside the store.
     NSURL *selectedURL=selected[@"local_url"];

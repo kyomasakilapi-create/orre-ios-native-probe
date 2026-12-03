@@ -1,6 +1,7 @@
 #import "disc_import.h"
 #include "disc_policy.h"
 #include <CommonCrypto/CommonDigest.h>
+#include <dispatch/dispatch.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -47,6 +48,11 @@ static NSString *Hex(const unsigned char *bytes, size_t count) {
     NSMutableString *text = [NSMutableString stringWithCapacity:count*2];
     for (size_t i=0; i<count; ++i) [text appendFormat:@"%02x",bytes[i]];
     return text;
+}
+static BOOL IsDigest(id value, NSUInteger length) {
+    if (![value isKindOfClass:NSString.class] || [value length]!=length) return NO;
+    return [value rangeOfCharacterFromSet:
+        [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location==NSNotFound;
 }
 
 static NSString *RoleName(OrreDiscRole role) {
@@ -103,6 +109,64 @@ static BOOL PublishReceipt(NSDictionary *receipt, NSURL *manifest, NSProgress *p
     return published;
 }
 
+enum { PackFileLimit = 16 * 1024 * 1024 };
+static NSArray<NSString *> *PackFiles(void) { return @[@"text.txt",@"font.bin"]; }
+
+static NSString *HashDescriptor(int fd, uint64_t size, NSProgress *progress) {
+    if (fd<0) return nil;
+    struct stat before,after;
+    NSString *hash=nil;
+    if (!fstat(fd,&before) && S_ISREG(before.st_mode) && before.st_size>0 && (uint64_t)before.st_size==size) {
+        CC_SHA256_CTX sha;
+        CC_SHA256_Init(&sha);
+        NSMutableData *buffer=[NSMutableData dataWithLength:(NSUInteger)MIN(size,1024*1024)];
+        uint64_t offset=0;
+        while (offset<size && !progress.cancelled) {
+            size_t amount=(size_t)MIN(buffer.length,size-offset);
+            if (!ReadAt(&fd,offset,buffer.mutableBytes,amount)) break;
+            CC_SHA256_Update(&sha,buffer.bytes,(CC_LONG)amount);
+            offset+=amount;
+        }
+        if (offset==size && !progress.cancelled && !fstat(fd,&after) &&
+            before.st_size==after.st_size && before.st_mtimespec.tv_sec==after.st_mtimespec.tv_sec &&
+            before.st_mtimespec.tv_nsec==after.st_mtimespec.tv_nsec) {
+            unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+            CC_SHA256_Final(digest,&sha);
+            hash=Hex(digest,sizeof(digest));
+        }
+    }
+    return hash;
+}
+static NSString *HashFile(NSURL *url, uint64_t size, NSProgress *progress) {
+    int fd=open(url.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    NSString *hash=HashDescriptor(fd,size,progress);
+    if (fd>=0) close(fd);
+    return hash;
+}
+
+static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, NSProgress *progress, int *fd) {
+    NSURL *path=receipt[@"local_url"];
+    const uint64_t size=[receipt[@"bytes"] unsignedLongLongValue];
+    *fd=open(path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
+    if (![HashDescriptor(*fd,size,progress) isEqual:receipt[@"sha256"]]) return NULL;
+    OrreDiscReader *reader=orre_disc_reader_open(ReadAt,fd,size,NULL,0);
+    OrreDiscRevision revision;
+    if (reader && orre_disc_reader_revision(reader,&revision) && !revision.disc_number && !revision.revision) {
+        NSString *gameID=[NSString stringWithUTF8String:revision.game_id];
+        if (MatchesRole(gameID,role) && [gameID isEqual:receipt[@"game_id"]] &&
+            [Hex(revision.dol_sha1,sizeof(revision.dol_sha1)) isEqual:receipt[@"dol_sha1"]]) return reader;
+    }
+    if (reader) orre_disc_reader_close(reader);
+    return NULL;
+}
+
+@interface OrreDiscStore ()
+- (NSURL *)directoryForRole:(OrreDiscRole)role;
+- (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;
+- (NSDictionary *)generateWithRecipe:(NSUInteger)recipe progress:(NSProgress *)progress
+                              compiler:(OrreLanguagePackCompiler)compiler error:(NSError **)error;
+@end
+
 @implementation OrreDiscStore
 - (instancetype)initWithSupport:(NSURL *)support documents:(NSURL *)documents {
     if ((self=[super init])) {
@@ -148,6 +212,8 @@ static BOOL PublishReceipt(NSDictionary *receipt, NSURL *manifest, NSProgress *p
         (receipt[@"legacy_root"] && (legacy || role!=OrreDiscLanguageSource || ![receipt[@"legacy_root"] isEqual:@YES])) ||
         ![receipt[@"directory"] isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:receipt[@"directory"]] ||
         ![@[@"disc.iso",@"disc.rvz"] containsObject:receipt[@"filename"]] ||
+        !IsDigest(receipt[@"sha256"],64) || !IsDigest(receipt[@"dol_sha1"],40) ||
+        ![receipt[@"bytes"] isKindOfClass:NSNumber.class] || [receipt[@"bytes"] unsignedLongLongValue]>UINT64_C(2000000000) ||
         !MatchesRole(receipt[@"game_id"],role) || ![receipt[@"revision"] isEqual:@0] ||
         ![receipt[@"region"] isEqual:(role==OrreDiscRuntime ? @"US" : @"JP")]) {
         if (error) *error=DiscError(@"ディスク管理情報が不正です。既存ファイルは保持します。"); return nil;
@@ -303,5 +369,129 @@ static BOOL PublishReceipt(NSDictionary *receipt, NSURL *manifest, NSProgress *p
         return nil;
     }
     return receipt;
+}
+- (NSURL *)packDirectory {
+    return [self.root URLByAppendingPathComponent:@"language-packs" isDirectory:YES];
+}
+- (NSURL *)packManifest {
+    return [self.root URLByAppendingPathComponent:@"active-language-pack.json"];
+}
+- (NSDictionary *)currentLanguagePack:(NSError **)error {
+    NSDictionary *receipt=ReadReceipt([self packManifest],error);
+    if (!receipt) return nil;
+    NSString *identifier=receipt[@"directory"];
+    NSDictionary *files=receipt[@"files"];
+    if ([receipt[@"pack_format"] isEqual:@1] && [receipt[@"required_store_schema"] isEqual:@2] &&
+        [identifier isKindOfClass:NSString.class] &&
+        [[NSUUID alloc] initWithUUIDString:identifier] && [files isKindOfClass:NSDictionary.class] &&
+        files.count==PackFiles().count) {
+        NSURL *base=[self packDirectory];
+        NSURL *folder=[base URLByAppendingPathComponent:identifier isDirectory:YES];
+        if (IsDirectory(base) && IsDirectory(folder) && Inside(folder,base)) {
+            BOOL valid=YES;
+            for (NSString *name in PackFiles()) {
+                NSDictionary *file=files[name];
+                const uint64_t size=[file isKindOfClass:NSDictionary.class] && [file[@"bytes"] isKindOfClass:NSNumber.class]
+                    ? [file[@"bytes"] unsignedLongLongValue] : 0;
+                if (!size || size>PackFileLimit || ![HashFile([folder URLByAppendingPathComponent:name],size,nil)
+                    isEqual:file[@"sha256"]]) { valid=NO; break; }
+            }
+            if (valid) return receipt;
+        }
+    }
+    if (error) *error=DiscError(@"日本語パックの保存内容を確認できません。");
+    return nil;
+}
+- (NSDictionary *)generateLanguagePackWithRecipe:(NSUInteger)recipe progress:(NSProgress *)progress
+                                         compiler:(OrreLanguagePackCompiler)compiler error:(NSError **)error {
+    static NSLock *lock;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ lock=[NSLock new]; });
+    if (![lock tryLock]) {
+        if (error) *error=DiscError(@"日本語パックを生成中です。");
+        return nil;
+    }
+    @try {
+        return [self generateWithRecipe:recipe progress:progress compiler:compiler error:error];
+    } @finally {
+        [lock unlock];
+    }
+}
+- (NSDictionary *)generateWithRecipe:(NSUInteger)recipe progress:(NSProgress *)progress
+                              compiler:(OrreLanguagePackCompiler)compiler error:(NSError **)error {
+    NSError *failure=nil;
+    NSDictionary *runtime=[self current:&failure];
+    NSDictionary *source=failure ? nil : [self currentLanguageSource:&failure];
+    if (failure || !recipe || !compiler || ![runtime[@"game_id"] isEqual:@"GC6E01"] ||
+        ![source[@"game_id"] isEqual:@"GC6J01"] || progress.cancelled) {
+        if (error) *error=failure ?: DiscError(@"北米版コロシアムと日本版素材の取り込み、または生成設定を確認してください。");
+        return nil;
+    }
+    int runtimeFD=-1,sourceFD=-1;
+    OrreDiscReader *us=OpenPackInput(runtime,OrreDiscRuntime,progress,&runtimeFD);
+    OrreDiscReader *jp=us ? OpenPackInput(source,OrreDiscLanguageSource,progress,&sourceFD) : NULL;
+    NSDictionary *identity=@{@"runtime_sha256":runtime[@"sha256"],@"runtime_dol_sha1":runtime[@"dol_sha1"],
+        @"source_sha256":source[@"sha256"],@"source_dol_sha1":source[@"dol_sha1"],@"recipe":@(recipe),@"adapter":@1};
+    NSDictionary *existing=jp ? [self currentLanguagePack:nil] : nil;
+    BOOL reuse=[existing[@"inputs"] isEqual:identity];
+    NSDictionary *compiled=jp && !reuse && !progress.cancelled ? compiler(us,jp,progress,&failure) : nil;
+    if (us) orre_disc_reader_close(us);
+    if (jp) orre_disc_reader_close(jp);
+    if (runtimeFD>=0) close(runtimeFD);
+    if (sourceFD>=0) close(sourceFD);
+    if (reuse && !progress.cancelled) {
+        @synchronized (OrreDiscStore.class) {
+            if ([[self current:nil][@"sha256"] isEqual:runtime[@"sha256"]] &&
+                [[self currentLanguageSource:nil][@"sha256"] isEqual:source[@"sha256"]]) return existing;
+        }
+    }
+    if (failure || compiled.count!=PackFiles().count || progress.cancelled) {
+        if (error) *error=failure ?: DiscError(@"日本語パックの入力照合または生成を完了できませんでした。");
+        return nil;
+    }
+
+    NSFileManager *fm=NSFileManager.defaultManager;
+    NSURL *base=[self packDirectory];
+    NSString *identifier=NSUUID.UUID.UUIDString;
+    NSURL *stage=[base URLByAppendingPathComponent:[@"staging-" stringByAppendingString:identifier] isDirectory:YES];
+    NSURL *installed=[base URLByAppendingPathComponent:identifier isDirectory:YES];
+    NSMutableDictionary *files=[NSMutableDictionary dictionary];
+    BOOL moved=NO;
+    NSDictionary *published=nil;
+    do {
+        if (![fm createDirectoryAtURL:base withIntermediateDirectories:NO attributes:nil error:&failure] && !IsDirectory(base)) break;
+        failure=nil;
+        if (!IsDirectory(base) || !Exclude(base,&failure) ||
+            ![fm createDirectoryAtURL:stage withIntermediateDirectories:NO attributes:nil error:&failure] || !Exclude(stage,&failure)) break;
+        for (NSString *name in PackFiles()) {
+            NSData *bytes=compiled[name];
+            if (![bytes isKindOfClass:NSData.class] || !bytes.length || bytes.length>PackFileLimit || progress.cancelled) break;
+            NSURL *file=[stage URLByAppendingPathComponent:name];
+            if (![bytes writeToURL:file options:NSDataWritingWithoutOverwriting error:&failure] || !Exclude(file,&failure)) break;
+            int fd=open(file.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW);
+            BOOL synced=fd>=0 && fsync(fd)==0;
+            if (fd>=0) close(fd);
+            NSString *hash=synced ? HashFile(file,bytes.length,progress) : nil;
+            if (!hash) break;
+            files[name]=@{@"bytes":@(bytes.length),@"sha256":hash};
+        }
+        if (files.count!=PackFiles().count || TestFault("after-pack-output") || progress.cancelled ||
+            ![fm moveItemAtURL:stage toURL:installed error:&failure]) break;
+        moved=YES;
+        if (!Exclude(installed,&failure) || TestFault("before-pack-commit")) break;
+        NSDictionary *receipt=@{@"pack_format":@1,@"required_store_schema":@2,@"directory":identifier,
+            @"inputs":identity,@"files":files};
+        @synchronized (OrreDiscStore.class) {
+            if ([[self current:&failure][@"sha256"] isEqual:runtime[@"sha256"]] &&
+                [[self currentLanguageSource:&failure][@"sha256"] isEqual:source[@"sha256"]] &&
+                PublishReceipt(receipt,[self packManifest],progress,&failure)) published=receipt;
+        }
+    } while (0);
+    if (!published) {
+        NSURL *abandoned=moved ? installed : stage;
+        if (IsDirectory(base) && Inside(abandoned,base)) [fm removeItemAtURL:abandoned error:nil];
+        if (error) *error=failure ?: DiscError(@"日本語パックの選択を切り替えられませんでした。以前のパックを維持します。");
+    }
+    return published;
 }
 @end

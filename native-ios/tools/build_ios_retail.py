@@ -43,12 +43,16 @@ def test_mac_disc(work, zstd):
     fixture = bytearray(0x4000)
     fixture[:6] = b'GC6E01'
     struct.pack_into('>I', fixture, 0x1c, 0xc2339f3d)
-    struct.pack_into('>4I', fixture, 0x420, 0x1000, 0x2000, 12, 12)
+    name = b'fixture.dat\0'
+    fst_size = 24 + len(name)
+    struct.pack_into('>4I', fixture, 0x420, 0x1000, 0x2000, fst_size, fst_size)
     struct.pack_into('>I', fixture, 0x1000, 0x100)
     struct.pack_into('>I', fixture, 0x1048, 0x80003100)
     struct.pack_into('>I', fixture, 0x1090, 4)
     struct.pack_into('>I', fixture, 0x10e0, 0x80003100)
-    struct.pack_into('>3I', fixture, 0x2000, 0x01000000, 0, 1)
+    struct.pack_into('>6I', fixture, 0x2000, 0x01000000, 0, 2, 0, 0x2400, 4)
+    fixture[0x2018:0x2018 + len(name)] = name
+    fixture[0x2400:0x2404] = b'AB12'
     image = work / 'synthetic.iso'
     image.write_bytes(fixture)
     library = build_disc_library(NATIVE, zstd, work / 'host-disc')
