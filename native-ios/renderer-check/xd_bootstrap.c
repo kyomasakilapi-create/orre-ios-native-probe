@@ -163,6 +163,9 @@ int orre_xd_boot_memory_selftest(void) {
 }
 
 extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");
+extern void test_init_game_fifo(void *, void *, uint32_t) __asm__("__Z20GSgfxGPUInitFifoBaseP15GSgfx_GCFifoObjPvm");
+void orre_xd_GXInitFifoPtrs(void *object, void *read, void *write);
+void orre_xd_GXSetGPFifo(void *object);
 extern const OrreFunctionEntry orre_retail_functions[];
 extern const size_t orre_retail_function_count;
 
@@ -188,6 +191,55 @@ int orre_xd_boot_halt_copy_selftest(void) {
     }
     if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
     orre_guest_window_close(&session.memory);
+    return ready;
+}
+
+static void fifo_test_notify(void *context, int32_t result, uint32_t token) {
+    if (result == 0 && token == 7) ++*(unsigned *)context;
+}
+
+int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host) {
+    BootSession session = {.host = host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ready = 0;
+    if (!orre_guest_window_open(&session.memory) || !bind_retail_runtime(&session, &synthetic)) goto done;
+    session.owns_memory = orre_renderer_memory_acquire(&session.memory);
+    if (!session.owns_memory) goto done;
+    session.renderer = host->start_renderer(host->context);
+    if (!session.renderer) goto done;
+    session.fifo = orre_xd_fifo_open(&session.runtime);
+    if (!session.fifo) goto done;
+    void *init = orre_guest_mem1(&session.memory, 0x8043ea80, 128);
+    session.sdk = orre_xd_fifo_sdk_bind_game(session.fifo, init, orre_retail_functions, orre_retail_function_count, NULL);
+    if (!session.sdk) goto done;
+
+    unsigned char *commands = orre_guest_mem1(&session.memory, 0x804e1b60, 96);
+    void *xfb = orre_guest_mem1(&session.memory, 0x804e1bc0, 128);
+    void *alternate = orre_guest_mem1(&session.memory, 0x804e1d00, 128);
+    unsigned char *layer = orre_guest_mem1(&session.memory, 0x80500000, 1024);
+    void *layerFIFO = orre_guest_mem1(&session.memory, 0x80500400, 128);
+    OrreXdFifoInfo before, after;
+    unsigned notified = 0;
+    memset(commands, 0, 96); // GXのNOPを96バイト。実ディスクのコマンドを使わない。
+    test_init_game_fifo(xfb, commands, 0x10000);
+    orre_xd_GXInitFifoPtrs(xfb, commands, commands);
+    if (!orre_xd_fifo_info(session.fifo, xfb, &before) || before.size!=0x10000 || before.count ||
+        orre_xd_fifo_cpu(session.fifo, xfb)) goto done;
+    test_init_game_fifo(alternate, commands, 0x10000);
+    if (orre_xd_fifo_pointers(session.fifo, alternate, commands, commands+128)) goto done;
+    orre_xd_GXInitFifoPtrs(alternate, commands, commands+96);
+    if (!orre_xd_fifo_breakpoint(session.fifo, commands+96, fifo_test_notify, &notified, 7)) goto done;
+    orre_xd_GXSetGPFifo(alternate);
+    if (!orre_xd_fifo_info(session.fifo, alternate, &after) || after.count || after.read!=0x804e1bc0 ||
+        orre_runtime_poll(&session.runtime)!=1 || notified!=1 ||
+        !orre_xd_fifo_info(session.fifo, xfb, &after) || before.size!=after.size || before.count!=after.count)
+        goto done;
+    if (!orre_xd_fifo_cancel_breakpoint(session.fifo)) goto done;
+    test_init_game_fifo(layerFIFO, layer, 1024);
+    orre_xd_GXInitFifoPtrs(layerFIFO, layer+992, layer+32);
+    ready = orre_xd_fifo_info(session.fifo, layerFIFO, &after) && after.count==64 && after.size==1024;
+done:
+    release(&session);
     return ready;
 }
 #endif

@@ -62,7 +62,14 @@ STARTUP_CHECKPOINTS = {
     'game_pxdvs_GSAPI_GSgfxM_GSgfx': {'_Z9GSgfxInitP15_GSgfxInitParms': {
         'GSgfx_GCFirstInit': 105, '_Z14GSgfxVideoInitht14GSgfxVideoMode': 106, '_Z12GSgfxGPUInitv': 108,
         '_Z20GSgfxVideoSecondInitv': 109, '_Z26GSgfxRenderSetupFirstFramev': 110, '_Z13GSgfxHaltInitv': 124,
+        'GSmathInit': 128, '_Z15GSgfxRenderInitv': 129, '_Z11GSgfxVFInitv': 131, '_Z14GSgfxLayerInitv': 132,
+        '_Z14GSgfxTokenInitv': 133, '_Z16GSgfxPerfbarInith': 134, '_Z15GSgfxBackFBInitv': 135,
+        '_Z14GSgfxResetInitv': 136, 'HSD_Init': 137,
     }},
+    'game_pxdvs_GSAPI_GSgfxM_halt': {'_Z13GSgfxHaltInitv': {
+        'OSDisableInterrupts': 125, 'DCFlushRange': 126, 'OSRestoreInterrupts': 127,
+    }},
+    'game_pxdvs_GSAPI_GSgfxM_render': {'_Z15GSgfxRenderInitv': {'orre_xd_GXInitFifoPtrs': 130}},
     'game_pxdvs_GSAPI_GSgfxM_video': {'_Z14GSgfxVideoInitht14GSgfxVideoMode': {'VIConfigure': 107}},
     'game_pokecolo': {'pokecoloMain': {
         'GSthreadInit': 115, 'GSgfxVideoSetMode': 116, 'GSinputInit': 117, 'GSgappInit': 118,

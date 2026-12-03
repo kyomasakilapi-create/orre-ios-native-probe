@@ -77,6 +77,9 @@ int main(int argc, char **argv) {
             stopRenderer(nullptr);
             if (!haltCopied) return 1;
             std::puts("ORRE_XD_START halt-copy-ready");
+            const OrreXdBootHost fixture{nullptr, startRenderer, stopRenderer, nullptr, nullptr};
+            if (!orre_xd_boot_fifo_selftest(&fixture)) return 1;
+            std::puts("ORRE_XD_START guest-fifo-ready");
             std::puts("ORRE_XD_START headless-metal-ready");
             return 0;
         }

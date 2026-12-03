@@ -143,7 +143,12 @@ extern "C" void orre_xd_GXInitFifoBase(void *o,void *base,uint32_t size) {if(!or
 extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {if(!orre_xd_fifo_pointers(state(),o,read,write))rejected();}
 extern "C" void orre_xd_GXInitFifoLimits(void *o,uint32_t hi,uint32_t lo) {if(!orre_xd_fifo_limits(state(),o,hi,lo))rejected();}
 extern "C" void orre_xd_GXSetCPUFifo(void *o) {if(!orre_xd_fifo_cpu(state(),o))rejected();}
-extern "C" void orre_xd_GXSetGPFifo(void *o) {if(!orre_xd_fifo_gpu(state(),o))rejected();}
+extern "C" void orre_xd_GXSetGPFifo(void *o) {
+    auto *fifo=state();
+    if(!orre_xd_fifo_gpu(fifo,o))rejected();
+    // 実機のGPは接続すると原作が確定したコマンドを読み始める。
+    if(ownsDispatch && o && !orre_xd_fifo_run(fifo))rejected();
+}
 extern "C" void *orre_xd_GXGetCPUFifo(void) {return bound(0);}
 extern "C" void *orre_xd_GXGetGPFifo(void) {return bound(1);}
 extern "C" void orre_xd_GXGetFifoPtrs(void *o,void *read,void *write) {

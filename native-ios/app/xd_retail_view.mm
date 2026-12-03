@@ -217,7 +217,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"音声用メモリーを準備", @"音声を初期化", @"DVD処理を開始", @"原作のメイン処理へ移行",
         @"協調スレッドを初期化", @"原作の映像モードを設定", @"入力を初期化", @"原作の実行環境を準備",
         @"リソースを初期化", @"文字表示を初期化", @"ムービーを初期化", @"メニューを初期化", @"デッキを初期化",
-        @"例外ベクターを準備"};
+        @"例外ベクターを準備", @"例外ベクターのコピーを開始", @"例外ベクターの書き込みを反映",
+        @"例外設定後の割り込みを復帰", @"描画用の計算を初期化", @"レンダラーを初期化",
+        @"XFB用FIFOの読み書き位置を設定", @"頂点形式を初期化", @"描画レイヤーを初期化",
+        @"描画同期を初期化", @"描画計測を初期化", @"背面バッファーを初期化", @"描画のリセットを初期化",
+        @"描画オブジェクトを初期化"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
