@@ -165,7 +165,8 @@ jobs:
           assert '_ARStartDMA' in runtime['定義シンボル']
           assert not missing.intersection(aram | {'_ARStartDMA'})
           perf = {'_' + name for name in runtime['描画計測の型照合済み関数']}
-          assert len(perf) == 9 and perf.issubset(runtime['定義シンボル'])
+          assert len(perf) == 10 and '_PERFSetDrawSyncCallback' in perf
+          assert perf.issubset(runtime['定義シンボル'])
           assert not missing.intersection(perf)
           card = {'_' + name for name in runtime['メモリーカードの型照合済み関数']}
           assert len(card) == 20 and card.issubset(runtime['定義シンボル'])
