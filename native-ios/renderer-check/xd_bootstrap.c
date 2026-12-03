@@ -316,9 +316,10 @@ static int video_handoff_selftest(BootSession *session) {
     if (!test_set_xfb_ready(buffers[1])) return 0;
     VISetBlack(0);
     VIFlush();
-    for (unsigned i=0; i<3 && VIGetCurrentFrameBuffer()!=buffers[1]; ++i)
+    const uint32_t retrace = VIGetRetraceCount();
+    for (unsigned i=0; i<3 && (VIGetRetraceCount()==retrace || VIGetCurrentFrameBuffer()!=buffers[1]); ++i)
         if (!orre_runtime_wait(&session->runtime)) return 0;
-    return VIGetCurrentFrameBuffer()==buffers[1] && VIGetRetraceCount()>0;
+    return VIGetCurrentFrameBuffer()==buffers[1] && VIGetRetraceCount()!=retrace;
 }
 
 static void *frame_fifo_selftest(void *argument) {
