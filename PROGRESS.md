@@ -577,4 +577,6 @@
 
 - **0.1.2 / build 13** の実機ログは、初期の黒い画素の取得（0.403秒）、原作のロゴ処理の開始（0.461秒）、描画後処理（0.510秒）、描画完了の通知（0.525秒）、再走査時の表示先切り替え（0.540秒）まで記録した。切り替え後にロゴの画素が得られたかは実機ログから確認できない。
 - 初回の色付きフレームが得られるまで奇数・偶数両方の再走査を読み取り、初期の黒い画面はUIKitへ繰り返し送らないよう変更した。表示バッファーの画素をMetalから直接読む。切り替え後の最初の読み出し、3秒・15秒時点の映像通知と画素取得の回数、再走査・フェード・警告画面・ディスク読み込みの段階を起動ログに追加した。
-- **次にやること**。合成データで、最初の黒画面から二つの画面バッファーへ順番に色をコピーする試験と、全体厳格リンクとIPA検査をMacで実行する。
+- build 14の検証コミット `edaac3faa1b3d7bedfd1d9d4e5af453640ef0e23`。Macで黒→緑→紫→緑を二つの画面バッファーで切り替え、Metalから全4画面の画素を期待順に取得した。原作552単位のiPhone向け全体厳格リンクは**未解決0件**。FIFO、描画・GX、OS、DVD、音声を含む全14分類が0件、その他のリンクエラーも0件。取り込み31項目、ディスク選択15項目、起動ログ12項目、iPhone用IPA検査に合格。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47063183447)
+- **0.1.2 / build 14** を本人専用の非公開コミット `5309c5529a1e94df93f238ec79379af31cb6ac10` に保存した。4,550,393バイト、IPA SHA-256 `909d4b2577917b05e9ea82f68f0b152df2ea99e145b8d7675f05bd90cc1130c2`。実ディスクからの画面表示はiPhoneで確認する。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5309c5529a1e94df93f238ec79379af31cb6ac10/builds/expanded-retail/0.1.2-b14-edaac3faa1b3-909d4b257791/build-report.json)
+- **次にやること**。本人のiPhoneでSideStoreからbuild 14に上書きして、取り込み済みディスクで「原作を起動」する。黒画面が続く場合は20秒ほど待ち、「起動ログ」→「共有」からbuild 14のログを1回取得する。ロゴや警告画面が出た場合は表示内容を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5309c5529a1e94df93f238ec79379af31cb6ac10/builds/expanded-retail/0.1.2-b14-edaac3faa1b3-909d4b257791/OrreAssetFreeProbe-0.1.2-b14-unsigned.ipa)
