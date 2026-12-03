@@ -95,6 +95,19 @@ STARTUP_CHECKPOINTS = {
             'menuNintendo': 153, 'floorLayerConfigLoad': 154, 'fightInit': 155,
         },
     },
+    'game_menuLogoDemo': {
+        'colo.game_menuLogoDemo._ZL13_NintendoInitv': {
+            'colo.game_menuLogoDemo._ZL20_ProgressiveModeMainv': 158, 'fn_80087254': 158,
+            'colo.game_menuLogoDemo._ZL22_ProgressiveModeChangev': 162,
+            '_Z18menuGSfsysInitWaitv': 165, 'GSfsysReadWait': 166, 'menuOpen': 167,
+        },
+        'colo.game_menuLogoDemo._ZL20_ProgressiveModeMainv': {'_ZL10_IsRestartv': 159},
+        'fn_80087254': {'_ZL10_IsRestartv': 159},
+        'colo.game_menuLogoDemo._ZL14_NormalModeSeqv': {'fadeCheck': 160, 'colo.game_menuLogoDemo._ZL9_menuWaitf': 161},
+        'colo.game_menuLogoDemo._ZL20_NintendoWarningInitv': {'menuOpen': 163},
+        'colo.game_menuLogoDemo._ZL21_menuGSfsysInitThreadPv': {'GSfsysInit': 164},
+        'colo.game_menuLogoDemo._ZL13_NintendoMainv': {'GSsndInit': 168},
+    },
 }
 
 

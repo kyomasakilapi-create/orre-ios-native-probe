@@ -41,6 +41,7 @@ static void phase(BootSession *session, OrreXdBootPhase current) {
 }
 
 static void startup_checkpoint(void *context, uint32_t step) {
+    _Static_assert(ORRE_XD_STARTUP_LAST - ORRE_XD_FIRST_DRAW < 32, "起動段階を保存するビットの範囲");
     BootSession *session = context;
     if (step < ORRE_XD_STARTUP_FIRST || step > ORRE_XD_STARTUP_LAST) return;
     if (step >= ORRE_XD_FIRST_DRAW) {
@@ -270,6 +271,23 @@ static void fifo_test_notify(void *context, int32_t result, uint32_t token) {
     if (result == 0 && token == 7) ++*(unsigned *)context;
 }
 
+static int copy_to_test_xfb(unsigned char *commands, void *fifo, void *buffer) {
+    memset(commands, 0, 96);
+    uint32_t length = test_build_xfb_copy(commands, buffer);
+    if (!length || length > 96 || (length & 31)) return 0;
+    test_process_block(fifo, commands, commands + length);
+    return 1;
+}
+
+static int wait_for_test_xfb(OrreRuntime *runtime, const void *buffer) {
+    const uint32_t retrace = VIGetRetraceCount();
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!orre_runtime_wait(runtime)) return 0;
+        if (VIGetCurrentFrameBuffer() == buffer && VIGetRetraceCount() != retrace) return 1;
+    }
+    return 0;
+}
+
 static int video_handoff_selftest(BootSession *session) {
     OrreGuestWindow *memory = &session->memory;
     unsigned char *video = orre_guest_mem1(memory, 0x804e6ba8, 0xa8);
@@ -289,7 +307,6 @@ static int video_handoff_selftest(BootSession *session) {
     video[0x58] = 2;
     video[0x59] = 60;
     orre_write_be32(video+0x98, 0x3f800000);  // 縦拡大率1.0
-    orre_write_be32(video+0x9c, 0x60a030ff);  // 合成画面の色
     orre_write_be32(video+0xa0, 0x00ffffff);
 
     OrreDispatchState *dispatch = orre_xd_fifo_sdk_game_dispatch();
@@ -306,20 +323,21 @@ static int video_handoff_selftest(BootSession *session) {
     VISetBlack(1);
     VIFlush();
 
-    // 1回目のコピーで次のEFBを合成色にクリアし、2回目に表示候補のXFBへコピー。
-    for (unsigned i=0; i<2; ++i) {
-        memset(commands, 0, 96);
-        uint32_t length = test_build_xfb_copy(commands, buffers[i]);
-        if (!length || length>96 || (length&31)) return 0;
-        test_process_block(fifo, commands, commands+length);
-    }
-    if (!test_set_xfb_ready(buffers[1])) return 0;
+    // 黒を表示してから、別の合成色を交互に2つのXFBへ載せる。
+    orre_write_be32(video+0x9c, 0x000000ff);
+    if (!copy_to_test_xfb(commands, fifo, buffers[0])) return 0;
+    orre_write_be32(video+0x9c, 0x60a030ff);
+    if (!copy_to_test_xfb(commands, fifo, buffers[0])) return 0;
     VISetBlack(0);
     VIFlush();
-    const uint32_t retrace = VIGetRetraceCount();
-    for (unsigned i=0; i<3 && (VIGetRetraceCount()==retrace || VIGetCurrentFrameBuffer()!=buffers[1]); ++i)
-        if (!orre_runtime_wait(&session->runtime)) return 0;
-    return VIGetCurrentFrameBuffer()==buffers[1] && VIGetRetraceCount()!=retrace;
+    if (!wait_for_test_xfb(&session->runtime, buffers[0])) return 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        orre_write_be32(video+0x9c, i % 2 ? 0x60a030ff : 0xb04080ff);
+        void *next = buffers[(i+1) % 2];
+        if (!copy_to_test_xfb(commands, fifo, next) || !test_set_xfb_ready(next) ||
+            !wait_for_test_xfb(&session->runtime, next)) return 0;
+    }
+    return 1;
 }
 
 static void *frame_fifo_selftest(void *argument) {

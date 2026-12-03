@@ -126,12 +126,18 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     UILabel *_status;
     UIImageView *_screen;
     std::atomic_bool _framePending;
+    std::atomic_uint _videoCallbacks;
+    std::atomic_uint _rgbaReads;
     BOOL _started;
+    BOOL _finished;
     BOOL _firstFrame;
+    BOOL _submittedFrame;
     BOOL _initialBlack;
     BOOL _selectedXfb;
     BOOL _readXfb;
     BOOL _xfbReadFailure;
+    BOOL _recordedSwitch;
+    const void *_lastReadXfb;
 }
 
 - (instancetype)initWithStore:(OrreDiscStore *)store {
@@ -174,17 +180,31 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];
 }
 
+- (void)recordVideoProgressAfter:(int64_t)seconds {
+    __weak OrreRetailController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        OrreRetailController *controller = weakSelf;
+        if (!controller || controller->_finished || controller->_firstFrame) return;
+        [bootLog() recordPhase:[NSString stringWithFormat:@"初回画面待ち（映像出力 %u回、画素取得 %u回）",
+            controller->_videoCallbacks.load(), controller->_rgbaReads.load()]];
+    });
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     if (_started) return;
     _started = YES;
     _framePending.store(false);
+    _videoCallbacks.store(0);
+    _rgbaReads.store(0);
     NSBundle *bundle = NSBundle.mainBundle;
     [bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
                          build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
     [bootLog() recordPhase:_status.text];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
+    [self recordVideoProgressAfter:3];
+    [self recordVideoProgressAfter:15];
 
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
@@ -205,6 +225,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 [bootLog() recordPhase:@"取り込み済みディスクの確認に失敗しました。"];
             }
             dispatch_async(dispatch_get_main_queue(), ^{
+                self->_finished = YES;
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
                 self.navigationItem.hidesBackButton = NO;
                 self.navigationController.interactivePopGestureRecognizer.enabled = YES;
@@ -235,7 +256,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"材質クラスを初期化", @"カメラを初期化", @"照明を初期化", @"形状を初期化", @"パーティクルを初期化",
         @"最初の描画リストを組み立て", @"最初のGPU処理を開始", @"最初の画面バッファーの描画完了を通知",
         @"起動用の協調スレッドを実行", @"ロゴ表示の処理を開始", @"起動用レイヤーを読み込み", @"戦闘システムを初期化",
-        @"最初の描画の後処理へ移行", @"再走査で表示先のバッファーを切り替え"};
+        @"最初の描画の後処理へ移行", @"再走査で表示先のバッファーを切り替え",
+        @"ロゴの前に映像の再走査を待機", @"ロゴの前の再走査待ちを通過", @"最初のフェードを待機",
+        @"ロゴ前の時間待ちを開始", @"ロゴ前の映像モードを確定", @"警告画面を開く",
+        @"ディスクのリソース管理を初期化", @"リソース管理の初期化を待機",
+        @"ロゴ用リソースの読み込みを待機", @"ロゴの画面を開く", @"原作の音声再生を準備"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
@@ -245,6 +270,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)presentFrame:(const OrreVideoFrame *)frame {
+    _videoCallbacks.fetch_add(1, std::memory_order_relaxed);
     @autoreleasepool {
         if (frame->black || !frame->yuyv) {
             if (!_initialBlack && !_selectedXfb) {
@@ -253,14 +279,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             }
             return;
         }
-        if ((_readXfb && frame->retrace % 2) || _framePending.exchange(true)) return;
+        if ((_submittedFrame && frame->retrace % 2) || _framePending.exchange(true)) return;
         if (!_selectedXfb) {
             _selectedXfb = YES;
             [bootLog() recordPhase:@"映像出力が画面バッファーを選択しました。"];
         }
         int width = 0, height = 0;
-        if (!GXPC_PresentXFB(frame->yuyv, static_cast<int>(frame->width), static_cast<int>(frame->height)) ||
-            !GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) ||
+        if (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) ||
             width <= 0 || height <= 0 || width > 1024 || height > 1024) {
             if (!_xfbReadFailure) {
                 _xfbReadFailure = YES;
@@ -279,15 +304,26 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             _framePending.store(false);
             return;
         }
+        _rgbaReads.fetch_add(1, std::memory_order_relaxed);
         const uint8_t *bytes = static_cast<const uint8_t *>(pixels.bytes);
-        bool visible = false;
-        for (size_t i = 0; i < pixels.length; i += 4) {
+        bool visible = _submittedFrame;
+        for (size_t i = 0; !visible && i < pixels.length; i += 4) {
             if (bytes[i] || bytes[i + 1] || bytes[i + 2]) { visible = true; break; }
         }
         if (!_readXfb) {
             _readXfb = YES;
             [bootLog() recordPhase:visible ? @"最初の画面から画素を読み出しました。" :
                 @"画素を読み出しました。最初の画面は黒です。"];
+        }
+        if (!_recordedSwitch && _lastReadXfb && _lastReadXfb != frame->yuyv) {
+            _recordedSwitch = YES;
+            [bootLog() recordPhase:visible ? @"切り替え後の画面から画素を取得しました。" :
+                @"切り替え後の画面から画素を取得しました。画面は黒です。"];
+        }
+        _lastReadXfb = frame->yuyv;
+        if (!visible) {
+            _framePending.store(false);
+            return;
         }
         CGColorSpaceRef color = CGColorSpaceCreateDeviceRGB();
         CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);
@@ -299,9 +335,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             _framePending.store(false);
             return;
         }
+        _submittedFrame = YES;
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_screen.image = [UIImage imageWithCGImage:image];
-            if (!self->_firstFrame && visible) {
+            if (!self->_firstFrame) {
                 self->_firstFrame = YES;
                 self->_status.text = @"原作の初回画面を受信しました。";
                 [bootLog() recordPhase:self->_status.text];

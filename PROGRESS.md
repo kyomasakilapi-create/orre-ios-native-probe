@@ -572,3 +572,9 @@
 - build 13の検証コミット `0304f9034ca2ec9fbba4426b31ad13db2dba759d`。原作552単位のiPhone向け全体厳格リンクは**未解決0件**。FIFO、描画・GX、OS、DVD、音声を含む全14分類が0件、その他のリンクエラーも0件。標準無料Mac Actionsで30・60・120fpsの再走査、FIFOの連続転送、VIからMetalへの合成画面の受け渡し、ディスク取り込み31項目、ディスク選択15項目、起動ログ12項目、iPhone用IPA検査が合格。別ジョブでOSスレッド62項目とアラーム60項目も合格。 [厳格リンク・起動・IPA](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47060066009) [OS基盤](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47060188486)
 - **0.1.2 / build 13** を本人専用の非公開コミット `dcb113ff702cf311e63b2ad8ce55b12eee906d3f` に保存した。4,549,336バイト、IPA SHA-256 `1a3ac6e969ad1893a1d2269957c9ccd2ee930977c5d96d5037795dd8a7f57b33`。実ディスクで初回画面が表示されるかはiPhoneで確認する。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/dcb113ff702cf311e63b2ad8ce55b12eee906d3f/builds/expanded-retail/0.1.2-b13-0304f9034ca2-1a3ac6e969ad/build-report.json)
 - **次にやること**。本人のiPhoneでSideStoreから既存アプリをbuild 13に上書きし、取り込み済みのディスクで「原作を起動」する。初回画面が出れば、音、操作、アプリ再起動、機内モードかつWi-Fiオフでの再起動まで一度に確認する。黒画面や強制終了が続く場合は、「起動ログ」→「共有」でbuild 13のログを1回確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/dcb113ff702cf311e63b2ad8ce55b12eee906d3f/builds/expanded-retail/0.1.2-b13-0304f9034ca2-1a3ac6e969ad/OrreAssetFreeProbe-0.1.2-b13-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — build 13の実機で原作のロゴ処理とバッファー切り替えへ到達
+
+- **0.1.2 / build 13** の実機ログは、初期の黒い画素の取得（0.403秒）、原作のロゴ処理の開始（0.461秒）、描画後処理（0.510秒）、描画完了の通知（0.525秒）、再走査時の表示先切り替え（0.540秒）まで記録した。切り替え後にロゴの画素が得られたかは実機ログから確認できない。
+- 初回の色付きフレームが得られるまで奇数・偶数両方の再走査を読み取り、初期の黒い画面はUIKitへ繰り返し送らないよう変更した。表示バッファーの画素をMetalから直接読む。切り替え後の最初の読み出し、3秒・15秒時点の映像通知と画素取得の回数、再走査・フェード・警告画面・ディスク読み込みの段階を起動ログに追加した。
+- **次にやること**。合成データで、最初の黒画面から二つの画面バッファーへ順番に色をコピーする試験と、全体厳格リンクとIPA検査をMacで実行する。

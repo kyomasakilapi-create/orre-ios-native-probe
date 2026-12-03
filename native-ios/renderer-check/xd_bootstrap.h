@@ -13,7 +13,7 @@ typedef enum {
     ORRE_XD_ORIGINAL_RETURNED,
     ORRE_XD_STARTUP_FIRST = 100,
     ORRE_XD_FIRST_DRAW = 149,
-    ORRE_XD_STARTUP_LAST = 157,
+    ORRE_XD_STARTUP_LAST = 168,
 } OrreXdBootPhase;
 
 typedef struct {
