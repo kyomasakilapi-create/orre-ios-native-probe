@@ -19,7 +19,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.1'
-BUILD = '7'
+BUILD = '8'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -160,7 +160,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     if (strict['未解決シンボル数'], strict['リンク終了コード'], strict['入力単位数']) != (0, 0, 552):
         raise RuntimeError('原作552単位のiPhone向け厳格リンク成功が必要です')
     host = read_json(reports / 'native-macos-xd-startup.json')
-    if not host['macOS厳格リンク'] or not host['Metal初期化']:
+    if not host['macOS厳格リンク'] or not host['Metal初期化'] or not host['固定版の起動メモリー配置']:
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)
@@ -173,7 +173,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
-    required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_disc_reader_open',
+    required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_xd_startup_checkpoint', '_orre_disc_reader_open',
                 '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc'}
     if not required <= symbols:
         raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')

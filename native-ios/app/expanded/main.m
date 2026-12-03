@@ -221,7 +221,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     self.metalView.paused = NO;
-    NSString *phase = [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
+    NSString *phase = orre_xd_last_boot_message();
     self.lastRetailStatus.hidden = !phase.length;
     self.lastRetailStatus.text = phase ? [@"前回の原作起動　" stringByAppendingString:phase] : @"";
 }

@@ -32,7 +32,8 @@ void stopRenderer(void *) {
 void milestone(void *, OrreXdBootPhase phase) {
     static const char *const names[] = {"disc-verified", "services-ready", "constructors-done",
                                        "original-entered", "original-returned"};
-    std::printf("ORRE_XD_START %s\n", names[phase]);
+    if (phase >= ORRE_XD_STARTUP_FIRST) std::printf("ORRE_XD_START checkpoint %u\n", static_cast<unsigned>(phase));
+    else std::printf("ORRE_XD_START %s\n", names[phase]);
     std::fflush(stdout);
 }
 
@@ -69,6 +70,8 @@ void present(void *context, const OrreVideoFrame *frame) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 2 && !std::strcmp(argv[1], "--host-check")) {
+            if (!orre_xd_boot_memory_selftest()) return 1;
+            std::puts("ORRE_XD_START boot-memory-ready");
             if (!startRenderer(nullptr)) return 77;
             stopRenderer(nullptr);
             std::puts("ORRE_XD_START headless-metal-ready");

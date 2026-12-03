@@ -11,6 +11,8 @@ typedef enum {
     ORRE_XD_CONSTRUCTORS_DONE,
     ORRE_XD_ORIGINAL_ENTERED,
     ORRE_XD_ORIGINAL_RETURNED,
+    ORRE_XD_STARTUP_FIRST = 100,
+    ORRE_XD_STARTUP_LAST = 123,
 } OrreXdBootPhase;
 
 typedef struct {
@@ -23,6 +25,9 @@ typedef struct {
 
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */
 int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char *error, size_t capacity);
+#ifdef ORRE_XD_BOOT_SELFTEST
+int orre_xd_boot_memory_selftest(void);
+#endif
 #ifdef __cplusplus
 }
 #endif

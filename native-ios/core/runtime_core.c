@@ -6,6 +6,10 @@ int orre_runtime_active(const OrreRuntime *r) {
         orre_guest_base==(uint64_t)(uintptr_t)r->window->reservation;
 }
 OrreRuntime *orre_runtime_current(void) { return orre_runtime_active(current) ? current : NULL; }
+void orre_xd_startup_checkpoint(uint32_t step) {
+    OrreRuntime *r = orre_runtime_current();
+    if (r && r->xd_startup_checkpoint) r->xd_startup_checkpoint(r->xd_startup_context, step);
+}
 static OrreRuntime *required(void) { OrreRuntime *r=orre_runtime_current(); if(!r) abort(); return r; }
 int orre_runtime_bind(OrreRuntime *r, OrreGuestWindow *window, const OrreDiscBoot *boot,
                       OrreClockNanoseconds clock, void *context) {

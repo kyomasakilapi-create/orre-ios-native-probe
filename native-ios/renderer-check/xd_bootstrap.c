@@ -37,6 +37,21 @@ static void phase(BootSession *session, OrreXdBootPhase current) {
     if (session->host->milestone) session->host->milestone(session->host->context, current);
 }
 
+static void startup_checkpoint(void *context, uint32_t step) {
+    if (step >= ORRE_XD_STARTUP_FIRST && step <= ORRE_XD_STARTUP_LAST) phase(context, (OrreXdBootPhase)step);
+}
+
+static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
+    /* 固定移植版の COLO_XD_ARENA_HI。DOLの配置範囲と物理メモリーの公称値は24MiBのまま。 */
+    void *ceiling = orre_guest_main(&session->memory, UINT32_C(0x81c00000), 0);
+    if (!ceiling || !orre_runtime_bind(&session->runtime, &session->memory, boot, orre_host_monotonic_ns, NULL))
+        return failed(session, "DOLのメモリー配置からOSを初期化できません。");
+    OSSetArenaHi(ceiling);
+    session->runtime.xd_startup_checkpoint = startup_checkpoint;
+    session->runtime.xd_startup_context = session;
+    return 1;
+}
+
 static void *enter_original(void *context) {
     BootSession *session = context;
     if (!orre_extra_initialize(&session->extra, session->error, session->error_size)) return NULL;
@@ -89,8 +104,7 @@ static int run_original(BootSession *session, OrreDiscReader *reader) {
     if (!orre_guest_window_open(&session->memory)) return failed(session, orre_guest_window_error());
     if (!orre_disc_reader_load_mem1(reader, session->memory.mem1, ORRE_MEM1_SIZE, &boot))
         return failed(session, orre_disc_reader_error(reader));
-    if (!orre_runtime_bind(&session->runtime, &session->memory, &boot, orre_host_monotonic_ns, NULL))
-        return failed(session, "DOLのメモリー配置からOSを初期化できません。");
+    if (!bind_retail_runtime(session, &boot)) return 0;
     if (!orre_extra_load(&session->memory, &orre_compiled_extra, &session->extra, session->error, session->error_size) ||
         !initialize_services(session, reader, &revision)) return 0;
     void *returned = NULL;
@@ -122,3 +136,28 @@ int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char
     release(&session);
     return result;
 }
+
+#ifdef ORRE_XD_BOOT_SELFTEST
+static void selftest_checkpoint(void *context, OrreXdBootPhase current) {
+    *(unsigned *)context = (unsigned)current;
+}
+
+int orre_xd_boot_memory_selftest(void) {
+    unsigned checkpoint = 0;
+    const OrreXdBootHost host = {.context = &checkpoint, .milestone = selftest_checkpoint};
+    BootSession session = {.host = &host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ready = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic);
+    if (ready) {
+        OSInit();
+        orre_xd_startup_checkpoint(ORRE_XD_STARTUP_FIRST);
+        orre_xd_startup_checkpoint(ORRE_XD_STARTUP_LAST + 1);
+        ready = checkpoint == ORRE_XD_STARTUP_FIRST && OSGetPhysicalMemSize() == ORRE_MEM1_SIZE &&
+                OSGetArenaHi() == orre_guest_main(&session.memory, 0x81c00000, 0) &&
+                OSAllocFromArenaHi(32, 32) == orre_guest_main(&session.memory, 0x81bfffe0, 32);
+    }
+    if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
+    orre_guest_window_close(&session.memory);
+    return ready;
+}
+#endif

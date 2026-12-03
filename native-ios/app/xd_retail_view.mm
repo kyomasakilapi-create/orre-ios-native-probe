@@ -5,7 +5,19 @@
 #include "sms_gx/gx_pc.h"
 #include <atomic>
 
-static NSString *const LastPhase = @"orre.original.last-start-phase";
+static NSURL *bootMessageURL(void) {
+    NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    return [cache URLByAppendingPathComponent:@"orre-last-start.txt"];
+}
+
+static void saveBootMessage(NSString *message) {
+    [message writeToURL:bootMessageURL() atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+}
+
+NSString *orre_xd_last_boot_message(void) {
+    NSString *message = [NSString stringWithContentsOfURL:bootMessageURL() encoding:NSUTF8StringEncoding error:NULL];
+    return message ?: [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
+}
 
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store;
@@ -82,6 +94,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     if (_started) return;
     _started = YES;
     _framePending.store(false);
+    saveBootMessage(_status.text);
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
 
@@ -111,10 +124,19 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)reportPhase:(OrreXdBootPhase)phase {
-    NSArray<NSString *> *phases = @[@"ディスク照合済み", @"OS・DVD・描画を初期化しました",
-        @"原作の初期化関数を実行しました", @"原作を実行中。初回画面を待っています", @"原作が終了しました"];
-    NSString *message = phases[phase];
-    [NSUserDefaults.standardUserDefaults setObject:message forKey:LastPhase];
+    static NSString *const phases[] = {@"ディスク照合済み", @"OS・DVD・描画を初期化しました",
+        @"原作の初期化関数を実行しました", @"原作を実行中。初回画面を待っています", @"原作が終了しました"};
+    static NSString *const steps[] = {@"原作の版を設定", @"起動設定を読み込み", @"原作のメモリーを初期化",
+        @"副メモリー領域を準備", @"描画初期化へ移行", @"描画の初期状態を設定", @"映像出力を準備",
+        @"映像出力モードを設定", @"GPUとFIFOを初期化", @"映像出力の初期コピー", @"初回画面を準備",
+        @"音声用メモリーを準備", @"音声を初期化", @"DVD処理を開始", @"原作のメイン処理へ移行",
+        @"協調スレッドを初期化", @"原作の映像モードを設定", @"入力を初期化", @"原作の実行環境を準備",
+        @"リソースを初期化", @"文字表示を初期化", @"ムービーを初期化", @"メニューを初期化", @"デッキを初期化"};
+    static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
+    NSString *message = phase >= ORRE_XD_STARTUP_FIRST
+        ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
+        : phases[phase];
+    saveBootMessage(message);
     dispatch_async(dispatch_get_main_queue(), ^{ self->_status.text = message; });
 }
 
@@ -154,7 +176,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             if (!self->_firstFrame && visible) {
                 self->_firstFrame = YES;
                 self->_status.text = @"原作の初回画面を受信しました。";
-                [NSUserDefaults.standardUserDefaults setObject:self->_status.text forKey:LastPhase];
+                saveBootMessage(self->_status.text);
             }
             CGImageRelease(image);
             self->_framePending.store(false);

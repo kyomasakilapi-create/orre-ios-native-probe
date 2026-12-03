@@ -64,7 +64,7 @@ def build(root, zstd, renderer_source):
     for source in (extra / 'registry.c', bindings / 'bindings.ll', bindings / 'function_registry.c',
                    native / 'renderer-check/xd_bootstrap.c'):
         obj = objects / (source.stem + '.o')
-        run([clang, *target, '-O2', '-Wno-override-module', *include, '-c', source, '-o', obj])
+        run([clang, *target, '-O2', '-Wno-override-module', '-DORRE_XD_BOOT_SELFTEST', *include, '-c', source, '-o', obj])
         ordered.append(obj)
 
     metal = mac / 'metal'
@@ -80,7 +80,7 @@ def build(root, zstd, renderer_source):
         raise ValueError('固定版のMac用Metalとシェーダー依存が揃っていません')
     app = mac / 'OrreRetailStart'
     main = objects / 'main.o'
-    run([clangpp, *target, '-std=c++17', '-O2', '-fobjc-arc', *include,
+    run([clangpp, *target, '-std=c++17', '-O2', '-fobjc-arc', '-DORRE_XD_BOOT_SELFTEST', *include,
          '-I' + str(renderer_source / 'ext/sms_gx/src'), '-I' + str(renderer_source / 'ext/sms_gx/include'),
          '-c', native / 'renderer-check/xd_retail_runner.mm', '-o', main])
     args = [*target, '-Wl,-undefined,error', '-o', app, main, *ordered, '-lobjc',
@@ -93,12 +93,17 @@ def build(root, zstd, renderer_source):
                         + '\n', encoding='utf-8')
     run([clangpp, '@' + str(response)])
     result = subprocess.run([app, '--host-check'], capture_output=True, text=True, timeout=30)
-    host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in result.stdout.splitlines()
+    milestones = result.stdout.splitlines()
+    memory_ready = 'ORRE_XD_START boot-memory-ready' in milestones
+    host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in milestones
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
+              '固定版の起動メモリー配置': memory_ready,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
     (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
                                                         encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not memory_ready:
+        raise RuntimeError('Macの原作起動メモリー配置が失敗しました')
     if not host_ready and result.returncode != 77:
         raise RuntimeError('MacのMetal初期化検査が失敗しました')
 

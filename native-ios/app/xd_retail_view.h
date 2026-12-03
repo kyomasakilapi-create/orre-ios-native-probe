@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 UIViewController *orre_create_xd_retail_view(OrreDiscStore *store);
+NSString *orre_xd_last_boot_message(void);
 #ifdef __cplusplus
 }
 #endif

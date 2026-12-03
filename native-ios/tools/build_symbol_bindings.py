@@ -53,6 +53,36 @@ RENDERER_VERTEX_SIGNATURES = {
     'GXCallDisplayList': ('void', ('ptr', 'i32')),
 }
 RENDERER_UNSIGNED_ARGUMENTS = {'GXBegin': 2, 'GXSetVtxAttrFmt': 4, 'GXSetArray': 2}
+STARTUP_CHECKPOINTS = {
+    'game_main': {'colo_game_main': {
+        'pokecoloInitRomVersion': 100, 'sysvarsReadSettings': 101, 'GSmemInit': 102,
+        'GSfsysCreateLocalHeap': 103, '_Z9GSgfxInitP15_GSgfxInitParms': 104,
+        'ARInit': 111, 'AIInit': 112, 'GSdvdSetDVDServer': 113, 'pokecoloMain': 114,
+    }},
+    'game_pxdvs_GSAPI_GSgfxM_GSgfx': {'_Z9GSgfxInitP15_GSgfxInitParms': {
+        'GSgfx_GCFirstInit': 105, '_Z14GSgfxVideoInitht14GSgfxVideoMode': 106, '_Z12GSgfxGPUInitv': 108,
+        '_Z20GSgfxVideoSecondInitv': 109, '_Z26GSgfxRenderSetupFirstFramev': 110,
+    }},
+    'game_pxdvs_GSAPI_GSgfxM_video': {'_Z14GSgfxVideoInitht14GSgfxVideoMode': {'VIConfigure': 107}},
+    'game_pokecolo': {'pokecoloMain': {
+        'GSthreadInit': 115, 'GSgfxVideoSetMode': 116, 'GSinputInit': 117, 'GSgappInit': 118,
+        'GSresInit': 119, 'GSmsgInit': 120, 'GSmovieInit': 121, 'menuInit': 122, 'deckInit': 123,
+    }},
+}
+
+
+def add_startup_checkpoints(text, functions):
+    for function, checkpoints in functions.items():
+        definition = re.compile(r'^define [^\n]*@' + re.escape(function) + r'\([^\n]*\n.*?^}', re.M | re.S)
+        match, = definition.finditer(text)
+        body = match[0]
+        for callee, number in checkpoints.items():
+            call = re.compile(r'^(  )[^\n]*\bcall\b[^\n]*@' + re.escape(callee) + r'\(', re.M)
+            callsite, = call.finditer(body)
+            index = callsite.start()
+            body = body[:index] + f'  call void @orre_xd_startup_checkpoint(i32 {number})\n' + body[index:]
+        text = text[:match.start()] + body + text[match.end():]
+    return text + '\ndeclare void @orre_xd_startup_checkpoint(i32)\n'
 
 
 def rewrite_hologram_fifo(text):
@@ -259,6 +289,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
             raise ValueError('原作GSgappのアイドル登録が見つかりません')
         texts[unit] = normalized
         replacement_units.add(unit)
+        for unit, functions in STARTUP_CHECKPOINTS.items():
+            texts[unit] = add_startup_checkpoints(texts[unit], functions)
+            replacement_units.add(unit)
     clang = compiler(root, clang)
     def compile(source, obj):
         result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',

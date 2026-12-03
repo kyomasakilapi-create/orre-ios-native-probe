@@ -22,6 +22,7 @@ def validate_retail(ipa, value):
             or value['成功'] is not True or value['原作ROMの入力'] is not False
             or value['実機向け厳格リンク未解決数'] != 0 or value['原作の静的生成単位数'] != 552
             or not value['Mac無ディスク試験']['Metal初期化']
+            or not value['Mac無ディスク試験']['固定版の起動メモリー配置']
             or not value['Mac合成ディスク試験']['原作のディスク選択'].startswith('PASS: retail disc opening ')
             or not value['Mac合成ディスク試験']['ディスク取り込み'].startswith('PASS: disc import ')
             or value['同梱ファイル'] != sorted(BUNDLE_FILES)
