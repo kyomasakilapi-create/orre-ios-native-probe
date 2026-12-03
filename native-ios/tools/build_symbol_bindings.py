@@ -490,7 +490,10 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         r = subprocess.run([*command, str(source), '-o', str(obj)], capture_output=True)
         obj.with_suffix('.log').write_bytes(r.stdout + r.stderr)
         if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', errors='replace')[-2000:])
-    result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': aliases,
+    texture_aliases = {name: aliases[name] for name in RENDERER_TEXTURE_ARGUMENTS if name in aliases}
+    fifo_aliases = {name: target for name, target in aliases.items() if name not in texture_aliases}
+    result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': fifo_aliases,
+              'テクスチャ接続': texture_aliases,
               'RELフック接続': 2 if xd_rel else 0,
               'メニュー周期接続': xd_menu,
               '主人公選択フックの接続': 2 if xd_player else 0,
