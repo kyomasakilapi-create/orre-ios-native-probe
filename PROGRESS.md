@@ -525,3 +525,11 @@
 - 起動の25か所と主要な結果を、各段階での経過秒とともに端末内へ記録する。ホームと原作画面の「起動ログ」で直近の1回を表示し、「共有」でテキストの写しを作る。アプリがログに書くのは版・ビルド番号、経過秒、定型の段階名と結果。端末、ファイル名、ROM、セーブ、署名情報は項目に持たない。
 - 修正版は **0.1.2 / build 8**。本人専用の非公開コミット `d9c91483e4e4a2549579e92f8ae3561212bd1652` に保存した。4,544,329バイト、IPA SHA-256 `a22b079f462c515b2ff3f4c9a6b80b5a2f5def4923cf3de473c9cb06f4575bdb`。iPhoneの実ROMによる最初の画面、画面からの共有操作は未確認。
 - **次にやること**。SideStoreで **0.1.2 / build 8** に更新し、取り込み済みのディスクで「原作を起動」。止まったらアプリを開き直し、「起動ログ」→「共有」で `Orre-startup-log.txt` を受け取る。初回画面に到達したら、音・入力、再起動後の保持と機内モードでの起動を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/d9c91483e4e4a2549579e92f8ae3561212bd1652/builds/expanded-retail/0.1.2-b8-bc11c8736f58-a22b079f462c/OrreAssetFreeProbe-0.1.2-b8-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — iPhone build 8のXFB用FIFO初期化停止を修正
+
+- iPhoneの **0.1.2 / build 8** では最後の起動ログが「124　例外ベクターを準備」だった。後から届いたbuild 8自身の解析ログで、例外ベクターの処理を通過後、`GSgfxRenderInit` → `orre_xd_GXInitFifoPtrs` → `rejected` で `SIGABRT` と特定した。原作はこのFIFOを独自の初期化関数で準備するため、移植側に記述子が登録されていなかった。
+- 実装修正は `054671cda594eb86d47e237c2b0ebb3d17d49d9a`。合成試験にホストを渡す修正を含む最終検証コミットは `39cc92ad91f55723440cadc005158b48dcbc9cd5`。原作が作ったビッグエンディアンの記述子を検証して登録する。XFB向けの一回分のコマンドは原作の公称値64KiBを維持し、実際の描画側の読み出しは96バイトに制限する。別記述子からも同じ範囲で実行し、GP側を接続した時点で確定済みのコマンドを処理する。通常の循環FIFOの折り返しと合わせて確認した。
+- iPhone向けの原作552単位の全体厳格リンクは **未解決0件**（FIFO・GX・OS・DVD・オーディオを含む全分類0件、その他のリンクエラー0件）。Macで原作のFIFO初期化関数と同じ経路を使い、96バイトの処理、範囲外の拒否、完了通知、通常リングの折り返しを合成データで確認。既存回帰のFIFO 374項目、SDK 298項目、通知・保存128項目が合格した。初回のMac起動試験は各段階の通知先を試験へ渡しておらず失敗した。通知先を用意した再実行で、例外ベクター試験、FIFO接続試験、ログ12項目、IPA検査が合格。 [修正版のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47018532523) [既存のMetal・FIFO回帰](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47017448753)
+- **0.1.2 / build 9** を本人専用の非公開コミット `aa674d7e0ca5aa962d1a56ea34846adfd86f255b` に保存。4,545,353バイト、IPA SHA-256 `77780e84e44c56a2c2bcf04750a7ea349f40894a3932fa44c56b823c83a4e5ef`。例外ベクターと後続の描画初期化を分け、起動の38か所をログに記録する。実機での初回画面は未確認。
+- **次にやること**。SideStoreからbuild 9に更新し、取り込み済みのディスクで「原作を起動」。初回画面が出れば入力・音、再起動後の保持、機内モードでの起動を確認する。閉じる・止まる場合は、アプリの「起動ログ」からbuild 9のテキストを取得し、最後の段階を調べる。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/aa674d7e0ca5aa962d1a56ea34846adfd86f255b/builds/expanded-retail/0.1.2-b9-39cc92ad91f5-77780e84e44c/OrreAssetFreeProbe-0.1.2-b9-unsigned.ipa)
