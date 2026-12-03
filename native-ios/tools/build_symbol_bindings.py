@@ -70,7 +70,13 @@ STARTUP_CHECKPOINTS = {
     'game_pxdvs_GSAPI_GSgfxM_halt': {'_Z13GSgfxHaltInitv': {
         'OSDisableInterrupts': 125, 'DCFlushRange': 126, 'OSRestoreInterrupts': 127,
     }},
-    'game_pxdvs_GSAPI_GSgfxM_render': {'_Z15GSgfxRenderInitv': {'orre_xd_GXInitFifoPtrs': 130}},
+    'game_pxdvs_GSAPI_GSgfxM_render': {
+        '_Z15GSgfxRenderInitv': {'orre_xd_GXInitFifoPtrs': 130},
+        'GSgfxRender': {'_Z25GSgfxLayerBuildRenderListv': 149, '_Z20GSgfxGPUProcessBlockP15GSgfx_GCFifoObjPvS1_': 150},
+        'colo.game_pxdvs_GSAPI_GSgfxM_render._ZL25_renderBreakpointCallbackv': {
+            '_Z21GSgfxVideoSetXFBReadyPv': 151,
+        },
+    },
     'game_pxdvs_GSAPI_GSgfxM_perfbar': {'_Z16GSgfxPerfbarInith': {
         'PERFInit': 138, '_Z27GSgfxTokenSetDrawSyncCBFuncPFvPFvtEE': 139,
     }},

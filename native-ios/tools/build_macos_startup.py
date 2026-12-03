@@ -97,13 +97,14 @@ def build(root, zstd, renderer_source):
     memory_ready = 'ORRE_XD_START boot-memory-ready' in milestones
     halt_copy_ready = 'ORRE_XD_START halt-copy-ready' in milestones
     fifo_ready = 'ORRE_XD_START guest-fifo-ready' in milestones
+    frame_fifo_ready = 'ORRE_XD_START frame-fifo-batch-ready' in milestones
     perf_sync_ready = 'ORRE_XD_START perf-sync-ready' in milestones
     material_ready = 'ORRE_XD_START material-class-ready' in milestones
     host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in milestones
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,
               '描画の例外ベクターコピー': halt_copy_ready,
-              'XFB用FIFOの原作接続': fifo_ready,
+              'XFB用FIFOの原作接続': fifo_ready, '描画FIFOの連続転送': frame_fifo_ready,
               '描画計測の同期通知': perf_sync_ready,
               '材質クラスの継承初期化': material_ready,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
@@ -115,8 +116,13 @@ def build(root, zstd, renderer_source):
     if result.returncode != 77:
         if not halt_copy_ready:
             raise RuntimeError('Macの例外ベクターコピー検査が失敗しました')
-        if not fifo_ready:
-            raise RuntimeError('MacのXFB用FIFO接続検査が失敗しました')
+        if not fifo_ready or not frame_fifo_ready:
+            for line in milestones:
+                if line.startswith('ORRE_XD_START '):
+                    print(line)
+            if result.stderr:
+                print(result.stderr[-1400:].strip())
+            raise RuntimeError('MacのXFB用FIFO接続または描画FIFO連続転送の検査が失敗しました')
         if not perf_sync_ready:
             raise RuntimeError('Macの描画計測の同期通知検査が失敗しました')
         if not material_ready:

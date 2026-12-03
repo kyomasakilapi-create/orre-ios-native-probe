@@ -32,6 +32,7 @@ typedef struct {
     int interrupts, polling, initialized, sound_mode, progressive_mode;
     uint32_t heap_log_failures;
     void (*xd_startup_checkpoint)(void *context, uint32_t step);
+    void (*xd_startup_diagnostic)(void *context, const char *message);
     void *xd_startup_context;
     uint32_t battle_seed;
     int battle_seed_active;
@@ -79,6 +80,7 @@ size_t orre_runtime_remove_events(OrreRuntime *runtime, OrreEventFunction functi
 int orre_runtime_clear_events(OrreRuntime *runtime);
 OrreRuntime *orre_runtime_current(void);
 void orre_xd_startup_checkpoint(uint32_t step);
+void orre_xd_startup_diagnostic(const char *message);
 uint64_t orre_host_monotonic_ns(void *context);
 void orre_host_wait_ns(void *context,uint64_t nanoseconds);
 uint64_t orre_runtime_ticks(OrreRuntime *runtime);

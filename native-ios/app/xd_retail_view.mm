@@ -113,6 +113,10 @@ static void reportPhase(void *context, OrreXdBootPhase phase) {
     [(__bridge OrreRetailController *)context reportPhase:phase];
 }
 
+static void reportDiagnostic(void *, const char *message) {
+    [bootLog() recordPhase:[NSString stringWithUTF8String:message]];
+}
+
 static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [(__bridge OrreRetailController *)context presentFrame:frame];
 }
@@ -184,7 +188,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             __attribute__((objc_precise_lifetime)) OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:self->_store error:&error];
             NSString *message = error.localizedDescription;
             if (disc) {
-                const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase};
+                const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
+                    reportDiagnostic};
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
                 if (completed) message = @"原作が終了しました。";
@@ -223,7 +228,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"描画同期を初期化", @"描画計測を初期化", @"背面バッファーを初期化", @"描画のリセットを初期化",
         @"描画オブジェクトを初期化", @"計測処理を初期化", @"描画完了の通知先を登録",
         @"一時停止処理を初期化", @"テクスチャーを初期化", @"モデルを初期化", @"パーツを初期化",
-        @"材質クラスを初期化", @"カメラを初期化", @"照明を初期化", @"形状を初期化", @"パーティクルを初期化"};
+        @"材質クラスを初期化", @"カメラを初期化", @"照明を初期化", @"形状を初期化", @"パーティクルを初期化",
+        @"最初の描画リストを組み立て", @"最初のGPU処理を開始", @"最初の画面バッファーの描画完了を通知"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]

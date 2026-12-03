@@ -12,7 +12,8 @@ typedef enum {
     ORRE_XD_ORIGINAL_ENTERED,
     ORRE_XD_ORIGINAL_RETURNED,
     ORRE_XD_STARTUP_FIRST = 100,
-    ORRE_XD_STARTUP_LAST = 148,
+    ORRE_XD_FIRST_DRAW = 149,
+    ORRE_XD_STARTUP_LAST = 151,
 } OrreXdBootPhase;
 
 typedef struct {
@@ -21,6 +22,7 @@ typedef struct {
     void (*stop_renderer)(void *context);
     OrreVideoPresent present;
     void (*milestone)(void *context, OrreXdBootPhase phase);
+    void (*diagnostic)(void *context, const char *message);
 } OrreXdBootHost;
 
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */

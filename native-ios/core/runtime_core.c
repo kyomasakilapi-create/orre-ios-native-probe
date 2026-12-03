@@ -10,6 +10,10 @@ void orre_xd_startup_checkpoint(uint32_t step) {
     OrreRuntime *r = orre_runtime_current();
     if (r && r->xd_startup_checkpoint) r->xd_startup_checkpoint(r->xd_startup_context, step);
 }
+void orre_xd_startup_diagnostic(const char *message) {
+    OrreRuntime *r = orre_runtime_current();
+    if (r && r->xd_startup_diagnostic) r->xd_startup_diagnostic(r->xd_startup_context, message);
+}
 static OrreRuntime *required(void) { OrreRuntime *r=orre_runtime_current(); if(!r) abort(); return r; }
 int orre_runtime_bind(OrreRuntime *r, OrreGuestWindow *window, const OrreDiscBoot *boot,
                       OrreClockNanoseconds clock, void *context) {

@@ -78,7 +78,7 @@ int main(int argc, char **argv) {
             stopRenderer(nullptr);
             if (!haltCopied) return 1;
             std::puts("ORRE_XD_START halt-copy-ready");
-            const OrreXdBootHost fixture{nullptr, startRenderer, stopRenderer, nullptr, nullptr};
+            const OrreXdBootHost fixture{nullptr, startRenderer, stopRenderer, nullptr, nullptr, nullptr};
             if (!orre_xd_boot_fifo_selftest(&fixture)) return 1;
             std::puts("ORRE_XD_START guest-fifo-ready");
             if (!orre_xd_boot_perf_sync_selftest()) return 1;
@@ -102,7 +102,7 @@ int main(int argc, char **argv) {
         char error[512] = {};
         OrreDiscReader *reader = orre_disc_reader_open(readAt, file, static_cast<uint64_t>(info.st_size), error, sizeof error);
         Observation state;
-        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone};
+        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone, nullptr};
         bool returned = reader && orre_xd_boot_retail(reader, &host, error, sizeof error);
         if (reader) orre_disc_reader_close(reader);
         std::fclose(file);

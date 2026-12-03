@@ -26,6 +26,7 @@ typedef struct {
     OrreGXCopy *copy;
     char *error;
     size_t error_size;
+    uint32_t first_draw_steps;
     int owns_memory, renderer, sdk, dvd_bound;
 } BootSession;
 
@@ -39,7 +40,18 @@ static void phase(BootSession *session, OrreXdBootPhase current) {
 }
 
 static void startup_checkpoint(void *context, uint32_t step) {
-    if (step >= ORRE_XD_STARTUP_FIRST && step <= ORRE_XD_STARTUP_LAST) phase(context, (OrreXdBootPhase)step);
+    BootSession *session = context;
+    if (step < ORRE_XD_STARTUP_FIRST || step > ORRE_XD_STARTUP_LAST) return;
+    if (step >= ORRE_XD_FIRST_DRAW) {
+        const uint32_t flag = UINT32_C(1) << (step - ORRE_XD_FIRST_DRAW);
+        if (session->first_draw_steps & flag) return;
+        session->first_draw_steps |= flag;
+    }
+    phase(session, (OrreXdBootPhase)step);
+}
+static void startup_diagnostic(void *context, const char *message) {
+    BootSession *session = context;
+    if (session->host->diagnostic) session->host->diagnostic(session->host->context, message);
 }
 
 static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
@@ -49,6 +61,7 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
         return failed(session, "DOLのメモリー配置からOSを初期化できません。");
     OSSetArenaHi(ceiling);
     session->runtime.xd_startup_checkpoint = startup_checkpoint;
+    session->runtime.xd_startup_diagnostic = startup_diagnostic;
     session->runtime.xd_startup_context = session;
     return 1;
 }
@@ -164,11 +177,15 @@ int orre_xd_boot_memory_selftest(void) {
 
 extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");
 extern void test_init_game_fifo(void *, void *, uint32_t) __asm__("__Z20GSgfxGPUInitFifoBaseP15GSgfx_GCFifoObjPvm");
+extern void test_send_layer(void *, void *) __asm__("__ZN10GSgfxLayer18SendFifoToRendererEP15_gsgfxLayerFifo");
+extern void test_process_block(void *, void *, void *) __asm__("__Z20GSgfxGPUProcessBlockP15GSgfx_GCFifoObjPvS1_");
 extern void test_perfbar_init(uint8_t) __asm__("__Z16GSgfxPerfbarInith");
 extern void test_gpu_draw_sync(uint16_t) __asm__("_colo.game_pxdvs_GSAPI_GSgfxM_gpu._ZL20_gpuDrawSyncCallbackt");
 void GSmaterialInit(void);
 void orre_xd_GXInitFifoPtrs(void *object, void *read, void *write);
 void orre_xd_GXSetGPFifo(void *object);
+void *orre_xd_GXSetBreakPtCallback(void *callback);
+void orre_xd_wgpipe_i8(uint8_t value);
 extern const OrreFunctionEntry orre_retail_functions[];
 extern const size_t orre_retail_function_count;
 
@@ -250,6 +267,54 @@ static void fifo_test_notify(void *context, int32_t result, uint32_t token) {
     if (result == 0 && token == 7) ++*(unsigned *)context;
 }
 
+static void *frame_fifo_selftest(void *argument) {
+    BootSession *session = argument;
+    OrreGuestWindow *memory = &session->memory;
+    OrreXdFifo *fifo = session->fifo;
+    unsigned char *ring = orre_guest_mem1(memory, 0x80500000, 1024);
+    unsigned char *pass = orre_guest_mem1(memory, 0x80500500, 0xc4);
+    void *layer = orre_guest_mem1(memory, 0x80502000, 6676);
+    unsigned char *xfb = orre_guest_mem1(memory, 0x804e1b60, 96);
+    void *xfb_fifo = orre_guest_mem1(memory, 0x804e1bc0, 128);
+    OrreXdFifoInfo status;
+    OSInit();
+    // 描画状態とレイヤーの記述子を合成し、原作の送信・読み取り完了経路を実行する。
+    orre_write_be32(orre_guest_mem1(memory, 0x804ebc98, 4), 0x80504000);
+    orre_write_be32(pass, 0x80500000);
+    orre_write_be32(pass+4, 1024);
+    orre_write_be32(pass+0x88, 0x80500000);
+    void *layer_fifo = pass+8;
+    test_init_game_fifo(layer_fifo, ring, 1024);
+    if (!orre_xd_fifo_pointers(fifo, layer_fifo, ring, ring) || !orre_xd_fifo_cpu(fifo, layer_fifo))
+        return NULL;
+    // 固定版のGPUブレークポイント処理。GPの別記述子から元FIFOへ読取位置を戻す。
+    orre_xd_GXSetBreakPtCallback((void *)(uintptr_t)0x802afd1c);
+    if (orre_xd_fifo_pointers(fifo, layer_fifo, ring, ring+1024)) return NULL;
+    for (unsigned i=0; i<32; ++i) orre_xd_wgpipe_i8(0);
+    if (orre_xd_fifo_pointers(fifo, layer_fifo, ring, ring)) return NULL;
+    test_send_layer(layer, pass);
+    if (!orre_xd_fifo_info(fifo, layer_fifo, &status) || status.count || status.write!=0x80500000)
+        return NULL;
+    puts("ORRE_XD_START fifo-empty-layer-ready");
+    for (unsigned round=0; round<3; ++round) {
+        unsigned offset = round==1 ? 992 : 0;
+        unsigned length = round==1 ? 64 : 32;
+        unsigned end = (offset+length)%1024;
+        if (!orre_xd_fifo_pointers(fifo, layer_fifo, ring+offset, ring+offset)) return NULL;
+        for (unsigned i=0; i<length; ++i) orre_xd_wgpipe_i8(0);
+        if (!orre_xd_fifo_flush(fifo)) return NULL;
+        test_process_block(layer_fifo, ring+offset, ring+end);
+        if (!orre_xd_fifo_info(fifo, layer_fifo, &status) || status.count ||
+            status.read!=0x80500000+end || status.write!=status.read) return NULL;
+        test_process_block(xfb_fifo, xfb, xfb+96);
+        if (!orre_xd_fifo_info(fifo, xfb_fifo, &status) || status.count || status.read!=0x804e1bc0 ||
+            status.write!=status.read || session->runtime.pending) return NULL;
+        printf("ORRE_XD_START fifo-frame-cycle %u\n", round+1);
+    }
+    puts("ORRE_XD_START frame-fifo-batch-ready");
+    return session;
+}
+
 int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host) {
     BootSession session = {.host = host};
     const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
@@ -290,6 +355,13 @@ int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host) {
     test_init_game_fifo(layerFIFO, layer, 1024);
     orre_xd_GXInitFifoPtrs(layerFIFO, layer+992, layer+32);
     ready = orre_xd_fifo_info(session.fifo, layerFIFO, &after) && after.count==64 && after.size==1024;
+    if (ready) {
+        void *returned = NULL;
+        // 最初の試験と同じリングを、次の試験のレイヤー記述子に移す。
+        ready = orre_xd_fifo_init(session.fifo, layerFIFO, layer+0x1000, 1024) &&
+            orre_guest_stack_call(&session.memory, frame_fifo_selftest, &session, &returned, NULL, 0) &&
+            returned == &session;
+    }
 done:
     release(&session);
     return ready;

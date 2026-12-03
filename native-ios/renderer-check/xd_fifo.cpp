@@ -121,9 +121,17 @@ int guard(uint32_t n) {
     if(s->running || !s->recording)return fail(s,"管理外の書込先への記録を拒否しました",true);
     Buffer *b=find(s,s->cpu);
     if(!b || GXPC_FifoRecordPtr()!=mem(s,position(*b,b->produced),0))return fail(s,"FIFO記録ポインターまたは記述子が不一致です",true);
+    Buffer *gp = s->gpu && s->gpu!=s->cpu ? find(s,s->gpu) : nullptr;
+    if(s->gpu && s->gpu!=s->cpu && !gp)return fail(s,"GP FIFO記述子が不一致です",true);
+    const bool shared = gp && gp->base==b->base;
+    if(shared && gp->committed!=gp->consumed)
+        return fail(s,"GPが読取中の共有リングへの書込を拒否しました",true);
     if(b->produced<b->consumed || b->produced-b->consumed>b->size-32 || !n || n>b->size-32-(b->produced-b->consumed))return fail(s,"FIFOの未読領域を上書きする書込を拒否しました",true);
     if(b->version==UINT64_MAX)return fail(s,"FIFOの内容世代が上限に達しました",true);
-    s->versions.at(b->base)=++b->version;b->produced+=n;return 1;
+    s->versions.at(b->base)=++b->version;
+    // 空になった接続中のGP記述子は、次の完了通知まで状態を問い合わせられる。
+    if(shared) gp->version=b->version;
+    b->produced+=n;return 1;
 }
 bool sync(OrreXdFifo *s) {
     if(!s->recording)return true;
@@ -248,9 +256,28 @@ extern "C" int orre_xd_fifo_pointers(OrreXdFifo *s,void *object,void *read,void 
         return fail(s,"FIFOオブジェクトまたは読取/書込位置が範囲外です");
     Buffer *b=find(s,o);
     if (!b) b=adopt_guest_fifo(s,o,r,w);
-    if(!b || (s->recording && s->cpu==o) || !valid_positions(*b,r,w))return fail(s,"FIFOの読取/書込位置または未登録の記述子が不正です");
+    if(!b)return fail(s,"読取/書込位置を設定するFIFO記述子が不正です");
+    if(b->linear && r>w && w==position(*b,b->committed)) {
+        const Buffer *gp = s->gpu && s->gpu!=o ? find(s,s->gpu) : nullptr;
+        // XFBのコマンドを実行したGP別記述子から、元の線形記述子へ完了位置を返す。
+        if(gp && gp->base==b->base && s->hit && gp->committed==gp->consumed && r==position(*gp,gp->consumed)) w=r;
+    }
+    if(!valid_positions(*b,r,w))return fail(s,"FIFOの読取/書込位置がバッファーの範囲外または非整列です");
+    const bool repositionRecorder=s->recording && s->cpu==o;
+    if(repositionRecorder) {
+        if(b->produced!=b->committed || GXPC_FifoRecordPtr()!=mem(s,position(*b,b->produced),0))
+            return fail(s,"記録中のFIFOに未確定の書込があります");
+        const Buffer *gp = s->gpu ? find(s,s->gpu) : nullptr;
+        if(gp && gp->base==b->base && gp->committed!=gp->consumed)
+            return fail(s,"GPが読取中の共有リングの位置を変更できません");
+    }
     b->origin=r-b->base;b->consumed=0;b->produced=b->committed=b->linear ? w-r : (w+b->size-r)%b->size;
-    store(s,*b);return 1;
+    store(s,*b);
+    if(repositionRecorder) {
+        s->wrapOrigin=(b->origin+b->produced)/b->size;
+        recording(s);
+    }
+    s->error="";return 1;
 }
 extern "C" int orre_xd_fifo_limits(OrreXdFifo *s,void *object,uint32_t high,uint32_t low) {
     if(!ready(s))return 0;uint32_t o;
@@ -277,7 +304,10 @@ extern "C" OrreGuestWindow *orre_xd_fifo_window(OrreXdFifo *s) {return active(s)
 extern "C" int orre_xd_fifo_cpu(OrreXdFifo *s,void *object) {
     if(!ready(s))return 0;uint32_t o=0;if(object && (!address(s,object,128,o)||!find(s,o)))return fail(s,"CPU FIFOが不正です");
     if(o&&s->buffers.at(o).linear)return fail(s,"XFBコマンドをCPUの循環FIFOには接続できません");
-    if(o&&s->gpu&&o!=s->gpu&&s->buffers.at(o).base==s->buffers.at(s->gpu).base)return fail(s,"同じリングの別記述子をCPU/GPへ同時接続できません");
+    if(o&&s->gpu&&o!=s->gpu&&s->buffers.at(o).base==s->buffers.at(s->gpu).base) {
+        const Buffer *gp=find(s,s->gpu);
+        if(!gp || gp->committed!=gp->consumed)return fail(s,"GPが読取中の共有リングをCPUへ接続できません");
+    }
     if(!sync(s))return 0;
     if(o&&!find(s,o))return fail(s,"FIFO保存後にリングが変更されました");
     if(s->cpu)mem(s,s->cpu,128)[CPU]=0;
@@ -287,7 +317,10 @@ extern "C" int orre_xd_fifo_cpu(OrreXdFifo *s,void *object) {
 extern "C" int orre_xd_fifo_gpu(OrreXdFifo *s,void *object) {
     if(!ready(s))return 0;uint32_t o=0;if(object && (!address(s,object,128,o)||!find(s,o)))return fail(s,"GP FIFOが不正です");
     bool next=s->cpu && s->cpu!=o;
-    if(o&&s->cpu&&o!=s->cpu&&s->buffers.at(o).base==s->buffers.at(s->cpu).base)return fail(s,"同じリングの別記述子をCPU/GPへ同時接続できません");
+    if(o&&s->cpu&&o!=s->cpu&&s->buffers.at(o).base==s->buffers.at(s->cpu).base) {
+        const Buffer& cpu=s->buffers.at(s->cpu);
+        if(cpu.produced!=cpu.committed)return fail(s,"書込を確定してから共有リングをGPへ接続してください");
+    }
     if(s->recording && !next && !sync(s))return 0;
     if(s->gpu)mem(s,s->gpu,128)[GP]=0;
     s->gpu=o;s->hit=false;if(o)mem(s,o,128)[GP]=1;recording(s);return 1;
@@ -308,9 +341,12 @@ extern "C" int orre_xd_fifo_discard_gp(OrreXdFifo *s) {
     if(!s->gpu)return 1;
     Buffer *b=find(s,s->gpu);
     if(!b)return fail(s,"GP FIFO記述子が不一致です",true);
+    Buffer *cpu=s->recording ? find(s,s->cpu) : nullptr;
+    if(s->recording && !cpu)return fail(s,"CPU FIFO記述子が不一致です",true);
     if(b->version==UINT64_MAX)return fail(s,"FIFOの内容世代が上限に達しました");
     if(!orre_xd_fifo_cancel_breakpoint(s))return 0;
     s->versions.at(b->base)=++b->version;
+    if(cpu && cpu->base==b->base) cpu->version=b->version;
     b->origin=0;
     b->produced=b->committed=b->consumed=0;
     store(s,*b);

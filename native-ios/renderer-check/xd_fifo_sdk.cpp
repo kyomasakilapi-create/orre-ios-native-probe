@@ -20,7 +20,16 @@ uint32_t callback;
 void *initObject;
 bool notifying=false,ownsBreakpoint=false;
 bool ownsDispatch=false;
-[[noreturn]] void rejected() {std::fputs("FIFO SDK境界・所有・出力の条件を拒否しました。\n",stderr);std::abort();}
+[[noreturn]] void rejected(const char *message="FIFO SDK境界・所有・出力の条件を拒否しました。") {
+    orre_xd_startup_diagnostic(message);
+    std::fprintf(stderr,"%s\n",message);
+    std::abort();
+}
+[[noreturn]] void rejected_fifo(OrreXdFifo *fifo, const char *operation) {
+    char message[256];
+    std::snprintf(message,sizeof message,"%s: %s",operation,orre_xd_fifo_error(fifo));
+    rejected(message);
+}
 OrreXdFifo *state() {
     if(!current || orre_xd_fifo_window(current)!=window || !window || window->generation!=generation || orre_xd_fifo_fault(current))rejected();
     return current;
@@ -140,14 +149,20 @@ extern "C" void colo_xd_frame_wait_abort(uint32_t xfb, int32_t phase, int32_t wa
              ownsBreakpoint ? "有効" : "無効", fifo.breakpoint ? "・到達" : "");
 }
 extern "C" void orre_xd_GXInitFifoBase(void *o,void *base,uint32_t size) {if(!orre_xd_fifo_init(state(),o,base,size))rejected();}
-extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {if(!orre_xd_fifo_pointers(state(),o,read,write))rejected();}
+extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {
+    auto *fifo=state();
+    if(!orre_xd_fifo_pointers(fifo,o,read,write))rejected_fifo(fifo,"GXInitFifoPtrs");
+}
 extern "C" void orre_xd_GXInitFifoLimits(void *o,uint32_t hi,uint32_t lo) {if(!orre_xd_fifo_limits(state(),o,hi,lo))rejected();}
-extern "C" void orre_xd_GXSetCPUFifo(void *o) {if(!orre_xd_fifo_cpu(state(),o))rejected();}
+extern "C" void orre_xd_GXSetCPUFifo(void *o) {
+    auto *fifo=state();
+    if(!orre_xd_fifo_cpu(fifo,o))rejected_fifo(fifo,"GXSetCPUFifo");
+}
 extern "C" void orre_xd_GXSetGPFifo(void *o) {
     auto *fifo=state();
-    if(!orre_xd_fifo_gpu(fifo,o))rejected();
+    if(!orre_xd_fifo_gpu(fifo,o))rejected_fifo(fifo,"GXSetGPFifo");
     // 実機のGPは接続すると原作が確定したコマンドを読み始める。
-    if(ownsDispatch && o && !orre_xd_fifo_run(fifo))rejected();
+    if(ownsDispatch && o && !orre_xd_fifo_run(fifo))rejected_fifo(fifo,"GP FIFOの実行");
 }
 extern "C" void *orre_xd_GXGetCPUFifo(void) {return bound(0);}
 extern "C" void *orre_xd_GXGetGPFifo(void) {return bound(1);}
