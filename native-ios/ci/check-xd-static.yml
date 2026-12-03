@@ -2,6 +2,13 @@ name: 原作XDのiPhone SDK厳格リンク診断
 on:
   workflow_dispatch:
     inputs:
+      mac_runner:
+        description: 標準無料のApple Siliconランナー
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+        default: macos-15
       startup_host:
         description: Mac用に原作起動の検証プログラムを生成しMetalを検査
         type: boolean
@@ -19,7 +26,7 @@ permissions:
 jobs:
   check:
     if: github.event.repository.private == false
-    runs-on: macos-15
+    runs-on: \${{ inputs.mac_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 25
     steps:
       - name: 診断ツールを取得
