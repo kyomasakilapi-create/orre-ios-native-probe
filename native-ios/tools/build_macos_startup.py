@@ -97,11 +97,13 @@ def build(root, zstd, renderer_source):
     memory_ready = 'ORRE_XD_START boot-memory-ready' in milestones
     halt_copy_ready = 'ORRE_XD_START halt-copy-ready' in milestones
     fifo_ready = 'ORRE_XD_START guest-fifo-ready' in milestones
+    perf_sync_ready = 'ORRE_XD_START perf-sync-ready' in milestones
     host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in milestones
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,
               '描画の例外ベクターコピー': halt_copy_ready,
               'XFB用FIFOの原作接続': fifo_ready,
+              '描画計測の同期通知': perf_sync_ready,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
     (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
                                                         encoding='utf-8')
@@ -113,6 +115,8 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('Macの例外ベクターコピー検査が失敗しました')
         if not fifo_ready:
             raise RuntimeError('MacのXFB用FIFO接続検査が失敗しました')
+        if not perf_sync_ready:
+            raise RuntimeError('Macの描画計測の同期通知検査が失敗しました')
         if not host_ready:
             raise RuntimeError('MacのMetal初期化検査が失敗しました')
 

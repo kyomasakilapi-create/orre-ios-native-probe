@@ -164,6 +164,8 @@ int orre_xd_boot_memory_selftest(void) {
 
 extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");
 extern void test_init_game_fifo(void *, void *, uint32_t) __asm__("__Z20GSgfxGPUInitFifoBaseP15GSgfx_GCFifoObjPvm");
+extern void test_perfbar_init(uint8_t) __asm__("__Z16GSgfxPerfbarInith");
+extern void test_gpu_draw_sync(uint16_t) __asm__("_colo.game_pxdvs_GSAPI_GSgfxM_gpu._ZL20_gpuDrawSyncCallbackt");
 void orre_xd_GXInitFifoPtrs(void *object, void *read, void *write);
 void orre_xd_GXSetGPFifo(void *object);
 extern const OrreFunctionEntry orre_retail_functions[];
@@ -192,6 +194,30 @@ int orre_xd_boot_halt_copy_selftest(void) {
     }
     if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
     orre_guest_window_close(&session.memory);
+    return ready;
+}
+
+int orre_xd_boot_perf_sync_selftest(void) {
+    unsigned checkpoint = 0;
+    const OrreXdBootHost host = {.context = &checkpoint, .milestone = selftest_checkpoint};
+    BootSession session = {.host = &host};
+    OrreDispatchState dispatch;
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ready = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic) &&
+        orre_dispatch_bind(&dispatch, &session.memory, orre_retail_functions, orre_retail_function_count, NULL) &&
+        orre_dispatch_set_current(&dispatch);
+    if (ready) {
+        // 固定版の描画同期で原作が最後に受け取った16ビットのGPUトークン。
+        const unsigned char *last_gpu_token = orre_guest_mem1(&session.memory, 0x804ebcfe, 2);
+        OSInit();
+        test_gpu_draw_sync(5);
+        ready = last_gpu_token[0] == 0 && last_gpu_token[1] == 0;
+        test_perfbar_init(1);
+        test_gpu_draw_sync(0x107);
+        ready = orre_dispatch_set_current(NULL) && ready && checkpoint == 139 &&
+                last_gpu_token[0] == 1 && last_gpu_token[1] == 7;
+    }
+    release(&session);
     return ready;
 }
 

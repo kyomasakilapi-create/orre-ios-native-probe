@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
-from symbol_bindings import (CAMERA_ENTRY_POINTS, Scalar, Signature, parse_signature, word_signature, binding_ir,
+from symbol_bindings import (CAMERA_ENTRY_POINTS, PERF_SYNC_SETTER, PERF_SYNC_SIGNATURE,
+                             Scalar, Signature, parse_signature, word_signature, binding_ir,
                              bind_deck_hooks, bind_font_hooks, bind_player_hook, bind_quick_menu_tick, bind_rel_hooks,
                              isolate_camera_entries,
                              normalize_idle_registration, normalize_matrix_abi, normalize_ppc_sync,
@@ -70,6 +71,9 @@ STARTUP_CHECKPOINTS = {
         'OSDisableInterrupts': 125, 'DCFlushRange': 126, 'OSRestoreInterrupts': 127,
     }},
     'game_pxdvs_GSAPI_GSgfxM_render': {'_Z15GSgfxRenderInitv': {'orre_xd_GXInitFifoPtrs': 130}},
+    'game_pxdvs_GSAPI_GSgfxM_perfbar': {'_Z16GSgfxPerfbarInith': {
+        'PERFInit': 138, '_Z27GSgfxTokenSetDrawSyncCBFuncPFvPFvtEE': 139,
+    }},
     'game_pxdvs_GSAPI_GSgfxM_video': {'_Z14GSgfxVideoInitht14GSgfxVideoMode': {'VIConfigure': 107}},
     'game_pokecolo': {'pokecoloMain': {
         'GSthreadInit': 115, 'GSgfxVideoSetMode': 116, 'GSinputInit': 117, 'GSgappInit': 118,
@@ -250,6 +254,11 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         before = texts.copy()
         texts['game_menuHologram'] = rewrite_hologram_fifo(texts['game_menuHologram'])
         aliases, fifo_writes = redirect_fifo(texts, undefined, byaddr, definitions, syms['funcs'])
+        perf_sync_address = syms['funcs'].get(PERF_SYNC_SETTER)
+        if perf_sync_address != 0x800D033C or byaddr.get(perf_sync_address) or PERF_SYNC_SETTER in definitions:
+            raise ValueError('描画同期の原作SDKアドレスが固定版と一致しないか重複しています')
+        byaddr[perf_sync_address].add(PERF_SYNC_SETTER)
+        definitions[PERF_SYNC_SETTER] = PERF_SYNC_SIGNATURE
         replacement_units.update(unit for unit in texts if texts[unit] != before[unit])
         for unit, text in texts.items():
             normalized = normalize_ppc_sync(text)

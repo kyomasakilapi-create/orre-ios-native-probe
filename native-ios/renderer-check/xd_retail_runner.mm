@@ -81,6 +81,8 @@ int main(int argc, char **argv) {
             const OrreXdBootHost fixture{nullptr, startRenderer, stopRenderer, nullptr, nullptr};
             if (!orre_xd_boot_fifo_selftest(&fixture)) return 1;
             std::puts("ORRE_XD_START guest-fifo-ready");
+            if (!orre_xd_boot_perf_sync_selftest()) return 1;
+            std::puts("ORRE_XD_START perf-sync-ready");
             std::puts("ORRE_XD_START headless-metal-ready");
             return 0;
         }

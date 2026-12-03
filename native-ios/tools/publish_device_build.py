@@ -25,6 +25,7 @@ def validate_retail(ipa, value):
             or not value['Mac無ディスク試験']['固定版の起動メモリー配置']
             or not value['Mac無ディスク試験']['描画の例外ベクターコピー']
             or not value['Mac無ディスク試験']['XFB用FIFOの原作接続']
+            or not value['Mac無ディスク試験']['描画計測の同期通知']
             or not value['Mac起動ログ試験'].startswith('PASS: startup log ')
             or not value['Mac合成ディスク試験']['原作のディスク選択'].startswith('PASS: retail disc opening ')
             or not value['Mac合成ディスク試験']['ディスク取り込み'].startswith('PASS: disc import ')

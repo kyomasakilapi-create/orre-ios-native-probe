@@ -23,6 +23,11 @@ class Signature:
         return 'declare ' + self.result.llvm() + ' @' + name + '(' + ', '.join(arg.argument() for arg in self.arguments) + ')'
 
 
+# このSDK関数は原作側から関数アドレスで参照され、LLVMに直接宣言が残らない。
+PERF_SYNC_SETTER = 'PERFSetDrawSyncCallback'
+PERF_SYNC_SIGNATURE = Signature(Scalar('void'), (Scalar('ptr'),))
+
+
 def parse_signature(line):
     name = NAME.search(line)
     if not name: raise ValueError('関数名を解析できません')

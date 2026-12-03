@@ -12,7 +12,7 @@ typedef enum {
     ORRE_XD_ORIGINAL_ENTERED,
     ORRE_XD_ORIGINAL_RETURNED,
     ORRE_XD_STARTUP_FIRST = 100,
-    ORRE_XD_STARTUP_LAST = 137,
+    ORRE_XD_STARTUP_LAST = 139,
 } OrreXdBootPhase;
 
 typedef struct {
@@ -28,6 +28,7 @@ int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char
 #ifdef ORRE_XD_BOOT_SELFTEST
 int orre_xd_boot_memory_selftest(void);
 int orre_xd_boot_halt_copy_selftest(void);
+int orre_xd_boot_perf_sync_selftest(void);
 int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host);
 #endif
 #ifdef __cplusplus

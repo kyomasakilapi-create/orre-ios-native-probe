@@ -6,6 +6,8 @@ extern "C" {
 #include <cmath>
 #include <cstdio>
 
+void GSgfxGPUSetDrawSyncCallback(void (*callback)(uint16_t));
+
 namespace {
 constexpr double ticksPerMillisecond = 40500.0;
 struct PerfState {
@@ -81,6 +83,11 @@ extern "C" void PERFStopAutoSampling(void) {
 
 extern "C" void PERFSetDrawBWBarKey(uint32_t enabled) {
     perf.showGx = enabled != 0;
+}
+
+extern "C" void PERFSetDrawSyncCallback(void (*callback)(uint16_t)) {
+    // 描画計測はホストの時刻を使うため、GXの完了トークンは既存の原作GPU経路に渡す。
+    GSgfxGPUSetDrawSyncCallback(callback);
 }
 
 extern "C" void PERFDumpScreen(void) {

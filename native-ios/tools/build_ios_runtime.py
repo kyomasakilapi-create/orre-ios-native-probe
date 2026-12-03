@@ -7,7 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
-from symbol_bindings import (MATRIX_ABI_VARIANTS, normalize_idle_registration, normalize_matrix_abi,
+from symbol_bindings import (MATRIX_ABI_VARIANTS, PERF_SYNC_SETTER, PERF_SYNC_SIGNATURE,
+                             normalize_idle_registration, normalize_matrix_abi,
                              normalize_ppc_sync, parse_signature)
 from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4_FUNCTIONS,
                              MECHANICS_CALLBACKS, RULE_FUNCTIONS, add_memory_reset,
@@ -63,13 +64,15 @@ FRAME_FUNCTIONS = frozenset(('colo_xd_frame_start', 'colo_xd_console_frames', 'c
 ARAM_FUNCTIONS = frozenset(('ARInit', 'ARGetSize', 'ARGetBaseAddress', 'ARGetDMAStatus',
                            'ARQInit', 'ARQGetChunkSize', 'ARQSetChunkSize', 'ARQPostRequest', 'colo_aram_base'))
 PERF_FUNCTIONS = frozenset(('PERFInit', 'PERFStartFrame', 'PERFEndFrame', 'PERFPreDraw', 'PERFPostDraw',
-                           'PERFDumpScreen', 'PERFStartAutoSampling', 'PERFStopAutoSampling', 'PERFSetDrawBWBarKey'))
+                           'PERFDumpScreen', 'PERFStartAutoSampling', 'PERFStopAutoSampling', 'PERFSetDrawBWBarKey',
+                           PERF_SYNC_SETTER))
 HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'DCStoreRange',
                                    'DCStoreRangeNoSync', 'OSTicksToCalendarTime', 'PPCSync', '__OSReschedule',
                                    'colo_xd_alloc_failed', 'stricmp'))
 
 
-def check_abi(inputs, implementations, names, imports=()):
+def check_abi(inputs, implementations, names, imports=(), indirect=None):
+    indirect = indirect or {}
     signatures = {}
     prefix = re.compile(r'@(' + '|'.join(sorted(names)) + r')\(')
     callbacks = {}
@@ -86,6 +89,9 @@ def check_abi(inputs, implementations, names, imports=()):
                     callbacks[name[1]] = parse_signature(line)[1]
     if signatures.keys() != names:
         raise ValueError(f'提供元が不足しています: {sorted(names - signatures.keys())}')
+    for name, signature in indirect.items():
+        if signatures.get(name) != signature:
+            raise ValueError(f'原作アドレスで呼ぶ関数のABIが一致しません: {name}')
     seen = set()
     if len(inputs) != 552:
         raise ValueError('ABI照合には原作552単位が必要です')
@@ -112,8 +118,8 @@ def check_abi(inputs, implementations, names, imports=()):
                     if name[1] in callback_definitions or parse_signature(line)[1] != callbacks[name[1]]:
                         raise ValueError(f'{path.parent.name}: 原作コールバックのABIが一致しません: {name[1]}')
                     callback_definitions.add(name[1])
-    if seen != names:
-        raise ValueError(f'呼出元が不足しています: {sorted(names - seen)}')
+    if seen | indirect.keys() != names:
+        raise ValueError(f'呼出元が不足しています: {sorted(names - seen - indirect.keys())}')
     if callback_definitions != callbacks.keys():
         raise ValueError(f'原作コールバックが不足しています: {sorted(callbacks.keys() - callback_definitions)}')
 
@@ -432,7 +438,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         check_abi(inputs, audit_ir, audit_symbols,
                   GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | PLAYER_CALLBACKS |
                   DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS | DECK_ADAPTERS.keys() | STARTERS_CALLBACKS |
-                  {'hsdIsDescendantOf'} if rules else ())
+                  {'hsdIsDescendantOf', '_Z27GSgfxGPUSetDrawSyncCallbackPFvtE'} if rules else (),
+                  indirect={PERF_SYNC_SETTER: PERF_SYNC_SIGNATURE} if rules else None)
         check_report_abi(inputs, audit_ir)
         check_provider_abi(audit_ir)
     library=output/'libOrreRuntime.a'
