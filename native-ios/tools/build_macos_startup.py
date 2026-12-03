@@ -83,6 +83,9 @@ def build(root, zstd, renderer_source):
     main = objects / 'main.o'
     run([clangpp, *target, '-std=c++17', '-O2', '-fobjc-arc', '-DORRE_XD_BOOT_SELFTEST', *include,
          '-I' + str(renderer_source / 'ext/sms_gx/src'), '-I' + str(renderer_source / 'ext/sms_gx/include'),
+         '-I' + str(renderer_source / 'ext/sms_gx/port_include'),
+         '-I' + str(renderer_source / 'ext/port_headers/port_include'),
+         '-I' + str(renderer_source / 'ext/dolphin_sdk/include'),
          '-c', native / 'renderer-check/xd_retail_runner.mm', '-o', main])
     args = [*target, '-Wl,-undefined,error', '-o', app, main, *ordered, '-lobjc',
             '-Wl,-force_load,' + str(runtime / 'libOrreRuntime.a'), '-Wl,-force_load,' + str(renderer), *dependencies]
@@ -107,6 +110,7 @@ def build(root, zstd, renderer_source):
     warning_ready = 'ORRE_XD_START warning-timeout-ready' in milestones
     fade_ready = 'ORRE_XD_START logo-fade-ready' in milestones
     audio_ready = 'ORRE_XD_START audio-dma-ready' in milestones
+    texture_objects = 'ORRE_XD_START guest-texture-ready' in milestones
     tap_ready = 'ORRE_XD_START warning-tap-ready' in milestones
     pixel_ready = 'ORRE_XD_START pixel-diagnostics-ready' in milestones
     texture_tev_ready = 'ORRE_XD_START texture-tev-diagnostics-ready' in milestones
@@ -139,6 +143,7 @@ def build(root, zstd, renderer_source):
               'EFB・XFB・VIの画素診断': pixel_ready,
               'TEV設定とテクスチャ変換の診断': texture_tev_ready,
               '警告画面のA入力': tap_ready,
+              '原作形式のテクスチャ記述子と描画': texture_objects,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
     (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
                                                         encoding='utf-8')
@@ -161,7 +166,7 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('Macの材質クラス初期化検査が失敗しました')
         if not (warning_ready and fade_ready and audio_ready):
             raise RuntimeError('Macの警告画面・フェード・音声DMA検査が失敗しました')
-        if not (fifo_diagnostics and pixel_ready and texture_tev_ready and tap_ready):
+        if not (fifo_diagnostics and pixel_ready and texture_tev_ready and texture_objects and tap_ready):
             for line in milestones:
                 if line.startswith('ORRE_XD_START '):
                     print(line)

@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '18'
+BUILD = '19'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -179,7 +179,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
                                      '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し',
                                      '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA',
                                      '描画レイヤーのFIFO解放と再利用', 'FIFO診断の安全な継続と停止',
-                                     'EFB・XFB・VIの画素診断', 'TEV設定とテクスチャ変換の診断', '警告画面のA入力')):
+                                     'EFB・XFB・VIの画素診断', 'TEV設定とテクスチャ変換の診断', '警告画面のA入力',
+                                     '原作形式のテクスチャ記述子と描画')):
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)

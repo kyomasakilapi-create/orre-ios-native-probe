@@ -2,6 +2,7 @@
 #import "xd_retail_view.h"
 #import "xd_disc_open.h"
 #import "xd_boot_log.h"
+#import <AVFoundation/AVFoundation.h>
 #include "xd_bootstrap.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
@@ -181,6 +182,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _screen.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_status];
     if (_diagnostics) {
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"警告を進める"
+            style:UIBarButtonItemStylePlain target:self action:@selector(queueWarningAdvance)];
         _screen.userInteractionEnabled = YES;
         [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
     }
@@ -198,10 +201,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)queueWarningTap:(UITapGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateRecognized && !_warningFinished.load() &&
-        !_warningTap.exchange(true)) {
-        [bootLog() recordPhase:@"画面のタップを受け付けました。警告画面の入力処理を待ちます。"];
-    }
+    if (gesture.state == UIGestureRecognizerStateRecognized) [self queueWarningAdvance];
+}
+
+- (void)queueWarningAdvance {
+    if (_warningFinished.load() || _warningTap.exchange(true)) return;
+    self.navigationItem.leftBarButtonItem.enabled = NO;
+    [bootLog() recordPhase:@"警告を進める操作を受け付けました。原作の入力処理を待ちます。"];
 }
 
 - (BOOL)takeWarningTap {
@@ -238,7 +244,17 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
                          build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
     [bootLog() recordStartupStage:_status.text];
-    if (_diagnostics) [bootLog() recordPhase:@"診断モードON。黒い画面をタップすると警告画面にAボタンを送ります。"];
+    if (_diagnostics) [bootLog() recordPhase:@"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
+    NSError *audioError = nil;
+    AVAudioSession *audioSession = AVAudioSession.sharedInstance;
+    if ([audioSession setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault
+                           options:AVAudioSessionCategoryOptionMixWithOthers error:&audioError] &&
+        [audioSession setActive:YES error:&audioError]) {
+        [bootLog() recordPhase:[NSString stringWithFormat:@"iOS音声セッションを有効化（出力先%lu件）。",
+              (unsigned long)audioSession.currentRoute.outputs.count]];
+    } else {
+        [bootLog() recordPhase:[NSString stringWithFormat:@"iOS音声セッションの開始エラー %ld。", (long)audioError.code]];
+    }
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
     for (NSUInteger seconds : {15u, 30u, 60u, 70u, 90u}) [self recordProgressAfter:seconds];
@@ -306,13 +322,20 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"警告画面が閉じるのを待機",
         @"音声デバイスの初期化に到達", @"音声DMAを開始",
         @"無音以外のPCMを音声出力へ送信", @"iOSの音声キューへ最初のPCMを登録",
-        @"iOSの音声キューが再生を開始", @"iOSの音声キューでエラーを検出"};
+        @"iOSの音声キューが再生を開始", @"iOSの音声キューでエラーを検出",
+        @"iOSの音声キューが無音以外のバッファーを返却",
+        @"ストリーム音声がすでに使用中かを確認", @"ストリーム音声の使用状態の確認から戻った",
+        @"ストリーム音声の非同期読み込みを開始", @"ストリーム音声の非同期読み込みの呼出しから戻った",
+        @"ストリーム音声のサンプル転送を要求", @"ストリーム音声のサンプル転送の呼出しから戻った"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
         : phases[phase];
     const auto step = (unsigned)phase;
-    if (step == 165) _warningFinished.store(true);
+    if (step == 165) {
+        _warningFinished.store(true);
+        dispatch_async(dispatch_get_main_queue(), ^{ self.navigationItem.leftBarButtonItem = nil; });
+    }
     const bool audio = (step >= 168 && step <= ORRE_XD_AUDIO_SAMPLE_READY) ||
         (step >= ORRE_XD_AUDIO_BGM && step <= ORRE_XD_AUDIO_STREAM) ||
         step >= ORRE_XD_AUDIO_AI_INIT;

@@ -9,6 +9,9 @@
 #include "xd_fifo_sdk.h"
 #include "xd_render_diagnostics.h"
 #include <stdio.h>
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -86,6 +89,19 @@ static void *enter_original(void *context) {
     return session;
 }
 
+static void missing_function(uint32_t address, const void *caller) {
+    unsigned long long offset = 0;
+#if defined(__APPLE__)
+    Dl_info image = {0};
+    if (dladdr(caller, &image) && image.dli_fbase) offset = (uintptr_t)caller - (uintptr_t)image.dli_fbase;
+#else
+    (void)caller;
+#endif
+    char message[160];
+    snprintf(message, sizeof message, "関数表が間接呼出しを拒否しました。要求=%08x 呼出し元=+0x%llx", address, offset);
+    orre_xd_startup_diagnostic(message);
+}
+
 static int initialize_services(BootSession *session, OrreDiscReader *reader, const OrreDiscRevision *revision) {
     OrreRuntime *runtime = &session->runtime;
     const uint32_t support = orre_guest_low_alloc(&session->memory, 0x1400);
@@ -102,6 +118,7 @@ static int initialize_services(BootSession *session, OrreDiscReader *reader, con
     session->sdk = orre_retail_bind_fifo(session->fifo, revision, &session->extra);
     OrreDispatchState *dispatch = orre_xd_fifo_sdk_game_dispatch();
     if (!session->sdk || !dispatch) return failed(session, "原作の関数表をGXとOSへ登録できません。");
+    if (session->host->diagnostic_mode) dispatch->failed_lookup = missing_function;
     session->threads = orre_threads_bind(runtime, dispatch, storage, storage + 0x400,
                                          session->error, session->error_size);
     if (!session->threads) return 0;

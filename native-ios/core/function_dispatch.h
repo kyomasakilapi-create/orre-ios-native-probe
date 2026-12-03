@@ -16,6 +16,7 @@ typedef struct {
     const OrreFunctionEntry *functions;
     size_t count;
     const OrreExtraState *extra;
+    void (*failed_lookup)(uint32_t address, const void *caller);
 } OrreDispatchState;
 
 int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,

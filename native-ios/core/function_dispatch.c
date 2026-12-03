@@ -39,7 +39,9 @@ int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,
         }
     }
     state->window = window; state->generation = window->generation;
-    state->functions = functions; state->count = count; state->extra = extra; return 1;
+    state->functions = functions; state->count = count; state->extra = extra;
+    state->failed_lookup = NULL;
+    return 1;
 }
 OrreNativeFunction orre_dispatch_lookup(const OrreDispatchState *state, uintptr_t pointer) {
     uint32_t address;
@@ -69,7 +71,14 @@ int orre_dispatch_release_current(const OrreDispatchState *state) {
 }
 void *colo_fn(void *pointer) {
     OrreNativeFunction f = orre_dispatch_lookup(current, (uintptr_t)pointer);
-    if (!f) abort();
+    if (!f) {
+        if (active(current) && current->failed_lookup) {
+            uint32_t address = 0;
+            logical(current, (uintptr_t)pointer, &address);
+            current->failed_lookup(address, __builtin_extract_return_addr(__builtin_return_address(0)));
+        }
+        abort();
+    }
     return (void *)f;
 }
 void *colo_fn_host(uint32_t address) { return colo_fn((void *)(uintptr_t)address); }

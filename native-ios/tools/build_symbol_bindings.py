@@ -54,6 +54,16 @@ RENDERER_VERTEX_SIGNATURES = {
     'GXCallDisplayList': ('void', ('ptr', 'i32')),
 }
 RENDERER_UNSIGNED_ARGUMENTS = {'GXBegin': 2, 'GXSetVtxAttrFmt': 4, 'GXSetArray': 2}
+RENDERER_TEXTURE_ARGUMENTS = {
+    'GXInitTexObj': ('ptr', 'ptr', 'i16', 'i16', 'i32', 'i32', 'i32', 'i8'),
+    'GXInitTexObjCI': ('ptr', 'ptr', 'i16', 'i16', 'i32', 'i32', 'i32', 'i8', 'i32'),
+    'GXInitTexObjLOD': ('ptr', 'i32', 'i32', 'float', 'float', 'float', 'i8', 'i8', 'i32'),
+    'GXInitTexObjWrapMode': ('ptr', 'i32', 'i32'),
+    'GXInitTexObjTlut': ('ptr', 'i32'),
+    'GXLoadTexObj': ('ptr', 'i32'),
+    'GXInitTlutObj': ('ptr', 'ptr', 'i32', 'i16'),
+    'GXLoadTlut': ('ptr', 'i32'),
+}
 STARTUP_CHECKPOINTS = {
     'game_main': {'colo_game_main': {
         'pokecoloInitRomVersion': 100, 'sysvarsReadSettings': 101, 'GSmemInit': 102,
@@ -121,6 +131,15 @@ STARTUP_CHECKPOINTS = {
             'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL11_sndPlayBGMP7SndDatamlhm': 177,
             'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL10_sndPlaySEP7SndDatamh': 178,
             'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL14_sndPlaySTREAMP7SndDatamlhm': 179,
+        },
+        'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL14_sndPlaySTREAMP7SndDatamlhm': {
+            'colo.game_pxdvs_GSAPI_GSsnd_GSsnd._ZL18_sndStreamGetValidm': (188, 189),
+            'GSfsysReadStreamingEX': (190, 191),
+        },
+    },
+    'game_pxdvs_GSAPI_GSsnd_sndStream': {
+        'colo.game_pxdvs_GSAPI_GSsnd_sndStream._ZL35_sndStreamPrepareGetData_GetNewDataP9SndStreamS0_h': {
+            'GSfsysStreamGetData': (192, 193),
         },
     },
 }
@@ -196,9 +215,11 @@ def rewrite_hologram_fifo(text):
 
 def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     sdk = {name: shape for name, shape in FIFO_SIGNATURES.items() if '_' + name in undefined}
-    shapes = {**sdk, **RENDERER_VERTEX_SIGNATURES, 'colo_mmio_read32': ('i32', ('i32',))}
+    textures = {name: ('void', args) for name, args in RENDERER_TEXTURE_ARGUMENTS.items()}
+    shapes = {**sdk, **RENDERER_VERTEX_SIGNATURES, **textures, 'colo_mmio_read32': ('i32', ('i32',))}
     aliases = {name: 'orre_xd_' + name for name in sdk}
     aliases.update({name: 'orre_sms_' + name for name in RENDERER_VERTEX_SIGNATURES})
+    aliases.update({name: 'orre_xd_' + name for name in textures})
     aliases['colo_mmio_read32'] = 'orre_xd_mmio_read32'
     for width in (8, 16, 32):
         name = f'colo_wgpipe_i{width}'
@@ -219,8 +240,11 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
             called, signature = parse_signature(line)
             shape = (signature.result.kind, tuple(arg.kind for arg in signature.arguments))
             extension = tuple(arg.extension for arg in signature.arguments)
-            expected_extension = tuple('zeroext' if index == RENDERER_UNSIGNED_ARGUMENTS.get(name) else ''
-                                       for index in range(len(shapes[name][1])))
+            expected_extension = tuple(
+                'zeroext' if index == RENDERER_UNSIGNED_ARGUMENTS.get(name) or
+                (name in textures and kind in ('i8', 'i16')) else ''
+                for index, kind in enumerate(shapes[name][1])
+            )
             if called != name or shape != shapes[name] or signature.result.extension or extension != expected_extension:
                 raise ValueError(f'{unit}: FIFO参照の型が一致しません: {name}')
             if name == 'colo_mmio_read32' and not declaration and not re.search(r'\(i32 -872402924\)', line):
@@ -233,7 +257,7 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
         texts[unit] = re.sub(r'(@orre_xd_wgpipe_i(8|16)\(i\2)(?=[ )])', r'\1 zeroext', texts[unit])
     if seen.keys() != aliases.keys():
         raise ValueError('未確認のFIFO接続先があります: ' + str(sorted(aliases.keys() - seen.keys())))
-    for name in sdk.keys() | RENDERER_VERTEX_SIGNATURES.keys():
+    for name in sdk.keys() | RENDERER_VERTEX_SIGNATURES.keys() | textures.keys():
         address = addresses.get(name, 0)
         if not 0x80003100 <= address < 0x81800000 or address & 3 or byaddr.get(address):
             raise ValueError(f'FIFO関数の原作アドレスが欠落または重複しています: {name}')

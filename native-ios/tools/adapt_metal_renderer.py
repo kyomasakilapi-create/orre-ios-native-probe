@@ -86,6 +86,10 @@ def adapt(source,pins,bridge=False,fifo=False):
     writeBP(0x5800000f);
 }
 void GXAbortFrame(void) {}''')
+            api_path = source / 'ext/sms_gx/src/gx_api.cpp'
+            with api_path.open('a', encoding='utf-8', newline='\n') as file:
+                file.write('\n#include "xd_texture_objects.inc"\n')
+            next(row for row in patches if row['ファイル'] == 'ext/sms_gx/src/gx_api.cpp')['変更後SHA256'] = hashlib.sha256(api_path.read_bytes()).hexdigest()
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    @autoreleasepool {\n        D = Device();',
               '    @autoreleasepool {\n        S = State{}; // 新しい文脈へ前回の書込マスクや結合状態を持ち越さない。\n        for (auto& attribute : S.attrib) attribute[3] = 1.0f;\n        D = Device();')
         # 終了時に破棄される実体を関数staticが借用し続けないようにする。
