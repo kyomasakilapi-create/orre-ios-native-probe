@@ -70,6 +70,7 @@ void present(void *context, const OrreVideoFrame *frame) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 2 && !std::strcmp(argv[1], "--host-check")) {
+            std::setvbuf(stdout, nullptr, _IOLBF, 0);
             if (!orre_xd_boot_memory_selftest()) return 1;
             std::puts("ORRE_XD_START boot-memory-ready");
             if (!startRenderer(nullptr)) return 77;

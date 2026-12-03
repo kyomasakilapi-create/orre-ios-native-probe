@@ -108,8 +108,13 @@ def build(root, zstd, renderer_source):
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not memory_ready:
         raise RuntimeError('Macの原作起動メモリー配置が失敗しました')
-    if result.returncode != 77 and not (host_ready and halt_copy_ready and fifo_ready):
-        raise RuntimeError('MacのMetal初期化検査が失敗しました')
+    if result.returncode != 77:
+        if not halt_copy_ready:
+            raise RuntimeError('Macの例外ベクターコピー検査が失敗しました')
+        if not fifo_ready:
+            raise RuntimeError('MacのXFB用FIFO接続検査が失敗しました')
+        if not host_ready:
+            raise RuntimeError('MacのMetal初期化検査が失敗しました')
 
 
 if __name__ == '__main__':

@@ -173,7 +173,8 @@ int orre_xd_boot_halt_copy_selftest(void) {
     static const struct { uint32_t src, dst; size_t size; } spans[] = {
         {0x802adcc8, 0x80000300, 116}, {0x802add3c, 0x80000400, 52}, {0x802add70, 0x80000600, 52},
     };
-    BootSession session = {0};
+    const OrreXdBootHost host = {0};
+    BootSession session = {.host = &host};
     OrreDispatchState dispatch;
     const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
     int ready = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic) &&
