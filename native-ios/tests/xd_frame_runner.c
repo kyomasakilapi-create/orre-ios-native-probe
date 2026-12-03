@@ -1,5 +1,6 @@
 #include "video.h"
 #include "os_context.h"
+#include "os_threads.h"
 #include <assert.h>
 #include <stdlib.h>
 
@@ -55,13 +56,19 @@ int main(int argc, char **argv) {
     void *queue = orre_guest_pointer(&window, 0x80011000, 8);
     void *irq = orre_guest_pointer(&window, 0x80010400, ORRE_CONTEXT_SIZE);
     char error[128];
+    OrreThreads *threads = orre_threads_bind(&runtime, &dispatch, orre_guest_pointer(&window, 0x80012000, 0x318),
+        orre_guest_pointer(&window, 0x80012400, ORRE_CONTEXT_SIZE), error, sizeof error);
+    assert(threads);
     OrreVideo *video = orre_video_bind(&runtime, &dispatch, queue, irq, 0, NULL, NULL, error, sizeof error);
     assert(video && colo_fps() == fps);
     runtime.pad_sample = sample;
     VISetPostRetraceCallback((void *)(uintptr_t)entry.address);
     VIInit();
 
-    assert(orre_runtime_wait(&runtime));
+    // 原作の描画待ちと同じく、実行可能な別スレッドがない状態でOSYieldThreadを呼ぶ。
+    now += 20000000;
+    OSYieldThread();
+    assert(calls == 1 && VIGetRetraceCount() == 1);
     colo_xd_frame_start(VIGetRetraceCount(), 1, 1);
     assert(colo_vi_whole_frame() && callbacks[0] == 1 && !half[0] && !colo_vi_is_half_tick());
     assert(colo_xd_console_frames() == (fps == 120 ? 4u : fps == 30 ? 1u : 2u));
@@ -77,6 +84,10 @@ int main(int argc, char **argv) {
     assert(orre_runtime_wait(&runtime));
     assert(calls == 3 && !half[2] && callbacks[2] == (fps == 120 ? 2u : 3u));
     assert(samples == callbacks[2] && VIGetRetraceCount() == callbacks[2]);
-    assert(orre_video_shutdown(video) && orre_runtime_unbind(&runtime));
+    OSDisableInterrupts();
+    now += 20000000;
+    OSYieldThread();
+    assert(calls == 3 && VIGetRetraceCount() == callbacks[2]);
+    assert(orre_video_shutdown(video) && orre_threads_shutdown(threads, error, sizeof error) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
 }

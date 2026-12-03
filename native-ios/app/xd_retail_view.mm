@@ -128,6 +128,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_bool _framePending;
     BOOL _started;
     BOOL _firstFrame;
+    BOOL _initialBlack;
     BOOL _selectedXfb;
     BOOL _readXfb;
     BOOL _xfbReadFailure;
@@ -233,7 +234,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"一時停止処理を初期化", @"テクスチャーを初期化", @"モデルを初期化", @"パーツを初期化",
         @"材質クラスを初期化", @"カメラを初期化", @"照明を初期化", @"形状を初期化", @"パーティクルを初期化",
         @"最初の描画リストを組み立て", @"最初のGPU処理を開始", @"最初の画面バッファーの描画完了を通知",
-        @"起動用の協調スレッドを実行", @"ロゴ表示の処理を開始", @"起動用レイヤーを読み込み", @"戦闘システムを初期化"};
+        @"起動用の協調スレッドを実行", @"ロゴ表示の処理を開始", @"起動用レイヤーを読み込み", @"戦闘システムを初期化",
+        @"最初の描画の後処理へ移行", @"再走査で表示先のバッファーを切り替え"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
@@ -243,8 +245,15 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)presentFrame:(const OrreVideoFrame *)frame {
-    if (frame->black || !frame->yuyv || (_readXfb && frame->retrace % 2) || _framePending.exchange(true)) return;
     @autoreleasepool {
+        if (frame->black || !frame->yuyv) {
+            if (!_initialBlack && !_selectedXfb) {
+                _initialBlack = YES;
+                [bootLog() recordPhase:@"最初の映像出力は黒画面の状態です。"];
+            }
+            return;
+        }
+        if ((_readXfb && frame->retrace % 2) || _framePending.exchange(true)) return;
         if (!_selectedXfb) {
             _selectedXfb = YES;
             [bootLog() recordPhase:@"映像出力が画面バッファーを選択しました。"];

@@ -72,7 +72,8 @@ STARTUP_CHECKPOINTS = {
     }},
     'game_pxdvs_GSAPI_GSgfxM_render': {
         '_Z15GSgfxRenderInitv': {'orre_xd_GXInitFifoPtrs': 130},
-        'GSgfxRender': {'_Z25GSgfxLayerBuildRenderListv': 149, '_Z20GSgfxGPUProcessBlockP15GSgfx_GCFifoObjPvS1_': 150},
+        'GSgfxRender': {'_Z25GSgfxLayerBuildRenderListv': 149, '_Z20GSgfxGPUProcessBlockP15GSgfx_GCFifoObjPvS1_': 150,
+                        '_Z29GSgfxRenderModuleDoPostUpdatef': 156},
         'colo.game_pxdvs_GSAPI_GSgfxM_render._ZL25_renderBreakpointCallbackv': {
             '_Z21GSgfxVideoSetXFBReadyPv': 151,
         },
@@ -80,7 +81,10 @@ STARTUP_CHECKPOINTS = {
     'game_pxdvs_GSAPI_GSgfxM_perfbar': {'_Z16GSgfxPerfbarInith': {
         'PERFInit': 138, '_Z27GSgfxTokenSetDrawSyncCBFuncPFvPFvtEE': 139,
     }},
-    'game_pxdvs_GSAPI_GSgfxM_video': {'_Z14GSgfxVideoInitht14GSgfxVideoMode': {'VIConfigure': 107}},
+    'game_pxdvs_GSAPI_GSgfxM_video': {
+        '_Z14GSgfxVideoInitht14GSgfxVideoMode': {'VIConfigure': 107},
+        'colo.game_pxdvs_GSAPI_GSgfxM_video._ZL20_videoPreRetraceFuncm': {'VISetNextFrameBuffer': 157},
+    },
     'game_pokecolo': {'pokecoloMain': {
         'GSthreadInit': 115, 'GSgfxVideoSetMode': 116, 'GSinputInit': 117, 'GSgappInit': 118,
         'GSresInit': 119, 'GSmsgInit': 120, 'GSmovieInit': 121, 'menuInit': 122, 'deckInit': 123,

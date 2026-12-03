@@ -266,7 +266,12 @@ int32_t OSSuspendThread(void *pointer) {
 }
 void *OSGetCurrentThread(void) { return self ? (required()->idling ? NULL : guest(self->owner,self->guest)) : NULL; }
 void OSYieldThread(void) {
-    OrreThreads *m=required(); pthread_mutex_lock(&m->lock); select_thread(m,1); pthread_mutex_unlock(&m->lock);
+    OrreThreads *m=required();
+    // 原作の描画待ちもここを通る。映像や描画の通知はスレッドを切り替える前に届ける。
+    orre_runtime_poll(m->runtime);
+    pthread_mutex_lock(&m->lock);
+    select_thread(m,1);
+    pthread_mutex_unlock(&m->lock);
 }
 void OSInitThreadQueue(void *pointer) {
     OrreThreads *m=required(); pthread_mutex_lock(&m->lock); uint32_t address=logical(m,pointer);
