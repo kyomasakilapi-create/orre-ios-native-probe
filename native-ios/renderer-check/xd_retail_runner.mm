@@ -83,6 +83,8 @@ int main(int argc, char **argv) {
             std::puts("ORRE_XD_START guest-fifo-ready");
             if (!orre_xd_boot_perf_sync_selftest()) return 1;
             std::puts("ORRE_XD_START perf-sync-ready");
+            if (!orre_xd_boot_material_selftest()) return 1;
+            std::puts("ORRE_XD_START material-class-ready");
             std::puts("ORRE_XD_START headless-metal-ready");
             return 0;
         }

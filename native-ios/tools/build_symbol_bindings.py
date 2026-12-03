@@ -78,6 +78,8 @@ STARTUP_CHECKPOINTS = {
     'game_pokecolo': {'pokecoloMain': {
         'GSthreadInit': 115, 'GSgfxVideoSetMode': 116, 'GSinputInit': 117, 'GSgappInit': 118,
         'GSresInit': 119, 'GSmsgInit': 120, 'GSmovieInit': 121, 'menuInit': 122, 'deckInit': 123,
+        'pauseInit': 140, 'GStextureInit': 141, 'GSmodelInit': 142, 'GSpartInit': 143,
+        'GSmaterialInit': 144, 'GScameraInit': 145, 'GSlightInit': 146, 'shapeInit': 147, 'GSparticleInit': 148,
     }},
 }
 
@@ -172,6 +174,12 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
     plan = json.loads((prepared / 'manifest.json').read_text(encoding='utf-8'))
     syms = json.loads((root / 'build/native-port-xd-pin/build/xd-game/syms_main.json').read_text(encoding='utf-8'))
+    audit = json.loads((root / 'reports/native-ios-xd-static-audit.json').read_text(encoding='utf-8'))
+    sources = {row['単位']: row['ソース'] for row in audit['単位別']}
+    symbol_text = (root / 'build/decomp/config/GXXE01/symbols.txt').read_text(encoding='utf-8')
+    local_code = {(name, int(address, 16)) for name, address in re.findall(
+        r'^([^\s=]+) = \.text:0x([0-9a-fA-F]+); // (?=[^\n]*\btype:function\b)(?=[^\n]*\bscope:local\b)',
+        symbol_text, re.M)}
     undefined = json.loads((root / 'reports/native-ios-xd-link-prepared.json').read_text(encoding='utf-8'))['未解決シンボル']
     raw_inputs = {}
     for row in plan['単位別']:
@@ -180,6 +188,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         raw_inputs[row['単位']] = path.read_text(encoding='utf-8')
     expected, _ = resolve(raw_inputs.items())
     texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}
+    local_entries = defaultdict(set)
     replacement_units = {'game_floorRead', *RETAIN}
     for row in plan['単位別']:
         unit = row['単位']; obj = root / row['オブジェクト']
@@ -207,8 +216,12 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         report = json.loads((original / unit / 'rewrite.json').read_text(encoding='utf-8'))
         addresses = {**syms['funcs'], **report['funcaddr'], **report['localfn'], **report['cxxfn']}
         addresses.update({alias: addresses[name] for name, alias in GAME_ALLOCATORS.items() if name in addresses})
+        source_symbols = syms['locals'].get(sources[unit], {})
         for name in local:
-            if name in addresses: byaddr[addresses[name]].add(name)
+            if name in addresses:
+                byaddr[addresses[name]].add(name)
+            elif definitions[name] and (name, source_symbols.get(name)) in local_code:
+                local_entries[source_symbols[name]].add(name)
     bindings = []; declarations = {}; wrappers = []
     for symbol in undefined:
         name = symbol[1:]; address = syms['funcs'].get(name); candidates = byaddr.get(address, set())
@@ -323,6 +336,11 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         source.write_text(texts[unit], encoding='utf-8', newline='\n'); compile(source, obj)
         replacements[unit] = obj.relative_to(root).as_posix()
         replacement_hashes[unit] = hashlib.sha256(obj.read_bytes()).hexdigest()
+    # ディスク内のクラス表などが参照する、同一ソースの原作ローカル関数を追加する。
+    # 変換器と明示的な接続で確定したアドレスを優先する。
+    added_locals = {address: names for address, names in local_entries.items()
+                    if address not in byaddr and len(names) == 1}
+    byaddr.update(added_locals)
     # 一意に決まる静的関数だけを登録する。デストラクター等の曖昧な36か所を推測で選ばない。
     native = Path(__file__).resolve().parents[1]
     table = ['#include "function_dispatch.h"', '#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n',
@@ -377,7 +395,8 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
               '追加SHA256': hashlib.sha256((output / 'bindings.o').read_bytes()).hexdigest(),
               '置換単位': replacements, '置換ハッシュ': replacement_hashes,
               'ODR保持関数': sum(len(names) for names in RETAIN.values()),
-              '静的関数表': len(entries), '曖昧で登録しないアドレス': ambiguous,
+              '静的関数表': len(entries), '追加した原作ローカル関数': len(added_locals),
+              '曖昧で登録しないアドレス': ambiguous,
               '関数表SHA256': hashlib.sha256((output / 'function_registry.o').read_bytes()).hexdigest(),
               'ディスパッチャSHA256': hashlib.sha256((output / 'function_dispatch.o').read_bytes()).hexdigest(),
               'ディスパッチャの全体リンク': '厳格リンクと原作の起動処理から同じ静的関数表を利用可能',

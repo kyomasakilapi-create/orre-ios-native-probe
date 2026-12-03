@@ -166,6 +166,7 @@ extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");
 extern void test_init_game_fifo(void *, void *, uint32_t) __asm__("__Z20GSgfxGPUInitFifoBaseP15GSgfx_GCFifoObjPvm");
 extern void test_perfbar_init(uint8_t) __asm__("__Z16GSgfxPerfbarInith");
 extern void test_gpu_draw_sync(uint16_t) __asm__("_colo.game_pxdvs_GSAPI_GSgfxM_gpu._ZL20_gpuDrawSyncCallbackt");
+void GSmaterialInit(void);
 void orre_xd_GXInitFifoPtrs(void *object, void *read, void *write);
 void orre_xd_GXSetGPFifo(void *object);
 extern const OrreFunctionEntry orre_retail_functions[];
@@ -216,6 +217,30 @@ int orre_xd_boot_perf_sync_selftest(void) {
         test_gpu_draw_sync(0x107);
         ready = orre_dispatch_set_current(NULL) && ready && checkpoint == 139 &&
                 last_gpu_token[0] == 1 && last_gpu_token[1] == 7;
+    }
+    release(&session);
+    return ready;
+}
+
+int orre_xd_boot_material_selftest(void) {
+    // 固定版のクラスヘッダーに対応する合成データ。先頭語は遅延初期化の関数ID。
+    static const struct { uint32_t object, initializer; } classes[] = {
+        {0x80418b50, 0x80245830}, {0x80418ea0, 0x80255eb8}, {0x803d4f78, 0x800ef33c},
+    };
+    const OrreXdBootHost host = {0};
+    BootSession session = {.host = &host};
+    OrreDispatchState dispatch;
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ready = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic) &&
+        orre_dispatch_bind(&dispatch, &session.memory, orre_retail_functions, orre_retail_function_count, NULL) &&
+        orre_dispatch_set_current(&dispatch);
+    if (ready) {
+        for (size_t i = 0; i < sizeof(classes) / sizeof(classes[0]); ++i)
+            orre_write_be32(orre_guest_mem1(&session.memory, classes[i].object, 4), classes[i].initializer);
+        OSInit();
+        GSmaterialInit();
+        const unsigned char *default_class = orre_guest_mem1(&session.memory, 0x804eba68, 4);
+        ready = orre_dispatch_set_current(NULL) && orre_read_be32(default_class) == classes[2].object;
     }
     release(&session);
     return ready;
