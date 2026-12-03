@@ -528,6 +528,37 @@ static void *frame_fifo_selftest(void *argument) {
         printf("ORRE_XD_START fifo-frame-cycle %u\n", round+1);
     }
     puts("ORRE_XD_START frame-fifo-batch-ready");
+
+    // レイヤーの作り直しで、解放済みリングの途中に新しい記述子とリングが置かれる場合。
+    // 原作のGP転送で作った別記述子も、同じリングの解放に合わせて破棄する。
+    if (!orre_xd_fifo_pointers(fifo, layer_fifo, ring, ring) ||
+        orre_xd_fifo_release_layer_ring(fifo, ring)) return NULL;
+    test_process_block(layer_fifo, ring, ring);
+    void *old_gp = orre_xd_fifo_bound(fifo, 1);
+    if (!old_gp || !orre_xd_fifo_info(fifo, old_gp, &status) || !status.gpu ||
+        status.base!=0x80500000 || status.count || session->runtime.pending ||
+        !orre_xd_fifo_cpu(fifo, NULL)) return NULL;
+    void *reused_fifo = ring+128;
+    unsigned char *reused_ring = ring+256;
+    // 解放前は上書きしない。新しい記述子をリングの外に用意して、重複した登録が拒否されることを確認。
+    void *separate_fifo = orre_guest_mem1(memory, 0x80500600, 128);
+    test_init_game_fifo(separate_fifo, reused_ring, 256);
+    if (orre_xd_fifo_pointers(fifo, separate_fifo, reused_ring, reused_ring)) return NULL;
+    orre_xd_before_layer_fifo_free(ring);
+    if (orre_xd_fifo_bound(fifo, 1) || orre_xd_fifo_info(fifo, old_gp, &status) ||
+        orre_xd_fifo_info(fifo, layer_fifo, &status) ||
+        !orre_xd_fifo_info(fifo, xfb_fifo, &status)) return NULL;
+    test_init_game_fifo(reused_fifo, reused_ring, 256);
+    orre_xd_GXInitFifoPtrs(reused_fifo, reused_ring, reused_ring);
+    if (!orre_xd_fifo_cpu(fifo, reused_fifo)) return NULL;
+    for (unsigned i=0; i<32; ++i) orre_xd_wgpipe_i8(0);
+    if (!orre_xd_fifo_flush(fifo)) return NULL;
+    test_process_block(reused_fifo, reused_ring, reused_ring+32);
+    if (!orre_xd_fifo_info(fifo, reused_fifo, &status) || status.count ||
+        status.read!=0x80500120 || status.write!=status.read ||
+        !orre_xd_fifo_cpu(fifo, NULL)) return NULL;
+    orre_xd_before_layer_fifo_free(reused_ring);
+    puts("ORRE_XD_START layer-fifo-reuse-ready");
     return video_handoff_selftest(session) ? session : NULL;
 }
 

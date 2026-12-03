@@ -144,6 +144,19 @@ def add_startup_checkpoints(text, functions):
     return text + '\ndeclare void @orre_xd_startup_checkpoint(i32)\n'
 
 
+def bind_layer_fifo_release(text):
+    destructor = re.compile(r'^define [^\n]*@_ZN10GSgfxLayerD2Ev\([^\n]*\n.*?^}', re.M | re.S)
+    match, = destructor.finditer(text)
+    free_call = re.compile(r'^  call void @GSmemFree\(ptr noundef (%[-.\w]+)\)[^\n]*$', re.M)
+    body, count = free_call.subn(
+        lambda call: f'  call void @orre_xd_before_layer_fifo_free(ptr {call[1]})\n{call[0]}',
+        match[0],
+    )
+    if count != 2:
+        raise ValueError('描画レイヤーのFIFO解放呼出しが2か所に一致しません')
+    return text[:match.start()] + body + text[match.end():] + '\ndeclare void @orre_xd_before_layer_fifo_free(ptr)\n'
+
+
 def rewrite_hologram_fifo(text):
     """書込ポートへのゼロの連鎖代入を、明示的な2回の書込に変える。"""
     pair = re.compile(
@@ -363,6 +376,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         if normalized == texts[unit]:
             raise ValueError('原作GSgappのアイドル登録が見つかりません')
         texts[unit] = normalized
+        replacement_units.add(unit)
+        unit = 'game_pxdvs_GSAPI_GSgfxM_layer'
+        texts[unit] = bind_layer_fifo_release(texts[unit])
         replacement_units.add(unit)
         for unit, functions in STARTUP_CHECKPOINTS.items():
             texts[unit] = add_startup_checkpoints(texts[unit], functions)

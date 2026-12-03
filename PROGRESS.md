@@ -597,3 +597,9 @@
 - build 16の検証コミット `308d991a25e20f6fc10bcde13db8326a6be89964`。標準無料Mac Actionsで原作552単位を再生成し、iPhone向けの全体厳格リンクは**未解決0件**。FIFO、描画・GX、OS、DVD、音声を含む全14分類とその他のリンクエラーが0件だった。警告の時間切れ、ロゴのフェード完了、合成PCMの音声DMA、MetalとXFB画素の受け渡し、ディスク取り込み31項目、ディスク選択15項目、DVDなど234項目を2周、起動ログ16項目、IPA検査に合格した。Cloudの疑似AudioQueueでも開始失敗後に6バッファーが埋まるケースを再現し、再試行と停止後の再開を確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47076051849)
 - **0.1.2 / build 16** を本人専用の非公開コミット `8995ee91c989fb82e8d7f91bd8b1527d0aa86976` に保存した。4,551,860バイト、IPA SHA-256 `19d2c49fc3eacf62d69d1443ad507868c0486e71a92e96f535b4704638b0d821`。実ディスクの画面とBGM・効果音の出力はiPhoneで確認する。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8995ee91c989fb82e8d7f91bd8b1527d0aa86976/builds/expanded-retail/0.1.2-b16-308d991a25e2-19d2c49fc3ea/build-report.json)
 - **次にやること**。本人のiPhoneでSideStoreからbuild 16に上書きする。取り込み済みディスクで「原作を起動」を1回実行し、90秒ほどを目安に、最初に見えた画面とBGM・効果音の有無、アプリが閉じたかを確認する。起動ログを1回共有してもらい、映像と音声の到達段階を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8995ee91c989fb82e8d7f91bd8b1527d0aa86976/builds/expanded-retail/0.1.2-b16-308d991a25e2-19d2c49fc3ea/OrreAssetFreeProbe-0.1.2-b16-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — 起動後の描画レイヤー変更とFIFOの再利用
+
+- build 16のiPhoneでは63.673秒にiOS音声キューが開始し、63.763秒に音声サンプル読み込み、64.208秒にロゴのフェードアウト待ちを通過した。64.225秒に `GXInitFifoPtrs` が記述子を拒否して終了した。黒以外の映像、BGM・効果音の出力に到達した記録はない。
+- 解放済みの描画レイヤーのFIFOを、別の大きさのFIFOとして再利用すると、以前の登録と重複しbuild 16と同じメッセージになることを合成状態で再現した。旧版の実機ログでは拒否条件の内訳は得られていない。変換した原作のレイヤー破棄処理から解放直前に呼び出し、元の記述子と同じ領域を参照するGPU・保存記述子をまとめて外す。Cloudでは読み取り・完了通知が残る場合の拒否と、完了後の再利用、別FIFOと固定のXFB用FIFOの維持を確認した。
+- **次にやること**。標準無料Mac Actionsで552単位の再生成、厳格リンク、描画レイヤーのFIFO再利用と画面転送、合成ディスクの試験を実行する。build 17のIPAを検査し、本人専用の非公開リポジトリで確認後、iPhone試験を1回にまとめて案内する。

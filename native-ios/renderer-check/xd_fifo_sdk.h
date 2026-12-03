@@ -28,6 +28,7 @@ void orre_xd_wgpipe_i16(uint16_t value);
 void orre_xd_wgpipe_i32(uint32_t value);
 void orre_xd_GXInitFifoBase(void *object,void *base,uint32_t size);
 void orre_xd_GXInitFifoPtrs(void *object,void *read,void *write);
+void orre_xd_before_layer_fifo_free(void *buffer);
 void orre_xd_GXInitFifoLimits(void *object,uint32_t high,uint32_t low);
 void orre_xd_GXSetCPUFifo(void *object);
 void orre_xd_GXSetGPFifo(void *object);

@@ -28,6 +28,7 @@ def validate_retail(ipa, value):
             or not value['Mac無ディスク試験']['描画計測の同期通知']
             or not value['Mac無ディスク試験']['材質クラスの継承初期化']
             or not value['Mac無ディスク試験']['描画FIFOの連続転送']
+            or not value['Mac無ディスク試験']['描画レイヤーのFIFO解放と再利用']
             or not value['Mac無ディスク試験']['補助スレッドの再走査とXFBコピー']
             or not value['Mac無ディスク試験']['映像出力とMetal画素の受け渡し']
             or not value['Mac無ディスク試験']['警告画面の時間切れ']

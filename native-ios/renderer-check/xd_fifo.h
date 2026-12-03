@@ -23,6 +23,7 @@ int orre_xd_fifo_cancel_breakpoint(OrreXdFifo *state);
 int orre_xd_fifo_discard_gp(OrreXdFifo *state);
 int orre_xd_fifo_init(OrreXdFifo *state,void *object,void *buffer,uint32_t size);
 int orre_xd_fifo_reinitialize(OrreXdFifo *state,void *object,void *buffer,uint32_t size);
+int orre_xd_fifo_release_layer_ring(OrreXdFifo *state,void *buffer);
 int orre_xd_fifo_pointers(OrreXdFifo *state,void *object,void *read,void *write);
 int orre_xd_fifo_limits(OrreXdFifo *state,void *object,uint32_t high,uint32_t low);
 int orre_xd_fifo_info(OrreXdFifo *state,void *object,OrreXdFifoInfo *info);

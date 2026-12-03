@@ -160,6 +160,10 @@ extern "C" void orre_xd_GXInitFifoPtrs(void *o,void *read,void *write) {
     auto *fifo=state();
     if(!orre_xd_fifo_pointers(fifo,o,read,write))rejected_fifo(fifo,"GXInitFifoPtrs");
 }
+extern "C" void orre_xd_before_layer_fifo_free(void *buffer) {
+    auto *fifo=state();
+    if (!orre_xd_fifo_release_layer_ring(fifo,buffer)) rejected_fifo(fifo,"GSgfxLayer FIFO解放");
+}
 extern "C" void orre_xd_GXInitFifoLimits(void *o,uint32_t hi,uint32_t lo) {if(!orre_xd_fifo_limits(state(),o,hi,lo))rejected();}
 extern "C" void orre_xd_GXSetCPUFifo(void *o) {
     auto *fifo=state();
