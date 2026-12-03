@@ -533,3 +533,11 @@
 - iPhone向けの原作552単位の全体厳格リンクは **未解決0件**（FIFO・GX・OS・DVD・オーディオを含む全分類0件、その他のリンクエラー0件）。Macで原作のFIFO初期化関数と同じ経路を使い、96バイトの処理、範囲外の拒否、完了通知、通常リングの折り返しを合成データで確認。既存回帰のFIFO 374項目、SDK 298項目、通知・保存128項目が合格した。初回のMac起動試験は各段階の通知先を試験へ渡しておらず失敗した。通知先を用意した再実行で、例外ベクター試験、FIFO接続試験、ログ12項目、IPA検査が合格。 [修正版のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47018532523) [既存のMetal・FIFO回帰](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47017448753)
 - **0.1.2 / build 9** を本人専用の非公開コミット `aa674d7e0ca5aa962d1a56ea34846adfd86f255b` に保存。4,545,353バイト、IPA SHA-256 `77780e84e44c56a2c2bcf04750a7ea349f40894a3932fa44c56b823c83a4e5ef`。例外ベクターと後続の描画初期化を分け、起動の38か所をログに記録する。実機での初回画面は未確認。
 - **次にやること**。SideStoreからbuild 9に更新し、取り込み済みのディスクで「原作を起動」。初回画面が出れば入力・音、再起動後の保持、機内モードでの起動を確認する。閉じる・止まる場合は、アプリの「起動ログ」からbuild 9のテキストを取得し、最後の段階を調べる。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/aa674d7e0ca5aa962d1a56ea34846adfd86f255b/builds/expanded-retail/0.1.2-b9-39cc92ad91f5-77780e84e44c/OrreAssetFreeProbe-0.1.2-b9-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — iPhone build 9の描画計測初期化停止を修正
+
+- iPhoneの **0.1.2 / build 9** はXFB用FIFOの初期化を通過し、「134　描画計測を初期化」の直後に終了した。実機の解析ログで `GSgfxPerfbarInit` → `GSgfxTokenSetDrawSyncCBFunc` → `colo_fn` の `SIGABRT` を確認した。固定版の `PERFSetDrawSyncCallback`（`0x800d033c`）は原作から関数アドレスで参照されるため、直接参照だけを扱うリンク診断の未解決一覧には出なかった。
+- 修正コミットは `56679bbb8251d165123a9a94151dede70d7a5f43`。固定アドレスに描画同期の設定関数を登録し、既存の原作GPU経路を通じて完了トークンを届ける。起動ログに計測処理の初期化（138）と通知先の登録（139）を追加した。
+- Cloudの合成試験では、変換済みの原作初期化処理で該当アドレスを抜いた場合に `SIGABRT` を再現した。登録後にGPUの完了トークンを原作が受け取り、追加した2つの起動段階を記録した。関数表の検査40項目、接続生成の13項目、共通検査18項目が合格した。
+- 初回のMac Actionsは、Metal追加前のリンク診断でbuild 9と同じ133件（描画・映像・描画計測119、FIFO4、未分類10、他の分類0件）とその他のエラー0件を確認した後、描画計測の関数数を9件とするCI条件で停止した。再検証コミット `55a252c88e1676f7315c6737f335c7c14fd70d8d` で同期設定を含む10件を照合するよう更新した。 [初回のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47025223073)
+- **次にやること**。再実行で原作552単位の全体厳格リンク、Macでの描画同期の回帰試験、IPAの検査と本人専用リポジトリへの保存を確認する。 [再実行のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47026363715)
