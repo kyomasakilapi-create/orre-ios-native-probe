@@ -118,15 +118,23 @@ void present(void *context, const OrreVideoFrame *frame) {
 }
 }
 
+namespace gx { [[noreturn]] void fatal(const char *format, ...); }
+
+extern "C" void orre_xd_test_renderer_failure(void) {
+    gx::fatal("合成の頂点形式を拒否 (%u)", 7u);
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 2 && (!std::strcmp(argv[1], "--host-reject-fifo") ||
-                          !std::strcmp(argv[1], "--host-reject-fifo-disabled"))) {
+                          !std::strcmp(argv[1], "--host-reject-fifo-disabled") ||
+                          !std::strcmp(argv[1], "--host-reject-renderer"))) {
             DiagnosticsFixture state;
-            const int enabled = !std::strcmp(argv[1], "--host-reject-fifo");
+            const int scenario = !std::strcmp(argv[1], "--host-reject-fifo") ? 1 :
+                (!std::strcmp(argv[1], "--host-reject-fifo-disabled") ? 2 : 3);
             const OrreXdBootHost fixture{&state, startRenderer, stopRenderer, nullptr, nullptr,
-                verifyFifoReport, enabled, nullptr};
-            return orre_xd_boot_fifo_selftest(&fixture, enabled ? 1 : 2) ? 0 : 1;
+                verifyFifoReport, scenario != 2, nullptr};
+            return orre_xd_boot_fifo_selftest(&fixture, scenario) ? 0 : 1;
         }
         if (argc == 2 && !std::strcmp(argv[1], "--host-check")) {
             std::setvbuf(stdout, nullptr, _IOLBF, 0);

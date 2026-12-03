@@ -21,8 +21,13 @@ int orre_xd_diagnostics_enabled(void) {
 
 unsigned orre_xd_reserve_fault_log(void) {
     OrreRuntime *r = orre_runtime_current();
-    if (!r || !r->xd_diagnostic_mode || r->xd_diagnostic_faults >= 10) return 0;
-    return ++r->xd_diagnostic_faults;
+    if (!r || !r->xd_diagnostic_mode) return 0;
+    unsigned count = __atomic_load_n(&r->xd_diagnostic_faults, __ATOMIC_RELAXED);
+    while (count < 10) {
+        if (__atomic_compare_exchange_n(&r->xd_diagnostic_faults, &count, count + 1, 1,
+                                        __ATOMIC_RELAXED, __ATOMIC_RELAXED)) return count + 1;
+    }
+    return 0;
 }
 
 uint32_t orre_xd_warning_buttons(uint32_t buttons) {

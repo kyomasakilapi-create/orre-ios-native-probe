@@ -9,6 +9,7 @@ extern "C" {
  * 必ずFIFO closeより先にunbindする。全ゲーム関数表は別途接続する。 */
 int orre_xd_fifo_sdk_bind(OrreXdFifo *state);
 int orre_xd_fifo_sdk_unbind(void);
+void orre_xd_report_renderer_fatal(const char *message, const void *caller);
 int orre_xd_fifo_sdk_dispatch(const OrreDispatchState *dispatch);
 /* static関数表と追加領域はSDK解除まで保持する。レンダラーは呼出側が準備する。 */
 int orre_xd_fifo_sdk_bind_game(OrreXdFifo *state, void *init_object,

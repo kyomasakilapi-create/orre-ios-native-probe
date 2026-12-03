@@ -2,6 +2,19 @@
 static bool s_diagnosticsEnabled, s_sampleNextCopy;
 static OrreXdRenderSummary s_diagnostics;
 static unsigned s_previousTextureUploads;
+static std::atomic<void (*)(const char *, const void *)> s_reportFatal{nullptr};
+
+extern "C" void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *)) {
+    s_reportFatal.store(report);
+}
+
+extern "C" void orre_sms_gx_diagnostics_fatal(const char *format, va_list args, const void *caller) {
+    const auto report = s_reportFatal.load();
+    if (!report) return;
+    char message[192];
+    std::vsnprintf(message, sizeof message, format, args);
+    report(message, caller);
+}
 
 static uint32_t diagnosticGuestAddress(const void *pointer) {
     const uint32_t physical = GXPC_PtrToPhys(pointer);
@@ -80,6 +93,14 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     if (!s_diagnosticsEnabled || !summary) return 0;
     *summary = s_diagnostics;
     summary->texture_uploads = g_statTexUploads - s_previousTextureUploads;
+    // 設定が前のフレームから維持された場合も現在有効なTEV段数と状態を確認する。
+    summary->tev_stages = ((g.bp[BP_GENMODE] >> 10) & 15) + 1;
+    uint32_t hash = 2166136261u;
+    for (unsigned reg = BP_TEV_COLOR_ENV; reg < BP_TEV_REG + 8; ++reg)
+        hash = (hash ^ g.bp[reg]) * 16777619u;
+    for (unsigned reg = BP_TEV_KSEL; reg < BP_TEV_KSEL + 8; ++reg)
+        hash = (hash ^ g.bp[reg]) * 16777619u;
+    summary->tev_state_hash = hash;
     const auto xfb = displayed ? s_xfbs.find(displayed) : s_xfbs.end();
     if (xfb != s_xfbs.end()) {
         summary->displayed_xfb_exists = 1;

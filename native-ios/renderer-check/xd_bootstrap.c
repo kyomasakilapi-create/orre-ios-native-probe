@@ -96,6 +96,7 @@ static int initialize_services(BootSession *session, OrreDiscReader *reader, con
     session->renderer = session->host->start_renderer(session->host->context);
     if (!session->renderer) return failed(session, "Metalの初期化に失敗しました。");
     orre_sms_gx_diagnostics_enable(session->host->diagnostic_mode);
+    if (session->host->diagnostic_mode) orre_sms_gx_diagnostics_set_fatal(orre_xd_report_renderer_fatal);
     session->fifo = orre_xd_fifo_open(runtime);
     if (!session->fifo) return failed(session, "GX FIFOを確保できません。");
     session->sdk = orre_retail_bind_fifo(session->fifo, revision, &session->extra);
@@ -155,7 +156,10 @@ static void release(BootSession *session) {
     if (session->alarms && !orre_alarms_shutdown(session->alarms)) abort();
     if (session->sdk && !orre_xd_fifo_sdk_unbind()) abort();
     if (session->fifo && !orre_xd_fifo_close(session->fifo)) abort();
-    if (session->renderer) session->host->stop_renderer(session->host->context);
+    if (session->renderer) {
+        session->host->stop_renderer(session->host->context);
+        orre_sms_gx_diagnostics_set_fatal(NULL);
+    }
     if (session->owns_memory && !orre_renderer_memory_release()) abort();
     if (orre_runtime_active(&session->runtime) &&
         (!orre_runtime_clear_events(&session->runtime) || !orre_runtime_unbind(&session->runtime))) abort();
@@ -643,6 +647,12 @@ int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host, int reject_active) {
     orre_xd_GXInitFifoPtrs(xfb, commands, commands);
     if (!orre_xd_fifo_info(session.fifo, xfb, &before) || before.size!=0x10000 || before.count ||
         orre_xd_fifo_cpu(session.fifo, xfb)) goto done;
+    if (reject_active == 3) {
+        extern void orre_xd_test_renderer_failure(void);
+        orre_sms_gx_diagnostics_set_fatal(orre_xd_report_renderer_fatal);
+        orre_xd_test_renderer_failure();
+        goto done;
+    }
     if (reject_active) {
         if (reject_active == 1 && !orre_xd_fifo_gpu(session.fifo, xfb)) goto done;
         orre_xd_GXInitFifoPtrs(xfb, commands + 1, commands + 1);

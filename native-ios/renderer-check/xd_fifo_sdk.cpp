@@ -134,6 +134,10 @@ void notified(void *,int32_t result,uint32_t) {
     notifying=false;
 }
 }
+extern "C" void orre_xd_report_renderer_fatal(const char *message, const void *caller) {
+    // Metalのワーカーから呼ばれる場合があるため、GCの記述子には触れない。
+    report({"GX描画部", caller, nullptr}, message, "継続不可");
+}
 extern "C" int orre_xd_fifo_sdk_bind(OrreXdFifo *s) {
     if(current || !orre_xd_fifo_window(s) || orre_xd_fifo_fault(s) || !orre_xd_fifo_retain(s))return 0;
     current=s;window=orre_xd_fifo_window(s);generation=window->generation;return 1;

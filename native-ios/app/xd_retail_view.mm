@@ -241,7 +241,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     if (_diagnostics) [bootLog() recordPhase:@"診断モードON。黒い画面をタップすると警告画面にAボタンを送ります。"];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
-    for (NSUInteger seconds : {15u, 30u, 60u, 70u}) [self recordProgressAfter:seconds];
+    for (NSUInteger seconds : {15u, 30u, 60u, 70u, 90u}) [self recordProgressAfter:seconds];
 
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
@@ -331,12 +331,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _nextVideoSummary = now + 1.0;
     OrreXdRenderSummary s{};
     if (!orre_sms_gx_diagnostics_take(frame->yuyv, &s)) return;
-    [bootLog() recordPhase:[NSString stringWithFormat:
-        @"映像診断｜フレーム %u 描画 合計%u 最小%u 最大%u｜TEV書込 %u テクスチャ読込指示 %u "
+    [bootLog() recordVideoSummary:[NSString stringWithFormat:
+        @"映像診断｜フレーム %u 描画 合計%u 最小%u 最大%u｜TEV書込 %u 現段数 %u 設定hash=%08x テクスチャ読込指示 %u "
          "未変換 %u 最終物理=%08x アップロード %u｜EFB 色画素 %u/%u｜"
          "XFBコピー %ux%u RGBA8 色画素 %u/%u 採取先=%08x 最終コピー先=%08x 宛先不明 %u｜"
          "VI表示先=%08x %ux%u ストライド%u 黒指定=%d XFB登録=%d 色画素 %u/%u",
-        s.frames, s.draws, s.min_draws, s.max_draws, s.tev_writes, s.texture_loads,
+        s.frames, s.draws, s.min_draws, s.max_draws, s.tev_writes, s.tev_stages, s.tev_state_hash, s.texture_loads,
         s.texture_unmapped, s.last_texture_physical, s.texture_uploads, s.efb.nonblack, s.efb.total,
         s.width, s.height, s.copied_xfb.nonblack, s.copied_xfb.total, s.sampled_xfb, s.last_xfb,
         s.copies_without_destination, frame->xfb_guest, frame->width, frame->height, frame->stride,

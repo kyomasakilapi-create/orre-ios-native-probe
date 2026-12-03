@@ -42,6 +42,15 @@ int main(void) {
         CHECK(![reopened.text containsString:@"起動 124"]);
         CHECK([reopened.lastPhase isEqualToString:@"使用中のディスクを確認"]);
         CHECK([[NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL] isEqualToString:text]);
+        NSString *sample = [@"映像診断" stringByPaddingToLength:4096 withString:@"0" startingAtIndex:0];
+        for (unsigned i = 0; i < 32; ++i) [log recordVideoSummary:sample];
+        CHECK(reopened.text.length < 98304);
+        for (unsigned i = 1; i <= 10; ++i)
+            [log recordPhase:[NSString stringWithFormat:@"GX診断 %u/10", i]];
+        CHECK([reopened.lastPhase isEqualToString:@"GX診断 10/10"]);
+        CHECK([reopened writeSnapshotToURL:exported error:NULL]);
+        NSString *snapshot = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
+        CHECK([[snapshot componentsSeparatedByString:@"GX診断 "] count] == 11);
         CHECK([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
         printf("PASS: startup log %u checks\n", checks);
         return 0;

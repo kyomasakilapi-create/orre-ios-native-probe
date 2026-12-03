@@ -114,10 +114,15 @@ def build(root, zstd, renderer_source):
     if result.returncode == 0:
         active = subprocess.run([app, '--host-reject-fifo'], capture_output=True, text=True, timeout=15)
         disabled = subprocess.run([app, '--host-reject-fifo-disabled'], capture_output=True, text=True, timeout=15)
+        renderer_fault = subprocess.run([app, '--host-reject-renderer'], capture_output=True, text=True, timeout=15)
         fifo_diagnostics = (fifo_diagnostics and active.returncode == -signal.SIGABRT
                             and 'GX診断 1/10' in active.stdout and '継続不可' in active.stdout
                             and 'gp=1' in active.stdout and disabled.returncode == -signal.SIGABRT
-                            and 'GX診断' not in disabled.stdout and 'FIFO SDK境界' in disabled.stderr)
+                            and 'GX診断' not in disabled.stdout and 'FIFO SDK境界' in disabled.stderr
+                            and renderer_fault.returncode == -signal.SIGABRT
+                            and 'GX診断 1/10｜GX描画部' in renderer_fault.stdout
+                            and '合成の頂点形式を拒否 (7)' in renderer_fault.stdout
+                            and '継続不可' in renderer_fault.stdout)
     host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in milestones
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,

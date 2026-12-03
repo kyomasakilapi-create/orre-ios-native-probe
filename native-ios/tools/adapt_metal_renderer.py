@@ -39,11 +39,16 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '#ifndef SMS_GX_HAVE_SDL2\n    gx::gamePanelRender(winW, winH);\n#endif\n'
                   '    memset(&s_stats, 0, sizeof(s_stats));')
             patch('ext/sms_gx/src/gx_render.cpp', '#include "gx_game_panel.h"',
-                  '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <cstdlib>')
+                  '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <cstdarg>\n#include <cstdio>\n#include <cstdlib>')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void copyEfb(uint32_t ctrl) {',
                   '#include "xd_render_diagnostics.inc"\n\nstatic void copyEfb(uint32_t ctrl) {')
             patch('ext/sms_gx/src/gx_render.cpp', '        s_lastXfb = dest;',
                   '        recordDiagnosticCopy(dest, sw, sh);\n        s_lastXfb = dest;')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'void fatal(const char* fmt, ...) {\n    va_list ap;\n    va_start(ap, fmt);',
+                  'extern "C" void orre_sms_gx_diagnostics_fatal(const char *, va_list, const void *);\n'
+                  'void fatal(const char* fmt, ...) {\n    va_list ap, diagnostic;\n    va_start(ap, fmt);\n'
+                  '    va_copy(diagnostic, ap);\n    orre_sms_gx_diagnostics_fatal(fmt, diagnostic, '
+                  '__builtin_extract_return_addr(__builtin_return_address(0)));\n    va_end(diagnostic);')
             patch('ext/sms_gx/src/gx_fifo.cpp', 'void writeBP(uint32_t value) {',
                   'extern "C" void orre_sms_gx_diagnostics_bp(unsigned, unsigned, uint32_t, int);\n'
                   'void writeBP(uint32_t value) {')

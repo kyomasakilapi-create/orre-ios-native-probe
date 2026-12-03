@@ -37,6 +37,13 @@
     }
 }
 
+- (void)recordVideoSummary:(NSString *)summary {
+    @synchronized (self) {
+        // 長時間動作しても、異常と起動段階を書き込む余地を残す。
+        if (_attempt.length + summary.length < 98304) [self appendPhase:summary];
+    }
+}
+
 - (void)recordStartupStage:(NSString *)stage {
     @synchronized (self) {
         _startupStage = [stage copy];
