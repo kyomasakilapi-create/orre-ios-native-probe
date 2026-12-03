@@ -81,13 +81,14 @@ def build(root, zstd, renderer_source):
         raise ValueError('固定版のMac用Metalとシェーダー依存が揃っていません')
     app = mac / 'OrreRetailStart'
     main = objects / 'main.o'
-    run([clangpp, *target, '-std=c++17', '-O2', '-fobjc-arc', '-DORRE_XD_BOOT_SELFTEST', *include,
-         '-I' + str(renderer_source / 'ext/sms_gx/src'), '-I' + str(renderer_source / 'ext/sms_gx/include'),
-         '-I' + str(renderer_source / 'ext/sms_gx/port_include'),
-         '-I' + str(renderer_source / 'ext/port_headers/port_include'),
-         '-I' + str(renderer_source / 'ext/dolphin_sdk/include'),
-         '-c', native / 'renderer-check/xd_retail_runner.mm', '-o', main])
-    args = [*target, '-Wl,-undefined,error', '-o', app, main, *ordered, '-lobjc',
+    renderer_includes = ['-I' + str(renderer_source / directory) for directory in
+                         ('ext/sms_gx/src', 'ext/sms_gx/include', 'ext/sms_gx/port_include',
+                          'ext/port_headers/port_include', 'ext/dolphin_sdk/include')]
+    runner_flags = [*target, '-std=c++17', '-O2', '-DORRE_XD_BOOT_SELFTEST', *include, *renderer_includes]
+    run([clangpp, *runner_flags, '-fobjc-arc', '-c', native / 'renderer-check/xd_retail_runner.mm', '-o', main])
+    texture = objects / 'texture.o'
+    run([clangpp, *runner_flags, '-c', native / 'renderer-check/xd_texture_test.cpp', '-o', texture])
+    args = [*target, '-Wl,-undefined,error', '-o', app, main, texture, *ordered, '-lobjc',
             '-Wl,-force_load,' + str(runtime / 'libOrreRuntime.a'), '-Wl,-force_load,' + str(renderer), *dependencies]
     for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics',
                       'GameController', 'CoreHaptics', 'AudioToolbox', 'AppKit'):
