@@ -1,23 +1,94 @@
 #import "xd_retail_view.h"
 #import "xd_disc_open.h"
+#import "xd_boot_log.h"
 #include "xd_bootstrap.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
 #include <atomic>
 
-static NSURL *bootMessageURL(void) {
+static NSURL *bootCache(void) {
     NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
-    return [cache URLByAppendingPathComponent:@"orre-last-start.txt"];
+    return cache;
 }
 
-static void saveBootMessage(NSString *message) {
-    [message writeToURL:bootMessageURL() atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+static OrreBootLog *bootLog(void) {
+    static OrreBootLog *log;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSURL *cache = bootCache();
+        [NSFileManager.defaultManager createDirectoryAtURL:cache withIntermediateDirectories:YES attributes:nil error:NULL];
+        log = [[OrreBootLog alloc] initWithURL:[cache URLByAppendingPathComponent:@"orre-startup-log.txt"]];
+    });
+    return log;
 }
 
 NSString *orre_xd_last_boot_message(void) {
-    NSString *message = [NSString stringWithContentsOfURL:bootMessageURL() encoding:NSUTF8StringEncoding error:NULL];
+    NSString *message = bootLog().lastPhase;
+    if (!message) message = [NSString stringWithContentsOfURL:[bootCache() URLByAppendingPathComponent:@"orre-last-start.txt"]
+                                                    encoding:NSUTF8StringEncoding error:NULL];
     return message ?: [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
 }
+
+@interface OrreBootLogController : UIViewController
+@end
+
+@implementation OrreBootLogController {
+    UITextView *_logText;
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.title = @"起動ログ";
+    self.view.backgroundColor = UIColor.systemBackgroundColor;
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"共有"
+        style:UIBarButtonItemStylePlain target:self action:@selector(shareLog)];
+    _logText = [UITextView new];
+    _logText.editable = NO;
+    _logText.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _logText.adjustsFontForContentSizeCategory = YES;
+    _logText.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_logText];
+    UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_logText.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
+        [_logText.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [_logText.topAnchor constraintEqualToAnchor:safe.topAnchor],
+        [_logText.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
+    ]];
+}
+
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    NSString *text = bootLog().text;
+    _logText.text = text ?: @"原作を起動すると、ここにログが表示されます。";
+    self.navigationItem.rightBarButtonItem.enabled = text.length != 0;
+}
+
+- (void)shareLog {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *snapshot = [directory URLByAppendingPathComponent:@"Orre-startup-log.txt"];
+    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
+        ![bootLog() writeSnapshotToURL:snapshot error:NULL]) {
+        [files removeItemAtURL:directory error:NULL];
+        UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"書き出せませんでした"
+            message:@"起動ログを再度開いてから共有してください。" preferredStyle:UIAlertControllerStyleAlert];
+        [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:notice animated:YES completion:nil];
+        return;
+    }
+    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[snapshot] applicationActivities:nil];
+    sheet.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem;
+    sheet.completionWithItemsHandler = ^(UIActivityType activity, BOOL completed, NSArray *items, NSError *error) {
+        (void)activity; (void)completed; (void)items; (void)error;
+        [files removeItemAtURL:directory error:NULL];
+    };
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+@end
+
+UIViewController *orre_create_xd_boot_log_view(void) { return [OrreBootLogController new]; }
 
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store;
@@ -63,6 +134,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"原作の起動";
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"起動ログ"
+        style:UIBarButtonItemStylePlain target:self action:@selector(openBootLog)];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     _status = [UILabel new];
     _status.text = @"使用中のディスクを確認しています。";
@@ -89,12 +162,19 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     ]];
 }
 
+- (void)openBootLog {
+    [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     if (_started) return;
     _started = YES;
     _framePending.store(false);
-    saveBootMessage(_status.text);
+    NSBundle *bundle = NSBundle.mainBundle;
+    [bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
+                         build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
+    [bootLog() recordPhase:_status.text];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
 
@@ -108,7 +188,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
                 if (completed) message = @"原作が終了しました。";
-                else if (detail[0]) message = [NSString stringWithUTF8String:detail];
+                else {
+                    [bootLog() recordPhase:@"原作の起動処理が失敗しました。"];
+                    if (detail[0]) message = [NSString stringWithUTF8String:detail];
+                }
+            } else {
+                [bootLog() recordPhase:@"取り込み済みディスクの確認に失敗しました。"];
             }
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
@@ -131,12 +216,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"映像出力モードを設定", @"GPUとFIFOを初期化", @"映像出力の初期コピー", @"初回画面を準備",
         @"音声用メモリーを準備", @"音声を初期化", @"DVD処理を開始", @"原作のメイン処理へ移行",
         @"協調スレッドを初期化", @"原作の映像モードを設定", @"入力を初期化", @"原作の実行環境を準備",
-        @"リソースを初期化", @"文字表示を初期化", @"ムービーを初期化", @"メニューを初期化", @"デッキを初期化"};
+        @"リソースを初期化", @"文字表示を初期化", @"ムービーを初期化", @"メニューを初期化", @"デッキを初期化",
+        @"例外ベクターを準備"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
         : phases[phase];
-    saveBootMessage(message);
+    [bootLog() recordPhase:message];
     dispatch_async(dispatch_get_main_queue(), ^{ self->_status.text = message; });
 }
 
@@ -176,7 +262,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             if (!self->_firstFrame && visible) {
                 self->_firstFrame = YES;
                 self->_status.text = @"原作の初回画面を受信しました。";
-                saveBootMessage(self->_status.text);
+                [bootLog() recordPhase:self->_status.text];
             }
             CGImageRelease(image);
             self->_framePending.store(false);

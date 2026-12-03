@@ -1,0 +1,15 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface OrreBootLog : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+- (instancetype)initWithURL:(NSURL *)url;
+- (void)beginWithVersion:(NSString *)version build:(NSString *)build;
+- (void)recordPhase:(NSString *)phase;
+- (nullable NSString *)text;
+- (nullable NSString *)lastPhase;
+- (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error;
+@end
+
+NS_ASSUME_NONNULL_END

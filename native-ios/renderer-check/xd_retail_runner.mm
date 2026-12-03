@@ -73,7 +73,10 @@ int main(int argc, char **argv) {
             if (!orre_xd_boot_memory_selftest()) return 1;
             std::puts("ORRE_XD_START boot-memory-ready");
             if (!startRenderer(nullptr)) return 77;
+            int haltCopied = orre_xd_boot_halt_copy_selftest();
             stopRenderer(nullptr);
+            if (!haltCopied) return 1;
+            std::puts("ORRE_XD_START halt-copy-ready");
             std::puts("ORRE_XD_START headless-metal-ready");
             return 0;
         }

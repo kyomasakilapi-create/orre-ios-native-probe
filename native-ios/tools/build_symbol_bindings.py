@@ -61,7 +61,7 @@ STARTUP_CHECKPOINTS = {
     }},
     'game_pxdvs_GSAPI_GSgfxM_GSgfx': {'_Z9GSgfxInitP15_GSgfxInitParms': {
         'GSgfx_GCFirstInit': 105, '_Z14GSgfxVideoInitht14GSgfxVideoMode': 106, '_Z12GSgfxGPUInitv': 108,
-        '_Z20GSgfxVideoSecondInitv': 109, '_Z26GSgfxRenderSetupFirstFramev': 110,
+        '_Z20GSgfxVideoSecondInitv': 109, '_Z26GSgfxRenderSetupFirstFramev': 110, '_Z13GSgfxHaltInitv': 124,
     }},
     'game_pxdvs_GSAPI_GSgfxM_video': {'_Z14GSgfxVideoInitht14GSgfxVideoMode': {'VIConfigure': 107}},
     'game_pokecolo': {'pokecoloMain': {

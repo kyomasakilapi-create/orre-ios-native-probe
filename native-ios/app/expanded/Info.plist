@@ -7,7 +7,7 @@
   <key>CFBundleDisplayName</key><string>OrreAssetFreeProbe</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>8</string>
-  <key>CFBundleShortVersionString</key><string>0.1.1</string>
+  <key>CFBundleShortVersionString</key><string>0.1.2</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
   <key>MinimumOSVersion</key><string>17.4</string>

@@ -124,5 +124,22 @@ entry:
 ''')
 
 
+    def test_raw_mem1_copy_operands_and_callback_ids(self):
+        text = self.compile_ir('''declare ptr @memcpy(ptr, ptr, i32)
+declare void @llvm.memmove.p0.p0.i32(ptr, ptr, i32, i1 immarg)
+declare void @register_callback(ptr)
+define void @copy() {
+entry:
+  call ptr @memcpy(ptr inttoptr (i32 2147484416 to ptr), ptr inttoptr (i32 -2147471104 to ptr), i32 4)
+  call void @llvm.memmove.p0.p0.i32(ptr @state, ptr inttoptr (i32 2147496192 to ptr), i32 4, i1 false)
+  call void @register_callback(ptr inttoptr (i32 2147496192 to ptr))
+  ret void
+}
+''')
+        self.assertRegex(text, r'call ptr @memcpy\(ptr %orre\.ios\.\d+, ptr %orre\.ios\.\d+, i32 4\)')
+        self.assertRegex(text, r'call void @llvm\.memmove\.p0\.p0\.i32\(ptr %orre\.ios\.\d+, ptr %orre\.ios\.\d+,')
+        self.assertIn('call void @register_callback(ptr inttoptr (i32 2147496192 to ptr))', text)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

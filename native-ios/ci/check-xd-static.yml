@@ -82,6 +82,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m unittest discover -s native-ios/tests -p test_ir_adaptation.py
           root="$RUNNER_TEMP/xd-audit"
           port="$root/build/native-port-xd-pin"
           python3 scripts/prepare_xd_static.py --root "$root" --cache "$RUNNER_TEMP/xd-cache" > "$RUNNER_TEMP/xd-preparation.log" 2>&1
@@ -272,7 +273,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 native-ios/tools/publish_device_build.py --expanded-retail \
-            --ipa "$RUNNER_TEMP/xd-device-boot/OrreAssetFreeProbe-0.1.1-b8-unsigned.ipa" \
+            --ipa "$RUNNER_TEMP/xd-device-boot/OrreAssetFreeProbe-0.1.2-b8-unsigned.ipa" \
             --report "$RUNNER_TEMP/xd-audit/reports/native-ios-xd-device-boot.json"
       - name: 診断JSONを保存
         if: always()

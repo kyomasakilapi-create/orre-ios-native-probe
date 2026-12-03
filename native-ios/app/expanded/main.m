@@ -201,6 +201,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
     self.lastRetailStatus = [self label:@"" stack:stack];
+    [self button:@"起動ログ" action:@selector(openBootLog) stack:stack];
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     self.discStore=[[OrreDiscStore alloc] initWithSupport:support documents:documents];
@@ -232,6 +233,9 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 - (void)startRetail {
     if (self.discProgress || !self.runtimeButton.enabled) return;
     [self.navigationController pushViewController:orre_create_xd_retail_view(self.discStore) animated:YES];
+}
+- (void)openBootLog {
+    [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];
 }
 - (void)selectDisc {
     NSError *error = nil;

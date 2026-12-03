@@ -8,6 +8,7 @@
 #include "xd_fifo_sdk.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 extern const OrreExtraImage orre_compiled_extra;
 void colo_game_main(int32_t argc, void *argv);
@@ -155,6 +156,35 @@ int orre_xd_boot_memory_selftest(void) {
         ready = checkpoint == ORRE_XD_STARTUP_FIRST && OSGetPhysicalMemSize() == ORRE_MEM1_SIZE &&
                 OSGetArenaHi() == orre_guest_main(&session.memory, 0x81c00000, 0) &&
                 OSAllocFromArenaHi(32, 32) == orre_guest_main(&session.memory, 0x81bfffe0, 32);
+    }
+    if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
+    orre_guest_window_close(&session.memory);
+    return ready;
+}
+
+extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");
+extern const OrreFunctionEntry orre_retail_functions[];
+extern const size_t orre_retail_function_count;
+
+int orre_xd_boot_halt_copy_selftest(void) {
+    static const struct { uint32_t src, dst; size_t size; } spans[] = {
+        {0x802adcc8, 0x80000300, 116}, {0x802add3c, 0x80000400, 52}, {0x802add70, 0x80000600, 52},
+    };
+    BootSession session = {0};
+    OrreDispatchState dispatch;
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ready = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic) &&
+        orre_dispatch_bind(&dispatch, &session.memory, orre_retail_functions, orre_retail_function_count, NULL) &&
+        orre_dispatch_set_current(&dispatch);
+    if (ready) {
+        for (size_t i = 0; i < sizeof(spans) / sizeof(spans[0]); ++i)
+            memset(orre_guest_mem1(&session.memory, spans[i].src, spans[i].size), (int)(0xa0 + i), spans[i].size);
+        OSInit();
+        test_halt_init();
+        for (size_t i = 0; i < sizeof(spans) / sizeof(spans[0]); ++i)
+            if (memcmp(orre_guest_mem1(&session.memory, spans[i].src, spans[i].size),
+                       orre_guest_mem1(&session.memory, spans[i].dst, spans[i].size), spans[i].size)) ready = 0;
+        if (!orre_dispatch_set_current(NULL)) ready = 0;
     }
     if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
     orre_guest_window_close(&session.memory);

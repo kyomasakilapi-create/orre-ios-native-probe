@@ -52,6 +52,8 @@ def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, fu
         return name
 
     constant = re.compile(r"inttoptr \(i64 (\d+) to ptr\)")
+    mem_copy_call = re.compile(r'\bcall\s+[^@\n]*@(?:memcpy|memmove|llvm\.memcpy\.[\w.]+|llvm\.memmove\.[\w.]+)\(')
+    raw_pointer = re.compile(r'inttoptr \(i32 (-?\d+) to ptr\)')
     guest_word_constant = re.compile(r"ptrtoint \(ptr inttoptr \(i64 (\d+) to ptr\) to i32\)")
     symbol_pattern = (re.compile(r'@(' + '|'.join(re.escape(name) for name in sorted(data_symbols, key=len, reverse=True)) + r')(?![-\w.$])')
                       if data_symbols else None)
@@ -99,6 +101,14 @@ def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, fu
                 return pointer
             if symbol_pattern:
                 line = symbol_pattern.sub(lambda match: data_pointer(data_symbols[match[1]]), line)
+            # コピー元が生の32ビット値の場合も、読み書きするデータとしてMEM1へ移す。
+            # SDKに渡すコールバックIDとは用途が異なる。
+            copy = mem_copy_call.search(line)
+            if copy:
+                def copy_pointer(match):
+                    address = int(match[1]) & 0xffffffff
+                    return data_pointer(address) if 0x80000000 <= address < 0x81800000 else match[0]
+                line = line[:copy.end()] + raw_pointer.sub(copy_pointer, line[copy.end():])
             # 元のOR演算は4GiB境界を前提とする。確保先も同じ境界に制限する。
             # 同じ数値をMusyXが64bitフラグにも使う。befixが付けたSSA名のアドレス式に限定する。
             match = (re.search(r"\bor i64 (.+), " + str(FIXED_BASE) + r"$", line)

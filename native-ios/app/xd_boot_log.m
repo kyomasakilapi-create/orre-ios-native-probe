@@ -1,0 +1,51 @@
+#import "xd_boot_log.h"
+
+@implementation OrreBootLog {
+    NSURL *_url;
+    NSMutableString *_attempt;
+    NSTimeInterval _startedAt;
+}
+
+- (instancetype)initWithURL:(NSURL *)url {
+    if ((self = [super init])) _url = url;
+    return self;
+}
+
+- (void)beginWithVersion:(NSString *)version build:(NSString *)build {
+    @synchronized (self) {
+        _startedAt = NSProcessInfo.processInfo.systemUptime;
+        _attempt = [NSMutableString stringWithFormat:@"Orre 原作起動ログ\n版 %@ / build %@\n経過秒\t起動段階\n", version, build];
+        [_attempt writeToURL:_url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    }
+}
+
+- (void)recordPhase:(NSString *)phase {
+    @synchronized (self) {
+        if (!_attempt || phase.length == 0 || _attempt.length >= 16384) return;
+        NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
+        [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
+        // 次の処理がクラッシュしても、ここまでの履歴を読み直せるようにする。
+        [_attempt writeToURL:_url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    }
+}
+
+- (NSString *)text {
+    @synchronized (self) {
+        return [NSString stringWithContentsOfURL:_url encoding:NSUTF8StringEncoding error:NULL];
+    }
+}
+
+- (NSString *)lastPhase {
+    for (NSString *line in [[[self text] componentsSeparatedByString:@"\n"] reverseObjectEnumerator]) {
+        NSRange separator = [line rangeOfString:@"\t"];
+        if (separator.location != NSNotFound && ![line hasPrefix:@"経過秒"])
+            return [line substringFromIndex:NSMaxRange(separator)];
+    }
+    return nil;
+}
+
+- (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error {
+    NSString *text = self.text;
+    return [text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:error];
+}
+@end

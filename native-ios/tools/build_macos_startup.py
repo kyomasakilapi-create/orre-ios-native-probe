@@ -95,16 +95,18 @@ def build(root, zstd, renderer_source):
     result = subprocess.run([app, '--host-check'], capture_output=True, text=True, timeout=30)
     milestones = result.stdout.splitlines()
     memory_ready = 'ORRE_XD_START boot-memory-ready' in milestones
+    halt_copy_ready = 'ORRE_XD_START halt-copy-ready' in milestones
     host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in milestones
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,
+              '描画の例外ベクターコピー': halt_copy_ready,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
     (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
                                                         encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not memory_ready:
         raise RuntimeError('Macの原作起動メモリー配置が失敗しました')
-    if not host_ready and result.returncode != 77:
+    if result.returncode != 77 and not (host_ready and halt_copy_ready):
         raise RuntimeError('MacのMetal初期化検査が失敗しました')
 
 

@@ -18,7 +18,7 @@ APP = NATIVE / 'app'
 EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
-VERSION = '0.1.1'
+VERSION = '0.1.2'
 BUILD = '8'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
@@ -69,6 +69,17 @@ def test_mac_disc(work, zstd):
     return records
 
 
+def test_mac_boot_log(work):
+    runner = work / 'host-startup-log'
+    run('xcrun', '--sdk', 'macosx', 'clang', '-fobjc-arc', '-O2', '-I', APP,
+        NATIVE / 'tests/xd_boot_log_test.m', APP / 'xd_boot_log.m', '-framework', 'Foundation', '-o', runner)
+    result = run(runner)
+    if not result.startswith('PASS: startup log '):
+        raise RuntimeError('Macでの起動ログ検査が結果を返しませんでした')
+    print(result, flush=True)
+    return result
+
+
 def compile_app(app, work, root, renderer_source):
     sdk = run('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
     xcrun = ['xcrun', '--sdk', 'iphoneos']
@@ -79,7 +90,7 @@ def compile_app(app, work, root, renderer_source):
         flags.extend(('-I', include))
     objects = []
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
-    sources += [APP / 'xd_disc_open.m', APP / 'xd_retail_view.mm', NATIVE / 'renderer-check/xd_bootstrap.c']
+    sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:
         obj = work / f'{source.stem}.o'
         compiler = 'clang++' if source.suffix == '.mm' else 'clang'
@@ -160,10 +171,11 @@ def build(root, zstd, renderer_source, renderer_build, output):
     if (strict['未解決シンボル数'], strict['リンク終了コード'], strict['入力単位数']) != (0, 0, 552):
         raise RuntimeError('原作552単位のiPhone向け厳格リンク成功が必要です')
     host = read_json(reports / 'native-macos-xd-startup.json')
-    if not host['macOS厳格リンク'] or not host['Metal初期化'] or not host['固定版の起動メモリー配置']:
+    if not all(host[key] for key in ('macOS厳格リンク', 'Metal初期化', '固定版の起動メモリー配置', '描画の例外ベクターコピー')):
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)
+    logs = test_mac_boot_log(output)
     app = output / PREFIX
     app.mkdir(parents=True)
     compile_app(app, output, root, renderer_source)
@@ -174,7 +186,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
     required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_xd_startup_checkpoint', '_orre_disc_reader_open',
-                '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc'}
+                '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc',
+                '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view'}
     if not required <= symbols:
         raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')
     ipa = output / f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
@@ -187,7 +200,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     report = {'成功': True, '版': VERSION, 'ビルド番号': BUILD, 'バンドルID': BUNDLE_ID,
               'ソースコミット': os.environ.get('GITHUB_SHA', ''), 'Xcode': run('xcodebuild', '-version'),
               '実機向け厳格リンク未解決数': strict['未解決シンボル数'], '原作の静的生成単位数': strict['入力単位数'],
-              'Mac無ディスク試験': host, 'Mac合成ディスク試験': tests,
+              'Mac無ディスク試験': host, 'Mac合成ディスク試験': tests, 'Mac起動ログ試験': logs,
               '原作ROMの入力': False, '実機での原作起動': '未実施', '署名': '未署名',
               '同梱ファイル': sorted(BUNDLE_FILES), 'IPAファイル名': ipa.name,
               'IPAバイト数': ipa.stat().st_size, 'IPA SHA256': hashlib.sha256(ipa.read_bytes()).hexdigest(),
