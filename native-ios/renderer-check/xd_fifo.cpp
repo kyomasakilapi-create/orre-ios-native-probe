@@ -28,6 +28,7 @@ struct OrreXdFifo {
     uint32_t cpu=0,gpu=0,stop=0,pi=0;
     uint64_t wrapOrigin=0;
     bool recording=false,armed=false,hit=false,pending=false,running=false,dispatching=false,poison=false;
+    bool synchronousGp=false;
     OrreEventFunction callback=nullptr;
     void *context=nullptr;
     uint32_t token=0;
@@ -231,7 +232,7 @@ extern "C" int orre_xd_fifo_reinitialize(OrreXdFifo *s,void *object,void *buffer
     if(s->recording)GXPC_FifoRecordEnd();
     if(s->cpu)mem(s,s->cpu,128)[CPU]=0;
     if(s->gpu)mem(s,s->gpu,128)[GP]=0;
-    s->recording=false;s->cpu=s->gpu=s->pi=0;s->wrapOrigin=0;
+    s->recording=false;s->synchronousGp=false;s->cpu=s->gpu=s->pi=0;s->wrapOrigin=0;
     s->buffers.swap(buffers);s->versions.swap(versions);
     initialize_descriptor(s,next);
     s->error="";return 1;
@@ -306,7 +307,8 @@ extern "C" int orre_xd_fifo_cpu(OrreXdFifo *s,void *object) {
     if(o&&s->buffers.at(o).linear)return fail(s,"XFBコマンドをCPUの循環FIFOには接続できません");
     if(o&&s->gpu&&o!=s->gpu&&s->buffers.at(o).base==s->buffers.at(s->gpu).base) {
         const Buffer *gp=find(s,s->gpu);
-        if(!gp || gp->committed!=gp->consumed)return fail(s,"GPが読取中の共有リングをCPUへ接続できません");
+        if(!s->synchronousGp || !gp || gp->committed!=gp->consumed)
+            return fail(s,"GPが読取中の共有リングをCPUへ接続できません");
     }
     if(!sync(s))return 0;
     if(o&&!find(s,o))return fail(s,"FIFO保存後にリングが変更されました");
@@ -314,16 +316,23 @@ extern "C" int orre_xd_fifo_cpu(OrreXdFifo *s,void *object) {
     s->cpu=o;if(o){mem(s,o,128)[CPU]=1;auto& b=s->buffers.at(o);s->wrapOrigin=(b.origin+b.produced)/b.size;}
     recording(s);return 1;
 }
-extern "C" int orre_xd_fifo_gpu(OrreXdFifo *s,void *object) {
+static int set_gpu(OrreXdFifo *s,void *object,bool synchronous) {
     if(!ready(s))return 0;uint32_t o=0;if(object && (!address(s,object,128,o)||!find(s,o)))return fail(s,"GP FIFOが不正です");
     bool next=s->cpu && s->cpu!=o;
     if(o&&s->cpu&&o!=s->cpu&&s->buffers.at(o).base==s->buffers.at(s->cpu).base) {
         const Buffer& cpu=s->buffers.at(s->cpu);
-        if(cpu.produced!=cpu.committed)return fail(s,"書込を確定してから共有リングをGPへ接続してください");
+        if(!synchronous || cpu.produced!=cpu.committed)
+            return fail(s,"共有リングには確定済みの同期転送が必要です");
     }
     if(s->recording && !next && !sync(s))return 0;
     if(s->gpu)mem(s,s->gpu,128)[GP]=0;
-    s->gpu=o;s->hit=false;if(o)mem(s,o,128)[GP]=1;recording(s);return 1;
+    s->gpu=o;s->synchronousGp=synchronous;s->hit=false;if(o)mem(s,o,128)[GP]=1;recording(s);return 1;
+}
+extern "C" int orre_xd_fifo_gpu(OrreXdFifo *s,void *object) {
+    return set_gpu(s,object,false);
+}
+extern "C" int orre_xd_fifo_submit(OrreXdFifo *s,void *object) {
+    return set_gpu(s,object,true) && (!object || orre_xd_fifo_run(s));
 }
 extern "C" int orre_xd_fifo_flush(OrreXdFifo *s) {return ready(s) && sync(s);}
 extern "C" int orre_xd_fifo_breakpoint(OrreXdFifo *s,void *pointer,OrreEventFunction callback,void *context,uint32_t token) {
