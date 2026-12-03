@@ -30,6 +30,10 @@ struct OrreThreads {
     int stopping,idling;
 };
 static _Thread_local Thread *self;
+int orre_threads_has_execution(const void *ctx) {
+    const OrreThreads *threads = ctx;
+    return threads && self && self->owner == threads && threads->running == self;
+}
 static void be16(unsigned char *p,unsigned value) { p[0]=(unsigned char)(value>>8); p[1]=(unsigned char)value; }
 static void *guest(OrreThreads *m,uint32_t address) { return address ? (unsigned char *)m->runtime->window->reservation+address : NULL; }
 static unsigned char *memory(OrreThreads *m,uint32_t address,size_t size) {
@@ -39,7 +43,7 @@ static uint32_t logical(OrreThreads *m,const void *pointer) {
     uint32_t address; if(!orre_guest_logical(m->runtime->window,pointer,&address)) abort(); return address;
 }
 static OrreThreads *required(void) {
-    if(!self || !self->owner || !orre_runtime_active(self->owner->runtime) || self->owner->running!=self) abort();
+    if(!self || !orre_threads_has_execution(self->owner) || !orre_runtime_active(self->owner->runtime)) abort();
     return self->owner;
 }
 static void update(Thread *t) {
@@ -353,6 +357,10 @@ void *OSSetIdleFunction(void *entry,void *parameter,void *stack,uint32_t size) {
 }
 #else
 struct OrreThreads { int unavailable; };
+int orre_threads_has_execution(const void *ctx) {
+    (void)ctx;
+    return 0;
+}
 OrreThreads *orre_threads_bind(OrreRuntime *r,OrreDispatchState *d,void *t,void *idle,char *error,size_t capacity) {
     (void)r; (void)d; (void)t; (void)idle;
     if(error && capacity) snprintf(error,capacity,"OSスレッドの実行はApple ARM64専用です。");

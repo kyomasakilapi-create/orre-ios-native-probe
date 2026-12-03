@@ -128,6 +128,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_bool _framePending;
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
+    std::atomic_uint _lastRenderDraws;
     BOOL _started;
     BOOL _finished;
     BOOL _firstFrame;
@@ -185,8 +186,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         OrreRetailController *controller = weakSelf;
         if (!controller || controller->_finished || controller->_firstFrame) return;
-        [bootLog() recordPhase:[NSString stringWithFormat:@"初回画面待ち（映像出力 %u回、画素取得 %u回）",
-            controller->_videoCallbacks.load(), controller->_rgbaReads.load()]];
+        [bootLog() recordPhase:[NSString stringWithFormat:@"初回画面待ち（映像出力 %u回、画素取得 %u回、直近の描画 %u回）",
+            controller->_videoCallbacks.load(), controller->_rgbaReads.load(), controller->_lastRenderDraws.load()]];
     });
 }
 
@@ -197,6 +198,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _framePending.store(false);
     _videoCallbacks.store(0);
     _rgbaReads.store(0);
+    _lastRenderDraws.store(0);
     NSBundle *bundle = NSBundle.mainBundle;
     [bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
                          build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
@@ -205,6 +207,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
     [self recordVideoProgressAfter:3];
     [self recordVideoProgressAfter:15];
+    [self recordVideoProgressAfter:65];
 
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
@@ -305,6 +308,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             return;
         }
         _rgbaReads.fetch_add(1, std::memory_order_relaxed);
+        GXPCStats stats{};
+        GXPC_GetLastFrameStats(&stats);
+        _lastRenderDraws.store(stats.draws, std::memory_order_relaxed);
         const uint8_t *bytes = static_cast<const uint8_t *>(pixels.bytes);
         bool visible = _submittedFrame;
         for (size_t i = 0; !visible && i < pixels.length; i += 4) {

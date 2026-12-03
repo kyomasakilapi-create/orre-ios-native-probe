@@ -50,8 +50,10 @@ void verifyHandoff(void *context, const OrreVideoFrame *frame) {
     if (!GXPC_ReadXFB(frame->yuyv, pixels.data(), &width, &height)) return;
     const uint8_t *center = pixels.data() + 4*(width*(height/2)+width/2);
     auto &scans = *static_cast<unsigned *>(context);
-    constexpr uint8_t expected[][3] = {{0, 0, 0}, {0x60, 0xa0, 0x30}, {0xb0, 0x40, 0x80}, {0x60, 0xa0, 0x30}};
-    if (scans == 4) return;
+    constexpr uint8_t expected[][3] = {
+        {0, 0, 0}, {0x60, 0xa0, 0x30}, {0xb0, 0x40, 0x80}, {0x60, 0xa0, 0x30}, {0xb0, 0x40, 0x80},
+    };
+    if (scans == 5) return;
     for (unsigned channel = 0; channel < 3; ++channel)
         if (std::abs(int(center[channel]) - expected[scans][channel]) > 4) return;
     ++scans;
@@ -97,8 +99,8 @@ int main(int argc, char **argv) {
             const OrreXdBootHost fixture{&videoHandoff, startRenderer, stopRenderer, verifyHandoff, nullptr, nullptr};
             if (!orre_xd_boot_fifo_selftest(&fixture)) return 1;
             std::puts("ORRE_XD_START guest-fifo-ready");
-            if (videoHandoff != 4) {
-                std::printf("ORRE_XD_START video-handoff-samples %u/4\n", videoHandoff);
+            if (videoHandoff != 5) {
+                std::printf("ORRE_XD_START video-handoff-samples %u/5\n", videoHandoff);
                 return 1;
             }
             std::puts("ORRE_XD_START video-handoff-ready");

@@ -95,6 +95,8 @@ static int initialize_services(BootSession *session, OrreDiscReader *reader, con
     session->threads = orre_threads_bind(runtime, dispatch, storage, storage + 0x400,
                                          session->error, session->error_size);
     if (!session->threads) return 0;
+    if (!orre_renderer_memory_set_execution_check(orre_threads_has_execution, session->threads))
+        return failed(session, "描画処理をゲームのスレッド制御に接続できません。");
     session->alarms = orre_alarms_bind(runtime, dispatch, storage + 0x800, session->error, session->error_size);
     if (!session->alarms) return 0;
     session->video = orre_video_bind(runtime, dispatch, storage + 0xb00, storage + 0xb20, 0,
@@ -128,9 +130,16 @@ static int run_original(BootSession *session, OrreDiscReader *reader) {
                                   session->error, session->error_size) && returned == session;
 }
 
+static void shutdown_threads(BootSession *session) {
+    if (!session->threads) return;
+    if (!orre_renderer_memory_set_execution_check(NULL, NULL) ||
+        !orre_threads_shutdown(session->threads, session->error, session->error_size)) abort();
+    session->threads = NULL;
+}
+
 static void release(BootSession *session) {
     /* 待機中の子を終了してから、割り込みで使用する文脈と関数表を解放する。 */
-    if (session->threads && !orre_threads_shutdown(session->threads, session->error, session->error_size)) abort();
+    shutdown_threads(session);
     if (session->dvd_bound && !orre_dvd_shutdown(&session->dvd)) abort();
     if (session->copy && !orre_gx_copy_shutdown(session->copy)) abort();
     if (session->video && !orre_video_shutdown(session->video)) abort();
@@ -183,6 +192,8 @@ extern void test_send_layer(void *, void *) __asm__("__ZN10GSgfxLayer18SendFifoT
 extern void test_process_block(void *, void *, void *) __asm__("__Z20GSgfxGPUProcessBlockP15GSgfx_GCFifoObjPvS1_");
 extern uint32_t test_build_xfb_copy(void *, void *) __asm__("__Z26GSgfxVideoBuildEFB2XFBCopyPvS_");
 extern _Bool test_set_xfb_ready(void *) __asm__("__Z21GSgfxVideoSetXFBReadyPv");
+extern void test_set_one_shot(void *) __asm__("__Z32GSgfxVideoSetOneShotPostCallbackPFvPvE");
+extern void test_set_render_breakpoint(void *) __asm__("__Z29GSgfxGPUSetBreakpointCallbackPFvvE");
 extern void test_perfbar_init(uint8_t) __asm__("__Z16GSgfxPerfbarInith");
 extern void test_gpu_draw_sync(uint16_t) __asm__("_colo.game_pxdvs_GSAPI_GSgfxM_gpu._ZL20_gpuDrawSyncCallbackt");
 void GSmaterialInit(void);
@@ -288,6 +299,38 @@ static int wait_for_test_xfb(OrreRuntime *runtime, const void *buffer) {
     return 0;
 }
 
+static void *video_from_worker(void *buffer) {
+    test_set_one_shot((void *)(uintptr_t)0x802abf1c);  // _renderCopyEFB
+    return wait_for_test_xfb(orre_runtime_current(), buffer) ? buffer : NULL;
+}
+
+static int video_worker_selftest(BootSession *session, void *buffer) {
+    OrreGuestWindow *memory = &session->memory;
+    const OrreFunctionEntry entry = {0x80003100, (OrreNativeFunction)video_from_worker, "video_from_worker", NULL, "pp"};
+    OrreDispatchState dispatch = {0};
+    if (!orre_dispatch_bind(&dispatch, memory, &entry, 1, NULL)) return 0;
+    session->threads = orre_threads_bind(&session->runtime, &dispatch, orre_guest_mem1(memory, 0x80506800, 0x318),
+        orre_guest_mem1(memory, 0x80506c00, ORRE_CONTEXT_SIZE), NULL, 0);
+    if (!session->threads) return 0;
+    if (!orre_renderer_memory_set_execution_check(orre_threads_has_execution, session->threads)) {
+        shutdown_threads(session);
+        return 0;
+    }
+
+    // 補助スレッドの再走査から、原作のXFBコピーとブレークポイントの完了通知を通す。
+    test_set_render_breakpoint((void *)(uintptr_t)0x802abdb4);  // _renderBreakpointCallback
+    void *thread = orre_guest_mem1(memory, 0x80507000, 0x318);
+    void *stack = orre_guest_mem1(memory, 0x80509000, 0);
+    void *result = orre_guest_mem1(memory, 0x80507400, 4);
+    uint32_t expected;
+    int ok = orre_guest_logical(memory, buffer, &expected) &&
+        OSCreateThread(thread, (void *)(uintptr_t)entry.address, buffer, stack, 0x1000, 12, 0) &&
+        OSResumeThread(thread) == 1 && OSJoinThread(thread, result) && orre_read_be32(result) == expected;
+    shutdown_threads(session);
+    if (ok) puts("ORRE_XD_START worker-video-ready");
+    return ok;
+}
+
 static int video_handoff_selftest(BootSession *session) {
     OrreGuestWindow *memory = &session->memory;
     unsigned char *video = orre_guest_mem1(memory, 0x804e6ba8, 0xa8);
@@ -337,7 +380,7 @@ static int video_handoff_selftest(BootSession *session) {
         if (!copy_to_test_xfb(commands, fifo, next) || !test_set_xfb_ready(next) ||
             !wait_for_test_xfb(&session->runtime, next)) return 0;
     }
-    return 1;
+    return video_worker_selftest(session, buffers[0]);
 }
 
 static void *frame_fifo_selftest(void *argument) {

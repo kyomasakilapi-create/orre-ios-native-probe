@@ -580,3 +580,9 @@
 - build 14の検証コミット `edaac3faa1b3d7bedfd1d9d4e5af453640ef0e23`。Macで黒→緑→紫→緑を二つの画面バッファーで切り替え、Metalから全4画面の画素を期待順に取得した。原作552単位のiPhone向け全体厳格リンクは**未解決0件**。FIFO、描画・GX、OS、DVD、音声を含む全14分類が0件、その他のリンクエラーも0件。取り込み31項目、ディスク選択15項目、起動ログ12項目、iPhone用IPA検査に合格。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47063183447)
 - **0.1.2 / build 14** を本人専用の非公開コミット `5309c5529a1e94df93f238ec79379af31cb6ac10` に保存した。4,550,393バイト、IPA SHA-256 `909d4b2577917b05e9ea82f68f0b152df2ea99e145b8d7675f05bd90cc1130c2`。実ディスクからの画面表示はiPhoneで確認する。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5309c5529a1e94df93f238ec79379af31cb6ac10/builds/expanded-retail/0.1.2-b14-edaac3faa1b3-909d4b257791/build-report.json)
 - **次にやること**。本人のiPhoneでSideStoreからbuild 14に上書きして、取り込み済みディスクで「原作を起動」する。黒画面が続く場合は20秒ほど待ち、「起動ログ」→「共有」からbuild 14のログを1回取得する。ロゴや警告画面が出た場合は表示内容を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5309c5529a1e94df93f238ec79379af31cb6ac10/builds/expanded-retail/0.1.2-b14-edaac3faa1b3-909d4b257791/OrreAssetFreeProbe-0.1.2-b14-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — 音声読み込みと並行する再走査のFIFO拒否を修正
+
+- **0.1.2 / build 14** のiPhoneログでは、最初の黒画面の後も15秒時点まで映像通知929回、画素取得927回が続いた。警告画面の処理を抜け、63.371秒にロゴを開く処理、63.471秒に音声再生の準備に達し、63.555秒に終了した。
+- 実機のクラッシュでは音声読み込みの補助スレッドが割り込みを復帰した際、再走査の後処理からXFBコピーに入り、`GXGetFifoSize` がFIFOの借用を拒否した。描画を初期化したネイティブスレッドに借用を限定していた箇所を、原作のスケジューラーが実行権を渡しているスレッドにも対応させた。メモリーの取得と解放は初期化したスレッドが行う。黒画面の切り分け用に、65秒までの待機状況と直近フレームの描画回数を記録する。
+- **次にやること**。補助スレッドで原作の再走査コールバック、XFBコピーとFIFO完了通知を実行し、Metalの画素が切り替わることをMac Actionsで検証する。

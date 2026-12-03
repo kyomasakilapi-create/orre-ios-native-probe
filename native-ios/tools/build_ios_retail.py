@@ -19,7 +19,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '14'
+BUILD = '15'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -173,7 +173,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
     host = read_json(reports / 'native-macos-xd-startup.json')
     if not all(host[key] for key in ('macOS厳格リンク', 'Metal初期化', '固定版の起動メモリー配置',
                                      '描画の例外ベクターコピー', 'XFB用FIFOの原作接続', '描画計測の同期通知',
-                                     '材質クラスの継承初期化', '描画FIFOの連続転送', '映像出力とMetal画素の受け渡し')):
+                                     '材質クラスの継承初期化', '描画FIFOの連続転送',
+                                     '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し')):
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)

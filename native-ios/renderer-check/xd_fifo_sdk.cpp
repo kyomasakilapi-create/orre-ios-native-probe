@@ -31,10 +31,17 @@ bool ownsDispatch=false;
     rejected(message);
 }
 OrreXdFifo *state() {
-    if(!current || orre_xd_fifo_window(current)!=window || !window || window->generation!=generation || orre_xd_fifo_fault(current))rejected();
+    if(!current || !window || window->generation!=generation || orre_xd_fifo_window(current)!=window)
+        rejected("GPU FIFOを借用できません。描画メモリーの寿命とゲームの実行権を確認してください。");
+    if(orre_xd_fifo_fault(current))rejected_fifo(current,"GPU FIFO");
     return current;
 }
-OrreXdFifoInfo info(void *object) {OrreXdFifoInfo result{};if(!orre_xd_fifo_info(state(),object,&result))rejected();return result;}
+OrreXdFifoInfo info(void *object,const char *operation="GX FIFOの照会") {
+    auto *fifo=state();
+    OrreXdFifoInfo result{};
+    if(!orre_xd_fifo_info(fifo,object,&result))rejected_fifo(fifo,operation);
+    return result;
+}
 void *bound(int gpu) {auto *s=state();auto *p=orre_xd_fifo_bound(s,gpu);if(orre_xd_fifo_fault(s))rejected();return p;}
 uint16_t cpStatus() {
     auto *object=bound(1);
@@ -170,7 +177,7 @@ extern "C" void orre_xd_GXGetFifoPtrs(void *o,void *read,void *write) {
     auto v=info(o);auto *r=output(read,4),*w=output(write,4);word(r,v.read);word(w,v.write);
 }
 extern "C" void *orre_xd_GXGetFifoBase(void *o) {return pointer(info(o).base);}
-extern "C" uint32_t orre_xd_GXGetFifoSize(void *o) {return info(o).size;}
+extern "C" uint32_t orre_xd_GXGetFifoSize(void *o) {return info(o,"GXGetFifoSize").size;}
 extern "C" void orre_xd_GXGetFifoLimits(void *o,void *high,void *low) {
     auto v=info(o);auto *h=output(high,4),*l=output(low,4);word(h,v.high);word(l,v.low);
 }

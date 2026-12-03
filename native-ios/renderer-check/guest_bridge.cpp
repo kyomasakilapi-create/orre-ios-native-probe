@@ -8,12 +8,22 @@ namespace {
 OrreGuestWindow *held;
 uint64_t generation;
 pthread_t owner;
+int (*hasExecution)(const void *);
+const void *executionContext;
 }
 extern "C" int orre_renderer_memory_active(void) { return held != nullptr; }
 extern "C" OrreGuestWindow *orre_renderer_memory_window(void) {
-    if(!held || !pthread_equal(owner,pthread_self()) || held->generation!=generation ||
+    if(!held || held->generation!=generation ||
        orre_guest_base!=reinterpret_cast<uintptr_t>(held->reservation)) return nullptr;
+    if (hasExecution ? !hasExecution(executionContext) : !pthread_equal(owner,pthread_self())) return nullptr;
     return held;
+}
+extern "C" int orre_renderer_memory_set_execution_check(int (*has_execution)(const void *), const void *context) {
+    if (!held || !pthread_equal(owner,pthread_self()) || held->generation!=generation ||
+        bool(has_execution) != bool(context)) return 0;
+    hasExecution=has_execution;
+    executionContext=context;
+    return 1;
 }
 extern "C" int orre_renderer_memory_acquire(OrreGuestWindow *window) {
     if(held || !window || !window->generation || !window->reservation || !window->mem1) return 0;
@@ -34,5 +44,6 @@ extern "C" int orre_renderer_memory_release(void) {
     GXPC_SetMemoryWindow(nullptr,0);
     GXPC_SetDefaultArrayBigEndian(0);
     --held->runtime_users; held=nullptr; generation=0;
+    hasExecution=nullptr; executionContext=nullptr;
     return 1;
 }
