@@ -508,3 +508,11 @@
 - 原作552単位の厳格リンクは **未解決0件**（FIFO・GX・OS・DVD・オーディオを含む全分類0件、その他のリンクエラー0件）。Macで取り込み31項目、起動時のディスク選択とエラー文言15項目、ヘッドレスMetal初期化、IPA検査が合格した。空の一覧、準備エラー、再確認後の候補表示に使う一覧を合成試験で確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/46874060011)
 - 実機用 **0.1.1 / build 7** のIPAを本人専用の非公開コミット `265893942a8ea8555518172963e7a129af6d15a9` に保存。4,537,323バイト、SHA-256 `9415b984dde52e246620b7c0123f03c39b849ece00b5d4aeca83312c54a28224`。実機上の表示と原作起動は未確認。
 - **次にやること**。iPhoneでSideStoreから既存のOrreAssetFreeProbeをbuild 7へ更新し、「端末内DiscInboxからディスクを取り込む」を押す。候補が表示されたら選んで取り込む。ポップアップが表示された場合は見出しを確認する。ディスクを取り込めたら原作の初回画面、再起動後の保持、機内モードでの起動を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/265893942a8ea8555518172963e7a129af6d15a9/builds/expanded-retail/0.1.1-b7-7e7612721bd8-9415b984dde5/OrreAssetFreeProbe-0.1.1-b7-unsigned.ipa)
+
+## 2026年12月3日（日本時間） — iPhoneでの原作起動時の終了を調査
+
+- 本人のiPhoneでbuild 7のディスク取り込みを確認。「原作を起動」を押すとアプリが終了し、再度開いたときの「前回の原作起動」は「原作を実行中／初回画面を待っています」だった。ディスク照合、OS・DVD・描画の初期化、初期化関数を通って原作の入口まで到達した。実機の解析データに該当アプリのクラッシュ記録は見つからず、終了原因の確定は保留。
+- 検証コミット `504ccc500e1ce7ac536caceb89d6cad4c105ff42`。固定移植版の `COLO_XD_ARENA_HI` と同じ `0x81c00000` を原作実行時のアリーナ上限に使用する。旧上限 `0x81700000` との差は5MiB。DOLの検査・配置範囲と公称の物理メモリーは24MiB。描画・FIFO・音声・ゲーム初期化の24か所（100〜123）で番号と短い段階名を端末内へ記録する。
+- 原作552単位の厳格リンクは **未解決0件**（FIFO・GX・OS・DVD・オーディオを含む全分類0件、その他のリンクエラー0件）。Macで合成データによるアリーナ配置と段階通知、ヘッドレスMetal初期化、取り込み31項目、起動時のディスク選択15項目、IPA検査が合格した。実ROMは本人のiPhoneでのみ試験する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47011434790)
+- **0.1.1 / build 8** を本人専用の非公開コミット `ee625c2d83672b2ac6b1b6b1f548aedbb3553e40` に保存。4,538,470バイト、SHA-256 `2ff4d70379e46da5a5a108e96253e974289d4cd9ce0ce23f2d50d9413b274637`。実機での原作起動と最初の画面は未確認。
+- **次にやること**。本人のiPhoneで既存アプリをSideStoreからbuild 8へ更新し、取り込み済みのディスクで「原作を起動」を押す。終了する場合はアプリを開き直し、「前回の原作起動」の番号と文言を確認して次の調査を絞る。初回画面が出たら、アプリを開き直したときのディスク保持と機内モードでの起動を確認する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/ee625c2d83672b2ac6b1b6b1f548aedbb3553e40/builds/expanded-retail/0.1.1-b8-504ccc500e1c-2ff4d70379e4/OrreAssetFreeProbe-0.1.1-b8-unsigned.ipa)
