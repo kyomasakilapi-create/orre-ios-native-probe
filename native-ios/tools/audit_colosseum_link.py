@@ -53,12 +53,13 @@ def prepared_objects(root, units):
     return [objects[unit] for unit in units]
 
 
-def audit(root, clang=None, ld=None, *, prepared=False):
+def audit(root, clang=None, ld=None, *, prepared=False, bindings=False):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
     audit_dir = build / 'native-ios-colosseum-audit'
-    directory = build / 'native-ios-colosseum-link'
+    directory = build / ('native-ios-colosseum-link-bound' if bindings else 'native-ios-colosseum-link')
+    prepared_manifest = build / 'native-ios-colosseum-link-prepared/manifest.json'
     report = json.loads((root / 'reports/native-ios-colosseum-static-audit.json').read_text(encoding='utf-8'))
     order = [row['unit'] for row in source_plan(source)]
     compiled = {row['単位'] for row in report['単位別'] if row['状態'] == 'iOSオブジェクト生成成功'}
@@ -67,6 +68,16 @@ def audit(root, clang=None, ld=None, *, prepared=False):
     if prepared and compiled != set(order):
         raise ValueError('準備済みリンク診断には、全単位のオブジェクト生成成功が必要です')
     objects = prepared_objects(root, order) if prepared else [audit_dir / unit / 'ios.o' for unit in order if unit in compiled]
+    prepared_hash = hashlib.sha256(prepared_manifest.read_bytes()).hexdigest() if prepared else None
+    if bindings:
+        bound = build / 'native-ios-colosseum-bindings'
+        manifest = json.loads((bound / 'manifest.json').read_text(encoding='utf-8'))
+        binding = bound / 'bindings.o'
+        if (not prepared or manifest['disc_id'] != 'GC6E01' or
+                prepared_hash != manifest['prepared_manifest_sha256'] or
+                hashlib.sha256(binding.read_bytes()).hexdigest() != manifest['bindings_sha256']):
+            raise ValueError('GC6E01の別名接続とリンク入力が一致しません')
+        objects.append(binding)
     directory.mkdir(exist_ok=True)
     extra = report['追加データ計画の適用']
     if extra:
@@ -80,9 +91,11 @@ def audit(root, clang=None, ld=None, *, prepared=False):
     command = linker(root, ld)
     result = {'disc_id': 'GC6E01', 'stage': 'strict_link_diagnostic', 'source_units': len(order),
               'compiled_units': len(compiled), 'extra_registry': extra, 'verified_duplicate_providers': prepared,
+              'prepared_manifest_sha256': prepared_hash, 'typed_bindings': bindings,
               'all_objects': strict_link(command, directory, objects, False),
               'currently_reachable_from_entry': strict_link(command, directory, objects, True)}
-    report_path = root / 'reports/colosseum-static-link.json'
+    label = 'colosseum-static-link-bound.json' if bindings else 'colosseum-static-link.json'
+    report_path = root / 'reports' / label
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     for label in ('all_objects', 'currently_reachable_from_entry'):
         counts = result[label]
@@ -93,7 +106,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True, type=Path)
     parser.add_argument('--prepared', action='store_true', help='型が一致する重複の提供元を固定したオブジェクトで診断する')
+    parser.add_argument('--bindings', action='store_true', help='型を照合した別名接続も使用する')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     args = parser.parse_args()
-    audit(args.root, args.clang, args.linker, prepared=args.prepared)
+    audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings)
