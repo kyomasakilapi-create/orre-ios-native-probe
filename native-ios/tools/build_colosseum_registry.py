@@ -15,6 +15,26 @@ from symbol_bindings import parse_signature, word_signature
 from xd_static_tools import compiler, compiler_include
 
 
+def rel_disc_fingerprints(path, modules):
+    # chasem-dev/pkmn-colosseum c2684d5dfc059603c7cb4c0063a9c383b5de8111
+    # config/GC6E01/build.sha1 はディスクを読まずに取得できる固定版の識別子。
+    source = path.read_bytes()
+    source_hash = hashlib.sha256(source).hexdigest()
+    if source_hash != 'b93a2376ddcf56a73e71474324202ab7ae068d1bfe0efc3c70fc830b6bb6b5fe':
+        raise ValueError('固定版GC6E01のディスクハッシュ一覧が一致しません')
+    entries = {}
+    for line in source.decode('ascii').splitlines():
+        if line.endswith('/main.dol'):
+            continue
+        entry = re.fullmatch(r'([0-9a-f]{40})  build/GC6E01/([A-Za-z0-9_]+)/\2\.rel', line)
+        if not entry or entry[2] in entries:
+            raise ValueError('固定版GC6E01のRELハッシュ行が不正です')
+        entries[entry[2]] = entry[1]
+    if entries.keys() != modules.keys() or len(set(entries.values())) != len(entries):
+        raise ValueError('固定版GC6E01のREL配置とハッシュ一覧が一致しません')
+    return source_hash, entries
+
+
 def registry_source(entries):
     lines = ['#include "function_dispatch.h"', '#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n',
              '#else', '#define ORRE_LABEL(n) n', '#endif']
@@ -48,7 +68,9 @@ def rel_layout_source(layouts):
         lines.append('};')
         words = ', '.join(f'UINT32_C({layout[key]})' for key in ('id', 'base', 'size', 'bss', 'bss_size'))
         addresses = ', '.join(f'UINT32_C({address})' for address in layout['entry_addresses'])
-        entries.append(f'  {{ {words}, {name}, sizeof({name}) / sizeof({name}[0]), {{ {addresses} }} }},')
+        digest = ', '.join(f'0x{byte:02x}' for byte in bytes.fromhex(layout['disc_sha1']))
+        entries.append(f'  {{ {words}, {name}, sizeof({name}) / sizeof({name}[0]), '
+                       f'{{ {addresses} }}, {{ {digest} }} }},')
     lines.extend(['const OrreGc6e01RelLayout orre_gc6e01_rel_layouts[] = {', *entries, '};',
                   'const size_t orre_gc6e01_rel_layout_count =',
                   '    sizeof(orre_gc6e01_rel_layouts) / sizeof(orre_gc6e01_rel_layouts[0]);'])
@@ -67,6 +89,7 @@ def build(root, clang=None, output=None):
     objects = prepared_objects(root, [row['unit'] for row in units])
     provenance = {row['単位']: row for row in manifest['単位別']}
     modules = {row['name']: row for row in rel_layouts(build_dir)}
+    fingerprint_source, fingerprints = rel_disc_fingerprints(directory / 'decomp/config/GC6E01/build.sha1', modules)
 
     candidates = defaultdict(set)
     module_candidates = defaultdict(set)
@@ -118,7 +141,9 @@ def build(root, clang=None, output=None):
             raise ValueError('固定版GC6E01のREL入口と関数型が一致しません: ' + name)
         layout['entry_addresses'] = [entries[symbol] for symbol in required]
         layout['candidates'] = [{'address': entries[symbol], 'symbol': symbol} for symbol in required]
+        layout['disc_sha1'] = fingerprints[name]
     rel_manifest = {'disc_id': 'GC6E01', 'prepared_manifest_sha256': hashlib.sha256(prepared_manifest).hexdigest(),
+                    'disc_fingerprints_source_sha256': fingerprint_source,
                     'modules': list(modules.values())}
     summary_path = output / 'summary.json' if output else root / 'reports/colosseum-function-registry.json'
     output = output or directory / 'native-ios-colosseum-registry'

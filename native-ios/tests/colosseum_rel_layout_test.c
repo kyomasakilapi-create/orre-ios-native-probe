@@ -35,6 +35,24 @@ int main(void) {
     orre_write_be32(image + 0x60, 0x10);
     orre_write_be32(image + 0x68, 0x20);
     assert_result(layout, image, sizeof(image), 1);
+#ifdef ORRE_TEST_REL_FINGERPRINT
+    assert(orre_gc6e01_rel_verify_image(image, sizeof(image)) == layout);
+    assert(!orre_gc6e01_rel_verify_image(image, sizeof(image) - 1));
+    assert(!orre_gc6e01_rel_verify_image(NULL, sizeof(image)));
+    image[3] = 8; /* 別のモジュールID。 */
+    assert(!orre_gc6e01_rel_verify_image(image, sizeof(image)));
+    image[3] = 7;
+    /* 節表からは区別できない本文と、再配置テーブルの1バイトずつを変更する。 */
+    static const size_t changed_bytes[] = {0x70, 0x98};
+    for (size_t i = 0; i < sizeof(changed_bytes) / sizeof(changed_bytes[0]); ++i) {
+        const size_t offset = changed_bytes[i];
+        image[offset] = 1;
+        assert_result(layout, image, sizeof(image), 1);
+        assert(!orre_gc6e01_rel_verify_image(image, sizeof(image)));
+        image[offset] = 0;
+        assert(orre_gc6e01_rel_verify_image(image, sizeof(image)) == layout);
+    }
+#endif
     assert_result(layout, image, sizeof(image) - 1, 0);
     assert(!orre_gc6e01_rel_image_matches(layout, NULL, sizeof(image)));
     assert(orre_gc6e01_rel_executable_address(layout, layout->base + 0x6c));

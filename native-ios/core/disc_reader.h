@@ -24,6 +24,8 @@ typedef struct {
 } OrreDiscRevision;
 typedef struct { uint32_t entry, offset, size; int directory; } OrreDiscFile;
 
+/* 取得済みの連続バイト列を既存ディスク版の固定SHA-1と照合する。 */
+int orre_disc_bytes_match_sha1(const void *bytes, size_t size, const uint8_t expected[20]);
 OrreDiscReader *orre_disc_reader_open(OrreReadAt read_at, void *context, uint64_t size, char *error, size_t capacity);
 void orre_disc_reader_close(OrreDiscReader *reader);
 int orre_disc_reader_read(OrreDiscReader *reader, uint64_t offset, void *destination, size_t size);

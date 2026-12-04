@@ -59,6 +59,10 @@ static int hash1(const void *data, size_t size, unsigned char digest[20]) {
     return success;
 #endif
 }
+int orre_disc_bytes_match_sha1(const void *bytes, size_t size, const uint8_t expected[20]) {
+    unsigned char digest[20];
+    return bytes && expected && hash1(bytes, size, digest) && memcmp(digest, expected, sizeof(digest)) == 0;
+}
 static int hash_matches(OrreDiscReader *r, const unsigned char *data, size_t size, const unsigned char *expected) {
     unsigned char digest[20];
     if (!hash1(data, size, digest)) return fail(r, "ヘッダーのSHA-1を計算できませんでした");
