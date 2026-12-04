@@ -1,8 +1,7 @@
 #ifndef ORRE_COLOSSEUM_REL_LAYOUT_H
 #define ORRE_COLOSSEUM_REL_LAYOUT_H
 
-#include <stddef.h>
-#include <stdint.h>
+#include "disc_reader.h"
 
 typedef struct {
     uint32_t raw_offset;
@@ -17,9 +16,7 @@ typedef struct {
     uint8_t disc_sha1[20];
 } OrreGc6e01RelLayout;
 
-typedef struct {
-    uint32_t address, size;
-} OrreGc6e01DolRange;
+typedef OrreDiscDolRegion OrreGc6e01DolRange;
 
 typedef struct {
     const OrreGc6e01RelLayout *layout;

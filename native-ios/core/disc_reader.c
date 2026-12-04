@@ -488,8 +488,11 @@ int orre_disc_reader_revision(OrreDiscReader *r, OrreDiscRevision *revision) {
     memcpy(revision->dol_sha1, digest, sizeof(digest));
     return 1;
 }
-int orre_disc_reader_load_mem1(OrreDiscReader *r, void *memory, size_t size, OrreDiscBoot *boot) {
+int orre_disc_reader_load_mem1_with_map(OrreDiscReader *r, void *memory, size_t size,
+                                      OrreDiscBoot *boot, OrreDiscDolMap *map) {
     const uint32_t base = UINT32_C(0x80000000), mem_size = UINT32_C(0x01800000);
+    OrreDiscDolMap loaded = {0};
+    if (map) memset(map, 0, sizeof(*map));
     if (!boot) return fail(r, "配置結果の出力先がありません");
     memset(boot, 0, sizeof(*boot));
     if (!memory || size != mem_size) return fail(r, "新規配置先には24MiBの読み書き可能な領域が必要です");
@@ -508,13 +511,17 @@ int orre_disc_reader_load_mem1(OrreDiscReader *r, void *memory, size_t size, Orr
         uint32_t offset = be32(dol + i * 4);
         if (!mem1(address, length) || address < base + 0x3100) { fail(r, "DOLの配置が起動情報の領域と重なるかMEM1の範囲外です"); goto failed; }
         if (!orre_disc_reader_read(r, (uint64_t)dol_offset + offset, bytes + (address - base), length)) goto failed;
+        loaded.regions[loaded.count++] = (OrreDiscDolRegion){address, length};
         if (address + length > high) high = address + length;
     }
     uint32_t bss_address = be32(dol + 0xd8), bss_size = be32(dol + 0xdc);
     if (bss_size && (!mem1(bss_address, bss_size) || bss_address < base + 0x3100)) {
         fail(r, "DOLのBSS配置が起動情報の領域と重なるかMEM1の範囲外です"); goto failed;
     }
-    if (bss_size && bss_address + bss_size > high) high = bss_address + bss_size;
+    if (bss_size) {
+        loaded.regions[loaded.count++] = (OrreDiscDolRegion){bss_address, bss_size};
+        if (bss_address + bss_size > high) high = bss_address + bss_size;
+    }
     uint32_t arena_low = (high + 31) & ~UINT32_C(31), arena_high = UINT32_C(0x81700000);
     if (arena_low >= arena_high) { fail(r, "原作のMEM1配置では起動用アリーナを確保できません"); goto failed; }
     memcpy(bytes, header, 32);
@@ -530,10 +537,15 @@ int orre_disc_reader_load_mem1(OrreDiscReader *r, void *memory, size_t size, Orr
     bytes[0x30e0] = 0; bytes[0x30e1] = 6;
     boot->entry = layout.dol_entry; boot->arena_low = arena_low; boot->arena_high = arena_high;
     boot->loaded_bytes = layout.dol_bytes_read;
+    if (map) *map = loaded;
     return 1;
 failed:
     memset(bytes, 0, size);
     return 0;
+}
+
+int orre_disc_reader_load_mem1(OrreDiscReader *r, void *memory, size_t size, OrreDiscBoot *boot) {
+    return orre_disc_reader_load_mem1_with_map(r, memory, size, boot, NULL);
 }
 
 int orre_disc_reader_self_test(char *message, size_t capacity) {

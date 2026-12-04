@@ -17,6 +17,12 @@ typedef struct {
     uint32_t entry, arena_low, arena_high;
     uint64_t loaded_bytes;
 } OrreDiscBoot;
+typedef struct { uint32_t address, size; } OrreDiscDolRegion;
+enum { ORRE_DISC_DOL_REGION_LIMIT = 19 }; /* コード7、データ11、BSS1。 */
+typedef struct {
+    OrreDiscDolRegion regions[ORRE_DISC_DOL_REGION_LIMIT];
+    size_t count;
+} OrreDiscDolMap;
 typedef struct {
     char game_id[7];
     uint8_t disc_number, revision, dol_sha1[20];
@@ -48,6 +54,9 @@ int orre_disc_reader_read_file(OrreDiscReader *reader, uint32_t entry, uint64_t 
  * 元のPowerPC命令もデータとしてのみ配置し、実行しない。失敗時は領域をゼロに戻す。
  * スタック・OS・関数テーブル等の起動処理を完成させるAPIではない。 */
 int orre_disc_reader_load_mem1(OrreDiscReader *reader, void *memory, size_t size, OrreDiscBoot *boot);
+/* 同じ配置処理でDOLとBSSの範囲を返す。失敗時はmapを空にする。 */
+int orre_disc_reader_load_mem1_with_map(OrreDiscReader *reader, void *memory, size_t size,
+                                      OrreDiscBoot *boot, OrreDiscDolMap *map);
 /* ROMを使わないPRNG・パック・SHA-1の自己検証。 */
 int orre_disc_reader_self_test(char *message, size_t capacity);
 #endif
