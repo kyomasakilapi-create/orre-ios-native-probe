@@ -653,11 +653,18 @@
 - 最終エンジンコミット `87c97bf873fbfab603cab80876f18afb50f6478f`。標準無料のMac Actionsで合格。警告画面相当の自作2DリストはFIFO、Metalの描画完了、EFB、XFB、VIを通過した。色書き込み無効と完全透明の試験では黒の原因を個別に記録した。90秒時点と中断後の再読込を含む起動報告35項目、取り込み31項目、ディスク選択15項目、DVD・実行基盤234項目、保存25項目、IPA検査に合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47238259671)
 - 原作552単位のiPhone向け厳格リンクは未解決0件。内訳はFIFO、戦闘拡張、通信対戦、行列・ベクトル、音声・ARAM/DSP、メモリーカード、OS・CPU・キャッシュ、入力・シリアル、描画・映像・描画計測、DVD、リソース・文字・モデル、原作C++・ランタイムABI、XD固有連携、未分類の全14分類が各0件。
 - **0.1.2 / build 20** を本人専用非公開コミット `edaab9bfb930dffcc9ff3c5b76c93032f3d512d6` に保存した。4,572,216バイト。SHA-256 `d80ba7d8365a80a515933e58fbac9d8261348ef9f1dbc25aaa6a31c47719fc32`。保存されたIPAのハッシュ、ZIP CRC、版、バンドルID、固定版の情報、実行ファイルのハッシュを照合した。原作の初回画面、聴取できる音、実機での終了原因は確認待ち。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/edaab9bfb930dffcc9ff3c5b76c93032f3d512d6/builds/expanded-retail/0.1.2-b20-87c97bf873fb-d80ba7d8365a/build-report.json)
-- **次にやること**。iPhoneの試験はbuild 20の1回。SideStoreで上書き更新し、アプリを開く。取り込み済みのディスクで原作が自動起動するので、90秒待って右上の「報告を共有」から `Orre-boot-report.html` を1つ共有する。途中で閉じた場合は、アプリを開き直し、表示された前回の報告を同じボタンから共有する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/edaab9bfb930dffcc9ff3c5b76c93032f3d512d6/builds/expanded-retail/0.1.2-b20-87c97bf873fb-d80ba7d8365a/OrreAssetFreeProbe-0.1.2-b20-unsigned.ipa)
+- build 20のiPhone試験は実施済み。受領した単一報告の結果は下記「build 20の実機結果とbuild 21候補」を参照する。 [本人専用IPAの履歴](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/edaab9bfb930dffcc9ff3c5b76c93032f3d512d6/builds/expanded-retail/0.1.2-b20-87c97bf873fb-d80ba7d8365a/OrreAssetFreeProbe-0.1.2-b20-unsigned.ipa)
 
 ## 2026年12月4日（日本時間） — ストリーム音声更新の回帰検査
 
 - build 19で `sndStreamARAMUpdate` の参照がデータ窓を外れ、表示の観測が途中で終わった。`streamHandle` と `sndStreamARAMUpdate` のADPCMヘッダー読み取りが、すでにホストのデータ窓へ変換されたアドレスに `0x40000000` を足していた。固定版のこの2命令で同じバッファーを読み、ビッグエンディアンと予測係数・スケールの抽出を維持する。DMAのアドレス変換とフラグ演算は従来の経路を使う。
 - 無ディスクのLinuxで、変換済み `sndStreamARAMUpdate` を既存のゲストメモリーに接続した。修正前は `SIGSEGV` を再現。修正後は合成ADPCMヘッダーを `0x57`、書き換え後に `0x61` と読み、バッファーのないPCMではADPCMヘッダーを参照せず復帰した。共通検査18件とIR変換14件が合格。
 - 無ディスクの標準macOS 15で、同じストリームのADPCMヘッダー読み取り、合成PCMの音声DMA、警告画面相当の自作2DリストのMetal描画完了とVI出力が合格。原作552単位のiPhone向け厳格リンクは全14分類で未解決0件。対象は `631d30263568e05df66e090e64d2285b021c77ff`。 [標準無料Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47265021776)
-- 既存のbuild 20の実機報告待ち。原作の初回表示を優先し、今回の検査ではIPAを生成・配布せず、iPhoneへの追加依頼も行わない。
+- このMac検査ではIPAを生成せず、既存build 20の実機結果を待った。
+
+## 2026年12月4日（日本時間） — build 20の実機結果とbuild 21候補
+
+- build 20の復元された単一報告を受領。30.813秒に警告画面でA入力を確認し、40.674秒・起動193（ストリーム音声のサンプル転送の呼出しから戻った）が最後の記録。build 19の終了直前と同じ段階で、上のADPCM修正を含むソースより前の版。今回の終了命令は解析データ未確認。60秒・90秒には未到達。
+- 警告画面の安定時は頂点1,200/1,200、描画300、GPU完了63、GPUエラー0を約1秒窓で記録。テクスチャーには非ゼロの色とアルファがあり、選ばれたXFBでVI黒指定なし。採取したEFB・XFB・表示先の色画素は0で、UIKitに画像が渡った回数も0。音声は32.623秒に非ゼロPCMを送信し、34.035秒にRMS 0.093818・非ゼロ99.94%・キューエラー0。スピーカーからの聴取は未確認。
+- 原作レイヤーが位置行列27番に渡すビッグエンディアンの単位行列を、ネイティブGXがホスト形式で読んでいた。単位成分がほぼ0になり、四角形の頂点が同じ位置に集まる。固定版の原作呼出し7種類に対して、位置・法線・テクスチャー・投影の入力と、投影・ビューポート・座標の出力をゲスト形式との境界で変換する。ホストで生成した行列は既存GX経路を使う。
+- Linuxの固定描画部で、原作と同じ行列番号27とXF投影、640×480、自作I4の四角形を使い、旧経路ではアップロードがあっても色画素0、修正後はEFBとXFBで各83,424色画素とVI出力を確認した。既存3ケースも合格。原作552単位から生成した静的接続で7種類の切替を確認し、入出力8呼出しの合成検査で2×4の読込境界と出力の隣接領域を確認した。

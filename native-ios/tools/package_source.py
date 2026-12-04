@@ -52,7 +52,7 @@ FILES += ["core/gx_geometry.h", "core/gx_geometry.c", "core/gx_geometry_test.h",
 
 FILES += ["tools/metal-renderer-pins.json", "tools/fetch_metal_renderer.py", "tools/check_metal_renderer.py", "renderer-check/CMakeLists.txt", "renderer-check/link_check.cpp", "renderer-check/host_compat.cpp", "renderer-check/bundle_compat.h", "ci/check-metal-renderer.yml"]
 FILES += ["tools/adapt_metal_renderer.py", "tools/check_renderer_bridge.py", "renderer-check/renderer_namespace.h",
-          "renderer-check/guest_bridge.h", "renderer-check/guest_bridge.cpp", "renderer-check/renderer_view.h",
+          "renderer-check/guest_bridge.h", "renderer-check/guest_bridge.cpp", "renderer-check/xd_gx_matrices.cpp", "renderer-check/renderer_view.h",
           "renderer-check/renderer_view.mm", "renderer-check/bridge_runner.cpp"]
 FILES += ["renderer-check/synthetic_scene.h", "renderer-check/synthetic_scene.cpp", "renderer-check/gpu_runner.mm", "tools/renderer_pixels.py"]
 FILES += ["renderer-check/gpu_probe.h", "renderer-check/gpu_probe.mm", "app/Info-renderer.plist.in", "tools/build_device_probe.py", "ci/build-device.yml"]

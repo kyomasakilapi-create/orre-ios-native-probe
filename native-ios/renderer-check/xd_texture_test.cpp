@@ -9,8 +9,11 @@ extern "C" {
 #include <dolphin/gx.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <vector>
 
 extern "C" {
+void orre_xd_GXLoadPosMtxImm(const void *, u32);
 void orre_xd_GXInitTexObj(GXTexObj *, void *, u16, u16, GXTexFmt, GXTexWrapMode, GXTexWrapMode, u8);
 void orre_xd_GXInitTexObjCI(GXTexObj *, void *, u16, u16, GXCITexFmt, GXTexWrapMode, GXTexWrapMode, u8, u32);
 void orre_xd_GXInitTexObjLOD(GXTexObj *, GXTexFilter, GXTexFilter, f32, f32, f32, GXBool, GXBool, GXAnisotropy);
@@ -19,37 +22,67 @@ void orre_xd_GXInitTexObjTlut(GXTexObj *, u32);
 void orre_xd_GXInitTlutObj(GXTlutObj *, void *, GXTlutFmt, u16);
 }
 
+static bool warningPattern(const uint8_t *pixels, int width) {
+    const uint8_t *light = pixels + (220 * width + 200) * 4;
+    const uint8_t *dark = pixels + (220 * width + 465) * 4;
+    return light[0] > 240 && light[1] > 240 && light[2] > 240 && !(dark[0] | dark[1] | dark[2]);
+}
+
+static bool writeWarningProjection(const float (&matrix)[4][4]) {
+    // XF 0x1020へ正射影係数と投影種別を送る。
+    unsigned char command[33] = {0x10, 0, 6, 0x10, 0x20};
+    const float coefficients[] = {matrix[0][0], matrix[0][3], matrix[1][1], matrix[1][3], matrix[2][2], matrix[2][3]};
+    for (unsigned i = 0; i < 6; ++i) {
+        uint32_t bits;
+        std::memcpy(&bits, coefficients + i, sizeof(bits));
+        orre_write_be32(command + 5 + 4*i, bits);
+    }
+    orre_write_be32(command + 29, 1);
+    return GXPC_FifoRun(command, sizeof command) == sizeof command;
+}
+
 #ifdef __APPLE__
-extern "C" int orre_xd_test_scan_textured_xfb(OrreRuntime *, void *, OrreVideoPresent, void *);
+extern "C" int orre_xd_test_scan_textured_xfb(OrreRuntime *, void *, u16, u16, OrreVideoPresent, void *);
 namespace {
 struct Scan {
     void *xfb;
     uint64_t id;
+    int width, height;
     bool visible;
+    bool intensity;
     bool ok = false;
 };
 
 void verifyScan(void *context, const OrreVideoFrame *frame) {
     auto &scan = *static_cast<Scan *>(context);
-    if (frame->black || frame->yuyv != scan.xfb || frame->width != 64 || frame->height != 64 ||
+    if (frame->black || frame->yuyv != scan.xfb || int(frame->width) != scan.width || int(frame->height) != scan.height ||
         orre_sms_gx_displayed_frame(frame->yuyv) != scan.id) return;
     int width = 0, height = 0;
-    if (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) || width != 64 || height != 64) return;
-    uint8_t rgba[64 * 64 * 4] = {};
-    if (!GXPC_ReadXFB(frame->yuyv, rgba, &width, &height)) return;
-    const uint8_t *center = rgba + (32 * width + 32) * 4;
+    if (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) || width != scan.width || height != scan.height) return;
+    std::vector<uint8_t> rgba(size_t(width) * height * 4);
+    if (!GXPC_ReadXFB(frame->yuyv, rgba.data(), &width, &height)) return;
+    if (scan.intensity) {
+        scan.ok = warningPattern(rgba.data(), width);
+        return;
+    }
+    const uint8_t *center = rgba.data() + (32 * width + 32) * 4;
     scan.ok = scan.visible ? std::abs(int(center[0]) - 0xd0) < 4 && std::abs(int(center[1]) - 0x55) < 4 &&
         std::abs(int(center[2]) - 0x13) < 4 : !(center[0] | center[1] | center[2]);
 }
 }
 #endif
 
-enum class TextureFixture { Opaque, ColorWritesDisabled, Transparent };
+enum class TextureFixture { Opaque, ColorWritesDisabled, Transparent, WarningIntensity };
 
 static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixture fixture) {
     const bool masked = fixture == TextureFixture::ColorWritesDisabled;
     const bool transparent = fixture == TextureFixture::Transparent;
+    const bool intensity = fixture == TextureFixture::WarningIntensity;
     const unsigned expectedPixels = fixture == TextureFixture::Opaque ? 32 * 32 : 0;
+    const int frameWidth = intensity ? 640 : 64;
+    const int frameHeight = intensity ? 480 : 64;
+    const unsigned textureSize = intensity ? 8 : 4;
+    const GXTexFmt format = intensity ? GX_TF_I4 : GX_TF_RGBA8;
     OrreGuestWindow window{};
     if (!orre_guest_window_open(&window)) return false;
 #ifdef __APPLE__
@@ -68,13 +101,18 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
     bool result = false;
     if (renderer && GXInit(window.mem1 + 0x40000, 0x10000)) {
         auto *tex = window.mem1 + 0x510000;
-        void *xfb = window.mem1 + 0x10000;
+        void *xfb = window.mem1 + (intensity ? 0x100000 : 0x10000);
         GXTexObj guest{};
-        for (unsigned i = 0; i < 32; i += 2) {
-            tex[i] = transparent ? 0 : 0xff; tex[i+1] = 0xd0;
-            tex[32+i] = 0x55; tex[33+i] = 0x13;
+        if (intensity) {
+            // 自作のI4タイル。左半分は白、右半分は透明な黒。
+            for (unsigned i = 0; i < 32; ++i) tex[i] = i % 4 < 2 ? 0xff : 0;
+        } else {
+            for (unsigned i = 0; i < 32; i += 2) {
+                tex[i] = transparent ? 0 : 0xff; tex[i+1] = 0xd0;
+                tex[32+i] = 0x55; tex[33+i] = 0x13;
+            }
         }
-        orre_xd_GXInitTexObj(&guest, tex, 4, 4, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+        orre_xd_GXInitTexObj(&guest, tex, textureSize, textureSize, format, GX_CLAMP, GX_CLAMP, GX_FALSE);
         orre_xd_GXInitTexObjWrapMode(&guest, GX_REPEAT, GX_CLAMP);
         orre_xd_GXInitTexObjLOD(&guest, GX_NEAR, GX_NEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
         const auto *record = reinterpret_cast<const unsigned char *>(&guest);
@@ -87,13 +125,15 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
         orre_xd_GXInitTexObjCI(&indexed, tex + 128, 8, 8, GX_TF_C4, GX_CLAMP, GX_CLAMP, GX_FALSE, 1);
         orre_xd_GXInitTexObjTlut(&indexed, 3);
         const auto *ci = reinterpret_cast<const unsigned char *>(&indexed);
+        const uint32_t imageFormat = (uint32_t(format) << 20) | ((textureSize - 1) << 10) | (textureSize - 1);
         const bool objectsReady = image == (0x510000 >> 5) &&
-            (orre_read_be32(record) & 3) == GX_REPEAT && orre_read_be32(record + 8) == 0x600c03 &&
+            (orre_read_be32(record) & 3) == GX_REPEAT && orre_read_be32(record + 8) == imageFormat &&
             orre_read_be32(tlut) == 1u << 10 && orre_read_be32(tlut + 4) == (0x64000000u | (0x510040u >> 5)) &&
             tlut[8] == 0 && tlut[9] == 16 && !(ci[31] & 2) && orre_read_be32(ci + 24) == 3;
 
-        GXSetViewport(0, 0, 64, 64, 0, 1);
-        GXSetScissor(16, 16, 32, 32);
+        GXSetViewport(0, 0, frameWidth, frameHeight, 0, 1);
+        if (intensity) GXSetScissor(0, 0, frameWidth, frameHeight);
+        else GXSetScissor(16, 16, 32, 32);
         GXSetCullMode(GX_CULL_NONE);
         GXSetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
         GXSetColorUpdate(masked ? GX_FALSE : GX_TRUE);
@@ -109,10 +149,20 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
         GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
         float projection[4][4] = {{2.0f/608,0,0,-1}, {0,-2.0f/471,0,425.0f/471},
                                    {0,0,1.0f/30000,-1}, {0,0,0,1}};
-        float transform[3][4] = {{1,0,0,0}, {0,1,0,0}, {0,0,1,0}};
-        GXSetProjection(projection, GX_ORTHOGRAPHIC);
-        GXLoadPosMtxImm(transform, 0);
-        GXSetCurrentMtx(0);
+        bool projectionReady = true;
+        if (intensity) {
+            projectionReady = writeWarningProjection(projection);
+            // 原作のレイヤーはゲストのビッグエンディアン行列を27番に読み込む。
+            auto *guestMatrix = window.mem1 + 0x530000;
+            for (unsigned i = 0; i < 12; ++i) orre_write_be32(guestMatrix + 4*i, i % 5 == 0 ? 0x3f800000 : 0);
+            orre_xd_GXLoadPosMtxImm(guestMatrix, 27);
+            GXSetCurrentMtx(27);
+        } else {
+            float transform[3][4] = {{1,0,0,0}, {0,1,0,0}, {0,0,1,0}};
+            GXSetProjection(projection, GX_ORTHOGRAPHIC);
+            GXLoadPosMtxImm(transform, 0);
+            GXSetCurrentMtx(0);
+        }
         GXClearVtxDesc();
         GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
         GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
@@ -120,8 +170,8 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
-        GXSetDispCopySrc(0, 0, 64, 64);
-        GXSetDispCopyDst(64, 64);
+        GXSetDispCopySrc(0, 0, frameWidth, frameHeight);
+        GXSetDispCopyDst(frameWidth, frameHeight);
         GXSetDispCopyYScale(1);
 
         // Follow the game state writer: use the guest words verbatim as the BP fields.
@@ -150,32 +200,38 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
         OrreXdRenderSummary summary{};
         int width = 0, height = 0;
         unsigned matched = 0;
+        bool patternReady = false;
         if (orre_sms_gx_diagnostics_take(xfb, &summary) && GXPC_ReadXFB(xfb, nullptr, &width, &height) &&
-            width == 64 && height == 64) {
-            uint8_t pixels[64*64*4] = {};
-            if (GXPC_ReadXFB(xfb, pixels, &width, &height)) {
-                for (size_t p = 0; p < sizeof pixels; p += 4)
-                    matched += std::abs(int(pixels[p]) - 0xd0) < 4 && std::abs(int(pixels[p+1]) - 0x55) < 4 &&
-                               std::abs(int(pixels[p+2]) - 0x13) < 4;
+            width == frameWidth && height == frameHeight) {
+            std::vector<uint8_t> pixels(size_t(width) * height * 4);
+            if (GXPC_ReadXFB(xfb, pixels.data(), &width, &height)) {
+                if (intensity) patternReady = warningPattern(pixels.data(), width);
+                for (size_t p = 0; p < pixels.size(); p += 4) {
+                    if (intensity) matched += bool(pixels[p] | pixels[p+1] | pixels[p+2]);
+                    else matched += std::abs(int(pixels[p]) - 0xd0) < 4 && std::abs(int(pixels[p+1]) - 0x55) < 4 &&
+                                    std::abs(int(pixels[p+2]) - 0x13) < 4;
+                }
             }
         }
-        result = objectsReady && fed && replayed && summary.texture_loads == 1 && !summary.texture_unmapped &&
-            summary.texture_uploads && matched == expectedPixels && summary.efb.nonblack == matched &&
+        const bool pixelsReady = intensity ? patternReady && matched > 50000 && matched < 100000 : matched == expectedPixels;
+        const unsigned nonblackTexels = intensity ? 32 : 16;
+        result = objectsReady && projectionReady && fed && replayed && summary.texture_loads == 1 && !summary.texture_unmapped &&
+            summary.texture_uploads && pixelsReady && summary.efb.nonblack == matched &&
             summary.displayed_xfb.nonblack == matched && summary.displayed_frame == summary.sampled_frame &&
             summary.events[ORRE_GX_BEGIN] == 1 && summary.events[ORRE_FIFO_RECORDED_BYTES] > 0 &&
             summary.events[ORRE_LIST_FIFO] == 1 && summary.events[ORRE_PRIMITIVE] == 1 &&
             summary.events[ORRE_VERTICES_KEPT] == 4 && summary.events[ORRE_PRIMITIVE_INDICES] == 6 &&
             summary.events[ORRE_DRAW_TEXTURED] == 1 && summary.events[ORRE_DRAW_COLOR_MASKED] == unsigned(masked) &&
             summary.events[ORRE_TEXTURE_TRANSPARENT] == unsigned(transparent) &&
-            summary.texture_pixels.sampled == 16 && summary.texture_pixels.nonblack == 16 &&
-            summary.texture_pixels.nonzero_alpha == (transparent ? 0 : 16);
+            summary.texture_pixels.sampled == textureSize * textureSize && summary.texture_pixels.nonblack == nonblackTexels &&
+            summary.texture_pixels.nonzero_alpha == (transparent ? 0 : nonblackTexels);
 #ifdef __APPLE__
-        Scan scan{xfb, summary.displayed_frame, expectedPixels != 0};
+        Scan scan{xfb, summary.displayed_frame, frameWidth, frameHeight, intensity || expectedPixels != 0, intensity};
         result = result && summary.events[ORRE_METAL_DRAW] && summary.events[ORRE_METAL_COMPLETE] &&
             !summary.events[ORRE_METAL_ERROR] && summary.completed_draws && summary.first_draw_serial &&
             summary.last_completed_serial >= summary.last_draw_serial &&
             summary.completed_draw_through_frame == summary.displayed_frame &&
-            orre_xd_test_scan_textured_xfb(&runtime, xfb, verifyScan, &scan) && scan.ok;
+            orre_xd_test_scan_textured_xfb(&runtime, xfb, frameWidth, frameHeight, verifyScan, &scan) && scan.ok;
 #endif
         if (!result)
             std::fprintf(stderr, "2D GX list: case=%d layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u matched=%u expected=%u\n",
@@ -194,5 +250,6 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *)) {
     return testTexture(start, stop, TextureFixture::Opaque) &&
         testTexture(start, stop, TextureFixture::ColorWritesDisabled) &&
-        testTexture(start, stop, TextureFixture::Transparent);
+        testTexture(start, stop, TextureFixture::Transparent) &&
+        testTexture(start, stop, TextureFixture::WarningIntensity);
 }

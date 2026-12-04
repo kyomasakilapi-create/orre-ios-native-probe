@@ -314,7 +314,8 @@ static void audio_test_submit(void *context, const int16_t *samples, size_t fram
     fixture->right = samples[1];
 }
 
-int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, OrreVideoPresent present, void *context) {
+int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t width, uint16_t height,
+                                  OrreVideoPresent present, void *context) {
     OrreGuestWindow *memory = runtime->window;
     OrreDispatchState dispatch = {0};
     const uint32_t storage = 0x80540000;
@@ -329,10 +330,10 @@ int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, OrreVideoPre
     if (video) {
         orre_context_switch(runtime, storage + 0x400);
         memset(mode, 0, 0x3c);
-        orre_write_be32(mode + 4, 0x00400040);
-        orre_write_be32(mode + 8, 0x00400000);
-        orre_write_be32(mode + 0x0c, 0x00000040);
-        orre_write_be32(mode + 0x10, 0x00400000);
+        orre_write_be32(mode + 4, (uint32_t)width << 16 | height);
+        orre_write_be32(mode + 8, (uint32_t)height << 16);
+        orre_write_be32(mode + 0x0c, width);
+        orre_write_be32(mode + 0x10, (uint32_t)height << 16);
         VIInit();
         VIConfigure(mode);
         VISetBlack(0);

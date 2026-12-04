@@ -202,7 +202,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         ext=Path(fifo_headers).resolve()/'ext'
         for path in ('port_headers/port_include','sms_gx/port_include','sms_gx/include','dolphin_sdk/include'):
             extra_includes+=['-isystem',ext/path]
-        sources += [native/'renderer-check'/f'{name}.cpp' for name in ('xd_fifo','xd_fifo_sdk','guest_bridge')]
+        sources += [native/'renderer-check'/f'{name}.cpp' for name in ('xd_fifo','xd_fifo_sdk','guest_bridge','xd_gx_matrices')]
         sources += [native/'core'/name for name in ('guest_stack.c','guest_stack_arm64.S')]
     if gameplay_audit:
         if not fifo_headers:

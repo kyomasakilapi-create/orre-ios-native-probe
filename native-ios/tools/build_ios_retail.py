@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '20'
+BUILD = '21'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -187,7 +187,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
                                      '描画の例外ベクターコピー', 'XFB用FIFOの原作接続', '描画計測の同期通知',
                                      '材質クラスの継承初期化', '描画FIFOの連続転送',
                                      '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し',
-                                     '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA',
+                                     '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA', 'ADPCM予測値のバッファー読み取り',
                                      '描画レイヤーのFIFO解放と再利用', 'FIFO診断の安全な継続と停止',
                                      'EFB・XFB・VIの画素診断', 'TEV設定とテクスチャ変換の診断', '警告画面のA入力',
                                      '原作形式のテクスチャ記述子と描画', '警告画面相当の自作2DリストとMetal完了・VI')):
@@ -206,7 +206,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
             f"port {commits['repos/pokemon-colosseum']} / GX {read_json(NATIVE / 'tools/metal-renderer-pins.json')['固定コミット']}")
     info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2],
                  'OrreRuntimePins': pins,
-                 'OrreMacCoverage': '自作2DリストのFIFO→Metal完了→EFB→XFB→VI、報告の再読込と90秒計測、合成ディスクと保存。実ディスク・iPhoneのUIKit表示は未試験。'})
+                 'OrreMacCoverage': '原作形式の行列と自作I4を使う2DリストのFIFO→Metal完了→EFB→XFB→VI、ADPCMヘッダー、報告の再読込と90秒計測、合成ディスクと保存。実ディスク・iPhoneのUIKit表示は未試験。'})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
