@@ -172,6 +172,29 @@ define i32 @use(ptr %arg) {
         self.assertEqual(pending, {'mismatched__c2': 'unequal_abi', 'wrongcall__c3': 'unsupported_reference',
                                    'unavailable__c4': 'missing_provider'})
 
+    def test_toolentry_alloc_checks_both_fixed_calls_and_the_handle_abi(self):
+        provider, alias = '_toolentryAlloc__FUl', '_Z15_toolentryAllocm'
+        source = f'''declare zeroext i16 @{alias}(i32)
+define zeroext i16 @{provider}(i32 %size) {{
+  ret i16 7
+}}
+define zeroext i16 @allocate(i32 %size) {{
+  %first = call zeroext i16 @{alias}(i32 %size)
+  %second = call zeroext i16 @{alias}(i32 64)
+  ret i16 %second
+}}
+'''
+        cases = {alias: provider}
+        selected, pending = bindings(cases, [source])
+        self.assertEqual(selected[alias][0], provider)
+        self.assertEqual(pending, {})
+        for changed in (source.replace('zeroext i16', 'i32').replace('ret i16', 'ret i32'),
+                        source.replace(f'  %first = call zeroext i16 @{alias}(i32 %size)\n', ''),
+                        source.replace(f'@{alias}(i32 64)', f'@{alias}(i64 64)')):
+            selected, pending = bindings(cases, [changed])
+            self.assertEqual(selected, {})
+            self.assertIn(alias, pending)
+
     def test_hsd_keeps_retail_prototypes(self):
         original = '''define void @fn_80193AF0(ptr %mem, i32 %size) {
   ret void

@@ -1,4 +1,4 @@
-"""GC6E01の上流ブロックスコープ別名を、同じABIの静的関数へ接続する。"""
+"""GC6E01の関数別名を、同じABIの静的関数へ接続する。"""
 import argparse
 from collections import Counter, defaultdict
 import hashlib
@@ -9,7 +9,7 @@ import subprocess
 
 from audit_colosseum_link import prepared_objects
 from static_source_plan import source_plan
-from symbol_bindings import binding_ir, parse_signature
+from symbol_bindings import Scalar, Signature, binding_ir, parse_signature
 from xd_static_tools import compiler
 
 
@@ -17,6 +17,9 @@ BLOCK_ALIAS = re.compile(r'([A-Za-z_][\w.$]*)__c\d+$')
 REFERENCE = re.compile(r'@("[-\w.$]+"|[-\w.$]+)')
 INTERNAL = re.compile(r'\b(?:internal|private|available_externally)\b')
 CALL = re.compile(r'\bcall\b')
+TOOL_ALLOC_ALIAS = '_Z15_toolentryAllocm'
+TOOL_ALLOC_PROVIDER = '_toolentryAlloc__FUl'
+TOOL_ALLOC_ABI = Signature(Scalar('i16', 'zeroext'), (Scalar('i32'),))
 
 
 def signature(line, name):
@@ -29,6 +32,7 @@ def signature(line, name):
 
 def bindings(aliases, texts):
     providers, declarations, calls = defaultdict(list), defaultdict(set), defaultdict(set)
+    tool_alloc_calls = 0
     bases = set(aliases.values())
     for text in texts:
         for line in text.splitlines():
@@ -41,12 +45,14 @@ def bindings(aliases, texts):
                     providers[name].append(signature(line, name))
                 if name in aliases and line.startswith('declare '):
                     declarations[name].add(signature(line, name))
-            elif '__c' in line:
+            elif '__c' in line or TOOL_ALLOC_ALIAS in line:
                 for match in REFERENCE.finditer(line):
                     name = match[1].strip('"')
                     if name in aliases:
                         direct = CALL.search(line[:match.start()]) and line[match.end():].startswith('(')
                         calls[name].add(signature(line, name) if direct else None)
+                        if name == TOOL_ALLOC_ALIAS and direct:
+                            tool_alloc_calls += 1
 
     selected, pending = {}, {}
     for alias, base in sorted(aliases.items()):
@@ -59,6 +65,8 @@ def bindings(aliases, texts):
             pending[alias] = 'unequal_abi'
         elif not calls[alias] <= declared:
             pending[alias] = 'unsupported_reference'
+        elif alias == TOOL_ALLOC_ALIAS and (candidates[0] != TOOL_ALLOC_ABI or tool_alloc_calls != 2):
+            pending[alias] = 'unexpected_tool_alloc_abi_or_call_count'
         else:
             selected[alias] = (base, candidates[0])
     return selected, pending
@@ -73,6 +81,9 @@ def build(root, clang=None):
     aliases = {}
     for symbol in report['all_objects']['undefined_symbols']:
         name = symbol.removeprefix('_')
+        if name == TOOL_ALLOC_ALIAS:
+            aliases[name] = TOOL_ALLOC_PROVIDER
+            continue
         matched = BLOCK_ALIAS.fullmatch(name)
         if matched:
             aliases[name] = matched[1]
