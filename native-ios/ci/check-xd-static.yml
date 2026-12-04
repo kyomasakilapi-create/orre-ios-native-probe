@@ -1,5 +1,7 @@
 name: 原作XDのiPhone SDK厳格リンク診断
 on:
+  push:
+    branches: [codex/build-20-macos26]
   workflow_dispatch:
     inputs:
       mac_runner:
@@ -26,7 +28,7 @@ permissions:
 jobs:
   check:
     if: github.event.repository.private == false
-    runs-on: ${{ inputs.mac_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
+    runs-on: ${{ (github.event_name == 'push' || inputs.mac_runner == 'macos-26') && 'macos-26' || 'macos-15' }}
     timeout-minutes: 25
     steps:
       - name: 診断ツールを取得
@@ -263,14 +265,14 @@ jobs:
           print('原作552単位と固定Metalの全体厳格リンクで未解決0件を確認しました。')
           PY
       - name: Macで原作起動用のリンクとMetalを検証
-        if: inputs.startup_host || inputs.device_boot
+        if: github.event_name == 'push' || inputs.startup_host || inputs.device_boot
         shell: bash
         run: |
           set -euo pipefail
           python3 native-ios/tools/build_macos_startup.py --root "$RUNNER_TEMP/xd-audit" \
             --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source"
       - name: ディスク取り込みと無ディスク時のエラーをMacで試験し、iPhone用IPAを生成・検査
-        if: inputs.device_boot
+        if: github.event_name == 'push' || inputs.device_boot
         shell: bash
         run: |
           set -euo pipefail
@@ -278,7 +280,7 @@ jobs:
             --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source" \
             --renderer-build "$RUNNER_TEMP/xd-metal-build" --output "$RUNNER_TEMP/xd-device-boot"
       - name: 検査済みIPAを本人専用リポジトリに保存
-        if: inputs.device_boot && inputs.deliver_boot && github.repository == 'kyomasakilapi-create/orre-ios-native-probe'
+        if: (github.event_name == 'push' || (inputs.device_boot && inputs.deliver_boot)) && github.repository == 'kyomasakilapi-create/orre-ios-native-probe'
         shell: bash
         env:
           ORRE_DEVICE_DEPLOY_KEY: ${{ secrets.ORRE_DEVICE_DEPLOY_KEY }}
@@ -301,3 +303,4 @@ jobs:
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-device-boot.json
           retention-days: 1
           if-no-files-found: ignore
+
