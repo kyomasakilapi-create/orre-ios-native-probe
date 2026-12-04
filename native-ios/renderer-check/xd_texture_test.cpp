@@ -178,9 +178,10 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
     const bool renderer = bound && start(nullptr);
     bool initialized = renderer && GXInit(window.mem1 + 0x40000, 0x10000);
 #ifdef ORRE_XD_BOOT_SELFTEST
-    if (initialized && fixture == TextureFixture::Opaque && !testGuestDisplayLists(runtime, window)) {
-        std::fputs("GX list capture: raw FIFO recording, bounds, replay or restoration failed\n", stderr);
-        initialized = false;
+    if (initialized && fixture == TextureFixture::Opaque) {
+        initialized = testGuestDisplayLists(runtime, window) && GXInit(window.mem1 + 0x40000, 0x10000);
+        if (!initialized)
+            std::fputs("GX list capture: raw FIFO recording, bounds, replay or restoration failed\n", stderr);
     }
 #endif
     bool result = false;
