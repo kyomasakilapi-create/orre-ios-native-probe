@@ -11,6 +11,7 @@ from xd_static_tools import compiler_include
 SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 VI_SOURCES = ('os_context', 'video')
+OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar')
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
 VOID_UNITS = frozenset(('game_fsys_fsys_file_candidate_8017C414', 'game_gs_range_8017A814_suffix',
@@ -52,7 +53,7 @@ def check_imports(units, exports):
     return rewrites, sorted(imports)
 
 
-def build_sdk_providers(units, output, clang, core, headers, *, video=False):
+def build_sdk_providers(units, output, clang, core, headers, *, video=False, os_utilities=False):
     headers = headers.resolve()
     if not (headers / 'mach/mach.h').is_file() or not (headers / 'stdlib.h').is_file():
         raise ValueError('Darwinのmach/mach.hとstdlib.hを含むヘッダーを指定してください')
@@ -63,6 +64,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False):
     ir_dir = output / 'runtime-providers'
     ir_dir.mkdir(exist_ok=True)
     sources = SDK_SOURCES + (VI_SOURCES if video else ())
+    if os_utilities:
+        sources += OS_UTILITY_SOURCES
     for unit in sources:
         source, ir, obj = core / (unit + '.c'), ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
         subprocess.run([*compiler, *flags, '-Wall', '-Wextra', '-Werror', '-S', '-emit-llvm', source, '-o', ir], check=True)
