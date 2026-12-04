@@ -1,0 +1,123 @@
+#include "colosseum_draw_done.h"
+#include <cassert>
+
+extern "C" {
+#include "os_context.h"
+}
+
+namespace {
+constexpr uint32_t callbackAddress = 0x801bfcb0;
+struct Fence {
+    int status;
+    bool destroyed;
+};
+Fence fences[6]{};
+size_t allocated, notifications, commands, diagnostics;
+void (*consumeCommand)(void);
+void *interruptContext;
+
+void completed() {
+    ++notifications;
+    assert(orre_runtime_current()->interrupts == 0);
+    assert(OSGetCurrentContext() == interruptContext);
+    assert(orre_runtime_poll(orre_runtime_current()) == 0);
+}
+uint64_t clock(void *context) { return *static_cast<uint64_t *>(context); }
+void advanceClock(void *context, uint64_t nanoseconds) {
+    assert(nanoseconds == 1000000);
+    *static_cast<uint64_t *>(context) += nanoseconds;
+}
+void diagnostic(void *, const char *) { ++diagnostics; }
+}
+
+extern "C" void orre_sms_GXObserveDrawDoneGC6E01(void (*observer)(void)) { consumeCommand = observer; }
+extern "C" void orre_host_wait_ns(void *, uint64_t) { assert(false); }
+extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) { ++commands; }
+extern "C" void *orre_sms_GXCreateDrawFenceGC6E01(void) {
+    assert(allocated < sizeof fences / sizeof *fences);
+    return &fences[allocated++];
+}
+extern "C" int orre_sms_GXPollDrawFenceGC6E01(void *fence) {
+    auto *entry = static_cast<Fence *>(fence);
+    assert(!entry->destroyed);
+    return entry->status;
+}
+extern "C" void orre_sms_GXDestroyDrawFenceGC6E01(void *fence) {
+    auto *entry = static_cast<Fence *>(fence);
+    assert(!entry->destroyed);
+    entry->destroyed = true;
+}
+
+int main() {
+    OrreGuestWindow window{};
+    OrreRuntime runtime{};
+    OrreDispatchState dispatch{};
+    OrreDiscBoot boot{};
+    boot.arena_low = 0x80500000;
+    boot.arena_high = 0x81700000;
+    const OrreFunctionEntry callback{callbackAddress, completed, "HSD_VIGXDrawDoneCB", "", "v"};
+    uint64_t now = 0;
+
+    assert(orre_guest_window_open(&window));
+    assert(orre_runtime_bind(&runtime, &window, &boot, clock, &now));
+    assert(orre_runtime_set_wait(&runtime, advanceClock, &now));
+    runtime.xd_startup_diagnostic = diagnostic;
+    assert(orre_dispatch_bind(&dispatch, &window, &callback, 1, nullptr));
+    interruptContext = orre_guest_pointer(&window, 0x80500100, ORRE_CONTEXT_SIZE);
+    void *gameContext = orre_guest_pointer(&window, 0x80500500, ORRE_CONTEXT_SIZE);
+    OSSetCurrentContext(gameContext);
+    assert(!orre_gc6e01_draw_done_bind(&runtime, &dispatch, interruptContext));
+    assert(orre_dispatch_claim_current(&dispatch));
+    assert(orre_gc6e01_draw_done_bind(&runtime, &dispatch, interruptContext));
+    assert(!orre_gc6e01_draw_done_bind(&runtime, &dispatch, interruptContext));
+    assert(!orre_runtime_unbind(&runtime));
+    assert(!orre_gc6e01_draw_done_callback(reinterpret_cast<void *>(uintptr_t(callbackAddress + 4))));
+    assert(orre_gc6e01_draw_done_callback(reinterpret_cast<void *>(uintptr_t(callbackAddress))));
+
+    const auto first = orre_gc6e01_draw_done_issue();
+    const auto second = orre_gc6e01_draw_done_issue();
+    assert(first == 1 && second == 2 && commands == 2);
+    assert(orre_runtime_poll(&runtime) == 0 && allocated == 0 && notifications == 0);
+    assert(orre_gc6e01_draw_done_status(first) == 0);
+
+    consumeCommand();
+    consumeCommand();
+    assert(allocated == 2 && notifications == 0);
+    fences[1].status = 1; // 後着フェンスだけを先に完了させても通知順序を守る。
+    assert(orre_runtime_poll(&runtime) == 0 && notifications == 0);
+    fences[0].status = 1;
+    assert(OSDisableInterrupts());
+    assert(orre_runtime_poll(&runtime) == 0);
+    assert(orre_runtime_wait(&runtime) && !runtime.interrupts);
+    OSRestoreInterrupts(1);
+    assert(notifications == 2 && OSGetCurrentContext() == gameContext);
+    assert(fences[0].destroyed && fences[1].destroyed);
+    assert(orre_gc6e01_draw_done_status(first) == 1 && orre_gc6e01_draw_done_status(second) == 1);
+
+    const auto failed = orre_gc6e01_draw_done_issue();
+    const auto later = orre_gc6e01_draw_done_issue();
+    consumeCommand();
+    consumeCommand();
+    fences[2].status = -1;
+    fences[3].status = 1;
+    assert(orre_runtime_poll(&runtime) == 0 && notifications == 2);
+    assert(diagnostics == 1 && fences[2].destroyed && fences[3].destroyed);
+    assert(orre_gc6e01_draw_done_status(failed) == -1 && orre_gc6e01_draw_done_status(later) == -1);
+    assert(orre_gc6e01_draw_done_status(second) == 1 && orre_gc6e01_draw_done_issue() == 0);
+    assert(orre_gc6e01_draw_done_unbind(&runtime));
+    assert(!consumeCommand && orre_gc6e01_draw_done_status(second) == -1);
+    assert(orre_dispatch_release_current(&dispatch));
+    assert(orre_runtime_unbind(&runtime));
+
+    assert(orre_runtime_bind(&runtime, &window, &boot, clock, &now));
+    assert(orre_dispatch_claim_current(&dispatch));
+    assert(orre_gc6e01_draw_done_bind(&runtime, &dispatch, interruptContext));
+    assert(orre_gc6e01_draw_done_issue() == 1);
+    consumeCommand();
+    assert(allocated == 5 && !fences[4].destroyed);
+    assert(orre_gc6e01_draw_done_unbind(&runtime) && fences[4].destroyed);
+    assert(!consumeCommand && notifications == 2);
+    assert(orre_dispatch_release_current(&dispatch));
+    assert(orre_runtime_unbind(&runtime));
+    orre_guest_window_close(&window);
+}

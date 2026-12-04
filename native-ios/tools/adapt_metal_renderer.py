@@ -235,6 +235,43 @@ void GXAbortFrame(void) {}''')
               '    if (!phys || !s_memBase || phys >= s_memSize) return nullptr;\n    return s_memBase + phys;')
         if gc6e01:
             fifo_source = 'ext/sms_gx/src/gx_fifo.cpp'
+            patch(fifo_source, 'void (*drawSyncCallback)(uint16_t) = nullptr;',
+                  'void (*drawSyncCallback)(uint16_t) = nullptr;\n'
+                  'static void (*s_gc6e01DrawDone)(void) = nullptr;\n'
+                  'extern "C" void orre_sms_GXObserveDrawDoneGC6E01(void (*observer)(void)) {\n'
+                  '    s_gc6e01DrawDone = observer;\n}')
+            patch(fifo_source, '    case BP_DRAWDONE:\n        flushBatch();\n        g.bp[reg] = data;\n        return;',
+                  '    case BP_DRAWDONE:\n        flushBatch();\n        g.bp[reg] = data;\n'
+                  '        if (data == 2 && s_gc6e01DrawDone) s_gc6e01DrawDone();\n        return;')
+            patch('ext/sms_gx/src/gx_render.cpp', 'uint32_t g_statTexUploads, g_statShaderCompiles;',
+                  '''extern "C" void* orre_sms_GXCreateDrawFenceGC6E01() {
+    return glFenceSync ? glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : nullptr;
+}
+extern "C" int orre_sms_GXPollDrawFenceGC6E01(void* fence) {
+    const GLenum status = glClientWaitSync(static_cast<GLsync>(fence), GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+    if (status == GL_ALREADY_SIGNALED || status == GL_CONDITION_SATISFIED) return 1;
+    return status == GL_TIMEOUT_EXPIRED ? 0 : -1;
+}
+extern "C" void orre_sms_GXDestroyDrawFenceGC6E01(void* fence) {
+    glDeleteSync(static_cast<GLsync>(fence));
+}
+
+uint32_t g_statTexUploads, g_statShaderCompiles;''')
+            patch('ext/sms_gx/src/mtl/glmtl_impl.h', 'struct Sync {\n    uint64_t serial;\n};',
+                  'struct Sync {\n    uint64_t serial;\n    id<MTLCommandBuffer> command;\n};')
+            patch('ext/sms_gx/src/mtl/glmtl_objects.mm', '    Sync* s = new Sync{currentSerial()};',
+                  '    id<MTLCommandBuffer> command = mainCmd();\n'
+                  '    if (!command) return nullptr;\n'
+                  '    Sync* s = new Sync{currentSerial(), command};')
+            patch('ext/sms_gx/src/mtl/glmtl_objects.mm',
+                  '    if (serialDone(y->serial)) return GL_ALREADY_SIGNALED;',
+                  '    if (serialDone(y->serial)) return y->command.status == MTLCommandBufferStatusCompleted\n'
+                  '        ? GL_ALREADY_SIGNALED : GL_WAIT_FAILED;')
+            patch('ext/sms_gx/src/mtl/glmtl_objects.mm',
+                  '    waitSerial(y->serial);\n    return GL_CONDITION_SATISFIED;',
+                  '    waitSerial(y->serial);\n'
+                  '    return y->command.status == MTLCommandBufferStatusCompleted\n'
+                  '        ? GL_CONDITION_SATISFIED : GL_WAIT_FAILED;')
             patch(fifo_source, 'static uint32_t s_memSize = 0;', '''static uint32_t s_memSize = 0;
 // GPのテクスチャアドレスで表現でき、32MiBのMEM1窓とは重ならない固定スロット。
 static constexpr uint32_t kGc6e01DepthTexture = 0x03ffffe0;
@@ -254,6 +291,9 @@ static const uint8_t* gc6e01TexturePointer(uint32_t physical) {
                   'void orre_sms_GXMapDepthTextureGC6E01(const uint8_t* image) { s_gc6e01DepthTexture = image; }\n\n'
                   'void GXPC_SetMemoryWindow(void* base, uint32_t size) {\n    s_gc6e01DepthTexture = nullptr;\n    s_memBase')
             api_source = 'ext/sms_gx/src/gx_api.cpp'
+            patch(api_source, 'void GXWaitDrawDone(void) { flushBatch(); }',
+                  'void GXWaitDrawDone(void) { flushBatch(); }\n'
+                  'extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) { apiBP(BP_DRAWDONE, 2); }')
             patch(api_source, 'using namespace gx;',
                   'namespace gx { uint32_t gc6e01TexturePhysical(const void*); }\nusing namespace gx;')
             patch(api_source,
