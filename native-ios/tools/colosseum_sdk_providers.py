@@ -14,7 +14,7 @@ from xd_static_tools import compiler_include
 SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 VI_SOURCES = ('os_context', 'video')
-OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar')
+OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
@@ -79,7 +79,10 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     for unit in sources:
         source, ir, obj = core / (unit + '.c'), ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
         options = []
-        if matrix_host and unit == 'xd_matrix_bridge':
+        if unit == 'xd_console_control':
+            # GC6E01の例外コールバックは可変引数とゲストポインターを使う。
+            options = ['-DOSSetErrorHandler=orre_gc6e01_OSSetErrorHandler_word']
+        elif matrix_host and unit == 'xd_matrix_bridge':
             options = ['-DORRE_GC6E01_PROJECTION_ONLY']
         elif matrix_host and unit == projection.stem:
             source = projection
