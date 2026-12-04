@@ -40,10 +40,42 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '    memset(&s_stats, 0, sizeof(s_stats));')
             patch('ext/sms_gx/src/gx_render.cpp', '#include "gx_game_panel.h"',
                   '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <cstdarg>\n#include <cstdio>\n#include <cstdlib>')
+            patch('ext/sms_gx/src/gx_render.cpp', 'void primitiveEnd(uint8_t op, uint32_t n) {\n    if (!s_ready || n == 0) return;',
+                  'void primitiveEnd(uint8_t op, uint32_t n) {\n    if (!s_ready || n == 0) {\n'
+                  '        orre_sms_gx_render_event(ORRE_PRIMITIVE_EMPTY, 1, 0); return;\n    }')
+            patch('ext/sms_gx/src/gx_render.cpp', '    uint32_t k = primitiveIndices(op, n, base, w);',
+                  '    uint32_t k = primitiveIndices(op, n, base, w);\n'
+                  '    orre_sms_gx_render_event(k ? ORRE_PRIMITIVE_INDICES : ORRE_PRIMITIVE_EMPTY, k ? k : 1, 0);')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void copyEfb(uint32_t ctrl) {',
                   '#include "xd_render_diagnostics.inc"\n\nstatic void copyEfb(uint32_t ctrl) {')
+            patch('ext/sms_gx/src/gx_render.cpp', '    int w, h;\n};\nstatic std::unordered_map<const void*, Xfb>',
+                  '    int w, h;\n    uint64_t diagnosticFrame = 0;\n};\nstatic std::unordered_map<const void*, Xfb>')
             patch('ext/sms_gx/src/gx_render.cpp', '        s_lastXfb = dest;',
-                  '        recordDiagnosticCopy(dest, sw, sh);\n        s_lastXfb = dest;')
+                  '        recordDiagnosticCopy(dest, xfb, sw, sh);\n        s_lastXfb = dest;')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '#include "gx_internal.h"',
+                  '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    primitiveEnd(opcode, kept);',
+                  '    primitiveEnd(opcode, kept);\n'
+                  '    orre_sms_gx_render_event(ORRE_PRIMITIVE, 1, 0);\n'
+                  '    orre_sms_gx_render_event(ORRE_VERTICES_INPUT, count, 0);\n'
+                  '    orre_sms_gx_render_event(ORRE_VERTICES_KEPT, kept, 0);\n'
+                  '    if (!L.pos.mode) orre_sms_gx_render_event(ORRE_PRIMITIVE_NO_POSITION, 1, 0);')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '            const uint8_t* dl = callableList(be32(p + 1), sz);\n            if (s_dlDepth < 4 && dl) {',
+                  '            const uint8_t* dl = callableList(be32(p + 1), sz);\n'
+                  '            orre_sms_gx_render_event(ORRE_LIST_FIFO, 1, 0);\n'
+                  '            if (!dl || s_dlDepth >= 4) orre_sms_gx_render_event(ORRE_LIST_REJECT, 1, 0);\n'
+                  '            if (s_dlDepth < 4 && dl) {')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '            logmsg("unknown FIFO opcode',
+                  '            orre_sms_gx_render_event(ORRE_FIFO_UNKNOWN, 1, 0);\n            logmsg("unknown FIFO opcode')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    return uint32_t(p - start);',
+                  '    orre_sms_gx_render_event(ORRE_FIFO_PLAYED_BYTES, uint32_t(p - start), 0);\n'
+                  '    return uint32_t(p - start);')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    if (used < size) logmsg("display list ends inside a command (%u of %u bytes used)", used, size);\n}\n// (debugging)',
+                  '    if (used < size) {\n        orre_sms_gx_render_event(ORRE_FIFO_TRUNCATED, 1, 0);\n'
+                  '        logmsg("display list ends inside a command (%u of %u bytes used)", used, size);\n    }\n}\n// (debugging)')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    if (dlReusable(e, data, size)) {',
+                  '    if (dlReusable(e, data, size)) {\n'
+                  '        orre_sms_gx_render_event(ORRE_LIST_CACHED_RUN, uint32_t(e.runs.size()), 0);')
             patch('ext/sms_gx/src/gx_fifo.cpp', 'void fatal(const char* fmt, ...) {\n    va_list ap;\n    va_start(ap, fmt);',
                   'extern "C" void orre_sms_gx_diagnostics_fatal(const char *, va_list, const void *);\n'
                   'void fatal(const char* fmt, ...) {\n    va_list ap, diagnostic;\n    va_start(ap, fmt);\n'
@@ -63,7 +95,9 @@ def adapt(source,pins,bridge=False,fifo=False):
             patch('ext/sms_gx/src/gx_fifo.cpp','static uint8_t* s_redirect = nullptr;',
                   'static uint8_t* s_redirect = nullptr;\nstatic int (*s_orreFifoGuard)(uint32_t) = nullptr;')
             patch('ext/sms_gx/src/gx_fifo.cpp','    if (s_redirect) {\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)',
-                  '    if (s_redirect) {\n        if (s_orreFifoGuard && !s_orreFifoGuard(n)) return;\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)')
+                  '    if (s_redirect) {\n        if (s_orreFifoGuard && !s_orreFifoGuard(n)) return;\n'
+                  '        orre_sms_gx_render_event(ORRE_FIFO_RECORDED_BYTES, n, 0);\n'
+                  '        if (s_ringEnd && s_redirect + n >= s_ringEnd)')
             path=source/'ext/sms_gx/src/gx_fifo.cpp'
             with path.open('a',encoding='utf-8',newline='\n') as f:
                 f.write('\nextern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t)) { gx::s_orreFifoGuard = guard; }\n')
@@ -71,6 +105,13 @@ def adapt(source,pins,bridge=False,fifo=False):
             next(row for row in patches if row['ファイル']=='ext/sms_gx/src/gx_fifo.cpp')['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
             patch('ext/sms_gx/src/gx_api.cpp','static bool s_recording = false;',
                   'static bool s_recording = false;\nextern "C" int orre_sms_fifo_recording(void) { return s_recording; }')
+            patch('ext/sms_gx/src/gx_api.cpp', '#include "gx_internal.h"',
+                  '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
+            patch('ext/sms_gx/src/gx_api.cpp', '    traceNoteBegin();',
+                  '    traceNoteBegin();\n    orre_sms_gx_render_event(ORRE_GX_BEGIN, 1, 0);')
+            patch('ext/sms_gx/src/gx_api.cpp', 'void GXCallDisplayList(void* list, u32 nbytes) {',
+                  'void GXCallDisplayList(void* list, u32 nbytes) {\n'
+                  '    orre_sms_gx_render_event(ORRE_LIST_API, 1, 0);')
             patch('ext/sms_gx/src/gx_api.cpp','void GXAbortFrame(void) {}', '''extern "C" void orre_sms_gx_restore_revision_state(void) {
     // 実行済みの描画を確定し、別のCPU FIFOを記録中でも変更はGPへ直接適用する。
     flushBatch();
@@ -90,6 +131,42 @@ void GXAbortFrame(void) {}''')
             with api_path.open('a', encoding='utf-8', newline='\n') as file:
                 file.write('\n#include "xd_texture_objects.inc"\n')
             next(row for row in patches if row['ファイル'] == 'ext/sms_gx/src/gx_api.cpp')['変更後SHA256'] = hashlib.sha256(api_path.read_bytes()).hexdigest()
+            for file in ('glmtl_device.mm', 'glmtl_draw.mm'):
+                patch(f'ext/sms_gx/src/mtl/{file}', '#include "glmtl_impl.h"',
+                      '#include "glmtl_impl.h"\n#include "xd_render_diagnostics.h"')
+            device = 'ext/sms_gx/src/mtl/glmtl_device.mm'
+            patch(device, '        D.completed = f.serial;',
+                  '        orre_sms_gx_render_event(st == MTLCommandBufferStatusError ? ORRE_METAL_ERROR : ORRE_METAL_COMPLETE, 1, f.serial);\n'
+                  '        D.completed = f.serial;')
+            patch(device, '    [cb commit];', '    [cb commit];\n    orre_sms_gx_render_event(ORRE_METAL_COMMIT, 1, serial);')
+            patch(device, '                [mainCmd() presentDrawable:drawable];',
+                  '                [mainCmd() presentDrawable:drawable];\n'
+                  '                orre_sms_gx_render_event(ORRE_METAL_PRESENT, 1, currentSerial());')
+            draw = 'ext/sms_gx/src/mtl/glmtl_draw.mm'
+            patch(draw, '    Program* p = g_programs.get(S.program);\n    if (!p) return false;\n    finishLink(p);\n    if (!p->linked) return false;',
+                  '    Program* p = g_programs.get(S.program);\n'
+                  '    if (!p) { orre_sms_gx_render_event(ORRE_METAL_NO_PROGRAM, 1, 0); return false; }\n'
+                  '    finishLink(p);\n'
+                  '    if (!p->linked) { orre_sms_gx_render_event(ORRE_METAL_LINK, 1, 0); return false; }')
+            patch(draw, '    if (S.cullFace && S.cullMode == GL_FRONT_AND_BACK && mode != GL_POINTS && mode != GL_LINES && mode != GL_LINE_STRIP) return false;\n'
+                        '    gatherTextures(p);\n    if (!ensureRendering()) return false;',
+                  '    if (S.cullFace && S.cullMode == GL_FRONT_AND_BACK && mode != GL_POINTS && mode != GL_LINES && mode != GL_LINE_STRIP) {\n'
+                  '        orre_sms_gx_render_event(ORRE_METAL_CULL, 1, 0); return false;\n    }\n'
+                  '    gatherTextures(p);\n'
+                  '    if (!ensureRendering()) { orre_sms_gx_render_event(ORRE_METAL_TARGET, 1, 0); return false; }')
+            patch(draw, '    if (!pipe) return false;\n    if (!applyDynamicState()) return false;',
+                  '    if (!pipe) { orre_sms_gx_render_event(ORRE_METAL_PIPELINE, 1, 0); return false; }\n'
+                  '    if (!applyDynamicState()) { orre_sms_gx_render_event(ORRE_METAL_SCISSOR, 1, 0); return false; }')
+            patch(draw, '    return bindVertexInput(vl);',
+                  '    const bool bound = bindVertexInput(vl);\n'
+                  '    if (!bound) orre_sms_gx_render_event(ORRE_METAL_VERTEX, 1, 0);\n    return bound;')
+            for empty in ('count <= 0', 'drawcount <= 0'):
+                patch(draw, f'    if ({empty} || !prepareDraw(mode)) return;\n    id<MTLBuffer> ib = indexBuffer();\n    if (!ib) return;',
+                      f'    if ({empty} || !prepareDraw(mode)) return;\n    id<MTLBuffer> ib = indexBuffer();\n'
+                      '    if (!ib) { orre_sms_gx_render_event(ORRE_METAL_INDEX, 1, 0); return; }')
+            for suffix in ('\n}\n\n// ------------------------------------------------------------------ glmtl', '\n}\nGLAPI_FN(void, x_glDrawElements)', '\n        }\n}\n\n// shaders'):
+                patch(draw, 'g_stats.draws++;' + suffix,
+                      'g_stats.draws++;\n        orre_sms_gx_render_event(ORRE_METAL_DRAW, 1, currentSerial());' + suffix)
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    @autoreleasepool {\n        D = Device();',
               '    @autoreleasepool {\n        S = State{}; // 新しい文脈へ前回の書込マスクや結合状態を持ち越さない。\n        for (auto& attribute : S.attrib) attribute[3] = 1.0f;\n        D = Device();')
         # 終了時に破棄される実体を関数staticが借用し続けないようにする。

@@ -51,25 +51,32 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
             tlut[8] == 0 && tlut[9] == 16 && !(ci[31] & 2) && orre_read_be32(ci + 24) == 3;
 
         GXSetViewport(0, 0, 64, 64, 0, 1);
-        GXSetScissor(0, 0, 64, 64);
+        GXSetScissor(16, 16, 32, 32);
         GXSetCullMode(GX_CULL_NONE);
-        GXSetZMode(GX_FALSE, GX_ALWAYS, GX_FALSE);
-        GXSetNumChans(0);
+        GXSetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
+        GXSetColorUpdate(GX_TRUE);
+        GXSetAlphaUpdate(GX_FALSE);
+        GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
+        GXSetNumChans(1);
+        GXSetChanCtrl(GX_COLOR0A0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, 0, GX_DF_NONE, GX_AF_NONE);
         GXSetNumTexGens(1);
         GXSetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY);
         GXSetNumTevStages(1);
-        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR_NULL);
-        GXSetTevOp(GX_TEVSTAGE0, GX_REPLACE);
+        GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR0A0);
+        GXSetTevOp(GX_TEVSTAGE0, GX_MODULATE);
         GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
-        float projection[4][4] = {{1,0,0,0}, {0,1,0,0}, {0,0,1,0}, {0,0,0,1}};
+        float projection[4][4] = {{2.0f/608,0,0,-1}, {0,-2.0f/471,0,425.0f/471},
+                                   {0,0,1.0f/30000,-1}, {0,0,0,1}};
         float transform[3][4] = {{1,0,0,0}, {0,1,0,0}, {0,0,1,0}};
         GXSetProjection(projection, GX_ORTHOGRAPHIC);
         GXLoadPosMtxImm(transform, 0);
         GXSetCurrentMtx(0);
         GXClearVtxDesc();
         GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+        GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
         GXSetVtxDesc(GX_VA_TEX0, GX_DIRECT);
-        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XY, GX_F32, 0);
+        GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
         GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
         GXSetDispCopySrc(0, 0, 64, 64);
         GXSetDispCopyDst(64, 64);
@@ -84,11 +91,19 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
         }
         orre_sms_gx_diagnostics_enable(1);
         const bool fed = GXPC_FifoRun(commands, sizeof commands) == sizeof commands;
-        GXBegin(GX_TRIANGLES, GX_VTXFMT0, 3);
-        GXPosition3f32(-1, -1, -0.5); GXTexCoord2f32(0, 0);
-        GXPosition3f32(1, -1, -0.5); GXTexCoord2f32(1, 0);
-        GXPosition3f32(-1, 1, -0.5); GXTexCoord2f32(0, 1);
+        auto *list = window.mem1 + 0x520000;
+        GXBeginDisplayList(list, 256);
+        GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+        GXPosition2f32(100, 60); GXColor4u8(255,255,255,255); GXTexCoord2f32(0, 0);
+        GXPosition2f32(508, 60); GXColor4u8(255,255,255,255); GXTexCoord2f32(1, 0);
+        GXPosition2f32(508, 370); GXColor4u8(255,255,255,255); GXTexCoord2f32(1, 1);
+        GXPosition2f32(100, 370); GXColor4u8(255,255,255,255); GXTexCoord2f32(0, 1);
         GXEnd();
+        const unsigned listBytes = GXEndDisplayList();
+        unsigned char call[9] = {0x40};
+        orre_write_be32(call + 1, GXPC_PtrToPhys(list));
+        orre_write_be32(call + 5, listBytes);
+        const bool replayed = listBytes && GXPC_FifoRun(call, sizeof call) == sizeof call;
         GXCopyDisp(xfb, GX_FALSE);
         OrreXdRenderSummary summary{};
         int width = 0, height = 0;
@@ -102,11 +117,22 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
                                std::abs(int(pixels[p+2]) - 0x13) < 4;
             }
         }
-        result = objectsReady && fed && summary.texture_loads == 1 && !summary.texture_unmapped &&
-            summary.texture_uploads && matched > 100;
+        result = objectsReady && fed && replayed && summary.texture_loads == 1 && !summary.texture_unmapped &&
+            summary.texture_uploads && matched == 32 * 32 && summary.efb.nonblack == matched &&
+            summary.displayed_xfb.nonblack == matched && summary.displayed_frame == summary.sampled_frame &&
+            summary.events[ORRE_GX_BEGIN] == 1 && summary.events[ORRE_FIFO_RECORDED_BYTES] > 0 &&
+            summary.events[ORRE_LIST_FIFO] == 1 && summary.events[ORRE_PRIMITIVE] == 1 &&
+            summary.events[ORRE_VERTICES_KEPT] == 4 && summary.events[ORRE_PRIMITIVE_INDICES] == 6;
+#ifdef __APPLE__
+        result = result && summary.events[ORRE_METAL_DRAW] && summary.events[ORRE_METAL_COMPLETE] &&
+            !summary.events[ORRE_METAL_ERROR] && summary.completed_draws && summary.first_draw_serial &&
+            summary.last_completed_serial >= summary.last_draw_serial &&
+            summary.completed_draw_through_frame == summary.displayed_frame;
+#endif
         if (!result)
-            std::fprintf(stderr, "Texture object test: layout=%d fifo=%d load=%u unmapped=%u uploaded=%u color=%u\n",
-                objectsReady, fed, summary.texture_loads, summary.texture_unmapped, summary.texture_uploads, matched);
+            std::fprintf(stderr, "2D GX list: layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u expected=%u\n",
+                objectsReady, fed, listBytes, summary.texture_loads, summary.texture_unmapped, summary.texture_uploads,
+                summary.efb.nonblack, summary.displayed_xfb.nonblack, matched);
     }
     if (renderer) stop(nullptr);
     if (bound) result = orre_renderer_memory_release() && result;

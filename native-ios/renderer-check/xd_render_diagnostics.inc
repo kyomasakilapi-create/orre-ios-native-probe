@@ -2,7 +2,39 @@
 static bool s_diagnosticsEnabled, s_sampleNextCopy;
 static OrreXdRenderSummary s_diagnostics;
 static unsigned s_previousTextureUploads;
+static uint64_t s_frameSequence;
+struct DiagnosticSubmission {
+    uint64_t serial, first, last, draws;
+};
+static DiagnosticSubmission s_submissions[64];
 static std::atomic<void (*)(const char *, const void *)> s_reportFatal{nullptr};
+
+extern "C" void orre_sms_gx_render_event(OrreXdRenderEvent event, uint32_t amount, uint64_t serial) {
+    if (!s_diagnosticsEnabled) return;
+    auto &s = s_diagnostics;
+    s.events[event] += amount;
+    if (!serial) return;
+    auto &submission = s_submissions[serial % 64];
+    if (event == ORRE_METAL_DRAW) {
+        if (!s.first_draw_serial) s.first_draw_serial = serial;
+        s.last_draw_serial = serial;
+        if (submission.serial != serial) submission = {serial, s_frameSequence + 1, 0, 0};
+        submission.last = s_frameSequence + 1;
+        submission.draws += amount;
+    } else if (event == ORRE_METAL_COMMIT) {
+        s.last_committed_serial = serial;
+    } else if (event == ORRE_METAL_ERROR) {
+        s.last_error_serial = serial;
+    } else if (event == ORRE_METAL_COMPLETE) {
+        s.last_completed_serial = serial;
+        if (submission.serial == serial) {
+            if (!s.completed_draw_from_frame) s.completed_draw_from_frame = submission.first;
+            s.completed_draw_through_frame = submission.last;
+            s.completed_draws += submission.draws;
+            submission = {};
+        }
+    }
+}
 
 extern "C" void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *)) {
     s_reportFatal.store(report);
@@ -46,10 +78,15 @@ static OrreXdPixelCounts countDiagnosticPixels(int width, int height) {
     return {nonblack, count};
 }
 
-static void recordDiagnosticCopy(const void *dest, int width, int height) {
+static void recordDiagnosticCopy(const void *dest, Xfb &xfb, int width, int height) {
     if (!s_diagnosticsEnabled) return;
     auto &s = s_diagnostics;
-    if (!s.frames) s.min_draws = s_stats.draws;
+    xfb.diagnosticFrame = ++s_frameSequence;
+    if (!s.frames) {
+        s.min_draws = s_stats.draws;
+        s.frame_from = s_frameSequence;
+    }
+    s.frame_through = s_frameSequence;
     ++s.frames;
     s.draws += s_stats.draws;
     s.min_draws = std::min(s.min_draws, s_stats.draws);
@@ -59,6 +96,7 @@ static void recordDiagnosticCopy(const void *dest, int width, int height) {
     if (!s_sampleNextCopy) return;
 
     s_sampleNextCopy = false;
+    s.sampled_frame = s_frameSequence;
     s.sampled_xfb = s.last_xfb;
     s.width = width;
     s.height = height;
@@ -87,6 +125,15 @@ extern "C" void orre_sms_gx_diagnostics_enable(int enable) {
     s_diagnosticsEnabled = s_sampleNextCopy = !!enable;
     s_previousTextureUploads = g_statTexUploads;
     s_diagnostics = {};
+    s_frameSequence = 0;
+    for (auto &submission : s_submissions) submission = {};
+    for (auto &entry : s_xfbs) entry.second.diagnosticFrame = 0;
+}
+
+extern "C" uint64_t orre_sms_gx_displayed_frame(const void *displayed) {
+    if (!s_diagnosticsEnabled || !displayed) return 0;
+    const auto xfb = s_xfbs.find(displayed);
+    return xfb == s_xfbs.end() ? 0 : xfb->second.diagnosticFrame;
 }
 
 extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderSummary *summary) {
@@ -104,12 +151,21 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     const auto xfb = displayed ? s_xfbs.find(displayed) : s_xfbs.end();
     if (xfb != s_xfbs.end()) {
         summary->displayed_xfb_exists = 1;
+        summary->displayed_frame = xfb->second.diagnosticFrame;
         glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb->second.tex, 0);
         summary->displayed_xfb = countDiagnosticPixels(xfb->second.w, xfb->second.h);
         glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
         glcInvalidate();
     }
+    // XFBの同期読出し自身が完了を取り込む。次の時間窓にずらさない。
+    std::copy(std::begin(s_diagnostics.events), std::end(s_diagnostics.events), summary->events);
+    summary->last_committed_serial = s_diagnostics.last_committed_serial;
+    summary->last_completed_serial = s_diagnostics.last_completed_serial;
+    summary->last_error_serial = s_diagnostics.last_error_serial;
+    summary->completed_draw_from_frame = s_diagnostics.completed_draw_from_frame;
+    summary->completed_draw_through_frame = s_diagnostics.completed_draw_through_frame;
+    summary->completed_draws = s_diagnostics.completed_draws;
     s_previousTextureUploads = g_statTexUploads;
     s_diagnostics = {};
     s_sampleNextCopy = true;
