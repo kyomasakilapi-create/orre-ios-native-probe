@@ -5,10 +5,19 @@ enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 
        CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
+    const dispatch_time_t start = dispatch_time(DISPATCH_TIME_NOW, 0);
     for (NSUInteger i = 0; i < sizeof OrreBootReportSeconds / sizeof OrreBootReportSeconds[0]; ++i) {
         NSUInteger seconds = OrreBootReportSeconds[i];
-        if (seconds >= 15)
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), queue, ^{ checkpoint(seconds); });
+        if (seconds < 15) continue;
+        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
+        // dispatch_afterの待ち時間に比例する許容遅延を、90秒時点へ持ち込まない。
+        dispatch_source_set_timer(timer, dispatch_time(start, seconds * NSEC_PER_SEC),
+                                  DISPATCH_TIME_FOREVER, 100 * NSEC_PER_MSEC);
+        dispatch_source_set_event_handler(timer, ^{
+            dispatch_source_cancel(timer);
+            checkpoint(seconds);
+        });
+        dispatch_activate(timer);
     }
 }
 
