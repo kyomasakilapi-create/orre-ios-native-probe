@@ -34,6 +34,11 @@ define void @DCFlushRange(ptr noundef %bytes, i32 noundef %count) {
 define void @colo_log(ptr noundef %format, ...) {
   ret void
 }
+declare void @abort()
+define void @port_ptr32_trap(ptr noundef %pointer) {
+  call void @abort()
+  unreachable
+}
 define void @unused() {
   ret void
 }
@@ -66,6 +71,7 @@ class HostLogCacheTests(unittest.TestCase):
         for invalid in (PROVIDER.replace('define void @OSReport', 'define weak void @OSReport'),
                         PROVIDER.replace('ptr noundef %format, ...', 'i32 noundef %format, ...', 1),
                         PROVIDER.replace('i32 noundef %count', 'i64 noundef %count', 1),
+                        PROVIDER.replace('ptr noundef %pointer', 'i32 noundef %pointer'),
                         PROVIDER + '@unexpected = global i32 0\n'):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 isolate_provider(invalid)

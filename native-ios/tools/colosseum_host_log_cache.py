@@ -11,8 +11,11 @@ from symbol_bindings import Scalar, Signature, parse_signature
 LOGS = frozenset(('OSReport', 'colo_log'))
 FLUSH = 'DCFlushRange'
 SYMBOLS = ('OSReport', FLUSH, 'colo_log')
+POINTER_TRAP = 'port_ptr32_trap'
+PROVIDERS = (*SYMBOLS, POINTER_TRAP)
 REFERENCE = re.compile(r'@"?(OSReport|DCFlushRange|colo_log)"?(?![-\w.$])')
 FLUSH_ABI = Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32')))
+PROVIDER_ABI = {FLUSH: FLUSH_ABI, POINTER_TRAP: Signature(Scalar('void'), (Scalar('ptr'),))}
 LEGACY_UNIT = 'game_field_candidate_801195AC'
 LEGACY_DECLARATION = re.compile(r'^declare (?:dso_local )?void @DCFlushRange\(\.\.\.\)(?: #\d+)?$')
 LOG_PARAMETERS = re.compile(r'^@(?:OSReport|colo_log)\(ptr(?: noundef)?(?: %[-\w.$]+)?, \.\.\.\)')
@@ -72,7 +75,7 @@ def verify_imports(unit, text):
 
 
 def isolate_provider(text):
-    """既存のロガー、原作ログ、キャッシュ反映の定義を公開する。"""
+    """ログ、キャッシュ反映、32ビットポインター検査の共有定義を公開する。"""
     names = set()
     output = []
     for line in text.splitlines(keepends=True):
@@ -83,22 +86,22 @@ def isolate_provider(text):
             prefix, name = line[:match.start()], match[1]
             if UNSUPPORTED_LINKAGE.search(line):
                 raise ValueError('ログ・キャッシュ提供元のリンケージが一致しません: ' + name)
-            if name in SYMBOLS:
+            if name in PROVIDERS:
                 if LOCAL.search(prefix) or name in names:
                     raise ValueError('ログ・キャッシュ提供元が一意な公開定義ではありません: ' + name)
                 if name in LOGS:
                     if (prefix not in ('define void ', 'define dso_local void ') or
                             not LOG_PARAMETERS.match(line[match.start():])):
                         raise ValueError(f'{name}提供元の可変引数ABIが一致しません')
-                elif parse_signature(line) != (FLUSH, FLUSH_ABI):
-                    raise ValueError('DCFlushRange提供元のABIが一致しません')
+                elif parse_signature(line) != (name, PROVIDER_ABI[name]):
+                    raise ValueError(f'{name}提供元のABIが一致しません')
                 names.add(name)
             elif not LOCAL.search(prefix):
                 line = re.sub(r'^define (?:dso_local )?', 'define internal ', line)
         elif line.startswith('@') and not LOCAL_OR_IMPORTED_GLOBAL.match(line):
             raise ValueError('ログ・キャッシュ提供元に追加のグローバル定義があります')
         output.append(line)
-    if names != set(SYMBOLS):
+    if names != set(PROVIDERS):
         raise ValueError('共有ログ・キャッシュの提供元が不足しています')
     return ''.join(output)
 
@@ -134,7 +137,7 @@ def build_host_log_cache_providers(units, native, port, output, clang, headers, 
         raise ValueError('固定版GC6E01のログ・キャッシュ呼び出しが不足しています')
     obj = provider.with_suffix('.o')
     subprocess.run([*compiler, provider, '-o', obj], check=True)
-    summary = {'provider_source': 'renderer-check/host_compat.cpp', 'provided_symbols': list(SYMBOLS),
+    summary = {'provider_source': 'renderer-check/host_compat.cpp', 'provided_symbols': list(PROVIDERS),
                'checked_calls': totals, 'checked_units': sorted(checked), 'rewritten_units': sorted(replacements),
                'provider_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
                'renderer_dependency': 'GXPC_InvalidateRange'}
