@@ -654,3 +654,10 @@
 - 原作552単位のiPhone向け厳格リンクは未解決0件。内訳はFIFO、戦闘拡張、通信対戦、行列・ベクトル、音声・ARAM/DSP、メモリーカード、OS・CPU・キャッシュ、入力・シリアル、描画・映像・描画計測、DVD、リソース・文字・モデル、原作C++・ランタイムABI、XD固有連携、未分類の全14分類が各0件。
 - **0.1.2 / build 20** を本人専用非公開コミット `edaab9bfb930dffcc9ff3c5b76c93032f3d512d6` に保存した。4,572,216バイト。SHA-256 `d80ba7d8365a80a515933e58fbac9d8261348ef9f1dbc25aaa6a31c47719fc32`。保存されたIPAのハッシュ、ZIP CRC、版、バンドルID、固定版の情報、実行ファイルのハッシュを照合した。原作の初回画面、聴取できる音、実機での終了原因は確認待ち。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/edaab9bfb930dffcc9ff3c5b76c93032f3d512d6/builds/expanded-retail/0.1.2-b20-87c97bf873fb-d80ba7d8365a/build-report.json)
 - **次にやること**。iPhoneの試験はbuild 20の1回。SideStoreで上書き更新し、アプリを開く。取り込み済みのディスクで原作が自動起動するので、90秒待って右上の「報告を共有」から `Orre-boot-report.html` を1つ共有する。途中で閉じた場合は、アプリを開き直し、表示された前回の報告を同じボタンから共有する。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/edaab9bfb930dffcc9ff3c5b76c93032f3d512d6/builds/expanded-retail/0.1.2-b20-87c97bf873fb-d80ba7d8365a/OrreAssetFreeProbe-0.1.2-b20-unsigned.ipa)
+
+## 2026年12月4日（日本時間） — ストリーム音声更新の回帰検査
+
+- build 19で `sndStreamARAMUpdate` の参照がデータ窓を外れ、表示の観測が途中で終わった。`streamHandle` と `sndStreamARAMUpdate` のADPCMヘッダー読み取りが、すでにホストのデータ窓へ変換されたアドレスに `0x40000000` を足していた。固定版のこの2命令で同じバッファーを読み、ビッグエンディアンと予測係数・スケールの抽出を維持する。DMAのアドレス変換とフラグ演算は従来の経路を使う。
+- 無ディスクのLinuxで、変換済み `sndStreamARAMUpdate` を既存のゲストメモリーに接続した。修正前は `SIGSEGV` を再現。修正後は合成ADPCMヘッダーを `0x57`、書き換え後に `0x61` と読み、バッファーのないPCMではADPCMヘッダーを参照せず復帰した。共通検査18件とIR変換14件が合格。
+- 無ディスクの標準macOS 15で、同じストリームのADPCMヘッダー読み取り、合成PCMの音声DMA、警告画面相当の自作2DリストのMetal描画完了とVI出力が合格。原作552単位のiPhone向け厳格リンクは全14分類で未解決0件。対象は `631d30263568e05df66e090e64d2285b021c77ff`。 [標準無料Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47265021776)
+- 既存のbuild 20の実機報告待ち。原作の初回表示を優先し、今回の検査ではIPAを生成・配布せず、iPhoneへの追加依頼も行わない。
