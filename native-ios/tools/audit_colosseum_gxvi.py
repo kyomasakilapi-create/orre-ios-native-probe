@@ -5,12 +5,12 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import subprocess
 
 from audit_colosseum_link import prepared_objects
+from colosseum_renderer_ir import compile_abi_sources
 from static_source_plan import source_plan
 from symbol_bindings import parse_signature
-from xd_static_tools import compiler, compiler_include
+from xd_static_tools import compiler
 
 
 SEMANTIC_CHECKS = {
@@ -53,29 +53,11 @@ def collect_imports(names, modules):
 
 
 def providers(names, native, port, output, clang, headers, cxx_headers):
-    pin = json.loads((native.parent / 'cloud/dependencies.lock.json').read_text(encoding='utf-8'))
-    expected = next(row for row in pin['repositories'] if row['path'] == 'repos/pokemon-colosseum')
-    verified = subprocess.check_output(['git', '-C', port, 'rev-parse', 'HEAD', 'HEAD^{tree}'], text=True).splitlines()
-    if verified != [expected['commit'], expected['tree']]:
-        raise ValueError('GC6E01の描画提供元の固定版が一致しません')
-    subprocess.run(['git', '-C', port, 'diff', '--quiet', 'HEAD', '--', 'ext/sms_gx', 'ext/port_headers', 'ext/dolphin_sdk'], check=True)
     core, renderer, ext = native / 'core', native / 'renderer-check', port / 'ext'
     sources = (core / 'video.c', renderer / 'xd_gx_matrices.cpp', renderer / 'xd_fifo_sdk.cpp',
                ext / 'sms_gx/src/gx_api.cpp')
-    common = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2', '-ffreestanding', '-nostdinc',
-              '-DORRE_RUNTIME_BUILD=1', '-I' + str(core)]
-    sdk = ['-I' + str(ext / part) for part in ('sms_gx/src', 'sms_gx/port_include', 'port_headers/port_include',
-                                              'dolphin_sdk/include', 'sms_gx/include', 'port_headers')]
     exports = {}
-    for source in sources:
-        flags = ['-std=c11']
-        if source.suffix == '.cpp':
-            flags = ['-x', 'c++', '-std=c++17', '-isystem', str(cxx_headers),
-                     '-D_LIBCPP_HARDENING_MODE_DEFAULT=_LIBCPP_HARDENING_MODE_NONE', '-I' + str(renderer),
-                     *sdk, '-include', str(renderer / 'renderer_namespace.h')]
-        ir = output / (source.stem + '.ll')
-        subprocess.run([*common, *flags, '-isystem', str(compiler_include(clang)), '-isystem', str(headers),
-                        '-S', '-emit-llvm', source, '-o', ir], check=True)
+    for source, ir in compile_abi_sources(native, port, output, clang, headers, cxx_headers, sources):
         for line in ir.read_text(encoding='utf-8').splitlines():
             matched = NAME.search(line) if line.startswith('define ') else None
             if matched:
