@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from rewrite_ios_ir import rewrite
+from rewrite_ios_ir import rewrite, rewrite_musyx_stream_alias
 
 
 class AdaptationTests(unittest.TestCase):
@@ -98,6 +98,26 @@ entry:
 }
 ''')
         self.assertIn('%value = or i64 %flag, 1099511627776', text)
+
+    def test_stream_predictor_reuses_mapped_buffer(self):
+        fixture = '''define i32 @{name}(ptr %buffer) {{
+entry:
+  %address = getelementptr i8, ptr %buffer, i32 1073741824
+  %value = load i32, ptr %address, align 4
+  %sample = lshr i32 %value, 24
+  %result = or i32 %sample, 1073741824
+  ret i32 %result
+}}
+'''
+        unit = ''.join(fixture.format(name=name) for name in ('streamHandle', 'sndStreamARAMUpdate', 'other'))
+        changed = rewrite_musyx_stream_alias(unit)
+        self.assertEqual(changed.count('getelementptr i8, ptr %buffer, i32 0'), 2)
+        self.assertIn(fixture.format(name='other'), changed)
+        self.assertEqual(changed.count('or i32 %sample, 1073741824'), 3)
+        self.compile_ir(changed)
+        malformed = fixture.format(name='streamHandle') + fixture.format(name='sndStreamARAMUpdate').replace('align 4', 'align 1')
+        with self.assertRaisesRegex(ValueError, 'sndStreamARAMUpdate'):
+            rewrite_musyx_stream_alias(malformed)
 
     def test_function_alias(self):
         self.compile_ir('''@alias_f = alias i32 (), ptr @f

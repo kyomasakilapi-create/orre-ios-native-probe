@@ -100,6 +100,7 @@ def build(root, zstd, renderer_source):
     result = subprocess.run([app, '--host-check'], capture_output=True, text=True, timeout=30)
     milestones = result.stdout.splitlines()
     memory_ready = 'ORRE_XD_START boot-memory-ready' in milestones
+    stream_ready = 'ORRE_XD_START stream-predictor-ready' in milestones
     halt_copy_ready = 'ORRE_XD_START halt-copy-ready' in milestones
     fifo_ready = 'ORRE_XD_START guest-fifo-ready' in milestones
     frame_fifo_ready = 'ORRE_XD_START frame-fifo-batch-ready' in milestones
@@ -140,7 +141,7 @@ def build(root, zstd, renderer_source):
               '描画計測の同期通知': perf_sync_ready,
               '材質クラスの継承初期化': material_ready,
               '警告画面の時間切れ': warning_ready, 'ロゴのフェード進行': fade_ready,
-              '合成PCMの音声DMA': audio_ready,
+              '合成PCMの音声DMA': audio_ready, 'ADPCM予測値のバッファー読み取り': stream_ready,
               'FIFO診断の安全な継続と停止': fifo_diagnostics,
               'EFB・XFB・VIの画素診断': pixel_ready,
               'TEV設定とテクスチャ変換の診断': texture_tev_ready,
@@ -153,6 +154,8 @@ def build(root, zstd, renderer_source):
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not memory_ready:
         raise RuntimeError('Macの原作起動メモリー配置が失敗しました')
+    if not stream_ready:
+        raise RuntimeError('MacのADPCM予測値読み取り検査が失敗しました')
     if result.returncode != 77:
         if not halt_copy_ready:
             raise RuntimeError('Macの例外ベクターコピー検査が失敗しました')

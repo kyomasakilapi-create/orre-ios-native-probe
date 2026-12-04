@@ -383,6 +383,44 @@ int orre_xd_boot_audio_selftest(void) {
     return ok;
 }
 
+void sndStreamARAMUpdate(uint32_t stream_id, uint32_t offset1, uint32_t length1, uint32_t offset2, uint32_t length2);
+
+int orre_xd_boot_stream_selftest(void) {
+    const OrreXdBootHost host = {0};
+    BootSession session = {.host = &host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    const uint32_t buffer_address = 0x80501000, stream_id = 7;
+    enum { NextStream = 0x00, StreamID = 0x04, State = 0x0c, Type = 0x0d,
+           LastPredictor = 0x0f, Buffer = 0x14, Voice = 0x4c, RecordSize = 0x68 };
+    int ok = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic);
+    if (ok) {
+        // 固定版GXXE01のstreamInfo先頭を自作レコードで用意する。長さ0で転送を伴わない予測値取得を通す。
+        unsigned char *stream = orre_guest_mem1(&session.memory, 0x80457348, RecordSize);
+        unsigned char *buffer = orre_guest_mem1(&session.memory, buffer_address, 4);
+        ok = stream && buffer;
+        if (ok) {
+            orre_write_be32(stream + NextStream, UINT32_MAX);
+            orre_write_be32(stream + StreamID, stream_id);
+            orre_write_be32(stream + Buffer, buffer_address);
+            orre_write_be32(stream + Voice, UINT32_MAX);
+            stream[State] = 1;
+            stream[Type] = 1;
+            orre_write_be32(buffer, 0x57010203);
+            sndStreamARAMUpdate(stream_id, 0, 0, 0, 0);
+            ok = stream[LastPredictor] == 0x57;
+            orre_write_be32(buffer, 0x61030201);
+            sndStreamARAMUpdate(stream_id, 0, 0, 0, 0);
+            ok = ok && stream[LastPredictor] == 0x61;
+            stream[Type] = 0;
+            orre_write_be32(stream + Buffer, 0);
+            sndStreamARAMUpdate(stream_id, 0, 0, 0, 0);
+            ok = ok && stream[LastPredictor] == 0x61;
+        }
+    }
+    release(&session);
+    return ok;
+}
+
 extern void test_halt_init(void) __asm__("__Z13GSgfxHaltInitv");
 extern void test_init_game_fifo(void *, void *, uint32_t) __asm__("__Z20GSgfxGPUInitFifoBaseP15GSgfx_GCFifoObjPvm");
 extern void test_send_layer(void *, void *) __asm__("__ZN10GSgfxLayer18SendFifoToRendererEP15_gsgfxLayerFifo");

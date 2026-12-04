@@ -45,6 +45,7 @@ int orre_xd_boot_perf_sync_selftest(void);
 int orre_xd_boot_material_selftest(void);
 int orre_xd_boot_warning_fade_selftest(void);
 int orre_xd_boot_audio_selftest(void);
+int orre_xd_boot_stream_selftest(void);
 int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host, int reject_active);
 #endif
 #ifdef __cplusplus

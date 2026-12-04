@@ -12,6 +12,25 @@ IOS_TRIPLE = "arm64-apple-ios17.4.0"
 IOS_LAYOUT = "e-m:o-i64:64-i128:128-n32:64-S128-Fn32"
 
 
+def rewrite_musyx_stream_alias(text):
+    # この読み取りでは既にゲストメモリーを指している。ホスト上のARAM転送は同じ領域を同期して扱い、
+    # GameCubeの非キャッシュ別名を加えるとCPUのデータ窓を外れてしまう。
+    alias = re.compile(r'^(  (?P<pointer>%[-.\w]+) = getelementptr i8, ptr %[-.\w]+, i32 )1073741824'
+                       r'(?=\n  %[-.\w]+ = load i32, ptr (?P=pointer), align 4$)', re.M)
+    for name in ('streamHandle', 'sndStreamARAMUpdate'):
+        function = re.compile(r'(^define [^\n]*@' + name + r'\([^\n]*\) [^\n]*\{\n)(.*?)(^\})',
+                              re.M | re.S)
+        matches = list(function.finditer(text))
+        if len(matches) != 1:
+            raise ValueError('固定版のMusyXストリーム関数が一致しません: ' + name)
+        match = matches[0]
+        body, count = alias.subn(r'\g<1>0', match[2])
+        if count != 1:
+            raise ValueError('固定版のMusyX予測値の読み取りが一致しません: ' + name)
+        text = text[:match.start(2)] + body + text[match.end(2):]
+    return text
+
+
 def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False):
     data_symbols = data_symbols or {}
     for name, address in data_symbols.items():
