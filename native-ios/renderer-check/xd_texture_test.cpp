@@ -20,7 +20,7 @@ void orre_xd_GXInitTlutObj(GXTlutObj *, void *, GXTlutFmt, u16);
 }
 
 #ifdef __APPLE__
-extern "C" int orre_xd_test_scan_textured_xfb(OrreGuestWindow *, void *, OrreVideoPresent, void *);
+extern "C" int orre_xd_test_scan_textured_xfb(OrreRuntime *, void *, OrreVideoPresent, void *);
 namespace {
 struct Scan {
     void *xfb;
@@ -46,6 +46,17 @@ void verifyScan(void *context, const OrreVideoFrame *frame) {
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *)) {
     OrreGuestWindow window{};
     if (!orre_guest_window_open(&window)) return false;
+#ifdef __APPLE__
+    OrreRuntime runtime{};
+    OrreDiscBoot boot{};
+    boot.arena_low = 0x80500000;
+    boot.arena_high = 0x81700000;
+    // 原作起動と同じ順で、ゲスト実行環境を描画部より先に取得する。
+    if (!orre_runtime_bind(&runtime, &window, &boot, orre_host_monotonic_ns, nullptr)) {
+        orre_guest_window_close(&window);
+        return false;
+    }
+#endif
     const bool bound = orre_renderer_memory_acquire(&window);
     const bool renderer = bound && start(nullptr);
     bool result = false;
@@ -154,7 +165,7 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
             !summary.events[ORRE_METAL_ERROR] && summary.completed_draws && summary.first_draw_serial &&
             summary.last_completed_serial >= summary.last_draw_serial &&
             summary.completed_draw_through_frame == summary.displayed_frame &&
-            orre_xd_test_scan_textured_xfb(&window, xfb, verifyScan, &scan) && scan.ok;
+            orre_xd_test_scan_textured_xfb(&runtime, xfb, verifyScan, &scan) && scan.ok;
 #endif
         if (!result)
             std::fprintf(stderr, "2D GX list: layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u expected=%u\n",
@@ -163,6 +174,9 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
     }
     if (renderer) stop(nullptr);
     if (bound) result = orre_renderer_memory_release() && result;
+#ifdef __APPLE__
+    result = orre_runtime_unbind(&runtime) && result;
+#endif
     orre_guest_window_close(&window);
     return result;
 }

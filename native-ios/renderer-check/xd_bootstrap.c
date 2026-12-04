@@ -314,11 +314,9 @@ static void audio_test_submit(void *context, const int16_t *samples, size_t fram
     fixture->right = samples[1];
 }
 
-int orre_xd_test_scan_textured_xfb(OrreGuestWindow *memory, void *xfb, OrreVideoPresent present, void *context) {
-    OrreRuntime runtime = {0};
+int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, OrreVideoPresent present, void *context) {
+    OrreGuestWindow *memory = runtime->window;
     OrreDispatchState dispatch = {0};
-    const OrreDiscBoot boot = {.arena_low = 0x80500000, .arena_high = 0x81700000};
-    if (!orre_runtime_bind(&runtime, memory, &boot, orre_host_monotonic_ns, NULL)) return 0;
     const uint32_t storage = 0x80540000;
     unsigned char *mode = orre_guest_mem1(memory, storage, 0x3c);
     void *queue = orre_guest_mem1(memory, storage + 0x40, 8);
@@ -326,10 +324,10 @@ int orre_xd_test_scan_textured_xfb(OrreGuestWindow *memory, void *xfb, OrreVideo
     void *current = orre_guest_mem1(memory, storage + 0x400, ORRE_CONTEXT_SIZE);
     OrreVideo *video = NULL;
     if (mode && queue && interrupt && current && orre_dispatch_bind(&dispatch, memory, NULL, 0, NULL))
-        video = orre_video_bind(&runtime, &dispatch, queue, interrupt, 0, present, context, NULL, 0);
+        video = orre_video_bind(runtime, &dispatch, queue, interrupt, 0, present, context, NULL, 0);
     int scanned = 0;
     if (video) {
-        orre_context_switch(&runtime, storage + 0x400);
+        orre_context_switch(runtime, storage + 0x400);
         memset(mode, 0, 0x3c);
         orre_write_be32(mode + 4, 0x00400040);
         orre_write_be32(mode + 8, 0x00400000);
@@ -340,10 +338,13 @@ int orre_xd_test_scan_textured_xfb(OrreGuestWindow *memory, void *xfb, OrreVideo
         VISetBlack(0);
         VISetNextFrameBuffer(xfb);
         VIFlush();
-        scanned = orre_runtime_wait(&runtime) && VIGetCurrentFrameBuffer() == xfb;
+        // 時計が次のハードウェア時刻に届くまで数回待てる。試験中に寝過ごしても同じXFBを読む。
+        for (int i = 0; i < 3 && VIGetCurrentFrameBuffer() != xfb; ++i)
+            if (!orre_runtime_wait(runtime)) break;
+        scanned = VIGetCurrentFrameBuffer() == xfb;
         scanned = orre_video_shutdown(video) && scanned;
     }
-    return orre_runtime_unbind(&runtime) && scanned;
+    return scanned;
 }
 
 int orre_xd_boot_audio_selftest(void) {
