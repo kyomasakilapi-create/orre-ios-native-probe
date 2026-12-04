@@ -21,7 +21,6 @@ constexpr uint64_t Second = 1'000'000'000;
 constexpr unsigned Period = 15, Duration = 90, Side = 64;
 constexpr unsigned AudioValue = 256, StreamId = 7;
 constexpr uint32_t AudioAddress = 0x80510000, StreamBuffer = 0x80511000;
-constexpr uint16_t A = 0x0100;
 constexpr GXColor Colors[] = {{0x60, 0xa0, 0x30, 0xff}, {0xb0, 0x40, 0x80, 0xff}};
 
 struct Interval {
@@ -56,10 +55,10 @@ int takeWarning(void *context) {
     return queued;
 }
 
-void samplePad(void *context, OrrePadSample samples[ORRE_PAD_PORTS]) {
+void samplePad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int) {
     const auto &s = *static_cast<Session *>(context);
     samples[0].connected = 1;
-    samples[0].buttons = s.pressed ? A : 0;
+    samples[0].buttons = s.pressed ? ORRE_PAD_A : 0;
     samples[0].stick_x = s.pressed ? 21 : -21;
 }
 
@@ -136,7 +135,7 @@ bool prepare(Session &s) {
     s.runtime.xd_diagnostic_mode = 1;
     s.runtime.xd_startup_context = &s;
     s.runtime.xd_take_warning_a = takeWarning;
-    if (orre_xd_warning_buttons(0) != A || orre_xd_warning_buttons(0) != 0) return false;
+    if (orre_xd_warning_buttons(0) != ORRE_PAD_A || orre_xd_warning_buttons(0) != 0) return false;
 
     orre_write_be32(mode + 4, Side << 16 | Side);
     orre_write_be32(mode + 8, Side << 16);
@@ -191,7 +190,7 @@ bool drawNext(Session &s) {
     const unsigned index = s.submitted % 2;
     s.pressed = index == 0;
     PADRead(s.padStatus);
-    if (s.padStatus[0] != (s.pressed ? A >> 8 : 0) || s.padStatus[1] || s.padStatus[10] ||
+    if (s.padStatus[0] != (s.pressed ? ORRE_PAD_A >> 8 : 0) || s.padStatus[1] || s.padStatus[10] ||
         int8_t(s.padStatus[2]) != (s.pressed ? 21 : -21)) {
         s.failure = "ゲストのPAD入力が押下、解放またはスティック値と一致しません。";
         return false;
