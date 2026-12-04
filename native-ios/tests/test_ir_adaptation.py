@@ -8,6 +8,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from rewrite_ios_ir import rewrite, rewrite_musyx_stream_alias
+from build_symbol_bindings import bind_pad_latch
 
 
 class AdaptationTests(unittest.TestCase):
@@ -118,6 +119,28 @@ entry:
         malformed = fixture.format(name='streamHandle') + fixture.format(name='sndStreamARAMUpdate').replace('align 4', 'align 1')
         with self.assertRaisesRegex(ValueError, 'sndStreamARAMUpdate'):
             rewrite_musyx_stream_alias(malformed)
+
+    def test_pad_latch_is_after_sample_copy_before_interrupts(self):
+        fixture = '''declare ptr @memcpy(ptr, ptr, i32)
+declare i32 @OSRestoreInterrupts(i32)
+define i32 @GSinputRead(i32 noundef %pad) {
+entry:
+  %cur2 = alloca [12 x i8]
+  %raw = alloca [12 x i8]
+  %copy = call ptr @memcpy(ptr noundef %cur2, ptr noundef %raw, i32 noundef 12)
+  %restore = call i32 @OSRestoreInterrupts(i32 1)
+  ret i32 %restore
+}
+'''
+        changed = bind_pad_latch(fixture)
+        copy = changed.index('%copy = call ptr @memcpy')
+        latch = changed.index('call void @orre_xd_pad_latched(i32 %pad)')
+        restore = changed.index('%restore = call i32 @OSRestoreInterrupts')
+        self.assertLess(copy, latch)
+        self.assertLess(latch, restore)
+        self.compile_ir(changed)
+        with self.assertRaises(ValueError):
+            bind_pad_latch(fixture.replace('i32 noundef 12', 'i32 noundef 8'))
 
     def test_function_alias(self):
         self.compile_ir('''@alias_f = alias i32 (), ptr @f

@@ -20,10 +20,11 @@ typedef struct {
 
 typedef struct {
     void *context;
-    // 接続照合・再較正では、短いタッチを次のPADReadまで保持する。
-    void (*read)(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int consume);
+    // 接続照合・再較正はPADReadのサンプルとして扱わない。
+    void (*read)(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling);
     void (*motor)(void *context, unsigned port, int enabled);
     void (*dispose)(void *context);
+    void (*latched)(void *context);
 } OrrePadBackend;
 
 // 入力値を提供するホストを差し替える。最初にSDKの入力を呼ぶまで指定できる。
@@ -36,7 +37,8 @@ void orre_touch_pad_close(OrreTouchPad *pad);
 void orre_touch_pad_set_active(OrreTouchPad *pad, int active);
 void orre_touch_pad_button(OrreTouchPad *pad, uint16_t buttons, int pressed);
 void orre_touch_pad_stick(OrreTouchPad *pad, int8_t x, int8_t y);
-OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *controller, int consume);
+OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *controller, int polling);
+void orre_touch_pad_latched(OrreTouchPad *pad);
 #ifdef __cplusplus
 }
 #endif

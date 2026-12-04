@@ -200,6 +200,18 @@ def bind_warning_tap(text):
     return text[:match.start()] + body + text[match.end():] + '\ndeclare i32 @orre_xd_warning_buttons(i32)\n'
 
 
+def bind_pad_latch(text):
+    definition = re.compile(r'^define [^\n]*@GSinputRead\(i32 noundef (%[-.\w]+)\) [^\n]*\{\n.*?^}', re.M | re.S)
+    match, = definition.finditer(text)
+    copy, = re.finditer(r'^  %[-.\w]+ = call ptr @memcpy\(ptr noundef %cur2, ptr noundef %raw, i32 noundef 12\)[^\n]*$',
+                        match[0], re.M)
+    restore, = re.finditer(r'^  %[-.\w]+ = call i32 @OSRestoreInterrupts\(', match[0], re.M)
+    if copy.end() >= restore.start():
+        raise ValueError('PAD入力の保存が割り込み復帰より前にありません')
+    at = match.start() + restore.start()
+    return text[:at] + f'  call void @orre_xd_pad_latched(i32 {match[1]})\n' + text[at:] + '\ndeclare void @orre_xd_pad_latched(i32)\n'
+
+
 def bind_layer_fifo_release(text):
     destructor = re.compile(r'^define [^\n]*@_ZN10GSgfxLayerD2Ev\([^\n]*\n.*?^}', re.M | re.S)
     match, = destructor.finditer(text)
@@ -444,6 +456,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         replacement_units.add(unit)
         unit = 'game_menuLogoDemo'
         texts[unit] = bind_warning_tap(texts[unit])
+        replacement_units.add(unit)
+        unit = 'game_pxdvs_GSAPI_GSinput_GSinput'
+        texts[unit] = bind_pad_latch(texts[unit])
         replacement_units.add(unit)
         for unit, functions in STARTUP_CHECKPOINTS.items():
             texts[unit] = add_startup_checkpoints(texts[unit], functions)

@@ -17,7 +17,7 @@ typedef struct {
 
 struct OrreTouchPad {
     pthread_mutex_t mutex;
-    uint16_t held, pending;
+    uint16_t held, pending, sampled;
     int8_t x, y;
     int active, wait_for_neutral;
 };
@@ -41,7 +41,7 @@ void orre_touch_pad_set_active(OrreTouchPad *pad, int active) {
     pthread_mutex_lock(&pad->mutex);
     pad->active = active;
     if (!active) {
-        pad->held = pad->pending = 0;
+        pad->held = pad->pending = pad->sampled = 0;
         pad->x = pad->y = 0;
         pad->wait_for_neutral = 1;
     }
@@ -52,7 +52,9 @@ void orre_touch_pad_button(OrreTouchPad *pad, uint16_t buttons, int pressed) {
     pthread_mutex_lock(&pad->mutex);
     if (pad->active) {
         if (pressed) {
-            pad->pending |= (uint16_t)(buttons & ~pad->held);
+            const uint16_t newly_pressed = (uint16_t)(buttons & ~pad->held);
+            pad->pending |= newly_pressed;
+            pad->sampled &= (uint16_t)~newly_pressed;
             pad->held |= buttons;
         } else {
             pad->held &= (uint16_t)~buttons;
@@ -78,16 +80,16 @@ static int controller_neutral(const OrrePadSample *controller) {
         controller->analog_a <= 16 && controller->analog_b <= 16;
 }
 
-OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *controller, int consume) {
+OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *controller, int polling) {
     OrrePadSample sample = {.connected = 1};
     if (controller && !controller->connected) controller = NULL;
     pthread_mutex_lock(&pad->mutex);
     if (pad->active) {
         if (!controller || controller_neutral(controller)) pad->wait_for_neutral = 0;
         if (controller && !pad->wait_for_neutral) sample = *controller;
-        if (consume) {
+        if (polling) {
             const uint16_t touch = pad->held | pad->pending;
-            pad->pending = 0;
+            pad->sampled = pad->pending;
             sample.buttons |= touch;
             if (pad->x || pad->y) {
                 sample.stick_x = pad->x;
@@ -103,9 +105,22 @@ OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *cont
     return sample;
 }
 
+// PADReadは一描画中に複数回来る。原作が最後のサンプルを取り込んだ時点で短いタッチを解除する。
+void orre_touch_pad_latched(OrreTouchPad *pad) {
+    pthread_mutex_lock(&pad->mutex);
+    pad->pending &= (uint16_t)~pad->sampled;
+    pad->sampled = 0;
+    pthread_mutex_unlock(&pad->mutex);
+}
+
 static void sample_callback(void *context) {
     PadState *state = context;
     if (state->callback) ((void (*)(void))colo_fn_host(state->callback))();
+}
+
+static void sample_latched(void *context) {
+    PadState *state = context;
+    state->backend.latched(state->backend.context);
 }
 
 static void dispose(void *context) {
@@ -124,6 +139,7 @@ int orre_pad_bind(OrreRuntime *runtime, const OrrePadBackend *backend) {
     runtime->pad_context = state;
     runtime->pad_dispose = dispose;
     runtime->pad_sample = sample_callback;
+    runtime->pad_latched = backend->latched ? sample_latched : NULL;
     return 1;
 }
 

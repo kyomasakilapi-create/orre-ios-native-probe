@@ -225,9 +225,14 @@ typedef struct {
     const OrrePadSample *controller;
 } PadFixture;
 
-static void read_test_pad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int consume) {
+static void read_test_pad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
     const PadFixture *fixture = context;
-    samples[0] = orre_touch_pad_sample(fixture->touch, fixture->controller, consume);
+    samples[0] = orre_touch_pad_sample(fixture->touch, fixture->controller, polling);
+}
+
+static void latch_test_pad(void *context) {
+    const PadFixture *fixture = context;
+    orre_touch_pad_latched(fixture->touch);
 }
 
 int32_t PADInit(void);
@@ -241,7 +246,7 @@ static uint16_t test_pad_buttons(const uint8_t *status) {
 int orre_xd_boot_pad_selftest(void) {
     PadFixture fixture = {.touch = orre_touch_pad_open()};
     if (!fixture.touch) return 0;
-    const OrrePadBackend pad = {.context = &fixture, .read = read_test_pad};
+    const OrrePadBackend pad = {.context = &fixture, .read = read_test_pad, .latched = latch_test_pad};
     const OrreXdBootHost host = {.pad_backend = &pad};
     BootSession session = {.host = &host};
     const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
@@ -255,6 +260,16 @@ int orre_xd_boot_pad_selftest(void) {
         ok = ok && SIProbe(0) == UINT32_C(0x09000000) && SIProbe(1) == 8;
         PADRead(status);
         ok = ok && test_pad_buttons(status) == ORRE_PAD_START && status[10] == 0 && status[22] == 0xff;
+        orre_xd_pad_latched(2);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START;
+        // 前の押下を取り込む直前に同じボタンをもう一度押しても、次の取得に残る。
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 1);
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 0);
+        orre_xd_pad_latched(1);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START;
+        orre_xd_pad_latched(1);
         PADRead(status);
         ok = ok && test_pad_buttons(status) == 0;
 
@@ -265,6 +280,7 @@ int orre_xd_boot_pad_selftest(void) {
         PADRead(status);
         ok = ok && test_pad_buttons(status) == (ORRE_PAD_A | ORRE_PAD_B | ORRE_PAD_UP | ORRE_PAD_R) &&
             (int8_t)status[2] == 79 && (int8_t)status[3] == -52 && status[7] == 255;
+        orre_xd_pad_latched(1);
         PADRead(status);
         ok = ok && test_pad_buttons(status) == (ORRE_PAD_A | ORRE_PAD_B | ORRE_PAD_UP | ORRE_PAD_R);
         orre_touch_pad_button(fixture.touch, ORRE_PAD_A | ORRE_PAD_UP | ORRE_PAD_R, 0);

@@ -49,6 +49,7 @@ typedef struct {
     unsigned rel_depth;
     void *pad_context;
     void (*pad_sample)(void *context);
+    void (*pad_latched)(void *context);
     void (*pad_dispose)(void *context);
     OrreRuntimeSource serial;
     void (*serial_dispose)(void *context);
@@ -87,6 +88,7 @@ void orre_xd_startup_diagnostic(const char *message);
 int orre_xd_diagnostics_enabled(void);
 unsigned orre_xd_reserve_fault_log(void);
 uint32_t orre_xd_warning_buttons(uint32_t buttons);
+void orre_xd_pad_latched(uint32_t pad);
 uint64_t orre_host_monotonic_ns(void *context);
 void orre_host_wait_ns(void *context,uint64_t nanoseconds);
 uint64_t orre_runtime_ticks(OrreRuntime *runtime);

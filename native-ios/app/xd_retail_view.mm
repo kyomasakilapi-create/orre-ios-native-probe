@@ -210,21 +210,26 @@ struct OrreRetailPad {
     unsigned motorPort = ORRE_PAD_PORTS;
 };
 
-static void readRetailPad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int consume) {
+static void readRetailPad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
     auto &pad = *static_cast<OrreRetailPad *>(context);
     OrrePadSample controllers[ORRE_PAD_PORTS]{};
-    pad.physical.read(pad.physical.context, controllers, consume);
+    pad.physical.read(pad.physical.context, controllers, polling);
     unsigned port = pad.controllerPort;
     if (port == ORRE_PAD_PORTS || !controllers[port].connected) {
         port = 0;
         while (port < ORRE_PAD_PORTS && !controllers[port].connected) ++port;
         pad.controllerPort = port;
     }
-    samples[0] = orre_touch_pad_sample(pad.touch, port == ORRE_PAD_PORTS ? nullptr : &controllers[port], consume);
+    samples[0] = orre_touch_pad_sample(pad.touch, port == ORRE_PAD_PORTS ? nullptr : &controllers[port], polling);
     const unsigned next = samples[0].rumble ? port : ORRE_PAD_PORTS;
     if (pad.motorPort != next && pad.motorPort < ORRE_PAD_PORTS)
         pad.physical.motor(pad.physical.context, pad.motorPort, 0);
     pad.motorPort = next;
+}
+
+static void latchRetailPad(void *context) {
+    auto &pad = *static_cast<OrreRetailPad *>(context);
+    orre_touch_pad_latched(pad.touch);
 }
 
 static void motorRetailPad(void *context, unsigned port, int enabled) {
@@ -580,7 +585,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             NSString *message = error.localizedDescription;
             if (disc) {
                 OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
-                const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr};
+                const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
                     reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad};
                 char detail[512] = {};

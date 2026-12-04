@@ -132,7 +132,7 @@ bool prepare(Session &s) {
     s.streamHeader = s.mem(StreamBuffer, 4);
     s.buffers[0] = s.mem(0x80600000, Side * Side * 2);
     s.buffers[1] = s.mem(0x80700000, Side * Side * 2);
-    const OrrePadBackend pad{&s, samplePad, nullptr, nullptr};
+    const OrrePadBackend pad{&s, samplePad, nullptr, nullptr, nullptr};
     const OrreAudioOutput audio{&s, submitPcm, nullptr, nullptr, nullptr};
     if (!mode || !queue || !interrupt || !current || !matrix || !fifo || !pcm || !s.padStatus ||
         !s.stream || !s.streamHeader || !s.buffers[0] || !s.buffers[1] || !GXInit(fifo, 0x10000) ||

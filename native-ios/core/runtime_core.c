@@ -40,6 +40,11 @@ uint32_t orre_xd_warning_buttons(uint32_t buttons) {
     return buttons;
 }
 
+void orre_xd_pad_latched(uint32_t pad) {
+    OrreRuntime *r = orre_runtime_current();
+    if (pad == 1 && r && r->pad_latched) r->pad_latched(r->pad_context);
+}
+
 static OrreRuntime *required(void) { OrreRuntime *r=orre_runtime_current(); if(!r) abort(); return r; }
 int orre_runtime_bind(OrreRuntime *r, OrreGuestWindow *window, const OrreDiscBoot *boot,
                       OrreClockNanoseconds clock, void *context) {

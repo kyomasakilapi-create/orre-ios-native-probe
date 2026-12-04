@@ -27,8 +27,8 @@ static void stop(OrreApplePad *pad, unsigned port) {
     pad->_motors[port] = nil;
 }
 
-static void read_controllers(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int consume) {
-    (void)consume;
+static void read_controllers(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
+    (void)polling;
     @autoreleasepool {
         OrreApplePad *pad = (__bridge OrreApplePad *)context;
         NSArray<GCController *> *available = [GCController controllers];
@@ -111,5 +111,5 @@ static void dispose(void *context) {
 }
 
 OrrePadBackend orre_apple_pad_backend(void) {
-    return (OrrePadBackend){(__bridge_retained void *)[OrreApplePad new], read_controllers, set_motor, dispose};
+    return (OrrePadBackend){(__bridge_retained void *)[OrreApplePad new], read_controllers, set_motor, dispose, NULL};
 }
