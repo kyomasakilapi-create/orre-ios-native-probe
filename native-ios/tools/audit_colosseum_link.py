@@ -1,0 +1,78 @@
+"""GC6E01のiOSオブジェクトを厳格リンクし、原作の入口に必要な接続を調べる。"""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+
+from static_source_plan import source_plan
+from xd_static_tools import compiler, compiler_include, linker
+
+
+def strict_link(command, directory, objects, entry_only):
+    name = 'entry' if entry_only else 'all'
+    args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', '18.5', '-e', '_colo_game_main',
+            '-undefined', 'error', '--error-limit=0', '-o', str(directory / (name + '.macho'))]
+    if entry_only:
+        args.append('-dead_strip')
+    args.extend(map(str, objects))
+    response = directory / (name + '.rsp')
+    response.write_text('\n'.join(json.dumps(arg, ensure_ascii=False) for arg in args) + '\n', encoding='utf-8')
+    linked = subprocess.run([*command, '@' + str(response)], capture_output=True, text=True, errors='replace')
+    log = linked.stdout + linked.stderr
+    (directory / (name + '.log')).write_text(log, encoding='utf-8')
+    undefined = sorted(set(re.findall(r'error: undefined symbol: (.+)', log)))
+    duplicates = sorted(set(re.findall(r'error: duplicate symbol: (.+)', log)))
+    direct = []
+    for error in re.split(r'(?=^.*?error: )', log, flags=re.M):
+        found = re.search(r'error: undefined symbol: (.+)', error)
+        if found and re.search(r'\(symbol _colo_game_main(?:\+0x[0-9a-fA-F]+)?\)', error):
+            direct.append(found[1])
+    other = re.findall(r'error: (?!undefined symbol:|duplicate symbol:)(.+)', log)
+    if other or (linked.returncode and not (undefined or duplicates)):
+        raise RuntimeError('厳格リンク診断を完了できませんでした: ' + log[-1600:])
+    return {'exit_code': linked.returncode, 'undefined_count': len(undefined), 'duplicate_count': len(duplicates),
+            'undefined_symbols': undefined, 'duplicate_symbols': duplicates, 'direct_entry_dependencies': sorted(set(direct))}
+
+
+def audit(root, clang=None, ld=None):
+    root = root.resolve()
+    build = root / 'build'
+    source = build / 'native-port-colosseum-pin/build'
+    audit_dir = build / 'native-ios-colosseum-audit'
+    directory = build / 'native-ios-colosseum-link'
+    report = json.loads((root / 'reports/native-ios-colosseum-static-audit.json').read_text(encoding='utf-8'))
+    order = [row['unit'] for row in source_plan(source)]
+    compiled = {row['単位'] for row in report['単位別'] if row['状態'] == 'iOSオブジェクト生成成功'}
+    if len(order) != 1633 or not compiled <= set(order) or 'game_main' not in compiled:
+        raise ValueError('固定版GC6E01の生成順・成功単位・原作入口を確認できません')
+    objects = [audit_dir / unit / 'ios.o' for unit in order if unit in compiled]
+    directory.mkdir(exist_ok=True)
+    extra = report['追加データ計画の適用']
+    if extra:
+        clang = compiler(root, clang)
+        core = Path(__file__).resolve().parents[1] / 'core'
+        registry = directory / 'extra-registry.o'
+        subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
+                        '-isystem', str(compiler_include(clang)), '-I' + str(core), '-c',
+                        str(build / 'native-ios-colosseum-extra/registry.c'), '-o', str(registry)], check=True)
+        objects.append(registry)
+    command = linker(root, ld)
+    result = {'disc_id': 'GC6E01', 'stage': 'strict_link_diagnostic', 'source_units': len(order),
+              'compiled_units': len(compiled), 'extra_registry': extra,
+              'all_objects': strict_link(command, directory, objects, False),
+              'currently_reachable_from_entry': strict_link(command, directory, objects, True)}
+    report_path = root / 'reports/colosseum-static-link.json'
+    report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+    for label in ('all_objects', 'currently_reachable_from_entry'):
+        counts = result[label]
+        print(f'{label}: 未解決 {counts["undefined_count"]}、重複 {counts["duplicate_count"]}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', required=True, type=Path)
+    parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
+    parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
+    args = parser.parse_args()
+    audit(args.root, args.clang, args.linker)

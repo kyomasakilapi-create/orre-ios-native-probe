@@ -31,10 +31,15 @@ def rewrite_musyx_stream_alias(text):
     return text
 
 
-def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False):
+def original_data_address(address, rel_ranges=()):
+    return 0x80000000 <= address < 0x81800000 or any(start <= address < end for start, end in rel_ranges)
+
+
+def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False,
+            *, rel_ranges=()):
     data_symbols = data_symbols or {}
     for name, address in data_symbols.items():
-        if not isinstance(address, int) or not (0x80000000 <= address < 0x81800000 or
+        if not isinstance(address, int) or not (original_data_address(address, rel_ranges) or
                                                 (allow_extra and 0x10000000 <= address < 0x11000000)):
             raise ValueError("未対応のデータ配置です: " + name)
     if "@orre_guest_base" in text:
@@ -126,7 +131,7 @@ def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, fu
             if copy:
                 def copy_pointer(match):
                     address = int(match[1]) & 0xffffffff
-                    return data_pointer(address) if 0x80000000 <= address < 0x81800000 else match[0]
+                    return data_pointer(address) if original_data_address(address, rel_ranges) else match[0]
                 line = line[:copy.end()] + raw_pointer.sub(copy_pointer, line[copy.end():])
             # 元のOR演算は4GiB境界を前提とする。確保先も同じ境界に制限する。
             # 同じ数値をMusyXが64bitフラグにも使う。befixが付けたSSA名のアドレス式に限定する。

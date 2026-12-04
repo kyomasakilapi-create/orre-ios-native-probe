@@ -1,39 +1,46 @@
-"""固定版XDの検証済みARM64 IRから、追加データ配置と初期化登録を生成する。ROMは使わない。"""
+"""固定版の検証済みARM64 IRから、追加データ配置と初期化登録を生成する。ROMは使わない。"""
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import re
+from colosseum_symbol_refs import data_references as colosseum_data
 from extra_data import ExtraPool, BASE, FUNCTION_BASE
+from static_source_plan import source_plan
 from symbol_bindings import parse_signature, word_signature
 from xd_symbol_refs import data_references
 
 
-def build(root, port):
+def build(root, port, *, game='xd'):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'): raise ValueError('build内の作業用コピーを指定してください')
-    units, paths, current = [], {}, None
-    for line in (port / 'build/xd-game/build.ninja').read_text(encoding='utf-8-sig').splitlines():
-        if line.startswith('  unit = '):
-            current = line.split(' = ', 1)[1]; units.append(current)
-        elif line.startswith('  srcpath = ') and current: paths[current] = line.split(' = ', 1)[1]
-    syms = json.loads((port / 'build/xd-game/syms_main.json').read_text(encoding='utf-8'))
+    if game not in ('xd', 'colosseum'): raise ValueError('ゲームが対応範囲外です')
+    xd = game == 'xd'
+    source = port / ('build/xd-game' if xd else 'build')
+    units = source_plan(source)
+    symbols = {}
     pool = ExtraPool()
     inputs = {}
-    for unit in units:
-        work = root / 'build/native-ios-xd-audit' / unit
+    for row in units:
+        unit = row['unit']
+        work = root / f'build/native-ios-{game}-audit' / unit
         text = (work / 'arm.ll').read_text(encoding='utf-8')
         report = json.loads((work / 'rewrite.json').read_text(encoding='utf-8'))
+        table = Path(row['syms'])
+        if table not in symbols:
+            symbols[table] = json.loads(table.read_text(encoding='utf-8'))
+        syms = symbols[table]
+        data = data_references(syms, report, row['srcpath']) if xd else colosseum_data(syms, report, row['srcpath'], text)
         known = {**syms['funcs'], **report.get('cxxfn', {}), **report.get('localfn', {}),
-                 **data_references(syms, report, paths[unit])}
+                 **data}
         pool.collect(unit, text, known)
         inputs[unit] = hashlib.sha256(text.encode()).hexdigest()
     pool.finalize()
-    output = root / 'build/native-ios-xd-extra'
+    output = root / f'build/native-ios-{game}-extra'
     output.mkdir(exist_ok=True)
     modules = {}
     signatures = {}
-    for unit in units:
+    for row in units:
+        unit = row['unit']
         text, addresses, aliases = pool.prepare(unit)
         (output / (unit + '.ll')).write_text(text, encoding='utf-8', newline='\n')
         modules[unit] = {'data': addresses, 'aliases': sorted(aliases)}
@@ -64,5 +71,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True)
     parser.add_argument('--port', required=True)
+    parser.add_argument('--game', choices=('xd', 'colosseum'), default='xd')
     args = parser.parse_args()
-    build(args.root, args.port)
+    build(args.root, args.port, game=args.game)
