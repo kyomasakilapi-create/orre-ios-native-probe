@@ -318,6 +318,14 @@ jobs:
         run: bash scripts/setup_mac_static_compiler.sh
       - name: 合成RELとApple ldの診断書式を確認
         run: python3 -m unittest discover -s native-ios/tests -p 'test_colosseum_*.py'
+      - name: 合成ディスクでGC6E01起動セッションの接続と解除を検証
+        run: |
+          set -euo pipefail
+          python3 native-ios/tools/fetch_zstd.py --output "$RUNNER_TEMP/gc6e01-zstd"
+          python3 native-ios/tools/build_disc_library.py --native native-ios \
+            --zstd "$RUNNER_TEMP/gc6e01-zstd" --output "$RUNNER_TEMP/gc6e01-disc-test"
+          python3 native-ios/tools/check_colosseum_boot_session.py \
+            --library "$RUNNER_TEMP/gc6e01-disc-test/libdisc_reader.dylib"
       - name: iPhone向けの固定Metalアーカイブを構築
         shell: bash
         run: |
@@ -341,7 +349,6 @@ jobs:
       - name: GC6E01のみに固定Metal、REL、Apple SDKの厳格リンクを実施
         run: |
           set -euo pipefail
-          python3 native-ios/tools/fetch_zstd.py --output "$RUNNER_TEMP/gc6e01-zstd"
           python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
             --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/gc6e01-metal-build" \
             --rel-zstd-headers "$RUNNER_TEMP/gc6e01-zstd"
