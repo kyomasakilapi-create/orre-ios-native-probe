@@ -1,8 +1,5 @@
-#include "colosseum_rel_layout.h"
+#include "colosseum_rel_internal.h"
 #include "guest_access.h"
-
-#define REL_REGION_START UINT32_C(0x81c00000)
-#define REL_REGION_END UINT32_C(0x82000000)
 
 enum { RELOC_RECORD_SIZE = 8, RELOC_NOP = 201, RELOC_SECTION = 202, RELOC_END = 203 };
 
@@ -17,10 +14,10 @@ static int executable_offset(const OrreGc6e01RelSection *section, uint32_t offse
 static int valid_slot(const OrreGc6e01RelLayout *layout) {
     return layout && layout->sections && layout->section_count && layout->section_count <= 255 &&
         layout->id > 0 && layout->id <= 255 &&
-        layout->base >= REL_REGION_START && !(layout->base & 4095u) &&
+        layout->base >= ORRE_GC6E01_REL_REGION_START && !(layout->base & 4095u) &&
         layout->bss >= layout->base && layout->size <= layout->bss - layout->base &&
-        layout->bss <= REL_REGION_END && !(layout->bss & 63u) &&
-        layout->bss_size <= REL_REGION_END - layout->bss;
+        layout->bss <= ORRE_GC6E01_REL_REGION_END && !(layout->bss & 63u) &&
+        layout->bss_size <= ORRE_GC6E01_REL_REGION_END - layout->bss;
 }
 
 int orre_gc6e01_rel_executable_address(const OrreGc6e01RelLayout *layout, uint32_t address) {
@@ -111,7 +108,8 @@ static int relocation_target_valid(const OrreGc6e01RelLayout *against, unsigned 
 
 static int relocation_stream_valid(const OrreGc6e01RelLayout *layout, const OrreGc6e01RelLayout *against,
                                    const unsigned char *image, size_t start, size_t limit,
-                                   const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count) {
+                                   const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count,
+                                   OrreGc6e01RelVisitor visitor, void *context) {
     const OrreGc6e01RelSection *destination = NULL;
     size_t cursor = 0;
     for (size_t position = start; span_inside(position, RELOC_RECORD_SIZE, limit); position += RELOC_RECORD_SIZE) {
@@ -129,14 +127,19 @@ static int relocation_stream_valid(const OrreGc6e01RelLayout *layout, const Orre
         cursor += advance;
         if (type == 0 || type == RELOC_NOP) continue;
         const size_t width = relocation_width(type);
+        const uint32_t addend = orre_read_be32(record + 4);
         if (!width || !span_inside(cursor, width, destination->size) ||
-            !relocation_target_valid(against, section, orre_read_be32(record + 4), dol_ranges, dol_range_count)) return 0;
+            !relocation_target_valid(against, section, addend, dol_ranges, dol_range_count)) return 0;
+        const OrreGc6e01RelPatch patch = {against, (size_t)(destination - layout->sections), cursor, width,
+                                        type, section, addend};
+        if (visitor && !visitor(context, &patch)) return 0;
     }
     return 0;
 }
 
-int orre_gc6e01_rel_relocations_valid(const OrreGc6e01RelLayout *layout, const void *image, size_t size,
-                                    const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count) {
+int orre_gc6e01_rel_visit(const OrreGc6e01RelLayout *layout, const void *image, size_t size,
+                         const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count,
+                         OrreGc6e01RelVisitor visitor, void *context) {
     if ((!dol_ranges && dol_range_count) || !orre_gc6e01_rel_image_matches(layout, image, size)) return 0;
     const unsigned char *bytes = image;
     const size_t import_size = orre_read_be32(bytes + 0x2c);
@@ -170,7 +173,13 @@ int orre_gc6e01_rel_relocations_valid(const OrreGc6e01RelLayout *layout, const v
             if (id == orre_read_be32(bytes + other) || start == next) return 0;
             if (start < next && next < limit) limit = next;
         }
-        if (!relocation_stream_valid(layout, against, bytes, start, limit, dol_ranges, dol_range_count)) return 0;
+        if (!relocation_stream_valid(layout, against, bytes, start, limit, dol_ranges, dol_range_count,
+                                     visitor, context)) return 0;
     }
     return 1;
+}
+
+int orre_gc6e01_rel_relocations_valid(const OrreGc6e01RelLayout *layout, const void *image, size_t size,
+                                    const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count) {
+    return orre_gc6e01_rel_visit(layout, image, size, dol_ranges, dol_range_count, NULL, NULL);
 }

@@ -20,6 +20,18 @@ from symbol_bindings import Scalar, Signature
 
 
 class ColosseumStaticTests(unittest.TestCase):
+    def test_rel_stage_publishes_only_a_complete_relocated_copy(self):
+        tests = Path(__file__).resolve().parent
+        core = tests.parent / 'core'
+        _, cc, _, flags, env, extension = native_tools()
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / ('colosseum-rel-stage-test' + extension)
+            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(core),
+                            str(tests / 'colosseum_rel_stage_test.c'), str(core / 'colosseum_rel_layout.c'),
+                            str(core / 'colosseum_rel_fingerprint.c'), str(core / 'colosseum_rel_stage.c'),
+                            '-o', str(executable)], check=True, env=env)
+            subprocess.run([str(executable)], check=True, env=env)
+
     def test_rel_relocations_stay_in_the_declared_streams_and_sections(self):
         tests = Path(__file__).resolve().parent
         core = tests.parent / 'core'
