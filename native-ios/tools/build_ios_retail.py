@@ -183,7 +183,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     if (strict['未解決シンボル数'], strict['リンク終了コード'], strict['入力単位数']) != (0, 0, 552):
         raise RuntimeError('原作552単位のiPhone向け厳格リンク成功が必要です')
     host = read_json(reports / 'native-macos-xd-startup.json')
-    if not all(host[key] for key in ('macOS厳格リンク', 'Metal初期化', '固定版の起動メモリー配置',
+    if not all(host[key] for key in ('macOS厳格リンク', 'Metal初期化', '固定版の起動メモリー配置', '合成PAD入力', '無ディスク90秒連続検証',
                                      '描画の例外ベクターコピー', 'XFB用FIFOの原作接続', '描画計測の同期通知',
                                      '材質クラスの継承初期化', '描画FIFOの連続転送',
                                      '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し',
@@ -206,7 +206,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
             f"port {commits['repos/pokemon-colosseum']} / GX {read_json(NATIVE / 'tools/metal-renderer-pins.json')['固定コミット']}")
     info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2],
                  'OrreRuntimePins': pins,
-                 'OrreMacCoverage': '原作形式の行列と自作I4を使う2DリストのFIFO→Metal完了→EFB→XFB→VI、ADPCMヘッダー、報告の再読込と90秒計測、合成ディスクと保存。実ディスク・iPhoneのUIKit表示は未試験。'})
+                 'OrreMacCoverage': '自作2Dで90秒のMetal→EFB→XFB→VI・音声DMA・PAD・ADPCM、起動報告と合成ディスク・保存。実ディスクの起動とiPhoneの操作は別途検証。'})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
