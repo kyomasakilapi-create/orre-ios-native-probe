@@ -2,6 +2,26 @@
 import hashlib
 from pathlib import Path
 
+GC6E01_CLOCK_METRIC_SOURCE = '''
+extern "C" void orre_sms_GXSetClockMetricGC6E01(GXPerf0 first, GXPerf1 second) {
+    static_assert(GX_PERF0_CLOCKS == 34 && GX_PERF1_NONE == 22, "fixed GC6E01 metric selectors");
+    if (first != GX_PERF0_CLOCKS || second != GX_PERF1_NONE)
+        fatal("GC6E01: unsupported GP counter selectors");
+    const auto &fifo = *reinterpret_cast<const FifoObjInt *>(&s_fifo);
+    if (!rendererReady() || !fifo.base || !fifo.size || physToPtr(ptrToPhys(fifo.base)) != fifo.base)
+        fatal("GC6E01: GP counter setup requires GXInit and bound MEM1");
+    // 固定XDのdolphin/gx/GXPerf.cと同じXF選択値を、通常のFIFO順で適用する。
+    constexpr uint16_t xfPerf = 6;
+    constexpr uint32_t clocks = 0x21;
+    const uint32_t previous = ST.xfReg[xfPerf];
+    if (previous && previous != clocks)
+        fatal("GC6E01: unexpected prior XF counter selector");
+    if (previous == clocks)
+        apiXF1(XF_REG_BASE + xfPerf, 0);
+    apiXF1(XF_REG_BASE + xfPerf, clocks);
+}
+'''
+
 def adapt(source,pins,bridge=False,fifo=False,gc6e01=False):
     if fifo and not bridge:raise ValueError('FIFOには動的メモリー接続が必要です')
     if gc6e01 and not fifo:raise ValueError('GC6E01の描画接続にはFIFOが必要です')
@@ -30,6 +50,8 @@ def adapt(source,pins,bridge=False,fifo=False,gc6e01=False):
         patch('ext/sms_gx/src/gx_api.cpp', 'void GXPixModeSync(void) {}',
               'void GXPixModeSync(void) {}\nextern "C" void orre_sms_GXPixModeSyncGC6E01(void) {\n'
               '    apiBP(BP_PE_CONTROL, ST.bp[BP_PE_CONTROL]);\n}')
+        metric = 'void GXSetGPMetric(GXPerf0, GXPerf1) {}'
+        patch('ext/sms_gx/src/gx_api.cpp', metric, metric + GC6E01_CLOCK_METRIC_SOURCE)
     if bridge:
         if fifo:
             patch('ext/sms_gx/CMakeLists.txt', 'else()\n    message(STATUS "sms_gx: SDL2 not found - no window support")',

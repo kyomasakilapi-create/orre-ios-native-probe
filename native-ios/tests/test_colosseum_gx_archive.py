@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS, DEPTH_UNIT, DRAW_BRIDGE_ABI,
-                                  DRAW_REQUIRED_EXPORTS, DRAW_UNIT, PIXEL_SYNC_TARGET,
+                                  DRAW_REQUIRED_EXPORTS, DRAW_UNIT, GP_METRIC, GP_METRIC_TARGET, GP_METRIC_UNIT,
+                                  PIXEL_SYNC_TARGET,
                                   SYNC_CALLBACK, SYNC_SET,
                                   check_copy_bridge, check_provider_signatures, gate_unit, gx_symbols,
                                   verify_archive_imports)
@@ -18,6 +19,44 @@ from symbol_bindings import binding_ir
 
 
 class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_gp_clock_selector_is_bound_only_for_the_fixed_original_call(self):
+        original = '''declare void @fn_800BD91C(i32, i32)
+define void @fn_80101FB8() {
+  call void @fn_800BD91C(i32 noundef 34, i32 noundef 22)
+  ret void
+}
+'''
+        exports = {GP_METRIC_TARGET}
+        result, checked, blocked = gate_unit(GP_METRIC_UNIT, original, exports)
+        self.assertEqual(result, original.replace(GP_METRIC, GP_METRIC_TARGET))
+        self.assertEqual(checked, {GP_METRIC_TARGET})
+        self.assertFalse(blocked)
+        self.assertEqual(gate_unit(GP_METRIC_UNIT, original, set()), (original, set(), set()))
+        with self.assertRaisesRegex(ValueError, '参照元が一致しません'):
+            gate_unit('unrelated', original, exports)
+        with self.assertRaisesRegex(ValueError, '参照元が一致しません'):
+            gate_unit(GP_METRIC_UNIT, result, exports)
+        with self.assertRaisesRegex(ValueError, '選択値が一致しません'):
+            gate_unit(GP_METRIC_UNIT, original.replace('noundef 34', 'noundef 35'), exports)
+        with self.assertRaisesRegex(ValueError, '呼出件数が一致しません'):
+            gate_unit(GP_METRIC_UNIT, original.replace('  ret void', original.splitlines()[2] + '\n  ret void'), exports)
+
+    @patch('colosseum_gx_archive.gx_symbols')
+    def test_gp_clock_selector_requires_the_checked_import_at_link(self, read_symbols):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'renderer.a'
+            archive.write_bytes(b'fixture')
+            report = {'archive_sha256': hashlib.sha256(b'fixture').hexdigest(), 'checked_gx_imports': []}
+            exports = {GP_METRIC_TARGET}
+            objects = [Path('original.o')]
+            read_symbols.side_effect = (exports, exports, exports, {GP_METRIC}, exports, exports)
+            with self.assertRaisesRegex(ValueError, GP_METRIC_TARGET):
+                verify_archive_imports(objects, archive, report)
+            report['checked_gx_imports'].append(GP_METRIC_TARGET)
+            with self.assertRaisesRegex(ValueError, GP_METRIC):
+                verify_archive_imports(objects, archive, report)
+            verify_archive_imports(objects, archive, report)
+
     def test_gs_texture_initializers_adapt_scalar_widths_for_guest_descriptors(self):
         original = '''declare void @GXInitTlutObj(ptr, ptr, i32, i32)
 declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i32)

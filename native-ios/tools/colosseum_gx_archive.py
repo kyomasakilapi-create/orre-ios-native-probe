@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 
+from adapt_metal_renderer import GC6E01_CLOCK_METRIC_SOURCE
 from colosseum_gx_state import BYTE, VOID, WORD, STATE_TYPES, archive_symbol
 from colosseum_gx_textures import (GS_TEXTURE_PROVIDER_ABI, GS_TEXTURE_TARGETS, TEXTURE_CALL_ABI, TEXTURE_UNITS,
                                    THP_TEXTURE_ABI, gs_texture_width_adapters, texture_family_calls)
@@ -64,6 +65,11 @@ GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
 PIXEL_SYNC_ABI = Signature(VOID, ())
+GP_METRIC = 'fn_800BD91C'
+GP_METRIC_UNIT = 'game_gapp_exact_80101FB8'
+GP_METRIC_OWNER = 'fn_80101FB8'
+GP_METRIC_TARGET = 'orre_sms_GXSetClockMetricGC6E01'
+GP_METRIC_ABI = Signature(VOID, (WORD, WORD))
 DRAW_CALLBACK = 'GXSetDrawDoneCallback'
 DRAW_UNIT = 'hsd_video'
 SYNC_CALLBACK = 'GXSetDrawSyncCallback'
@@ -88,7 +94,7 @@ DRAW_RENDERER_ABI = {
     'orre_sms_GXDestroyDrawFenceGC6E01': Signature(VOID, (Scalar('ptr'),)),
 }
 DRAW_REQUIRED_EXPORTS = DRAW_RENDERER_ABI.keys() | {'orre_sms_GXFlush'}
-GX = r'(?:(?:orre_sms_|orre_xd_|orre_gc6e01_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin)'
+GX = r'(?:(?:orre_sms_|orre_xd_|orre_gc6e01_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin|' + GP_METRIC + ')'
 REFERENCE = re.compile(r'@(?:"(' + GX + r')"|(' + GX + r')(?![-\w.$]))')
 LINK_SYMBOL = re.compile(r'_' + GX)
 LOCAL = re.compile(r'\b(?:internal|private)\b')
@@ -181,6 +187,10 @@ def gate_unit(unit, text, exports):
     pixel_sync = PIXEL_SYNC_TARGET in exports
     targets = {**COPY_TARGETS, PIXEL_SYNC: PIXEL_SYNC_TARGET} if pixel_sync else COPY_TARGETS
     allowed_calls = {**GAME_CALLS, PIXEL_SYNC_TARGET: PIXEL_SYNC_ABI} if pixel_sync else GAME_CALLS
+    gp_metric = GP_METRIC_TARGET in exports
+    if gp_metric:
+        targets = {**targets, GP_METRIC: GP_METRIC_TARGET}
+        allowed_calls = {**allowed_calls, GP_METRIC_TARGET: GP_METRIC_ABI}
     if DRAW_REQUIRED_EXPORTS <= exports:
         targets = {**targets, **DRAW_TARGETS}
         allowed_calls = {**allowed_calls, **DRAW_BRIDGE_ABI}
@@ -193,13 +203,24 @@ def gate_unit(unit, text, exports):
         targets = {**targets, **texture_targets}
         allowed_calls = {**allowed_calls, **{name: TEXTURE_CALL_ABI[name] for name in texture_targets.values()}}
     relevant = exports | targets.keys()
+    owner, metric_calls = None, 0
     for line in text.splitlines():
         definition = NAME.search(line) if line.startswith('define ') else None
+        if definition:
+            owner = definition[1].strip('"')
         for match in REFERENCE.finditer(line):
             name = referenced_symbol(match)
             if name not in relevant:
                 continue
             prefix = line[:match.start()]
+            if gp_metric and name in (GP_METRIC, GP_METRIC_TARGET):
+                if name != GP_METRIC or unit != GP_METRIC_UNIT:
+                    raise ValueError(f'{unit}: 固定版のGP計測設定の参照元が一致しません')
+                if not line.startswith('declare '):
+                    if (owner != GP_METRIC_OWNER or not re.search(r'\bcall\s+void\s*$', prefix) or
+                            not re.match(r'\(i32(?: noundef)? 34, i32(?: noundef)? 22\)', line[match.end():])):
+                        raise ValueError(f'{unit}: 固定版のGP計測設定の呼出位置または選択値が一致しません')
+                    metric_calls += 1
             if definition and definition.start() == match.start():
                 if LOCAL.search(prefix):
                     local.add(name)
@@ -213,6 +234,8 @@ def gate_unit(unit, text, exports):
                     raise ValueError(f'{unit}: 原作と描画アーカイブの定義が重複しています: {name}')
             references.append((name, line, match))
 
+    if gp_metric and unit == GP_METRIC_UNIT and metric_calls != 1:
+        raise ValueError(f'{unit}: 固定版のGP計測設定の呼出件数が一致しません')
     checked, blocked, renamed = set(), set(), {}
     for name, line, match in references:
         if name in local:
@@ -244,19 +267,24 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     """型の違う原作参照を隔離し、書き換えた単位だけを返す。"""
     work = output / 'gx-archive-gate'
     work.mkdir(exist_ok=True)
+    digest = archive_digest(archive)
+    exports = gx_symbols([archive], '-gUj')
+    gp_metric = GP_METRIC_TARGET in exports
     source = port / 'ext/sms_gx/src/gx_api.cpp'
     check_source = work / 'gx_api_with_guest_texture.cpp'
-    check_source.write_text(f'#include "{source}"\n#include "xd_texture_objects.inc"\n', encoding='utf-8')
+    source_check = f'#include "{source}"\n#include "xd_texture_objects.inc"\n'
+    if gp_metric:
+        source_check += GC6E01_CLOCK_METRIC_SOURCE
+    check_source.write_text(source_check, encoding='utf-8')
     bridge = native / 'renderer-check/colosseum_gx_copy.cpp'
     (_, ir), (_, bridge_ir) = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (check_source, bridge))
-    check_provider_signatures(ir.read_text(encoding='utf-8'))
+    expected_renderer = {**ARCHIVE_ABI, GP_METRIC_TARGET: GP_METRIC_ABI} if gp_metric else ARCHIVE_ABI
+    check_provider_signatures(ir.read_text(encoding='utf-8'), expected_renderer)
     bridge_text = bridge_ir.read_text(encoding='utf-8')
     check_copy_bridge(bridge_text, depth=True)
     check_provider_signatures(bridge_text, THP_TEXTURE_ABI)
     bridge_ir.write_text(bridge_text + '\n' + gs_texture_width_adapters(bridge_text), encoding='utf-8')
-    digest = archive_digest(archive)
-    exports = gx_symbols([archive], '-gUj')
-    if (ARCHIVE_ABI.keys() | {DEPTH_MAP}) - exports:
+    if (expected_renderer.keys() | {DEPTH_MAP}) - exports:
         raise ValueError('描画アーカイブの照合済みGX関数が不足しています')
     if DRAW_RENDERER_ABI.keys() & exports and DRAW_REQUIRED_EXPORTS - exports:
         raise ValueError('描画アーカイブの完了フェンス提供元が不足しています')
@@ -285,6 +313,8 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys() | TEXTURE_CALL_ABI.keys()
     if PIXEL_SYNC_TARGET in exports:
         expected.add(PIXEL_SYNC_TARGET)
+    if gp_metric:
+        expected.add(GP_METRIC_TARGET)
     bridges = [bridge_ir.with_suffix('.o')]
     if draw_enabled:
         expected.update(DRAW_BRIDGE_ABI)
@@ -319,6 +349,10 @@ def verify_archive_imports(objects, archive, report):
         targets.add(PIXEL_SYNC)
         if PIXEL_SYNC_TARGET in report['checked_gx_imports']:
             allowed.add(PIXEL_SYNC_TARGET)
+    if GP_METRIC_TARGET in exports:
+        targets.add(GP_METRIC)
+        if GP_METRIC_TARGET in report['checked_gx_imports']:
+            allowed.add(GP_METRIC_TARGET)
     targets.update(DRAW_BRIDGE_ABI)
     if DRAW_REQUIRED_EXPORTS <= exports:
         targets.update(DRAW_TARGETS)
