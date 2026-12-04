@@ -13,7 +13,8 @@ typedef struct {
 } OrreXdFifoInfo;
 /* 描画所有スレッド専用。runtimeとMEM1はcloseまで保持する。
  * SDKのFIFOオブジェクト配置を使う接続基盤。全ゲームのSDK登録表は別途接続する。
- * faultが立った後はcloseし、GXを再初期化してから再開する。外側からの表示リスト記録は未対応。 */
+ * 表示リストはゲストMEM1で範囲を検査し、外側のFIFOを進めずに記録する。
+ * faultが立った後はcloseし、GXを再初期化してから再開する。 */
 OrreXdFifo *orre_xd_fifo_open(OrreRuntime *runtime);
 int orre_xd_fifo_close(OrreXdFifo *state);
 int orre_xd_fifo_retain(OrreXdFifo *state);
