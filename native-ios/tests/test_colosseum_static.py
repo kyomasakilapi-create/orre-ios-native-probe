@@ -6,6 +6,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from build_colosseum_aliases import bindings
 from extra_data import packed_bytes
+from prepare_static_link import keep_colosseum_hsd
 from rewrite_ios_ir import rewrite
 
 
@@ -57,3 +58,36 @@ define i32 @use(ptr %arg) {
         self.assertEqual(set(selected), {'correct__c1'})
         self.assertEqual(pending, {'mismatched__c2': 'unequal_abi', 'wrongcall__c3': 'unsupported_reference',
                                    'unavailable__c4': 'missing_provider'})
+
+    def test_hsd_keeps_retail_prototypes(self):
+        original = '''define void @fn_80193AF0(ptr %mem, i32 %size) {
+  ret void
+}
+define ptr @fn_80193B10(i32 %size) {
+  ret ptr null
+}
+'''
+        extra = '''define void @fn_80193AF0(ptr %cls) {
+  ret void
+}
+define void @fn_80193B10(ptr %info) {
+  ret void
+}
+'''
+        use = '''declare ptr @fn_80193B10(i32)
+define ptr @use() {
+  %mem = call ptr @fn_80193B10(i32 12)
+  ret ptr %mem
+}
+'''
+        sources = {'hsd_class': original, 'port_hsd_class_extra': extra, 'test': use}
+        symbols = {'fn_80193AF0': 0x80193AF0, 'fn_80193B10': 0x80193B10}
+        result = keep_colosseum_hsd(sources, symbols, '')
+        self.assertEqual(result['hsd_class'], original)
+        self.assertEqual(result['test'], use)
+        self.assertFalse(result['port_hsd_class_extra'].strip())
+        with self.assertRaisesRegex(ValueError, '追加定義が参照'):
+            keep_colosseum_hsd({**sources, 'port_hsd_class_extra': extra + '@fn = global ptr @fn_80193B10\n'},
+                               symbols, '')
+        with self.assertRaisesRegex(ValueError, '呼び出しまたは参照'):
+            keep_colosseum_hsd({**sources, 'test': use.replace('i32 12', 'ptr null')}, symbols, '')

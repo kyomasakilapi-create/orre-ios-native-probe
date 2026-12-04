@@ -10,7 +10,6 @@ import subprocess
 from audit_colosseum_link import prepared_objects
 from colosseum_symbol_refs import rel_ranges
 from function_providers import definitions
-from prepare_static_link import COLOSSEUM_UNRESOLVED
 from static_source_plan import source_plan
 from symbol_bindings import parse_signature, word_signature
 from xd_static_tools import compiler, compiler_include
@@ -74,7 +73,7 @@ def build(root, clang=None):
         for definition in definitions(unit, ir.decode('utf-8')):
             name = definition.name
             address = addresses.get(name, 0)
-            if name in COLOSSEUM_UNRESOLVED or address & 3 or not any(start <= address < end for start, end in regions):
+            if address & 3 or not any(start <= address < end for start, end in regions):
                 continue
             try:
                 _, signature = parse_signature(definition.header)

@@ -4,9 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
-from function_providers import PINNED, resolve
+from function_providers import PINNED, definitions, resolve
 from static_source_plan import source_plan
+from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler
 
 
@@ -22,8 +24,45 @@ COLOSSEUM_PROVIDERS = {
     'pokemonCheckRare': ('game_pokemon_range_exact_801248C4', 2),
     'pokemonGetSex': ('game_pokemon_range_exact_801229F4', 2),
 }
-# 原作本体と上流の追加単位で、引数や戻り値が異なる。ABIを確定するまで両定義をリンクエラーに残す。
-COLOSSEUM_UNRESOLVED = {'fn_80193AF0', 'fn_80193B10'}
+POINTER, WORD, VOID = Scalar('ptr'), Scalar('i32'), Scalar('void')
+COLOSSEUM_HSD = {
+    'fn_80193AF0': (0x80193AF0, Signature(VOID, (POINTER, WORD)), Signature(VOID, (POINTER,))),
+    'fn_80193B10': (0x80193B10, Signature(POINTER, (WORD,)), Signature(VOID, (POINTER,))),
+}
+
+
+def keep_colosseum_hsd(texts, functions, registry):
+    """原作側の宣言・呼び出しと一致する提供元を保持し、未使用の上流追加定義だけを外す。"""
+    late = 'port_hsd_class_extra'
+    edits = []
+    for name, (address, retail, extra) in COLOSSEUM_HSD.items():
+        reference = re.compile(r'@(?:"' + name + r'"|' + name + r')(?![-\w.$])')
+        if functions.get(name) != address or re.search(r'\b' + name + r'\b', registry):
+            raise ValueError('GC6E01のHSDアドレスまたは追加登録が一致しません: ' + name)
+        found = [definition for unit, text in texts.items() if reference.search(text)
+                 for definition in definitions(unit, text) if definition.name == name]
+        if ([(item.unit, parse_signature(item.header)[1]) for item in found] !=
+                [('hsd_class', retail), (late, extra)]):
+            raise ValueError('GC6E01のHSD提供元またはABIが一致しません: ' + name)
+        original, isolated = found
+        if len(reference.findall(texts[late])) != 1:
+            raise ValueError('削除するHSDの追加定義が参照されています: ' + name)
+        for unit, text in texts.items():
+            if unit == late or not reference.search(text):
+                continue
+            for line in text.splitlines():
+                match = reference.search(line)
+                if not match or line == original.header:
+                    continue
+                direct = (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()]))
+                if (not direct or len(reference.findall(line)) != 1 or not line[match.end():].startswith('(') or
+                        parse_signature(line) != (name, retail)):
+                    raise ValueError('GC6E01のHSD呼び出しまたは参照が一致しません: ' + name)
+        edits.append((isolated.start, isolated.end))
+    text = texts[late]
+    for start, end in sorted(edits, reverse=True):
+        text = text[:start] + text[end:]
+    return {**texts, late: text}
 
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -45,8 +84,12 @@ def prepare(root, clang=None, *, game='xd'):
         if report['集計'] != {'iOSオブジェクト生成成功': expected} or not report['追加データ計画の適用']:
             raise ValueError('GC6E01の全単位に追加データ計画を適用した最新の検査が必要です')
     texts = {unit: (original / unit / 'ios.ll').read_text(encoding='utf-8') for unit in order}
-    unresolved = () if xd else COLOSSEUM_UNRESOLVED
-    prepared, providers = resolve(texts.items(), PINNED if xd else COLOSSEUM_PROVIDERS, unresolved=unresolved)
+    retained = texts
+    if not xd:
+        symbols = json.loads((build / 'syms_main.json').read_text(encoding='utf-8'))
+        registry = (root / 'build/native-ios-colosseum-extra/registry.c').read_text(encoding='utf-8')
+        retained = keep_colosseum_hsd(texts, symbols['funcs'], registry)
+    prepared, providers = resolve(retained.items(), PINNED if xd else COLOSSEUM_PROVIDERS)
     clang = compiler(root, clang)
 
     def one(unit):
@@ -72,8 +115,8 @@ def prepare(root, clang=None, *, game='xd'):
     result = {'方針': f'固定版の上流リンクと同じ最初の強い定義を{len(providers)}関数だけ明示的に選択。未解決は隠さない',
               '単位数': len(objects), '再生成単位数': sum(row['変更あり'] for row in objects),
               '提供元': providers, '単位別': objects, 'ゲーム起動': '未実装'}
-    if unresolved:
-        result['ABI不一致を残した重複'] = sorted(unresolved)
+    if not xd:
+        result['参照のない追加定義を除外'] = sorted(COLOSSEUM_HSD)
     (output / 'manifest.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(json.dumps({key: value for key, value in result.items() if key not in ('単位別', '提供元')}, ensure_ascii=False, indent=2))
 
