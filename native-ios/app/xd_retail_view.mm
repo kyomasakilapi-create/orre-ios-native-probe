@@ -440,6 +440,17 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         s.width, s.height, s.copied_xfb.nonblack, s.copied_xfb.total, s.sampled_xfb, s.last_xfb,
         s.copies_without_destination, frame->xfb_guest, frame->width, frame->height, frame->stride,
         frame->black, s.displayed_xfb_exists, s.displayed_xfb.nonblack, s.displayed_xfb.total]];
+    if (s.events[ORRE_DRAW_TEXTURED]) {
+        [bootLog() recordVideoSummary:[NSString stringWithFormat:
+            @"描画入力｜テクスチャ使用バッチ %llu 色書込無効 %llu｜テクスチャ参照 %llu 標本α全0 %llu 標本RGB全0 %llu "
+             "EFB由来 %llu 代替 %llu｜直近 %ux%u format=%u 標本 %u RGB非0 %u α非0 %u｜"
+             "blend=%06x z=%06x alpha=%06x scissor=%06x/%06x TEV順=%06x",
+            v(ORRE_DRAW_TEXTURED), v(ORRE_DRAW_COLOR_MASKED), v(ORRE_TEXTURE_BOUND), v(ORRE_TEXTURE_TRANSPARENT),
+            v(ORRE_TEXTURE_BLACK), v(ORRE_TEXTURE_FROM_EFB), v(ORRE_TEXTURE_FALLBACK), s.last_texture_width,
+            s.last_texture_height, s.last_texture_format, s.texture_pixels.sampled, s.texture_pixels.nonblack,
+            s.texture_pixels.nonzero_alpha, s.textured_blend, s.textured_depth, s.textured_alpha_test,
+            s.textured_scissor_tl, s.textured_scissor_br, s.textured_tev_order]];
+    }
     OrreAudioMetrics audio{};
     if (orre_ai_take_metrics(&audio)) {
         const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;

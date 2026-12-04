@@ -9,6 +9,35 @@ struct DiagnosticSubmission {
 static DiagnosticSubmission s_submissions[64];
 static std::atomic<void (*)(const char *, const void *)> s_reportFatal{nullptr};
 
+extern "C" int orre_sms_gx_render_measuring(void) { return s_diagnosticsEnabled; }
+
+static void recordDiagnosticDraw(uint32_t usedTextures) {
+    if (!s_diagnosticsEnabled) return;
+    auto &s = s_diagnostics;
+    if (!(g.bp[BP_CMODE0] & 8)) ++s.events[ORRE_DRAW_COLOR_MASKED];
+    if (!usedTextures) return;
+    ++s.events[ORRE_DRAW_TEXTURED];
+    s.textured_blend = g.bp[BP_CMODE0];
+    s.textured_depth = g.bp[BP_ZMODE];
+    s.textured_alpha_test = g.bp[BP_ALPHACOMPARE];
+    s.textured_scissor_tl = g.bp[BP_SCISSOR_TL];
+    s.textured_scissor_br = g.bp[BP_SCISSOR_BR];
+    s.textured_tev_order = g.bp[BP_TREF];
+}
+
+extern "C" void orre_sms_gx_texture_probe(unsigned format, unsigned width, unsigned height, const OrreXdTexturePixels *pixels) {
+    if (!s_diagnosticsEnabled) return;
+    auto &s = s_diagnostics;
+    ++s.events[ORRE_TEXTURE_BOUND];
+    if (!pixels->sampled) return;
+    s.events[ORRE_TEXTURE_TRANSPARENT] += pixels->nonzero_alpha == 0;
+    s.events[ORRE_TEXTURE_BLACK] += pixels->nonblack == 0;
+    s.last_texture_format = format;
+    s.last_texture_width = width;
+    s.last_texture_height = height;
+    s.texture_pixels = *pixels;
+}
+
 extern "C" void orre_sms_gx_render_event(OrreXdRenderEvent event, uint32_t amount, uint64_t serial) {
     if (!s_diagnosticsEnabled) return;
     auto &s = s_diagnostics;

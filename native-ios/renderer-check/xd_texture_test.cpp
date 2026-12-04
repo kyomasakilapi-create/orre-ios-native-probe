@@ -25,6 +25,7 @@ namespace {
 struct Scan {
     void *xfb;
     uint64_t id;
+    bool visible;
     bool ok = false;
 };
 
@@ -37,13 +38,18 @@ void verifyScan(void *context, const OrreVideoFrame *frame) {
     uint8_t rgba[64 * 64 * 4] = {};
     if (!GXPC_ReadXFB(frame->yuyv, rgba, &width, &height)) return;
     const uint8_t *center = rgba + (32 * width + 32) * 4;
-    scan.ok = std::abs(int(center[0]) - 0xd0) < 4 && std::abs(int(center[1]) - 0x55) < 4 &&
-        std::abs(int(center[2]) - 0x13) < 4;
+    scan.ok = scan.visible ? std::abs(int(center[0]) - 0xd0) < 4 && std::abs(int(center[1]) - 0x55) < 4 &&
+        std::abs(int(center[2]) - 0x13) < 4 : !(center[0] | center[1] | center[2]);
 }
 }
 #endif
 
-extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *)) {
+enum class TextureFixture { Opaque, ColorWritesDisabled, Transparent };
+
+static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixture fixture) {
+    const bool masked = fixture == TextureFixture::ColorWritesDisabled;
+    const bool transparent = fixture == TextureFixture::Transparent;
+    const unsigned expectedPixels = fixture == TextureFixture::Opaque ? 32 * 32 : 0;
     OrreGuestWindow window{};
     if (!orre_guest_window_open(&window)) return false;
 #ifdef __APPLE__
@@ -65,7 +71,7 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
         void *xfb = window.mem1 + 0x10000;
         GXTexObj guest{};
         for (unsigned i = 0; i < 32; i += 2) {
-            tex[i] = 0xff; tex[i+1] = 0xd0;
+            tex[i] = transparent ? 0 : 0xff; tex[i+1] = 0xd0;
             tex[32+i] = 0x55; tex[33+i] = 0x13;
         }
         orre_xd_GXInitTexObj(&guest, tex, 4, 4, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
@@ -90,7 +96,7 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
         GXSetScissor(16, 16, 32, 32);
         GXSetCullMode(GX_CULL_NONE);
         GXSetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
-        GXSetColorUpdate(GX_TRUE);
+        GXSetColorUpdate(masked ? GX_FALSE : GX_TRUE);
         GXSetAlphaUpdate(GX_FALSE);
         GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
         GXSetNumChans(1);
@@ -154,13 +160,17 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
             }
         }
         result = objectsReady && fed && replayed && summary.texture_loads == 1 && !summary.texture_unmapped &&
-            summary.texture_uploads && matched == 32 * 32 && summary.efb.nonblack == matched &&
+            summary.texture_uploads && matched == expectedPixels && summary.efb.nonblack == matched &&
             summary.displayed_xfb.nonblack == matched && summary.displayed_frame == summary.sampled_frame &&
             summary.events[ORRE_GX_BEGIN] == 1 && summary.events[ORRE_FIFO_RECORDED_BYTES] > 0 &&
             summary.events[ORRE_LIST_FIFO] == 1 && summary.events[ORRE_PRIMITIVE] == 1 &&
-            summary.events[ORRE_VERTICES_KEPT] == 4 && summary.events[ORRE_PRIMITIVE_INDICES] == 6;
+            summary.events[ORRE_VERTICES_KEPT] == 4 && summary.events[ORRE_PRIMITIVE_INDICES] == 6 &&
+            summary.events[ORRE_DRAW_TEXTURED] == 1 && summary.events[ORRE_DRAW_COLOR_MASKED] == unsigned(masked) &&
+            summary.events[ORRE_TEXTURE_TRANSPARENT] == unsigned(transparent) &&
+            summary.texture_pixels.sampled == 16 && summary.texture_pixels.nonblack == 16 &&
+            summary.texture_pixels.nonzero_alpha == (transparent ? 0 : 16);
 #ifdef __APPLE__
-        Scan scan{xfb, summary.displayed_frame};
+        Scan scan{xfb, summary.displayed_frame, expectedPixels != 0};
         result = result && summary.events[ORRE_METAL_DRAW] && summary.events[ORRE_METAL_COMPLETE] &&
             !summary.events[ORRE_METAL_ERROR] && summary.completed_draws && summary.first_draw_serial &&
             summary.last_completed_serial >= summary.last_draw_serial &&
@@ -168,9 +178,9 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
             orre_xd_test_scan_textured_xfb(&runtime, xfb, verifyScan, &scan) && scan.ok;
 #endif
         if (!result)
-            std::fprintf(stderr, "2D GX list: layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u expected=%u\n",
-                objectsReady, fed, listBytes, summary.texture_loads, summary.texture_unmapped, summary.texture_uploads,
-                summary.efb.nonblack, summary.displayed_xfb.nonblack, matched);
+            std::fprintf(stderr, "2D GX list: case=%d layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u matched=%u expected=%u\n",
+                int(fixture), objectsReady, fed, listBytes, summary.texture_loads, summary.texture_unmapped,
+                summary.texture_uploads, summary.efb.nonblack, summary.displayed_xfb.nonblack, matched, expectedPixels);
     }
     if (renderer) stop(nullptr);
     if (bound) result = orre_renderer_memory_release() && result;
@@ -179,4 +189,10 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
 #endif
     orre_guest_window_close(&window);
     return result;
+}
+
+extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *)) {
+    return testTexture(start, stop, TextureFixture::Opaque) &&
+        testTexture(start, stop, TextureFixture::ColorWritesDisabled) &&
+        testTexture(start, stop, TextureFixture::Transparent);
 }

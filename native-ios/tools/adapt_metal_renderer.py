@@ -48,6 +48,10 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '    orre_sms_gx_render_event(k ? ORRE_PRIMITIVE_INDICES : ORRE_PRIMITIVE_EMPTY, k ? k : 1, 0);')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void copyEfb(uint32_t ctrl) {',
                   '#include "xd_render_diagnostics.inc"\n\nstatic void copyEfb(uint32_t ctrl) {')
+            patch('ext/sms_gx/src/gx_render.cpp', 'static void drawBatch() {',
+                  'static void recordDiagnosticDraw(uint32_t usedTextures);\n\nstatic void drawBatch() {')
+            patch('ext/sms_gx/src/gx_render.cpp', '    for (int m = 0; m < 8; m++) {\n        if (!(used & (1u << m))) continue;',
+                  '    recordDiagnosticDraw(used);\n    for (int m = 0; m < 8; m++) {\n        if (!(used & (1u << m))) continue;')
             patch('ext/sms_gx/src/gx_render.cpp', '    int w, h;\n};\nstatic std::unordered_map<const void*, Xfb>',
                   '    int w, h;\n    uint64_t diagnosticFrame = 0;\n};\nstatic std::unordered_map<const void*, Xfb>')
             patch('ext/sms_gx/src/gx_render.cpp', '        s_lastXfb = dest;',
@@ -131,6 +135,29 @@ void GXAbortFrame(void) {}''')
             with api_path.open('a', encoding='utf-8', newline='\n') as file:
                 file.write('\n#include "xd_texture_objects.inc"\n')
             next(row for row in patches if row['ファイル'] == 'ext/sms_gx/src/gx_api.cpp')['変更後SHA256'] = hashlib.sha256(api_path.read_bytes()).hexdigest()
+            texture = 'ext/sms_gx/src/gx_texture.cpp'
+            patch(texture, '#include "gx_internal.h"', '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
+            patch(texture, 'struct TexEntry {\n    GLuint tex = 0;',
+                  'struct TexEntry {\n    GLuint tex = 0;\n    OrreXdTexturePixels diagnosticPixels{};')
+            patch(texture, '    if (GLuint ct = efbCopyLookup(ptr, &cw, &ch)) {',
+                  '    if (GLuint ct = efbCopyLookup(ptr, &cw, &ch)) {\n'
+                  '        orre_sms_gx_render_event(ORRE_TEXTURE_FROM_EFB, 1, 0);')
+            patch(texture, '    if (!ptr) {\n        if (!s_whiteTex) {',
+                  '    if (!ptr) {\n        orre_sms_gx_render_event(ORRE_TEXTURE_FALLBACK, 1, 0);\n        if (!s_whiteTex) {')
+            patch(texture, '            decodeTexture(src, fmt, lw, lh, tlut, (tlutReg >> 10) & 3, s_decodeBuf.data());',
+                  '            decodeTexture(src, fmt, lw, lh, tlut, (tlutReg >> 10) & 3, s_decodeBuf.data());\n'
+                  '            if (l == 0 && orre_sms_gx_render_measuring()) {\n'
+                  '                e.diagnosticPixels = {};\n'
+                  '                const uint32_t stride = (lw * lh + 511) / 512;\n'
+                  '                for (uint32_t i = stride / 2; i < lw * lh; i += stride) {\n'
+                  '                    const uint8_t *pixel = s_decodeBuf.data() + 4 * i;\n'
+                  '                    ++e.diagnosticPixels.sampled;\n'
+                  '                    e.diagnosticPixels.nonblack += bool(pixel[0] | pixel[1] | pixel[2]);\n'
+                  '                    e.diagnosticPixels.nonzero_alpha += pixel[3] != 0;\n'
+                  '                }\n'
+                  '            }')
+            patch(texture, '    return e.tex;',
+                  '    orre_sms_gx_texture_probe(fmt, w, h, &e.diagnosticPixels);\n    return e.tex;')
             for file in ('glmtl_device.mm', 'glmtl_draw.mm'):
                 patch(f'ext/sms_gx/src/mtl/{file}', '#include "glmtl_impl.h"',
                       '#include "glmtl_impl.h"\n#include "xd_render_diagnostics.h"')

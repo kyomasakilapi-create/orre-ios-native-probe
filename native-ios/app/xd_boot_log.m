@@ -1,7 +1,7 @@
 #import "xd_boot_log.h"
 #import <ImageIO/ImageIO.h>
 
-enum { TextLimit = 106000, VideoTextLimit = 94000, FrameLimit = 7, JPEGBytes = 16384,
+enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {

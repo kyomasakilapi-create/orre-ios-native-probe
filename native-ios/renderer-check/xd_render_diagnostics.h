@@ -15,11 +15,17 @@ typedef enum {
     ORRE_PRIMITIVE, ORRE_VERTICES_INPUT, ORRE_VERTICES_KEPT, ORRE_PRIMITIVE_EMPTY,
     ORRE_PRIMITIVE_NO_POSITION, ORRE_PRIMITIVE_INDICES,
     ORRE_FIFO_UNKNOWN, ORRE_FIFO_TRUNCATED,
+    ORRE_DRAW_TEXTURED, ORRE_DRAW_COLOR_MASKED, ORRE_TEXTURE_BOUND, ORRE_TEXTURE_TRANSPARENT,
+    ORRE_TEXTURE_BLACK, ORRE_TEXTURE_FROM_EFB, ORRE_TEXTURE_FALLBACK,
     ORRE_METAL_DRAW, ORRE_METAL_COMMIT, ORRE_METAL_COMPLETE, ORRE_METAL_ERROR,
     ORRE_METAL_NO_PROGRAM, ORRE_METAL_LINK, ORRE_METAL_CULL, ORRE_METAL_TARGET,
     ORRE_METAL_PIPELINE, ORRE_METAL_SCISSOR, ORRE_METAL_VERTEX, ORRE_METAL_INDEX,
     ORRE_METAL_PRESENT, ORRE_TRACE_COUNT
 } OrreXdRenderEvent;
+
+typedef struct {
+    unsigned sampled, nonblack, nonzero_alpha;
+} OrreXdTexturePixels;
 
 typedef struct {
     unsigned frames, draws, min_draws, max_draws;
@@ -35,6 +41,10 @@ typedef struct {
     uint64_t frame_from, frame_through, sampled_frame, displayed_frame;
     uint64_t first_draw_serial, last_draw_serial, last_committed_serial, last_completed_serial, last_error_serial;
     uint64_t completed_draw_from_frame, completed_draw_through_frame, completed_draws;
+    uint32_t textured_blend, textured_depth, textured_alpha_test;
+    uint32_t textured_scissor_tl, textured_scissor_br, textured_tev_order;
+    unsigned last_texture_format, last_texture_width, last_texture_height;
+    OrreXdTexturePixels texture_pixels;
     uint64_t events[ORRE_TRACE_COUNT];
 } OrreXdRenderSummary;
 
@@ -44,6 +54,8 @@ void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *
 int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderSummary *summary);
 uint64_t orre_sms_gx_displayed_frame(const void *displayed);
 void orre_sms_gx_render_event(OrreXdRenderEvent event, uint32_t amount, uint64_t serial);
+int orre_sms_gx_render_measuring(void);
+void orre_sms_gx_texture_probe(unsigned format, unsigned width, unsigned height, const OrreXdTexturePixels *pixels);
 #ifdef __cplusplus
 }
 #endif
