@@ -26,8 +26,8 @@ from xd_static_tools import compiler, compiler_include, linker
 BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', 'orre_gc6e01_boot_session_unbind')
 
 
-def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=()):
-    name = 'entry-rel' if roots else 'entry' if entry_only else 'all'
+def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=(), name=None):
+    name = name or ('entry-rel' if roots else 'entry' if entry_only else 'all')
     version, variant = apple_options if apple_options else ('18.5', ['--error-limit=0'])
     args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', version, '-e', '_colo_game_main',
             '-undefined', 'error', *variant, '-o', str(directory / (name + '.macho'))]
@@ -256,15 +256,20 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     if rel:
         result['rel_providers'] = rel
         roots = (*LINK_ROOTS, *DVD_ROOTS) if dvd else LINK_ROOTS
-        if boot_session_included:
-            roots += BOOT_SESSION_ROOTS
-            result['boot_session'] = {'test_roots': list(BOOT_SESSION_ROOTS), 'boot_called': False}
         result['entry_and_rel_roots'] = strict_link(command, directory, objects, True,
                                                    apple_options=apple_options, roots=roots)
+        if boot_session_included:
+            result['boot_session'] = {'test_roots': list(BOOT_SESSION_ROOTS), 'boot_called': False}
+            result['boot_session_and_rel_roots'] = strict_link(
+                command, directory, objects, True, apple_options=apple_options,
+                roots=(*roots, *BOOT_SESSION_ROOTS), name='boot-session-rel')
     if dvd:
         result['dvd_init_provider'] = dvd
         dvd_symbols = {'_DVDInit', *('_' + symbol for symbol in DVD_ROOTS)}
-        for phase in ('all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots'):
+        phases = ['all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots']
+        if boot_session_included:
+            phases.append('boot_session_and_rel_roots')
+        for phase in phases:
             link = result[phase]
             conflicts = dvd_symbols.intersection(link['undefined_symbols'] + link['duplicate_symbols'])
             if conflicts:
@@ -272,6 +277,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     report_path = root / 'reports' / ('colosseum-static-link' + suffix + '.json')
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     labels = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel else ())
+    if boot_session_included:
+        labels += ('boot_session_and_rel_roots',)
     for label in labels:
         counts = result[label]
         print(f'{label}: 未解決 {counts["undefined_count"]}、重複 {counts["duplicate_count"]}')
