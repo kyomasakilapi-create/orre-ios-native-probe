@@ -2,6 +2,13 @@ name: 原作XDのiPhone SDK厳格リンク診断
 on:
   workflow_dispatch:
     inputs:
+      title:
+        description: 原作のリンク診断対象
+        type: choice
+        options:
+          - xd
+          - gc6e01
+        default: xd
       mac_runner:
         description: 標準無料のApple Siliconランナー
         type: choice
@@ -25,7 +32,7 @@ permissions:
   contents: read
 jobs:
   check:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && inputs.title != 'gc6e01'
     runs-on: ${{ inputs.mac_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 25
     steps:
@@ -42,21 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/cloud_bootstrap.py --cache "$RUNNER_TEMP/xd-cache" --assets none
-          case "$(uname -m)" in
-            arm64) arch=aarch64; sha=39f3dc5e79c22088ce878edc821dedb4ca5a1cd9f5ef915e9b3cc3053e8faefa ;;
-            x86_64) arch=x86_64; sha=b0f8bdfb9035783db58dd6c19d7dea89892acc3814421853e5752fe4573e5f43 ;;
-            *) exit 1 ;;
-          esac
-          bundle="zig-$arch-macos-0.14.1"
-          curl -fsSL "https://ziglang.org/download/0.14.1/$bundle.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
-          printf '%s  %s\n' "$sha" "$RUNNER_TEMP/zig.tar.xz" | shasum -a 256 -c -
-          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$RUNNER_TEMP"
-          printf 'COLO_CLANG="%s" clang\nCOLO_CLANG_INC=%s\n' "$RUNNER_TEMP/$bundle/zig" "$RUNNER_TEMP/$bundle/lib/include" >> "$GITHUB_ENV"
-          if command -v gpatch >/dev/null; then
-            mkdir "$RUNNER_TEMP/gnu-patch"
-            ln -s "$(command -v gpatch)" "$RUNNER_TEMP/gnu-patch/patch"
-            printf '%s\n' "$RUNNER_TEMP/gnu-patch" >> "$GITHUB_PATH"
-          fi
+          bash scripts/setup_mac_static_compiler.sh
       - name: 戦闘乱数の優先順と再初期化を検査
         shell: bash
         run: |
@@ -306,5 +299,34 @@ jobs:
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-metal.json
             ${{ runner.temp }}/xd-audit/reports/native-macos-xd-startup.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-device-boot.json
+          retention-days: 1
+          if-no-files-found: ignore
+  check-gc6e01:
+    if: github.event.repository.private == false && inputs.title == 'gc6e01'
+    runs-on: ${{ inputs.mac_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 40
+    steps:
+      - name: 診断ツールを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 固定版のコンパイラーを取得
+        run: bash scripts/setup_mac_static_compiler.sh
+      - name: Apple ldの診断書式を確認
+        run: python3 -m unittest discover -s native-ios/tests -p test_colosseum_apple_sdk.py
+      - name: GC6E01のみにApple SDKの厳格リンクを実施
+        run: |
+          python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
+            --cache "$RUNNER_TEMP/gc6e01-cache"
+      - name: 診断JSONを保存
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gc6e01-apple-sdk-link-report
+          path: ${{ runner.temp }}/gc6e01-audit/reports/gc6e01-apple-sdk-link.json
           retention-days: 1
           if-no-files-found: ignore
