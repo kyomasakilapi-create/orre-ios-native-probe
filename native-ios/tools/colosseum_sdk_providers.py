@@ -18,7 +18,8 @@ from xd_static_tools import compiler_include
 SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'os_threads',
-                      'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection')
+                      'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection',
+                      'colosseum_stack_trace')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
@@ -35,6 +36,36 @@ MI_CALLS = [(0, 0, -2147483648, 3), (1, -2122317824, 25165824, 3)]
 MI_REFERENCE = re.compile(r'@"?OSProtectRange"?(?![-\w.$])')
 MI_CALL = re.compile(r'\s+call void @OSProtectRange\(i32 noundef (-?\d+), i32 noundef (-?\d+), '
                      r'i32 noundef (-?\d+), i32 noundef (-?\d+)\) #\d+')
+
+STACK_POINTER = 'OSGetStackPointer'
+STACK_POINTER_ABI = Signature(Scalar('i32'), ())
+STACK_POINTER_UNIT = 'game_main_tail'
+STACK_POINTER_CALLER = 'fn_800060F0'
+STACK_POINTER_REFERENCE = re.compile(r'@"?OSGetStackPointer"?(?![-\w.$])')
+
+
+def verify_stack_pointer_calls(unit, ir):
+    declarations = calls = 0
+    caller = None
+    for line in ir.splitlines():
+        if line.startswith('define '):
+            match = NAME.search(line)
+            caller = match[1] if match else None
+        elif line == '}':
+            caller = None
+        match = STACK_POINTER_REFERENCE.search(line)
+        if not match:
+            continue
+        if unit != STACK_POINTER_UNIT or parse_signature(line) != (STACK_POINTER, STACK_POINTER_ABI):
+            raise ValueError(f'{unit}: 固定版のスタック診断の単位またはABIが一致しません')
+        if line.startswith('declare ') and not caller:
+            declarations += 1
+        elif caller == STACK_POINTER_CALLER and re.fullmatch(r'\s*%[-\w.$]+ = call i32 ', line[:match.start()]):
+            calls += 1
+        else:
+            raise ValueError(f'{unit}: 固定版のスタック診断の呼び出し位置が一致しません')
+    if unit == STACK_POINTER_UNIT and (declarations, calls) != (1, 1):
+        raise ValueError(f'{unit}: 固定版のスタック診断の呼び出し数が一致しません')
 
 
 def verify_memory_protection_calls(unit, ir):
@@ -126,6 +157,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         if unit == 'xd_console_control':
             # GC6E01の例外コールバックは可変引数とゲストポインターを使う。
             options = ['-DOSSetErrorHandler=orre_gc6e01_OSSetErrorHandler_word']
+        elif unit == 'colosseum_stack_trace':
+            options = ['-fno-omit-frame-pointer', '-mno-omit-leaf-frame-pointer']
         elif unit == 'colosseum_message_queue':
             options = ['-I' + str(ir_dir)]
         elif matrix_host and unit == 'xd_matrix_bridge':
@@ -154,6 +187,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('固定版のスレッドの提供元または呼出元が一致しません')
     if os_utilities and (exports.get(MI_FUNCTION) != MI_ABI or MI_UNIT not in units):
         raise ValueError('固定版のメモリー保護の提供元または呼出元が一致しません')
+    if os_utilities and (exports.get(STACK_POINTER) != STACK_POINTER_ABI or STACK_POINTER_UNIT not in units):
+        raise ValueError('固定版のスタック診断の提供元または呼出元が一致しません')
     if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
         raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
     if matrix_host:
@@ -190,6 +225,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 normalized[unit] = text
             if os_utilities:
                 verify_memory_protection_calls(unit, text)
+                verify_stack_pointer_calls(unit, text)
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text
@@ -222,6 +258,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         summary['thread_adapter_units'] = sorted(THREAD_CALLERS)
         summary['memory_protection'] = {'unit': MI_UNIT, 'caller': MI_CALLER,
                                         'checked_calls': len(MI_CALLS), 'read_write_only': True}
+        summary['stack_pointer'] = {'unit': STACK_POINTER_UNIT, 'caller': STACK_POINTER_CALLER,
+                                    'checked_calls': 1, 'return_addresses': 'native_image_offsets'}
     if volume_port:
         summary['audio_volume'] = {'source': 'host/settings.c', 'source_sha256': SETTINGS_SHA256,
                                    'exports': sorted(VOLUME_ABI), 'call_counts': {'xd_ai': 1, volume_group_unit: 2}}
