@@ -46,7 +46,7 @@ def definitions(unit, text):
             yield Definition(unit, name[1].strip('"'), match.start(), match.end(), header, match[0])
 
 
-def resolve(units, pinned=PINNED):
+def resolve(units, pinned=PINNED, *, unresolved=()):
     """unitsは上流リンク順の(unit, IR)列。結果と提供元の記録を返す。"""
     units = list(units)
     if len({name for name, _ in units}) != len(units): raise ValueError('単位名が重複しています')
@@ -54,10 +54,13 @@ def resolve(units, pinned=PINNED):
     for unit, text in units:
         for definition in definitions(unit, text): by_name.setdefault(definition.name, []).append(definition)
     duplicates = {name: rows for name, rows in by_name.items() if len(rows) > 1}
-    if duplicates.keys() != pinned.keys():
-        raise ValueError('固定リスト外の重複または不足があります: ' + str(sorted(duplicates.keys() ^ pinned.keys())))
+    expected = pinned.keys() | set(unresolved)
+    if duplicates.keys() != expected:
+        raise ValueError('固定リスト外の重複または不足があります: ' + str(sorted(duplicates.keys() ^ expected)))
     edits = {}; providers = []
     for name, rows in sorted(duplicates.items()):
+        if name in unresolved:
+            continue
         expected_unit, expected_count = pinned[name]
         if (rows[0].unit, len(rows)) != (expected_unit, expected_count):
             raise ValueError('固定版の提供元または定義数が変わりました: ' + name)

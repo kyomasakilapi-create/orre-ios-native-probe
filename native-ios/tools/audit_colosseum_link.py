@@ -1,5 +1,6 @@
 """GC6E01のiOSオブジェクトを厳格リンクし、原作の入口に必要な接続を調べる。"""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -35,7 +36,24 @@ def strict_link(command, directory, objects, entry_only):
             'undefined_symbols': undefined, 'duplicate_symbols': duplicates, 'direct_entry_dependencies': sorted(set(direct))}
 
 
-def audit(root, clang=None, ld=None):
+def prepared_objects(root, units):
+    directory = root / 'build/native-ios-colosseum-link-prepared'
+    plan = json.loads((directory / 'manifest.json').read_text(encoding='utf-8'))
+    objects = {}
+    for row in plan['単位別']:
+        unit = row['単位']
+        path = (root / row['オブジェクト']).resolve()
+        expected = directory / unit if row['変更あり'] else root / 'build/native-ios-colosseum-audit' / unit
+        if (unit in objects or path.parent != expected or path.name != 'ios.o' or
+                hashlib.sha256(path.read_bytes()).hexdigest() != row['SHA256']):
+            raise ValueError('準備済みGC6E01オブジェクトが一致しません: ' + unit)
+        objects[unit] = path
+    if set(objects) != set(units):
+        raise ValueError('準備済みGC6E01オブジェクトの単位一覧が一致しません')
+    return [objects[unit] for unit in units]
+
+
+def audit(root, clang=None, ld=None, *, prepared=False):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
@@ -46,7 +64,9 @@ def audit(root, clang=None, ld=None):
     compiled = {row['単位'] for row in report['単位別'] if row['状態'] == 'iOSオブジェクト生成成功'}
     if len(order) != 1633 or not compiled <= set(order) or 'game_main' not in compiled:
         raise ValueError('固定版GC6E01の生成順・成功単位・原作入口を確認できません')
-    objects = [audit_dir / unit / 'ios.o' for unit in order if unit in compiled]
+    if prepared and compiled != set(order):
+        raise ValueError('準備済みリンク診断には、全単位のオブジェクト生成成功が必要です')
+    objects = prepared_objects(root, order) if prepared else [audit_dir / unit / 'ios.o' for unit in order if unit in compiled]
     directory.mkdir(exist_ok=True)
     extra = report['追加データ計画の適用']
     if extra:
@@ -59,7 +79,7 @@ def audit(root, clang=None, ld=None):
         objects.append(registry)
     command = linker(root, ld)
     result = {'disc_id': 'GC6E01', 'stage': 'strict_link_diagnostic', 'source_units': len(order),
-              'compiled_units': len(compiled), 'extra_registry': extra,
+              'compiled_units': len(compiled), 'extra_registry': extra, 'verified_duplicate_providers': prepared,
               'all_objects': strict_link(command, directory, objects, False),
               'currently_reachable_from_entry': strict_link(command, directory, objects, True)}
     report_path = root / 'reports/colosseum-static-link.json'
@@ -72,7 +92,8 @@ def audit(root, clang=None, ld=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True, type=Path)
+    parser.add_argument('--prepared', action='store_true', help='型が一致する重複の提供元を固定したオブジェクトで診断する')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     args = parser.parse_args()
-    audit(args.root, args.clang, args.linker)
+    audit(args.root, args.clang, args.linker, prepared=args.prepared)
