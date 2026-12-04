@@ -56,11 +56,20 @@ static BOOL IsDigest(id value, NSUInteger length) {
 }
 
 static NSString *RoleName(OrreDiscRole role) {
-    return role==OrreDiscRuntime ? @"runtime" : @"language-source";
+    switch (role) {
+        case OrreDiscRuntime: return @"runtime";
+        case OrreDiscLanguageSource: return @"language-source";
+        case OrreDiscColosseumComparison: return @"colosseum-comparison";
+    }
+    return nil;
 }
-static BOOL MatchesRole(NSString *gameID, OrreDiscRole role) {
-    if (![gameID isKindOfClass:NSString.class]) return NO;
-    return role==OrreDiscRuntime ? [@[@"GC6E01",@"GXXE01"] containsObject:gameID] : [gameID isEqual:@"GC6J01"];
+static NSString *GameForRole(OrreDiscRole role) {
+    switch (role) {
+        case OrreDiscRuntime: return @"GXXE01";
+        case OrreDiscLanguageSource: return @"GC6J01";
+        case OrreDiscColosseumComparison: return @"GC6E01";
+    }
+    return nil;
 }
 static BOOL IsDirectory(NSURL *url) {
     struct stat info;
@@ -153,7 +162,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     OrreDiscRevision revision;
     if (reader && orre_disc_reader_revision(reader,&revision) && !revision.disc_number && !revision.revision) {
         NSString *gameID=[NSString stringWithUTF8String:revision.game_id];
-        if (MatchesRole(gameID,role) && [gameID isEqual:receipt[@"game_id"]] &&
+        if ([gameID isEqual:GameForRole(role)] && [gameID isEqual:receipt[@"game_id"]] &&
             [Hex(revision.dol_sha1,sizeof(revision.dol_sha1)) isEqual:receipt[@"dol_sha1"]]) return reader;
     }
     if (reader) orre_disc_reader_close(reader);
@@ -191,8 +200,14 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         [self.root URLByAppendingPathComponent:@"language-sources" isDirectory:YES];
 }
 - (NSURL *)manifestForRole:(OrreDiscRole)role {
-    return [[self directoryForRole:role] URLByAppendingPathComponent:
-        (role==OrreDiscRuntime ? @"active-runtime.json" : @"selected-source.json")];
+    NSString *name;
+    switch (role) {
+        case OrreDiscRuntime: name=@"active-xd.json"; break;
+        case OrreDiscLanguageSource: name=@"selected-source.json"; break;
+        case OrreDiscColosseumComparison: name=@"selected-comparison.json"; break;
+        default: return nil;
+    }
+    return [[self directoryForRole:role] URLByAppendingPathComponent:name];
 }
 - (NSArray<NSURL *> *)candidates:(NSError **)error {
     if (![self prepare:error]) return nil;
@@ -206,19 +221,19 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     }
     return [result sortedArrayUsingComparator:^NSComparisonResult(NSURL *a,NSURL *b){return [a.lastPathComponent compare:b.lastPathComponent];}];
 }
-- (NSDictionary *)resolveReceipt:(NSDictionary *)receipt role:(OrreDiscRole)role legacy:(BOOL)legacy error:(NSError **)error {
-    if (![receipt[@"schema_version"] isEqual:(legacy ? @1 : @2)] ||
-        (!legacy && (![receipt[@"role"] isEqual:RoleName(role)] || ![receipt[@"disc_number"] isEqual:@0])) ||
-        (receipt[@"legacy_root"] && (legacy || role!=OrreDiscLanguageSource || ![receipt[@"legacy_root"] isEqual:@YES])) ||
+- (NSDictionary *)resolveReceipt:(NSDictionary *)receipt role:(OrreDiscRole)role error:(NSError **)error {
+    if (![receipt[@"schema_version"] isEqual:@2] ||
+        ![receipt[@"role"] isEqual:RoleName(role)] || ![receipt[@"disc_number"] isEqual:@0] ||
+        (receipt[@"legacy_root"] && (role==OrreDiscRuntime || ![receipt[@"legacy_root"] isEqual:@YES])) ||
         ![receipt[@"directory"] isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:receipt[@"directory"]] ||
         ![@[@"disc.iso",@"disc.rvz"] containsObject:receipt[@"filename"]] ||
         !IsDigest(receipt[@"sha256"],64) || !IsDigest(receipt[@"dol_sha1"],40) ||
         ![receipt[@"bytes"] isKindOfClass:NSNumber.class] || [receipt[@"bytes"] unsignedLongLongValue]>UINT64_C(2000000000) ||
-        !MatchesRole(receipt[@"game_id"],role) || ![receipt[@"revision"] isEqual:@0] ||
-        ![receipt[@"region"] isEqual:(role==OrreDiscRuntime ? @"US" : @"JP")]) {
+        ![GameForRole(role) isEqual:receipt[@"game_id"]] || ![receipt[@"revision"] isEqual:@0] ||
+        ![receipt[@"region"] isEqual:(role==OrreDiscLanguageSource ? @"JP" : @"US")]) {
         if (error) *error=DiscError(@"ディスク管理情報が不正です。既存ファイルは保持します。"); return nil;
     }
-    NSURL *base=(legacy || receipt[@"legacy_root"]) ? self.root : [self directoryForRole:role];
+    NSURL *base=receipt[@"legacy_root"] ? self.root : [self directoryForRole:role];
     NSURL *folder=[base URLByAppendingPathComponent:receipt[@"directory"] isDirectory:YES];
     NSURL *disc=[folder URLByAppendingPathComponent:receipt[@"filename"]];
     struct stat info;
@@ -228,33 +243,48 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     }
     NSMutableDictionary *result=[receipt mutableCopy]; result[@"local_url"]=disc; return result;
 }
-- (BOOL)migrateLegacy:(NSError **)error {
-    // Every role import calls this before its own commit. An existing v2 reference
-    // therefore means v1 was already handled. The v1 file is kept for rollback.
-    if (ReferenceExists([self manifestForRole:OrreDiscRuntime]) ||
-        ReferenceExists([self manifestForRole:OrreDiscLanguageSource])) return YES;
-    NSURL *legacy=[self.root URLByAppendingPathComponent:@"active.json"];
-    if (!ReferenceExists(legacy)) return YES;
-    NSDictionary *receipt=ReadReceipt(legacy,error);
-    if (!receipt) return NO;
-    OrreDiscRole role=[receipt[@"game_id"] isEqual:@"GC6J01"] ? OrreDiscLanguageSource : OrreDiscRuntime;
-    if (![self resolveReceipt:receipt role:role legacy:YES error:error]) return NO;
-    NSMutableDictionary *updated=[receipt mutableCopy];
-    updated[@"schema_version"]=@2;
-    updated[@"disc_number"]=@0;
-    updated[@"role"]=RoleName(role);
-    if (role==OrreDiscLanguageSource) updated[@"legacy_root"]=@YES;
-    return PublishReceipt(updated,[self manifestForRole:role],nil,error);
+- (NSDictionary *)migrateLegacyForRole:(OrreDiscRole)role error:(NSError **)error {
+    // The experimental v2 active reference had both US titles. Prefer it for
+    // its own role, then check the released app's v1 reference for this role.
+    NSArray<NSString *> *names=role==OrreDiscLanguageSource ? @[@"active.json"] : @[@"active-runtime.json",@"active.json"];
+    for (NSString *name in names) {
+        NSURL *legacy=[self.root URLByAppendingPathComponent:name];
+        if (!ReferenceExists(legacy)) continue;
+        NSDictionary *receipt=ReadReceipt(legacy,error);
+        if (!receipt) return nil;
+        if (![GameForRole(role) isEqual:receipt[@"game_id"]]) continue;
+        BOOL versionOne=[name isEqual:@"active.json"];
+        if (![receipt[@"schema_version"] isEqual:(versionOne ? @1 : @2)] || receipt[@"legacy_root"] ||
+            (!versionOne && (![receipt[@"role"] isEqual:@"runtime"] || ![receipt[@"disc_number"] isEqual:@0]))) {
+            if (error) *error=DiscError(@"以前のディスク管理情報を確認できません。既存ファイルは保持します。");
+            return nil;
+        }
+        NSMutableDictionary *updated=[receipt mutableCopy];
+        updated[@"schema_version"]=@2;
+        updated[@"disc_number"]=@0;
+        updated[@"role"]=RoleName(role);
+        if (role!=OrreDiscRuntime) updated[@"legacy_root"]=@YES;
+        NSDictionary *resolved=[self resolveReceipt:updated role:role error:error];
+        // Keep the old reference and disc in place for a downgrade.
+        if (resolved && PublishReceipt(updated,[self manifestForRole:role],nil,error)) return resolved;
+        return nil;
+    }
+    return nil;
 }
 - (NSDictionary *)currentForRole:(OrreDiscRole)role error:(NSError **)error {
     @synchronized (OrreDiscStore.class) {
-        if (![self prepare:error] || ![self migrateLegacy:error]) return nil;
-        NSDictionary *receipt=ReadReceipt([self manifestForRole:role],error);
-        return receipt ? [self resolveReceipt:receipt role:role legacy:NO error:error] : nil;
+        if (![self prepare:error]) return nil;
+        NSURL *manifest=[self manifestForRole:role];
+        if (!ReferenceExists(manifest)) return [self migrateLegacyForRole:role error:error];
+        NSDictionary *receipt=ReadReceipt(manifest,error);
+        return receipt ? [self resolveReceipt:receipt role:role error:error] : nil;
     }
 }
 - (NSDictionary *)current:(NSError **)error {
     return [self currentForRole:OrreDiscRuntime error:error];
+}
+- (NSDictionary *)currentColosseumComparison:(NSError **)error {
+    return [self currentForRole:OrreDiscColosseumComparison error:error];
 }
 - (NSDictionary *)currentLanguageSource:(NSError **)error {
     return [self currentForRole:OrreDiscLanguageSource error:error];
@@ -268,7 +298,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     }
 }
 - (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error {
-    if (role!=OrreDiscRuntime && role!=OrreDiscLanguageSource) {
+    if (!RoleName(role)) {
         if (error) *error=DiscError(@"ディスクの用途が不正です。");
         return nil;
     }
@@ -340,8 +370,8 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         if (candidate>=0) close(candidate);
         if (!valid || progress.cancelled) { if (!failure) failure=DiscError(@"取り込みを中断しました。"); break; }
         NSString *gameID=[NSString stringWithUTF8String:revision.game_id];
-        if (!MatchesRole(gameID,role)) {
-            failure=DiscError(role==OrreDiscRuntime ? @"実行用には北米版を選んでください。" : @"日本語素材用には日本版GC6J01を選んでください。");
+        if (![gameID isEqual:GameForRole(role)]) {
+            failure=DiscError([NSString stringWithFormat:@"この用途にはディスク %@ を選んでください。",GameForRole(role)]);
             break;
         }
         unsigned char digest[CC_SHA256_DIGEST_LENGTH]; CC_SHA256_Final(digest,&hash);
@@ -417,32 +447,40 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         [lock unlock];
     }
 }
+- (BOOL)matchesComparison:(NSDictionary *)comparison source:(NSDictionary *)source error:(NSError **)error {
+    return [[self currentColosseumComparison:error][@"sha256"] isEqual:comparison[@"sha256"]] &&
+        [[self currentLanguageSource:error][@"sha256"] isEqual:source[@"sha256"]];
+}
 - (NSDictionary *)generateWithRecipe:(NSUInteger)recipe progress:(NSProgress *)progress
                               compiler:(OrreLanguagePackCompiler)compiler error:(NSError **)error {
     NSError *failure=nil;
-    NSDictionary *runtime=[self current:&failure];
+    NSDictionary *comparison=[self currentColosseumComparison:&failure];
     NSDictionary *source=failure ? nil : [self currentLanguageSource:&failure];
-    if (failure || !recipe || !compiler || ![runtime[@"game_id"] isEqual:@"GC6E01"] ||
-        ![source[@"game_id"] isEqual:@"GC6J01"] || progress.cancelled) {
-        if (error) *error=failure ?: DiscError(@"北米版コロシアムと日本版素材の取り込み、または生成設定を確認してください。");
+    if (failure || !recipe || !compiler || !comparison || !source || progress.cancelled) {
+        if (error) *error=failure ?: DiscError(@"比較用の GC6E01 と日本語素材用の GC6J01 の選択、または生成設定を確認してください。");
         return nil;
     }
-    int runtimeFD=-1,sourceFD=-1;
-    OrreDiscReader *us=OpenPackInput(runtime,OrreDiscRuntime,progress,&runtimeFD);
+    int comparisonFD=-1,sourceFD=-1;
+    OrreDiscReader *us=OpenPackInput(comparison,OrreDiscColosseumComparison,progress,&comparisonFD);
     OrreDiscReader *jp=us ? OpenPackInput(source,OrreDiscLanguageSource,progress,&sourceFD) : NULL;
-    NSDictionary *identity=@{@"runtime_sha256":runtime[@"sha256"],@"runtime_dol_sha1":runtime[@"dol_sha1"],
-        @"source_sha256":source[@"sha256"],@"source_dol_sha1":source[@"dol_sha1"],@"recipe":@(recipe),@"adapter":@1};
+    NSDictionary *identity=@{@"comparison_game_id":comparison[@"game_id"],
+        @"comparison_sha256":comparison[@"sha256"],@"comparison_dol_sha1":comparison[@"dol_sha1"],
+        @"source_game_id":source[@"game_id"],@"source_sha256":source[@"sha256"],
+        @"source_dol_sha1":source[@"dol_sha1"],@"recipe":@(recipe),@"adapter":@2};
     NSDictionary *existing=jp ? [self currentLanguagePack:nil] : nil;
     BOOL reuse=[existing[@"inputs"] isEqual:identity];
-    NSDictionary *compiled=jp && !reuse && !progress.cancelled ? compiler(us,jp,progress,&failure) : nil;
-    if (us) orre_disc_reader_close(us);
-    if (jp) orre_disc_reader_close(jp);
-    if (runtimeFD>=0) close(runtimeFD);
-    if (sourceFD>=0) close(sourceFD);
+    NSDictionary *compiled=nil;
+    @try {
+        if (jp && !reuse && !progress.cancelled) compiled=compiler(us,jp,progress,&failure);
+    } @finally {
+        if (us) orre_disc_reader_close(us);
+        if (jp) orre_disc_reader_close(jp);
+        if (comparisonFD>=0) close(comparisonFD);
+        if (sourceFD>=0) close(sourceFD);
+    }
     if (reuse && !progress.cancelled) {
         @synchronized (OrreDiscStore.class) {
-            if ([[self current:nil][@"sha256"] isEqual:runtime[@"sha256"]] &&
-                [[self currentLanguageSource:nil][@"sha256"] isEqual:source[@"sha256"]]) return existing;
+            if ([self matchesComparison:comparison source:source error:&failure]) return existing;
         }
     }
     if (failure || compiled.count!=PackFiles().count || progress.cancelled) {
@@ -482,8 +520,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         NSDictionary *receipt=@{@"pack_format":@1,@"required_store_schema":@2,@"directory":identifier,
             @"inputs":identity,@"files":files};
         @synchronized (OrreDiscStore.class) {
-            if ([[self current:&failure][@"sha256"] isEqual:runtime[@"sha256"]] &&
-                [[self currentLanguageSource:&failure][@"sha256"] isEqual:source[@"sha256"]] &&
+            if ([self matchesComparison:comparison source:source error:&failure] &&
                 PublishReceipt(receipt,[self packManifest],progress,&failure)) published=receipt;
         }
     } while (0);

@@ -29,13 +29,15 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK(empty && !empty.count && !error);
     NSData *fixture=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]];
     CHECK(fixture.length>0);
+    NSMutableData *xdFixture=[fixture mutableCopy];
+    memcpy(xdFixture.mutableBytes,"GXXE01",6);
     NSURL *source=[store.inbox URLByAppendingPathComponent:@"dummy.iso"];
-    CHECK([fixture writeToURL:source options:NSDataWritingWithoutOverwriting error:&error]);
+    CHECK([xdFixture writeToURL:source options:NSDataWritingWithoutOverwriting error:&error]);
     CHECK([[store candidates:&error].firstObject.lastPathComponent isEqualToString:source.lastPathComponent] && !error);
     NSDictionary *first=[store importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:&error];
-    CHECK(first && !error);
+    CHECK([first[@"game_id"] isEqual:@"GXXE01"] && !error);
     CHECK([[store current:&error][@"sha256"] isEqual:first[@"sha256"]]);
-    CHECK([[NSData dataWithContentsOfURL:source] isEqual:fixture]);
+    CHECK([[NSData dataWithContentsOfURL:source] isEqual:xdFixture]);
     for (NSString *fault in @[@"after-copy",@"after-move",@"before-commit"]) {
         setenv("ORRE_TEST_DISC_FAULT",fault.UTF8String,1); error=nil;
         CHECK(![store importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
@@ -49,7 +51,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     NSProgress *cancelled=[NSProgress progressWithTotalUnitCount:1]; [cancelled cancel]; error=nil;
     CHECK(![store importURL:source progress:cancelled error:&error] && error);
     CHECK([[store current:nil][@"directory"] isEqual:first[@"directory"]]);
-    NSMutableData *bad=[fixture mutableCopy]; ((unsigned char *)bad.mutableBytes)[7]=1;
+    NSMutableData *bad=[xdFixture mutableCopy]; ((unsigned char *)bad.mutableBytes)[7]=1;
     NSURL *broken=[store.inbox URLByAppendingPathComponent:@"wrong-revision.iso"];
     CHECK([bad writeToURL:broken options:0 error:nil]); error=nil;
     CHECK(![store importURL:broken progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
@@ -70,7 +72,7 @@ int main(int argc,char **argv) { @autoreleasepool {
 
     // Reopen a v1 installation exactly as an app update would find it.
     NSURL *legacy=[store.root URLByAppendingPathComponent:@"active.json"];
-    NSURL *runtimeManifest=[store.root URLByAppendingPathComponent:@"active-runtime.json"];
+    NSURL *runtimeManifest=[store.root URLByAppendingPathComponent:@"active-xd.json"];
     NSURL *save=[support URLByAppendingPathComponent:@"test-save.bin"];
     NSData *saved=[@"fixture save" dataUsingEncoding:NSUTF8StringEncoding];
     CHECK([saved writeToURL:save options:0 error:nil]);
@@ -90,6 +92,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK([[NSData dataWithContentsOfURL:legacy] isEqual:oldBytes]);
     CHECK([[NSData dataWithContentsOfURL:save] isEqual:saved]);
     CHECK(![reopened currentLanguageSource:&error] && !error);
+    CHECK(![reopened currentColosseumComparison:&error] && !error);
 
     NSMutableData *jpFixture=[fixture mutableCopy];
     memcpy(jpFixture.mutableBytes,"GC6J01",6);
@@ -99,6 +102,10 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK(![store importURL:jpSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
     error=nil;
     CHECK(![store importURL:source role:OrreDiscLanguageSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    error=nil;
+    CHECK(![store importURL:source role:OrreDiscColosseumComparison progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    error=nil;
+    CHECK(![store importURL:jpSource role:OrreDiscColosseumComparison progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
     error=nil;
     NSDictionary *jp=[store importURL:jpSource role:OrreDiscLanguageSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error];
     CHECK([jp[@"game_id"] isEqual:@"GC6J01"] && [jp[@"role"] isEqual:@"language-source"] && !error);
@@ -139,8 +146,48 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK([oldJPStore importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && !error);
     CHECK([[[oldJPStore currentLanguageSource:&error] objectForKey:@"local_url"] isEqual:oldDisc] && !error);
 
-    // The compiler below exercises the two real native readers with authored bytes.
-    // It is a transaction fixture, not a Japanese text or font codec.
+    NSURL *comparisonURL=[store.inbox URLByAppendingPathComponent:@"us-comparison.iso"];
+    CHECK([fixture writeToURL:comparisonURL options:0 error:nil]);
+    CHECK(![store importURL:comparisonURL progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    error=nil;
+    CHECK(![store importURL:comparisonURL role:OrreDiscLanguageSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    error=nil;
+    NSDictionary *comparisonWrite=[store importURL:comparisonURL role:OrreDiscColosseumComparison
+        progress:[NSProgress progressWithTotalUnitCount:1] error:&error];
+    NSDictionary *comparison=[reopened currentColosseumComparison:&error];
+    CHECK([comparison[@"game_id"] isEqual:@"GC6E01"] && [comparison[@"role"] isEqual:@"colosseum-comparison"] && !error);
+    CHECK([comparison[@"directory"] isEqual:comparisonWrite[@"directory"]] &&
+        [[NSData dataWithContentsOfURL:comparison[@"local_url"]] isEqual:fixture] &&
+        [[NSData dataWithContentsOfURL:runtimeManifest] isEqual:runtimeBytes]);
+
+    // The old experimental US reference may coexist with the released XD reference.
+    OrreDiscStore *bothLegacy=[[OrreDiscStore alloc] initWithSupport:[base URLByAppendingPathComponent:@"legacy-us"] documents:documents];
+    CHECK([bothLegacy prepare:nil]);
+    NSURL *oldUSFolder=[bothLegacy.root URLByAppendingPathComponent:comparisonWrite[@"directory"] isDirectory:YES];
+    NSURL *oldXDFolder=[bothLegacy.root URLByAppendingPathComponent:old[@"directory"] isDirectory:YES];
+    CHECK([NSFileManager.defaultManager createDirectoryAtURL:oldUSFolder withIntermediateDirectories:NO attributes:nil error:nil]);
+    CHECK([NSFileManager.defaultManager createDirectoryAtURL:oldXDFolder withIntermediateDirectories:NO attributes:nil error:nil]);
+    NSURL *oldUSDisc=[oldUSFolder URLByAppendingPathComponent:comparisonWrite[@"filename"]];
+    CHECK([fixture writeToURL:oldUSDisc options:0 error:nil]);
+    CHECK([xdFixture writeToURL:[oldXDFolder URLByAppendingPathComponent:old[@"filename"]] options:0 error:nil]);
+    NSMutableDictionary *oldUS=[comparisonWrite mutableCopy];
+    oldUS[@"role"]=@"runtime";
+    NSData *oldUSReceipt=[NSJSONSerialization dataWithJSONObject:oldUS options:0 error:nil];
+    NSURL *oldUSManifest=[bothLegacy.root URLByAppendingPathComponent:@"active-runtime.json"];
+    CHECK([oldUSReceipt writeToURL:oldUSManifest options:0 error:nil]);
+    CHECK([oldBytes writeToURL:[bothLegacy.root URLByAppendingPathComponent:@"active.json"] options:0 error:nil]);
+    NSDictionary *migratedXD=[bothLegacy current:&error];
+    CHECK([migratedXD[@"sha256"] isEqual:first[@"sha256"]] && !error);
+    setenv("ORRE_TEST_DISC_FAULT","before-commit",1);
+    CHECK(![bothLegacy currentColosseumComparison:&error] && error);
+    CHECK([[NSData dataWithContentsOfURL:oldUSManifest] isEqual:oldUSReceipt]);
+    unsetenv("ORRE_TEST_DISC_FAULT"); error=nil;
+    NSDictionary *migratedUS=[bothLegacy currentColosseumComparison:&error];
+    CHECK([migratedUS[@"local_url"] isEqual:oldUSDisc] && [migratedUS[@"sha256"] isEqual:comparison[@"sha256"]] && !error);
+    CHECK([[NSData dataWithContentsOfURL:oldUSManifest] isEqual:oldUSReceipt] &&
+        [[[bothLegacy current:&error] objectForKey:@"sha256"] isEqual:first[@"sha256"]] && !error);
+
+    // The compiler exercises the read-only native readers with authored bytes.
     CHECK(![reopened currentLanguagePack:&error] && !error);
     __block unsigned compiledCount=0;
     __weak OrreDiscStore *weakStore=store;
@@ -158,9 +205,14 @@ int main(int argc,char **argv) { @autoreleasepool {
             [busy.localizedDescription containsString:@"生成中"];
         return @{@"text.txt":japanese,@"font.bin":original};
     };
+    CHECK(![oldJPStore generateLanguagePackWithRecipe:1 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error] && error && !compiledCount);
+    error=nil;
     NSDictionary *pack=[store generateLanguagePackWithRecipe:1 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error];
     CHECK(pack && !error && compiledCount==1 && refusedConcurrent);
-    CHECK([pack[@"inputs"][@"runtime_sha256"] isEqual:first[@"sha256"]] && [pack[@"inputs"][@"source_sha256"] isEqual:jp[@"sha256"]]);
+    CHECK([pack[@"inputs"][@"comparison_sha256"] isEqual:comparison[@"sha256"]] &&
+        [pack[@"inputs"][@"comparison_game_id"] isEqual:@"GC6E01"] &&
+        [pack[@"inputs"][@"source_sha256"] isEqual:jp[@"sha256"]] &&
+        [pack[@"inputs"][@"source_game_id"] isEqual:@"GC6J01"] && !pack[@"inputs"][@"runtime_sha256"]);
     CHECK([[reopened currentLanguagePack:&error][@"directory"] isEqual:pack[@"directory"]] && !error);
     NSURL *packFolder=[[store packDirectory] URLByAppendingPathComponent:pack[@"directory"] isDirectory:YES];
     CHECK([[NSData dataWithContentsOfURL:[packFolder URLByAppendingPathComponent:@"text.txt"]] isEqual:[@"CD34" dataUsingEncoding:NSUTF8StringEncoding]]);
@@ -200,6 +252,28 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK(![store generateLanguagePackWithRecipe:1 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error] && error);
     CHECK(compiledCount==beforeTamper && [[NSData dataWithContentsOfURL:[store packManifest]] isEqual:activePack]);
     CHECK([jpFixture writeToURL:selected[@"local_url"] options:0 error:nil]);
+    NSMutableData *changedComparison=[fixture mutableCopy];
+    ((unsigned char *)changedComparison.mutableBytes)[0x2500]^=1;
+    CHECK([changedComparison writeToURL:comparison[@"local_url"] options:0 error:nil]);
+    error=nil;
+    CHECK(![store generateLanguagePackWithRecipe:1 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error] && error);
+    CHECK(compiledCount==beforeTamper && [[NSData dataWithContentsOfURL:[store packManifest]] isEqual:activePack]);
+    CHECK([fixture writeToURL:comparison[@"local_url"] options:0 error:nil]);
+
+    NSURL *nextComparisonURL=[store.inbox URLByAppendingPathComponent:@"changed-comparison.iso"];
+    CHECK([changedComparison writeToURL:nextComparisonURL options:0 error:nil]);
+    __block BOOL switched=NO;
+    OrreLanguagePackCompiler changeSelection=^NSDictionary *(OrreDiscReader *us, OrreDiscReader *jp, NSProgress *progress, NSError **problem) {
+        NSDictionary *output=compile(us,jp,progress,problem);
+        switched=[weakStore importURL:nextComparisonURL role:OrreDiscColosseumComparison
+            progress:[NSProgress progressWithTotalUnitCount:1] error:problem]!=nil;
+        return output;
+    };
+    error=nil;
+    CHECK(![store generateLanguagePackWithRecipe:2 progress:[NSProgress progressWithTotalUnitCount:1] compiler:changeSelection error:&error] && error && switched);
+    CHECK([[NSData dataWithContentsOfURL:[store packManifest]] isEqual:activePack] &&
+        [[NSData dataWithContentsOfURL:runtimeManifest] isEqual:runtimeBytes]);
+    CHECK([store importURL:comparisonURL role:OrreDiscColosseumComparison progress:[NSProgress progressWithTotalUnitCount:1] error:nil]);
     error=nil;
     NSDictionary *nextPack=[store generateLanguagePackWithRecipe:2 progress:[NSProgress progressWithTotalUnitCount:1] compiler:compile error:&error];
     CHECK(nextPack && !error && ![nextPack[@"directory"] isEqual:pack[@"directory"]]);
