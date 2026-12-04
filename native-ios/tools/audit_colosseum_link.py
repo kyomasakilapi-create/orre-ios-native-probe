@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from colosseum_boot_providers import build_boot_providers
+from colosseum_sdk_providers import build_sdk_providers
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
 
@@ -54,14 +55,16 @@ def prepared_objects(root, units):
     return [objects[unit] for unit in units]
 
 
-def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False):
+def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False, runtime_headers=None):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
     audit_dir = build / 'native-ios-colosseum-audit'
     if boot_providers and not prepared:
         raise ValueError('起動接続の診断には提供元を固定したオブジェクトが必要です')
-    suffix = '-boot' if boot_providers else '-bound' if bindings else ''
+    if runtime_headers and not boot_providers:
+        raise ValueError('共有ランタイムの診断には型付きの起動接続が必要です')
+    suffix = '-runtime' if runtime_headers else '-boot' if boot_providers else '-bound' if bindings else ''
     directory = build / ('native-ios-colosseum-link' + suffix)
     prepared_manifest = build / 'native-ios-colosseum-link-prepared/manifest.json'
     report = json.loads((root / 'reports/native-ios-colosseum-static-audit.json').read_text(encoding='utf-8'))
@@ -85,24 +88,34 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     directory.mkdir(exist_ok=True)
     extra = report['追加データ計画の適用']
     core = Path(__file__).resolve().parents[1] / 'core'
+    toolchain = compiler(root, clang)
+    runtime = None
     if boot_providers:
-        entry = next(row for row in json.loads(prepared_manifest.read_bytes())['単位別']
-                     if row['単位'] == 'game_main')
+        provenance = {row['単位']: row['生成IRのSHA256'] for row in json.loads(prepared_manifest.read_bytes())['単位別']}
         index = order.index('game_main')
         objects[index], provider = build_boot_providers(
-            objects[index], entry['生成IRのSHA256'], directory, compiler(root, clang), core)
+            objects[index], provenance['game_main'], directory, toolchain, core)
         objects.append(provider)
+        if runtime_headers:
+            units = {unit: (obj.with_suffix('.ll'), provenance[unit])
+                     for unit, obj in zip(order, objects[:len(order)], strict=True)}
+            main_ir = objects[index].with_suffix('.ll')
+            units['game_main'] = (main_ir, hashlib.sha256(main_ir.read_bytes()).hexdigest())
+            changed, providers, runtime = build_sdk_providers(units, directory, toolchain, core, runtime_headers)
+            for unit, path in changed.items():
+                objects[order.index(unit)] = path
+            objects.extend(providers)
     if extra:
-        clang = compiler(root, clang)
         registry = directory / 'extra-registry.o'
-        subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
-                        '-isystem', str(compiler_include(clang)), '-I' + str(core), '-c',
+        subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
+                        '-isystem', str(compiler_include(toolchain)), '-I' + str(core), '-c',
                         str(build / 'native-ios-colosseum-extra/registry.c'), '-o', str(registry)], check=True)
         objects.append(registry)
     command = linker(root, ld)
     result = {'disc_id': 'GC6E01', 'stage': 'strict_link_diagnostic', 'source_units': len(order),
               'compiled_units': len(compiled), 'extra_registry': extra, 'verified_duplicate_providers': prepared,
               'prepared_manifest_sha256': prepared_hash, 'typed_bindings': bindings, 'boot_providers': boot_providers,
+              'shared_runtime': runtime,
               'all_objects': strict_link(command, directory, objects, False),
               'currently_reachable_from_entry': strict_link(command, directory, objects, True)}
     report_path = root / 'reports' / ('colosseum-static-link' + suffix + '.json')
@@ -118,8 +131,9 @@ if __name__ == '__main__':
     parser.add_argument('--prepared', action='store_true', help='型が一致する重複の提供元を固定したオブジェクトで診断する')
     parser.add_argument('--bindings', action='store_true', help='型を照合した別名接続も使用する')
     parser.add_argument('--boot-providers', action='store_true', help='アリーナとARAMの型付き起動接続を追加する')
+    parser.add_argument('--runtime-headers', type=Path, help='共有Cランタイムのコンパイルに使うDarwinヘッダー')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     args = parser.parse_args()
     audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings,
-          boot_providers=args.boot_providers)
+          boot_providers=args.boot_providers, runtime_headers=args.runtime_headers)

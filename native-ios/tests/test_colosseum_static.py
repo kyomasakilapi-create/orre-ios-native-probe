@@ -5,9 +5,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from build_colosseum_aliases import bindings
+from colosseum_boot_providers import bind_early_clear
+from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from extra_data import packed_bytes
 from prepare_static_link import keep_colosseum_hsd
 from rewrite_ios_ir import rewrite
+from symbol_bindings import Scalar, Signature
 
 
 class ColosseumStaticTests(unittest.TestCase):
@@ -91,3 +94,31 @@ define ptr @use() {
                                symbols, '')
         with self.assertRaisesRegex(ValueError, '呼び出しまたは参照'):
             keep_colosseum_hsd({**sources, 'test': use.replace('i32 12', 'ptr null')}, symbols, '')
+
+    def test_early_clear_keeps_other_libc_calls(self):
+        source = '''declare ptr @memset(ptr, i32, i32)
+define i32 @colo_game_main() {
+  %result = call ptr @memset(ptr noundef %block, i32 noundef 0, i32 noundef 6144) #1
+  ret i32 0
+}
+define ptr @other() {
+  %result = call ptr @memset(ptr noundef %block, i32 noundef 0, i32 noundef 16) #1
+  ret ptr %result
+}
+'''
+        result = bind_early_clear(source)
+        self.assertIn('call ptr @orre_gc6e01_clear_startup_block(ptr noundef %block', result)
+        self.assertIn('call ptr @memset(ptr noundef %block, i32 noundef 0, i32 noundef 16)', result)
+        with self.assertRaisesRegex(ValueError, '低メモリーを初期化'):
+            bind_early_clear(source.replace('6144', '6145'))
+
+    def test_only_confirmed_units_adapt_interrupt_returns(self):
+        source = 'declare void @OSRestoreInterrupts(i32)\n  call void @OSRestoreInterrupts(i32 1)\n'
+        exports = {RESTORE: Signature(Scalar('i32'), (Scalar('i32'),))}
+        units = [(unit, source) for unit in sorted(VOID_UNITS)]
+        rewritten, imported = check_imports(units, exports)
+        self.assertEqual(rewritten.keys(), VOID_UNITS)
+        self.assertEqual(imported, [RESTORE_VOID])
+        self.assertTrue(all('@' + RESTORE_VOID + '(' in text for text in rewritten.values()))
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            check_imports([*units, ('other', source)], exports)

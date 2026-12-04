@@ -13,6 +13,22 @@ BOOT_IMPORTS = {
     'colo_gsmem_extra': ('orre_gc6e01_gsmem_extra', Signature(Scalar('i32'), ())),
 }
 REFERENCES = re.compile(r'@(?:' + '|'.join(BOOT_IMPORTS) + r')\b')
+EARLY_CLEAR = 'orre_gc6e01_clear_startup_block'
+EARLY_CLEAR_SIGNATURE = Signature(Scalar('ptr'), (Scalar('ptr'), Scalar('i32'), Scalar('i32')))
+
+
+def bind_early_clear(text):
+    entry = re.compile(r'(^define [^\n]*@colo_game_main\([^\n]*\n)(.*?)(^\})', re.M | re.S)
+    matches = list(entry.finditer(text))
+    if len(matches) != 1:
+        raise ValueError('GC6E01の起動入口を一意に確認できません')
+    match = matches[0]
+    calls = [line for line in match[2].splitlines() if '@memset(' in line]
+    if (len(calls) != 1 or parse_signature(calls[0]) != ('memset', EARLY_CLEAR_SIGNATURE) or
+            not re.fullmatch(r'.*\bcall ptr @memset\(ptr noundef %[-.\w]+, i32 noundef 0, i32 noundef 6144\) #\d+', calls[0])):
+        raise ValueError('GC6E01の起動時に低メモリーを初期化する呼び出しが一致しません')
+    body = match[2].replace(calls[0], calls[0].replace('@memset(', '@' + EARLY_CLEAR + '('))
+    return text[:match.start(2)] + body + text[match.end(2):] + '\n' + EARLY_CLEAR_SIGNATURE.declaration(EARLY_CLEAR) + '\n'
 
 
 def bind_boot_imports(text):
@@ -39,7 +55,7 @@ def build_boot_providers(game_main, expected_ir_hash, output, clang, core):
     if hashlib.sha256(original).hexdigest() != expected_ir_hash:
         raise ValueError('GC6E01起動入口のIRハッシュが一致しません')
     modified = output / 'game-main-boot.ll'
-    modified.write_text(bind_boot_imports(original.decode('utf-8')), encoding='utf-8')
+    modified.write_text(bind_early_clear(bind_boot_imports(original.decode('utf-8'))), encoding='utf-8')
     main_object = output / 'game-main-boot.o'
     adapter = output / 'colosseum-boot-abi.o'
     adapter_ir = adapter.with_suffix('.ll')
@@ -47,7 +63,7 @@ def build_boot_providers(game_main, expected_ir_hash, output, clang, core):
     subprocess.run([*common, '-std=c11', '-ffreestanding', '-nostdinc', '-isystem',
                     compiler_include(clang), '-I' + str(core), '-Wall', '-Wextra', '-Werror',
                     '-S', '-emit-llvm', core / 'colosseum_boot_abi.c', '-o', adapter_ir], check=True)
-    expected = dict(BOOT_IMPORTS.values())
+    expected = {**dict(BOOT_IMPORTS.values()), EARLY_CLEAR: EARLY_CLEAR_SIGNATURE}
     names = re.compile(r'@(?:' + '|'.join(expected) + r')\(')
     seen = dict(parse_signature(line) for line in adapter_ir.read_text(encoding='utf-8').splitlines()
                 if line.startswith('define ') and names.search(line))

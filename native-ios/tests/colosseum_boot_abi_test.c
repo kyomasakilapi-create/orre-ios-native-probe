@@ -5,6 +5,7 @@
 
 void ARInit(void *allocation_stack, uint32_t stack_count);
 void *colo_aram_base(void);
+void orre_gc6e01_OSRestoreInterrupts_void(int32_t interrupts);
 
 static uint64_t clock_ns(void *context) { return *(const uint64_t *)context; }
 
@@ -28,6 +29,16 @@ int main(void) {
     CHECK(orre_guest_window_open(&window));
     memcpy(window.mem1, "GC6E01\0", 8);
     CHECK(orre_runtime_bind(&runtime, &window, &boot, clock_ns, &clock));
+    orre_gc6e01_OSRestoreInterrupts_void(0);
+    CHECK(!runtime.interrupts);
+    orre_gc6e01_OSRestoreInterrupts_void(1);
+    CHECK(runtime.interrupts);
+    unsigned char *startup_block = orre_guest_mem1(&window, 0x80001800, 0x1800);
+    CHECK(startup_block);
+    memset(startup_block - 1, 0x59, 0x1802);
+    CHECK(orre_gc6e01_clear_startup_block(startup_block, 0, 0x1800) == startup_block);
+    for (size_t i = 0; i < 0x1800; ++i) CHECK(startup_block[i] == 0);
+    CHECK(startup_block[-1] == 0x59 && startup_block[0x1800] == 0x59);
     CHECK(!orre_gc6e01_arena_ready(&runtime));
     void *ceiling = orre_guest_main(&window, 0x81c00000, 0);
     CHECK(ceiling);

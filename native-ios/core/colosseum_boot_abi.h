@@ -6,4 +6,5 @@
 int orre_gc6e01_arena_ready(const OrreRuntime *runtime);
 uint32_t orre_gc6e01_gsmem_extra(void);
 uint32_t orre_gc6e01_ARInit(void *allocation_stack, uint32_t stack_count);
+void *orre_gc6e01_clear_startup_block(void *destination, int32_t value, uint32_t length);
 #endif

@@ -1,0 +1,100 @@
+"""共有のCランタイムをGC6E01の宣言・呼び出しと照合して厳格リンク診断に加える。"""
+import hashlib
+import re
+import subprocess
+
+from extra_data import replace_symbols
+from symbol_bindings import Scalar, Signature, parse_signature
+from xd_static_tools import compiler_include
+
+
+SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
+               'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
+RESTORE = 'OSRestoreInterrupts'
+RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
+VOID_UNITS = frozenset(('game_fsys_fsys_file_candidate_8017C414', 'game_gs_range_8017A814_suffix',
+                        'game_menu_menu_exact_8007B6D8'))
+VOID_ABI = Signature(Scalar('void'), (Scalar('i32'),))
+NAME = re.compile(r'@([-\w.$]+)\(')
+LOCAL = re.compile(r'\b(?:internal|private|available_externally)\b')
+
+
+def check_imports(units, exports):
+    names = re.compile(r'@(' + '|'.join(re.escape(name) for name in sorted(exports)) + r')\b(?![-\w.$])')
+    rewrites, imports = {}, set()
+    for unit, text in units:
+        rewrite = False
+        for line in text.splitlines():
+            matches = list(names.finditer(line))
+            if not matches:
+                continue
+            if len(matches) != 1:
+                raise ValueError(f'{unit}: ランタイム関数を一意に照合できません')
+            match = matches[0]
+            name = match[1]
+            if not (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()])):
+                raise ValueError(f'{unit}: ランタイム関数の参照形式が一致しません: {name}')
+            called, signature = parse_signature(line)
+            if called != name:
+                raise ValueError(f'{unit}: ランタイム呼び出し先が一致しません: {name}')
+            if name == RESTORE and unit in VOID_UNITS:
+                if signature != VOID_ABI:
+                    raise ValueError(f'{unit}: 戻り値なしの割り込み復帰ABIが一致しません')
+                rewrite = True
+            elif signature != exports[name]:
+                raise ValueError(f'{unit}: ランタイムの宣言または呼び出しABIが一致しません: {name}')
+            imports.add(RESTORE_VOID if name == RESTORE and unit in VOID_UNITS else name)
+        if rewrite:
+            rewrites[unit] = replace_symbols(text, {RESTORE: RESTORE_VOID})
+    if rewrites.keys() != VOID_UNITS:
+        raise ValueError('固定版の戻り値なしの割り込み復帰呼び出しの単位が一致しません')
+    return rewrites, sorted(imports)
+
+
+def build_sdk_providers(units, output, clang, core, headers):
+    headers = headers.resolve()
+    if not (headers / 'mach/mach.h').is_file() or not (headers / 'stdlib.h').is_file():
+        raise ValueError('Darwinのmach/mach.hとstdlib.hを含むヘッダーを指定してください')
+    compiler = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2']
+    flags = ['-DORRE_RUNTIME_BUILD', '-std=c11', '-ffreestanding', '-nostdinc',
+             '-isystem', str(compiler_include(clang)), '-isystem', str(headers), '-I' + str(core)]
+    exports, provider_objects = {}, []
+    ir_dir = output / 'runtime-providers'
+    ir_dir.mkdir(exist_ok=True)
+    for unit in SDK_SOURCES:
+        source, ir, obj = core / (unit + '.c'), ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
+        subprocess.run([*compiler, *flags, '-Wall', '-Wextra', '-Werror', '-S', '-emit-llvm', source, '-o', ir], check=True)
+        text = ir.read_text(encoding='utf-8')
+        if unit == 'guest_window' and not re.search(r'^@orre_guest_base = (?:local_unnamed_addr )?global i64 0, align 8$', text, re.M):
+            raise ValueError('ゲストメモリー基点の型が一致しません')
+        for line in text.splitlines():
+            match = NAME.search(line) if line.startswith('define ') else None
+            if not match or LOCAL.search(line[:match.start()]):
+                continue
+            name, signature = parse_signature(line)
+            if name in exports:
+                raise ValueError('ランタイムの関数提供元が重複しています: ' + name)
+            exports[name] = signature
+        provider_objects.append(obj)
+    if exports.get(RESTORE_VOID) != VOID_ABI:
+        raise ValueError('戻り値なしの割り込み復帰の提供元が一致しません')
+
+    def contents():
+        for unit, (path, expected_hash) in units.items():
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() != expected_hash:
+                raise ValueError('リンク対象IRのハッシュが一致しません: ' + unit)
+            yield unit, data.decode('utf-8')
+
+    rewritten, imports = check_imports(contents(), exports)
+    options = ['-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']
+    for path in provider_objects:
+        subprocess.run([*compiler, *options, path.with_suffix('.ll'), '-o', path], check=True)
+    replacements = {}
+    for unit, text in rewritten.items():
+        ir, obj = ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
+        ir.write_text(text, encoding='utf-8')
+        subprocess.run([*compiler, *options, ir, '-o', obj], check=True)
+        replacements[unit] = obj
+    return replacements, provider_objects, {'provider_units': list(SDK_SOURCES), 'checked_imports': imports,
+                                            'typed_adapter_units': sorted(replacements), 'guest_base': 'orre_guest_base'}

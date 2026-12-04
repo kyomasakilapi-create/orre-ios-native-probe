@@ -37,3 +37,13 @@ uint32_t orre_gc6e01_ARInit(void *allocation_stack, uint32_t stack_count) {
     ARInit(allocation_stack, stack_count);
     return ARGetBaseAddress();
 }
+
+void *orre_gc6e01_clear_startup_block(void *destination, int32_t value, uint32_t length) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime || value != 0 || length != UINT32_C(0x1800)) abort();
+    /* 固定版の起動入口が初期化する低メモリーの範囲は 0x80001800..0x80002fff。 */
+    volatile unsigned char *bytes = orre_guest_mem1(runtime->window, UINT32_C(0x80001800), length);
+    if (!bytes || bytes != destination) abort();
+    for (uint32_t i = 0; i < length; ++i) bytes[i] = 0;
+    return destination;
+}
