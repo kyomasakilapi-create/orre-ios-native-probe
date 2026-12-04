@@ -18,6 +18,13 @@ static unsigned char *guest_bytes(uint32_t address, size_t size) {
     return bytes;
 }
 
+void orre_xd_matrix_write(uint32_t address, float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    orre_write_be32(guest_bytes(address, 4), bits);
+}
+
+#if !defined(ORRE_GC6E01_PROJECTION_ONLY)
 void *orre_xd_matrix_copy_buffer(uint32_t address) { return guest_bytes(address, MTX); }
 
 float orre_xd_matrix_read(uint32_t address) {
@@ -25,12 +32,6 @@ float orre_xd_matrix_read(uint32_t address) {
     float value;
     memcpy(&value, &bits, sizeof value);
     return value;
-}
-
-void orre_xd_matrix_write(uint32_t address, float value) {
-    uint32_t bits;
-    memcpy(&bits, &value, sizeof bits);
-    orre_write_be32(guest_bytes(address, 4), bits);
 }
 
 #define BRIDGE_1(result, name, provider, A) \
@@ -120,6 +121,7 @@ void orre_mtx_PSMTXTransApply(uint32_t, uint32_t, float, float, float);
 void PSMTXTransApply(void *source, void *target, float x, float y, float z) {
     orre_mtx_PSMTXTransApply(guest_address(source, MTX), guest_address(target, MTX), x, y, z);
 }
+#endif
 
 void orre_mtx_C_MTXFrustum(uint32_t, float, float, float, float, float, float);
 void C_MTXFrustum(void *matrix, float t, float b, float l, float r, float n, float f) {
@@ -136,6 +138,7 @@ void C_MTXPerspective(void *matrix, float vertical_fov, float aspect, float near
     orre_mtx_C_MTXPerspective(guest_address(matrix, MTX44), vertical_fov, aspect, near_z, far_z);
 }
 
+#if !defined(ORRE_GC6E01_PROJECTION_ONLY)
 void orre_mtx_C_MTXLightFrustum(uint32_t, float, float, float, float, float, float, float, float, float);
 void C_MTXLightFrustum(void *matrix, float t, float b, float l, float r, float n, float ss, float st, float ts, float tt) {
     orre_mtx_C_MTXLightFrustum(guest_address(matrix, MTX), t, b, l, r, n, ss, st, ts, tt);
@@ -150,3 +153,4 @@ void orre_mtx_C_MTXLightPerspective(uint32_t, float, float, float, float, float,
 void C_MTXLightPerspective(void *matrix, float fov, float aspect, float ss, float st, float ts, float tt) {
     orre_mtx_C_MTXLightPerspective(guest_address(matrix, MTX), fov, aspect, ss, st, ts, tt);
 }
+#endif
