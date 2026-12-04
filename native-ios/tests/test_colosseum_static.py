@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from audit_colosseum_gxvi import collect_imports
 from build_colosseum_aliases import bindings
 from colosseum_boot_providers import bind_early_clear
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
@@ -122,3 +123,18 @@ define ptr @other() {
         self.assertTrue(all('@' + RESTORE_VOID + '(' in text for text in rewritten.values()))
         with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
             check_imports([*units, ('other', source)], exports)
+
+    def test_gxvi_abi_inventory_keeps_mixed_and_untyped_uses(self):
+        use = '''declare void @GXSetAlphaUpdate(i8 zeroext)
+declare void @GXSetAlphaUpdateExtra(i16 zeroext)
+declare void @VISetBlack(i32)
+@callback = global ptr @VISetBlack
+define void @entry() {
+  call void @GXSetAlphaUpdate(i32 1)
+  call void @VISetBlack(i32 1)
+  ret void
+}
+'''
+        observed = collect_imports({'GXSetAlphaUpdate', 'VISetBlack'}, [('fixture', use)])
+        self.assertEqual(observed['GXSetAlphaUpdate'], {'void(i8 zeroext)': {'fixture'}, 'void(i32)': {'fixture'}})
+        self.assertEqual(observed['VISetBlack'], {'void(i32)': {'fixture'}, 'unsupported': {'fixture'}})
