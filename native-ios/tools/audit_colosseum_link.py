@@ -11,9 +11,11 @@ from colosseum_apple_sdk import (APPLE_LD, build_apple_media, metal_archive, par
 from colosseum_boot_providers import build_boot_providers
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
 from colosseum_gx_light import build_gx_light_providers
+from colosseum_gx_matrix_inputs import build_gx_matrix_input_providers
 from colosseum_gx_state import build_gx_state_providers
 from colosseum_host_log_cache import build_host_log_cache_providers
 from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link_providers
+from colosseum_renderer_ir import compile_abi_sources
 from colosseum_sdk_providers import build_sdk_providers
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
@@ -172,10 +174,21 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     changed_light, gx_light_bridge, light_report = build_gx_light_providers(
                         units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
                     replace_units(objects, order, units, changed_light)
+                    changed_mtx, gx_matrix_bridges, matrix_report = build_gx_matrix_input_providers(
+                        units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
+                    replace_units(objects, order, units, changed_mtx)
+                    memory_source = core.parent / 'renderer-check/guest_bridge.cpp'
+                    (_, memory_ir), = compile_abi_sources(core.parent, source.parent, directory, toolchain,
+                                                          runtime_headers, gx_state_headers, (memory_source,))
+                    gx_memory_bridge = memory_ir.with_suffix('.o')
+                    subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+                                    '-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c',
+                                    memory_ir, '-o', gx_memory_bridge], check=True)
                     changed_archive, gx_copy_bridge, gx_archive = build_gx_archive_providers(
                         units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers, archive)
                     replace_units(objects, order, units, changed_archive)
                     gx_archive['light_bridge'] = light_report
+                    gx_archive['matrix_inputs'] = matrix_report
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
@@ -200,7 +213,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         runtime['apple_media_units'] = [path.stem for path in media]
     if renderer_build:
         verify_archive_imports(objects, archive, gx_archive)
-        objects.extend([gx_copy_bridge, gx_light_bridge, '-force_load', archive, *shaders])
+        objects.extend([gx_copy_bridge, gx_light_bridge, *gx_matrix_bridges, gx_memory_bridge,
+                        '-force_load', archive, *shaders])
         apple_options[1].extend(['-lc++', '-lobjc'])
         for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics', 'UIKit'):
             apple_options[1].extend(['-framework', framework])
