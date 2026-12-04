@@ -60,9 +60,10 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button, v
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
         URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-    NSURL *snapshot = [directory URLByAppendingPathComponent:@"Orre-boot-report.html"];
-    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
-        ![bootLog() writeSnapshotToURL:snapshot error:NULL]) {
+    NSURL *snapshot = [directory URLByAppendingPathComponent:@"Orre-boot-report.txt"];
+    NSString *report = bootLog().text;
+    if (!report.length || ![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
+        ![report writeToURL:snapshot atomically:YES encoding:NSUTF8StringEncoding error:NULL]) {
         [files removeItemAtURL:directory error:NULL];
         UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"書き出せませんでした"
             message:@"端末の空き容量を確認してから共有してください。" preferredStyle:UIAlertControllerStyleAlert];
