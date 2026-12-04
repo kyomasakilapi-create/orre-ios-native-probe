@@ -76,6 +76,8 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     session->runtime.xd_startup_context = session;
     session->runtime.xd_diagnostic_mode = session->host->diagnostic_mode;
     session->runtime.xd_take_warning_a = take_warning_a;
+    if (session->host->pad_backend && !orre_pad_bind(&session->runtime, session->host->pad_backend))
+        return failed(session, "ゲーム入力を初期化できません。");
     return 1;
 }
 
@@ -214,6 +216,81 @@ int orre_xd_boot_memory_selftest(void) {
     if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
     orre_guest_window_close(&session.memory);
     return ready;
+}
+
+typedef struct {
+    OrreTouchPad *touch;
+    const OrrePadSample *controller;
+} PadFixture;
+
+static void read_test_pad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int consume) {
+    const PadFixture *fixture = context;
+    samples[0] = orre_touch_pad_sample(fixture->touch, fixture->controller, consume);
+}
+
+int32_t PADInit(void);
+uint32_t PADRead(void *status);
+uint32_t SIProbe(int32_t channel);
+
+static uint16_t test_pad_buttons(const uint8_t *status) {
+    return (uint16_t)((status[0] << 8) | status[1]);
+}
+
+int orre_xd_boot_pad_selftest(void) {
+    PadFixture fixture = {.touch = orre_touch_pad_open()};
+    if (!fixture.touch) return 0;
+    const OrrePadBackend pad = {.context = &fixture, .read = read_test_pad};
+    const OrreXdBootHost host = {.pad_backend = &pad};
+    BootSession session = {.host = &host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ok = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic);
+    if (ok) {
+        uint8_t *status = orre_guest_mem1(&session.memory, 0x80501000, ORRE_PAD_PORTS * 12);
+        orre_touch_pad_set_active(fixture.touch, 1);
+        ok = PADInit();
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 1);
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 0);
+        ok = ok && SIProbe(0) == UINT32_C(0x09000000) && SIProbe(1) == 8;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START && status[10] == 0 && status[22] == 0xff;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0;
+
+        OrrePadSample controller = {.connected = 1, .buttons = ORRE_PAD_B, .stick_x = -30, .stick_y = 20};
+        fixture.controller = &controller;
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_A | ORRE_PAD_UP | ORRE_PAD_R, 1);
+        orre_touch_pad_stick(fixture.touch, 79, -52);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == (ORRE_PAD_A | ORRE_PAD_B | ORRE_PAD_UP | ORRE_PAD_R) &&
+            (int8_t)status[2] == 79 && (int8_t)status[3] == -52 && status[7] == 255;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == (ORRE_PAD_A | ORRE_PAD_B | ORRE_PAD_UP | ORRE_PAD_R);
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_A | ORRE_PAD_UP | ORRE_PAD_R, 0);
+        orre_touch_pad_stick(fixture.touch, 0, 0);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_B && (int8_t)status[2] == -30 && status[3] == 20;
+
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_A, 1);
+        orre_touch_pad_stick(fixture.touch, 90, 0);
+        orre_touch_pad_set_active(fixture.touch, 0);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0 && status[2] == 0 && status[10] == 0;
+        orre_touch_pad_set_active(fixture.touch, 1);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0 && status[2] == 0;
+        controller = (OrrePadSample){.connected = 1};
+        PADRead(status);
+        controller.buttons = ORRE_PAD_START;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START;
+        fixture.controller = NULL;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0 && status[10] == 0;
+    }
+    if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ok = 0;
+    orre_guest_window_close(&session.memory);
+    orre_touch_pad_close(fixture.touch);
+    return ok;
 }
 
 void menuNintendoWarningCtrl(void *window);

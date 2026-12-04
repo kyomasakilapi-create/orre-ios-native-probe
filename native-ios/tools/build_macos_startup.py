@@ -102,6 +102,7 @@ def build(root, zstd, renderer_source):
     result = subprocess.run([app, '--host-check'], capture_output=True, text=True, timeout=30)
     milestones = result.stdout.splitlines()
     memory_ready = 'ORRE_XD_START boot-memory-ready' in milestones
+    pad_ready = 'ORRE_XD_START pad-input-ready' in milestones
     stream_ready = 'ORRE_XD_START stream-predictor-ready' in milestones
     halt_copy_ready = 'ORRE_XD_START halt-copy-ready' in milestones
     fifo_ready = 'ORRE_XD_START guest-fifo-ready' in milestones
@@ -148,6 +149,7 @@ def build(root, zstd, renderer_source):
             print('Macの無ディスク90秒実行が待機上限に達しました。')
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,
+              '合成PAD入力': pad_ready,
               '描画の例外ベクターコピー': halt_copy_ready,
               'XFB用FIFOの原作接続': fifo_ready, '描画FIFOの連続転送': frame_fifo_ready,
               '描画レイヤーのFIFO解放と再利用': layer_reuse_ready,
@@ -170,6 +172,8 @@ def build(root, zstd, renderer_source):
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not memory_ready:
         raise RuntimeError('Macの原作起動メモリー配置が失敗しました')
+    if not pad_ready:
+        raise RuntimeError('Macの合成PAD入力検査が失敗しました')
     if not stream_ready:
         raise RuntimeError('MacのADPCM予測値読み取り検査が失敗しました')
     if result.returncode != 77:

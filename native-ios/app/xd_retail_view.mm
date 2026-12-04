@@ -4,6 +4,7 @@
 #import "xd_boot_log.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Network/Network.h>
+#import <QuartzCore/QuartzCore.h>
 #include "xd_bootstrap.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
@@ -55,7 +56,7 @@ NSString *orre_xd_last_boot_message(void) {
     return message ?: [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
 }
 
-static void shareReport(UIViewController *controller, UIBarButtonItem *button) {
+static void shareReport(UIViewController *controller, UIBarButtonItem *button, void (^sharingChanged)(BOOL)) {
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
         URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
@@ -74,7 +75,9 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button) {
     sheet.completionWithItemsHandler = ^(UIActivityType activity, BOOL completed, NSArray *items, NSError *error) {
         (void)activity; (void)completed; (void)items; (void)error;
         [files removeItemAtURL:directory error:NULL];
+        if (sharingChanged) sharingChanged(NO);
     };
+    if (sharingChanged) sharingChanged(YES);
     [controller presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -113,10 +116,122 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button) {
     self.navigationItem.rightBarButtonItem.enabled = text.length != 0;
 }
 
-- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem); }
+- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem, nil); }
 @end
 
 UIViewController *orre_create_xd_boot_log_view(void) { return [OrreBootLogController new]; }
+
+@interface OrrePadButton : UIButton
+@end
+
+@implementation OrrePadButton
+- (BOOL)accessibilityActivate {
+    if (!self.enabled) return NO;
+    [self sendActionsForControlEvents:UIControlEventTouchDown];
+    [self sendActionsForControlEvents:UIControlEventTouchUpInside];
+    return YES;
+}
+@end
+
+@interface OrreStickView : UIControl
+@property(nonatomic, assign) OrreTouchPad *input;
+@end
+
+@implementation OrreStickView {
+    UIView *_knob;
+    CGPoint _position;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = UIColor.tertiarySystemFillColor;
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = @"移動スティック";
+        _knob = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 34, 34)];
+        _knob.userInteractionEnabled = NO;
+        _knob.backgroundColor = UIColor.secondaryLabelColor;
+        _knob.layer.cornerRadius = 17;
+        [self addSubview:_knob];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    const CGFloat radius = CGRectGetWidth(self.bounds) / 2;
+    self.layer.cornerRadius = radius;
+    _knob.center = CGPointMake(CGRectGetMidX(self.bounds) + radius * 0.48 * _position.x,
+                               CGRectGetMidY(self.bounds) + radius * 0.48 * _position.y);
+}
+
+- (void)updateStick:(UITouch *)touch {
+    const CGPoint point = [touch locationInView:self];
+    const CGFloat range = CGRectGetWidth(self.bounds) * 0.33;
+    if (range <= 0) return;
+    const double x = (point.x - CGRectGetMidX(self.bounds)) / range;
+    const double y = (point.y - CGRectGetMidY(self.bounds)) / range;
+    const double length = std::hypot(x, y);
+    const double scale = length > 0.12 ? std::fmin(1.0, (length - 0.12) / 0.88) / length : 0.0;
+    _position = CGPointMake(x * scale, y * scale);
+    if (self.input) orre_touch_pad_stick(self.input, static_cast<int8_t>(std::lround(127 * _position.x)),
+                                      static_cast<int8_t>(std::lround(-127 * _position.y)));
+    [self setNeedsLayout];
+}
+
+- (BOOL)beginTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+    (void)event;
+    [self updateStick:touch];
+    return YES;
+}
+
+- (BOOL)continueTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+    (void)event;
+    [self updateStick:touch];
+    return YES;
+}
+
+- (void)endTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+    (void)touch;
+    [self cancelTrackingWithEvent:event];
+}
+
+- (void)cancelTrackingWithEvent:(UIEvent *)event {
+    (void)event;
+    _position = CGPointZero;
+    if (self.input) orre_touch_pad_stick(self.input, 0, 0);
+    [self setNeedsLayout];
+}
+@end
+
+struct OrreRetailPad {
+    OrreTouchPad *touch;
+    OrrePadBackend physical;
+    unsigned controllerPort = ORRE_PAD_PORTS;
+    unsigned motorPort = ORRE_PAD_PORTS;
+};
+
+static void readRetailPad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int consume) {
+    auto &pad = *static_cast<OrreRetailPad *>(context);
+    OrrePadSample controllers[ORRE_PAD_PORTS]{};
+    pad.physical.read(pad.physical.context, controllers, consume);
+    unsigned port = pad.controllerPort;
+    if (port == ORRE_PAD_PORTS || !controllers[port].connected) {
+        port = 0;
+        while (port < ORRE_PAD_PORTS && !controllers[port].connected) ++port;
+        pad.controllerPort = port;
+    }
+    samples[0] = orre_touch_pad_sample(pad.touch, port == ORRE_PAD_PORTS ? nullptr : &controllers[port], consume);
+    const unsigned next = samples[0].rumble ? port : ORRE_PAD_PORTS;
+    if (pad.motorPort != next && pad.motorPort < ORRE_PAD_PORTS)
+        pad.physical.motor(pad.physical.context, pad.motorPort, 0);
+    pad.motorPort = next;
+}
+
+static void motorRetailPad(void *context, unsigned port, int enabled) {
+    auto &pad = *static_cast<OrreRetailPad *>(context);
+    if (port == 0 && pad.motorPort < ORRE_PAD_PORTS)
+        pad.physical.motor(pad.physical.context, pad.motorPort, enabled);
+}
 
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics;
@@ -158,6 +273,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     OrreDiscStore *_store;
     UILabel *_status;
     UIImageView *_screen;
+    OrreTouchPad *_touchPad;
+    OrreStickView *_stick;
+    BOOL _inputVisible;
+    BOOL _sharingReport;
     std::atomic_bool _framePending;
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
@@ -197,6 +316,86 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     return self;
 }
 
+- (void)dealloc { orre_touch_pad_close(_touchPad); }
+
+- (UIButton *)padButton:(NSString *)title label:(NSString *)label mask:(uint16_t)mask {
+    OrrePadButton *button = [OrrePadButton new];
+    UIButtonConfiguration *configuration = UIButtonConfiguration.grayButtonConfiguration;
+    configuration.title = title;
+    configuration.contentInsets = NSDirectionalEdgeInsetsZero;
+    button.configuration = configuration;
+    button.accessibilityLabel = label;
+    button.tag = mask;
+    [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [button addTarget:self action:@selector(padPress:) forControlEvents:UIControlEventTouchDown];
+    [button addTarget:self action:@selector(padRelease:) forControlEvents:
+        UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    return button;
+}
+
+- (UIStackView *)padGroup:(NSArray<NSArray<UIView *> *> *)rows {
+    UIStackView *group = [UIStackView new];
+    group.axis = UILayoutConstraintAxisVertical;
+    for (NSArray<UIView *> *buttons in rows) {
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:buttons];
+        row.distribution = UIStackViewDistributionFillEqually;
+        [group addArrangedSubview:row];
+    }
+    return group;
+}
+
+- (UIView *)padControls {
+    _stick = [OrreStickView new];
+    [_stick.widthAnchor constraintEqualToConstant:74].active = YES;
+    [_stick.heightAnchor constraintEqualToAnchor:_stick.widthAnchor].active = YES;
+    UIStackView *directions = [self padGroup:@[
+        @[[UIView new], [self padButton:@"↑" label:@"十字キー 上" mask:ORRE_PAD_UP], [UIView new]],
+        @[[self padButton:@"←" label:@"十字キー 左" mask:ORRE_PAD_LEFT], [UIView new],
+          [self padButton:@"→" label:@"十字キー 右" mask:ORRE_PAD_RIGHT]],
+        @[[UIView new], [self padButton:@"↓" label:@"十字キー 下" mask:ORRE_PAD_DOWN], [UIView new]],
+    ]];
+    UIStackView *actions = [self padGroup:@[
+        @[[self padButton:@"L" label:@"Lボタン" mask:ORRE_PAD_L], [self padButton:@"Z" label:@"Zボタン" mask:ORRE_PAD_Z],
+          [self padButton:@"R" label:@"Rボタン" mask:ORRE_PAD_R]],
+        @[[self padButton:@"X" label:@"Xボタン" mask:ORRE_PAD_X], [self padButton:@"Y" label:@"Yボタン" mask:ORRE_PAD_Y],
+          [self padButton:@"Start" label:@"スタートボタン" mask:ORRE_PAD_START]],
+        @[[UIView new], [self padButton:@"B" label:@"Bボタン" mask:ORRE_PAD_B],
+          [self padButton:@"A" label:@"Aボタン" mask:ORRE_PAD_A]],
+    ]];
+    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[_stick, directions, actions]];
+    controls.alignment = UIStackViewAlignmentCenter;
+    controls.distribution = UIStackViewDistributionEqualSpacing;
+    controls.translatesAutoresizingMaskIntoConstraints = NO;
+    return controls;
+}
+
+- (void)padPress:(UIButton *)sender {
+    if (_touchPad) orre_touch_pad_button(_touchPad, static_cast<uint16_t>(sender.tag), 1);
+}
+
+- (void)padRelease:(UIButton *)sender {
+    if (_touchPad) orre_touch_pad_button(_touchPad, static_cast<uint16_t>(sender.tag), 0);
+}
+
+- (void)updateInputActivity {
+    const BOOL active = _inputVisible && !_sharingReport && !_finished &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    if (_touchPad) orre_touch_pad_set_active(_touchPad, active);
+    if (!active) [_stick cancelTrackingWithEvent:nil];
+}
+
+- (void)inputResigned:(NSNotification *)notification {
+    (void)notification;
+    if (_touchPad) orre_touch_pad_set_active(_touchPad, 0);
+    [_stick cancelTrackingWithEvent:nil];
+}
+
+- (void)inputResumed:(NSNotification *)notification {
+    (void)notification;
+    [self updateInputActivity];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"原作の起動";
@@ -222,6 +421,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
     }
     [self.view addSubview:_screen];
+    UIView *controls = [self padControls];
+    [self.view addSubview:controls];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [_status.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
@@ -230,7 +431,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_screen.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_screen.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_screen.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:12],
-        [_screen.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
+        [_screen.bottomAnchor constraintEqualToAnchor:controls.topAnchor constant:-4],
+        [controls.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:6],
+        [controls.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-6],
+        [controls.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
     ]];
 }
 
@@ -250,7 +454,15 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     return YES;
 }
 
-- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem); }
+- (void)shareLog {
+    __weak OrreRetailController *weakSelf = self;
+    shareReport(self, self.navigationItem.rightBarButtonItem, ^(BOOL sharing) {
+        OrreRetailController *controller = weakSelf;
+        if (!controller) return;
+        controller->_sharingReport = sharing;
+        [controller updateInputActivity];
+    });
+}
 
 - (void)reportBackground:(NSNotification *)notification {
     (void)notification;
@@ -286,8 +498,20 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    if (_started) return;
+    _inputVisible = YES;
+    if (_started) {
+        [self updateInputActivity];
+        return;
+    }
     _started = YES;
+    _touchPad = orre_touch_pad_open();
+    if (!_touchPad) {
+        _finished = YES;
+        _status.text = @"ゲーム入力を初期化できません。";
+        return;
+    }
+    _stick.input = _touchPad;
+    [self updateInputActivity];
     _framePending.store(false);
     _videoCallbacks.store(0);
     _rgbaReads.store(0);
@@ -304,6 +528,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                                pins:[bundle objectForInfoDictionaryKey:@"OrreRuntimePins"] ?: @"未記録"
                         macCoverage:[bundle objectForInfoDictionaryKey:@"OrreMacCoverage"] ?: @"未記録"]) {
         _finished = YES;
+        [self updateInputActivity];
         _status.text = @"起動報告を保存できません。端末の空き容量を確認してください。";
         return;
     }
@@ -343,6 +568,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     }
     OrreScheduleBootProgress(dispatch_get_main_queue(), ^(NSUInteger seconds) { [weakSelf recordProgressAt:seconds]; });
     NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    [events addObserver:self selector:@selector(inputResigned:) name:UIApplicationWillResignActiveNotification object:nil];
+    [events addObserver:self selector:@selector(inputResumed:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [events addObserver:self selector:@selector(reportBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     [events addObserver:self selector:@selector(reportForeground:) name:UIApplicationWillEnterForegroundNotification object:nil];
 
@@ -352,10 +579,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             __attribute__((objc_precise_lifetime)) OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:self->_store error:&error];
             NSString *message = error.localizedDescription;
             if (disc) {
+                OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
+                const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic, _diagnostics, takeWarningTap, 1};
+                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad};
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
+                controls.physical.dispose(controls.physical.context);
                 if (completed) message = @"原作が終了しました。";
                 else {
                     [bootLog() recordPhase:@"原作の起動処理が失敗しました。"];
@@ -367,6 +597,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             [bootLog() finishWithState:disc && [message isEqualToString:@"原作が終了しました。"] ? @"正常終了" : @"起動失敗"];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_finished = YES;
+                [self updateInputActivity];
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
                 self.navigationItem.hidesBackButton = NO;
                 self.navigationController.interactivePopGestureRecognizer.enabled = YES;
@@ -377,6 +608,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     game.qualityOfService = NSQualityOfServiceUserInitiated;
     game.stackSize = 2 * 1024 * 1024;
     [game start];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    _inputVisible = NO;
+    [self updateInputActivity];
 }
 
 - (void)reportPhase:(OrreXdBootPhase)phase {

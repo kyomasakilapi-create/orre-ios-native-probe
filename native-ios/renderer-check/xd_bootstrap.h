@@ -5,6 +5,7 @@ extern "C" {
 #endif
 #include "video.h"
 #include "xd_ai.h"
+#include "xd_pad.h"
 
 typedef enum {
     ORRE_XD_DISC_VERIFIED,
@@ -41,12 +42,14 @@ typedef struct {
     int diagnostic_mode;
     int (*take_warning_a)(void *context);
     int trace_frames;
+    const OrrePadBackend *pad_backend;
 } OrreXdBootHost;
 
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */
 int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char *error, size_t capacity);
 #ifdef ORRE_XD_BOOT_SELFTEST
 int orre_xd_boot_memory_selftest(void);
+int orre_xd_boot_pad_selftest(void);
 int orre_xd_boot_halt_copy_selftest(void);
 int orre_xd_boot_perf_sync_selftest(void);
 int orre_xd_boot_material_selftest(void);

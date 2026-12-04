@@ -149,6 +149,8 @@ int main(int argc, char **argv) {
             std::setvbuf(stdout, nullptr, _IOLBF, 0);
             if (!orre_xd_boot_memory_selftest()) return 1;
             std::puts("ORRE_XD_START boot-memory-ready");
+            if (!orre_xd_boot_pad_selftest()) return 1;
+            std::puts("ORRE_XD_START pad-input-ready");
             if (!orre_xd_boot_stream_selftest()) return 1;
             std::puts("ORRE_XD_START stream-predictor-ready");
             if (!startRenderer(nullptr)) return 77;

@@ -1,5 +1,6 @@
 #include "xd_pad.h"
 #include "function_dispatch.h"
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef ORRE_XD_BATTLE_SPEED
@@ -13,6 +14,94 @@ typedef struct {
     uint32_t callback;
     unsigned analog_mode;
 } PadState;
+
+struct OrreTouchPad {
+    pthread_mutex_t mutex;
+    uint16_t held, pending;
+    int8_t x, y;
+    int active, wait_for_neutral;
+};
+
+OrreTouchPad *orre_touch_pad_open(void) {
+    OrreTouchPad *pad = calloc(1, sizeof *pad);
+    if (pad && pthread_mutex_init(&pad->mutex, NULL) != 0) {
+        free(pad);
+        return NULL;
+    }
+    return pad;
+}
+
+void orre_touch_pad_close(OrreTouchPad *pad) {
+    if (!pad) return;
+    pthread_mutex_destroy(&pad->mutex);
+    free(pad);
+}
+
+void orre_touch_pad_set_active(OrreTouchPad *pad, int active) {
+    pthread_mutex_lock(&pad->mutex);
+    pad->active = active;
+    if (!active) {
+        pad->held = pad->pending = 0;
+        pad->x = pad->y = 0;
+        pad->wait_for_neutral = 1;
+    }
+    pthread_mutex_unlock(&pad->mutex);
+}
+
+void orre_touch_pad_button(OrreTouchPad *pad, uint16_t buttons, int pressed) {
+    pthread_mutex_lock(&pad->mutex);
+    if (pad->active) {
+        if (pressed) {
+            pad->pending |= (uint16_t)(buttons & ~pad->held);
+            pad->held |= buttons;
+        } else {
+            pad->held &= (uint16_t)~buttons;
+        }
+    }
+    pthread_mutex_unlock(&pad->mutex);
+}
+
+void orre_touch_pad_stick(OrreTouchPad *pad, int8_t x, int8_t y) {
+    pthread_mutex_lock(&pad->mutex);
+    if (pad->active) {
+        pad->x = x;
+        pad->y = y;
+    }
+    pthread_mutex_unlock(&pad->mutex);
+}
+
+static int controller_neutral(const OrrePadSample *controller) {
+    return !controller->buttons &&
+        abs(controller->stick_x) <= 16 && abs(controller->stick_y) <= 16 &&
+        abs(controller->substick_x) <= 16 && abs(controller->substick_y) <= 16 &&
+        controller->left <= 16 && controller->right <= 16 &&
+        controller->analog_a <= 16 && controller->analog_b <= 16;
+}
+
+OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *controller, int consume) {
+    OrrePadSample sample = {.connected = 1};
+    if (controller && !controller->connected) controller = NULL;
+    pthread_mutex_lock(&pad->mutex);
+    if (pad->active) {
+        if (!controller || controller_neutral(controller)) pad->wait_for_neutral = 0;
+        if (controller && !pad->wait_for_neutral) sample = *controller;
+        if (consume) {
+            const uint16_t touch = pad->held | pad->pending;
+            pad->pending = 0;
+            sample.buttons |= touch;
+            if (pad->x || pad->y) {
+                sample.stick_x = pad->x;
+                sample.stick_y = pad->y;
+            }
+            if (touch & ORRE_PAD_L) sample.left = 255;
+            if (touch & ORRE_PAD_R) sample.right = 255;
+            if (touch & ORRE_PAD_A) sample.analog_a = 255;
+            if (touch & ORRE_PAD_B) sample.analog_b = 255;
+        }
+    }
+    pthread_mutex_unlock(&pad->mutex);
+    return sample;
+}
 
 static void sample_callback(void *context) {
     PadState *state = context;
@@ -100,7 +189,7 @@ uint32_t PADRead(void *status) {
     OrrePadSample samples[ORRE_PAD_PORTS] = {0};
     unsigned char *bytes = orre_guest_checked(state->runtime->window, status, ORRE_PAD_PORTS * 12, NULL);
     if (!bytes) abort();
-    state->backend.read(state->backend.context, samples);
+    state->backend.read(state->backend.context, samples, 1);
 #ifdef ORRE_XD_BATTLE_SPEED
     orre_battle_clock_input(&samples[0]);
 #endif
@@ -122,7 +211,7 @@ uint32_t PADRead(void *status) {
 static int32_t reset(uint32_t mask, int recalibrate) {
     PadState *state = pad();
     OrrePadSample samples[ORRE_PAD_PORTS] = {0};
-    if (recalibrate) state->backend.read(state->backend.context, samples);
+    if (recalibrate) state->backend.read(state->backend.context, samples, 0);
     for (unsigned i = 0; i < ORRE_PAD_PORTS; ++i) {
         if (!(mask & (UINT32_C(0x80000000) >> i))) continue;
         state->origin[i] = samples[i];
@@ -152,7 +241,7 @@ uint32_t SIProbe(int32_t channel) {
     }
     PadState *state = pad();
     OrrePadSample samples[ORRE_PAD_PORTS] = {0};
-    state->backend.read(state->backend.context, samples);
+    state->backend.read(state->backend.context, samples, 0);
     return samples[channel].connected ? UINT32_C(0x09000000) : 8;
 }
 
