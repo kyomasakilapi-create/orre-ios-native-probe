@@ -88,7 +88,9 @@ def build(root, zstd, renderer_source):
     run([clangpp, *runner_flags, '-fobjc-arc', '-c', native / 'renderer-check/xd_retail_runner.mm', '-o', main])
     texture = objects / 'texture.o'
     run([clangpp, *runner_flags, '-c', native / 'renderer-check/xd_texture_test.cpp', '-o', texture])
-    args = [*target, '-Wl,-undefined,error', '-o', app, main, texture, *ordered, '-lobjc',
+    soak = objects / 'soak.o'
+    run([clangpp, *runner_flags, '-c', native / 'renderer-check/xd_soak_test.cpp', '-o', soak])
+    args = [*target, '-Wl,-undefined,error', '-o', app, main, texture, soak, *ordered, '-lobjc',
             '-Wl,-force_load,' + str(runtime / 'libOrreRuntime.a'), '-Wl,-force_load,' + str(renderer), *dependencies]
     for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics',
                       'GameController', 'CoreHaptics', 'AudioToolbox', 'AppKit'):
@@ -131,6 +133,19 @@ def build(root, zstd, renderer_source):
                             and '合成の頂点形式を拒否 (7)' in renderer_fault.stdout
                             and '継続不可' in renderer_fault.stdout)
     host_ready = result.returncode == 0 and 'ORRE_XD_START headless-metal-ready' in milestones
+    soak_ready = False
+    soak_windows = []
+    if host_ready:
+        try:
+            soak_run = subprocess.run([app, '--host-soak'], text=True, capture_output=True, timeout=115)
+            soak_lines = soak_run.stdout.splitlines()
+            soak_windows = [line.removeprefix('ORRE_XD_SOAK ') for line in soak_lines if line.startswith('ORRE_XD_SOAK ')]
+            soak_ready = (soak_run.returncode == 0 and len(soak_windows) == 6 and
+                          'ORRE_XD_START runtime-soak-90s-ready' in soak_lines)
+            if not soak_ready and soak_run.stderr:
+                print(soak_run.stderr[-2400:].strip())
+        except subprocess.TimeoutExpired:
+            print('Macの無ディスク90秒実行が待機上限に達しました。')
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,
               '描画の例外ベクターコピー': halt_copy_ready,
@@ -148,6 +163,7 @@ def build(root, zstd, renderer_source):
               '警告画面のA入力': tap_ready,
               '原作形式のテクスチャ記述子と描画': texture_objects,
               '警告画面相当の自作2DリストとMetal完了・VI': texture_vi,
+              '無ディスク90秒連続検証': soak_ready, '無ディスク90秒の15秒ごとの観測': soak_windows,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
     (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
                                                         encoding='utf-8')
@@ -181,6 +197,8 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('MacのFIFO・映像・警告入力の診断試験が失敗しました')
         if not host_ready:
             raise RuntimeError('MacのMetal初期化検査が失敗しました')
+    if not soak_ready:
+        raise RuntimeError('Macの無ディスク90秒連続検証が失敗しました')
 
 
 if __name__ == '__main__':

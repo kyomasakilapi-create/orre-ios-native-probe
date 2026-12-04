@@ -11,6 +11,7 @@
 #include <vector>
 
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *));
+extern "C" bool orre_xd_test_runtime_soak(int (*start)(void *), void (*stop)(void *), bool metal);
 
 namespace {
 int readAt(void *context, uint64_t offset, void *destination, size_t bytes) {
@@ -128,6 +129,12 @@ extern "C" void orre_xd_test_renderer_failure(void) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc == 2 && !std::strcmp(argv[1], "--host-soak")) {
+            std::setvbuf(stdout, nullptr, _IOLBF, 0);
+            if (!orre_xd_test_runtime_soak(startRenderer, stopRenderer, true)) return 1;
+            std::puts("ORRE_XD_START runtime-soak-90s-ready");
+            return 0;
+        }
         if (argc == 2 && (!std::strcmp(argv[1], "--host-reject-fifo") ||
                           !std::strcmp(argv[1], "--host-reject-fifo-disabled") ||
                           !std::strcmp(argv[1], "--host-reject-renderer"))) {
