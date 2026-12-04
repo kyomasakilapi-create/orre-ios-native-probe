@@ -163,7 +163,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                         units[unit] = (ir, hashlib.sha256(ir.read_bytes()).hexdigest())
                     objects.extend(host_objects)
                     runtime['log_cache'] = log_cache
-                    changed_archive, gx_archive = build_gx_archive_providers(
+                    changed_archive, gx_copy_bridge, gx_archive = build_gx_archive_providers(
                         units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers, archive)
                     for unit, path in changed_archive.items():
                         objects[order.index(unit)] = path
@@ -183,7 +183,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         runtime['apple_media_units'] = [path.stem for path in media]
     if renderer_build:
         verify_archive_imports(objects, archive, gx_archive)
-        objects.extend(['-force_load', archive, *shaders])
+        objects.extend([gx_copy_bridge, '-force_load', archive, *shaders])
         apple_options[1].extend(['-lc++', '-lobjc'])
         for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics', 'UIKit'):
             apple_options[1].extend(['-framework', framework])

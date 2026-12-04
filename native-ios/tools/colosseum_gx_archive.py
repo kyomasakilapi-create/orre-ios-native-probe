@@ -17,7 +17,17 @@ COPY_STATE = {
     'GXSetDispCopyYScale': Signature(WORD, (FLOAT,)),
     'GXSetCopyClamp': Signature(VOID, (WORD,)),
 }
-COPY_TARGETS = {name: 'orre_sms_' + name for name in COPY_STATE}
+COPY_BRIDGE = {
+    'GXCopyDisp': Signature(VOID, (Scalar('ptr'), BYTE)),
+    'GXSetCopyClear': Signature(VOID, (WORD, WORD)),
+}
+COPY_TARGETS = {**{name: 'orre_sms_' + name for name in COPY_STATE},
+                **{name: 'orre_gc6e01_' + name for name in COPY_BRIDGE}}
+COPY_BRIDGE_ABI = {COPY_TARGETS[name]: signature for name, signature in COPY_BRIDGE.items()}
+COPY_NATIVE_ABI = {
+    'orre_sms_GXCopyDisp': COPY_BRIDGE['GXCopyDisp'],
+    'orre_sms_GXSetCopyClear': Signature(VOID, (Scalar('i64'), WORD)),
+}
 EXACT = {
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
     'GXSetCullMode': Signature(VOID, (WORD,)),
@@ -33,6 +43,8 @@ EXACT = {
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
+ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI}
+GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI}
 GX = r'(?:(?:orre_sms_|orre_xd_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin)'
 REFERENCE = re.compile(r'@(?:"(' + GX + r')"|(' + GX + r')(?![-\w.$]))')
 LINK_SYMBOL = re.compile(r'_' + GX)
@@ -60,21 +72,43 @@ def gx_symbols(paths, flags):
     return symbols
 
 
-def check_provider_signatures(text):
+def check_provider_signatures(text, expected=ARCHIVE_ABI):
     verified = set()
     for line in text.splitlines():
-        if not line.startswith('define ') or not (match := REFERENCE.search(line)):
+        if not line.startswith('define ') or not (match := NAME.search(line)):
             continue
-        name = referenced_symbol(match)
-        if name not in ALLOWED:
+        name = match[1].strip('"')
+        if name not in expected:
             continue
         prefix = line[:match.start()]
         if (name in verified or LOCAL.search(prefix) or UNSAFE_LINKAGE.search(prefix) or
-                parse_signature(line) != (name, ALLOWED[name])):
+                parse_signature(line) != (name, expected[name])):
             raise ValueError('固定GX描画提供元のABIが一致しません: ' + name)
         verified.add(name)
-    if verified != ALLOWED.keys():
-        raise ValueError('固定GX描画提供元が不足しています: ' + ', '.join(sorted(ALLOWED.keys() - verified)))
+    if verified != expected.keys():
+        raise ValueError('固定GX描画提供元が不足しています: ' + ', '.join(sorted(expected.keys() - verified)))
+
+
+def check_copy_bridge(text):
+    check_provider_signatures(text, COPY_BRIDGE_ABI)
+    targets = []
+    owner = None
+    for line in text.splitlines():
+        if not (match := NAME.search(line)):
+            continue
+        if line.startswith('define '):
+            owner = match[1].strip('"')
+        if match[1] not in COPY_NATIVE_ABI:
+            continue
+        name, signature = parse_signature(line)
+        if signature != COPY_NATIVE_ABI[name]:
+            raise ValueError('表示コピーの橋渡しが描画ABIと一致しません: ' + name)
+        if not line.startswith('declare '):
+            if owner != COPY_TARGETS[name.removeprefix('orre_sms_')] or not re.search(r'\bcall\b', line[:match.start()]):
+                raise ValueError('表示コピーの橋渡し先が一致しません: ' + name)
+            targets.append(name)
+    if sorted(targets) != sorted(COPY_NATIVE_ABI):
+        raise ValueError('表示コピーの橋渡し先が一致しません')
 
 
 def gate_unit(unit, text, exports):
@@ -105,13 +139,13 @@ def gate_unit(unit, text, exports):
         if name in local:
             continue
         target = COPY_TARGETS.get(name, name)
-        if target not in ALLOWED:
+        if target not in GAME_CALLS:
             blocked.add(name)
             renamed[name] = UNBOUND + name
             continue
         if (not line[match.end():].startswith('(') or
                 not (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()])) or
-                parse_signature(line) != (name, ALLOWED[target])):
+                parse_signature(line) != (name, GAME_CALLS[target])):
             raise ValueError(f'{unit}: 原作GX呼び出しのABIが一致しません: {name}')
         checked.add(target)
         if target != name:
@@ -130,11 +164,13 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     work = output / 'gx-archive-gate'
     work.mkdir(exist_ok=True)
     source = port / 'ext/sms_gx/src/gx_api.cpp'
-    (_, ir), = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (source,))
+    bridge = native / 'renderer-check/colosseum_gx_copy.cpp'
+    (_, ir), (_, bridge_ir) = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (source, bridge))
     check_provider_signatures(ir.read_text(encoding='utf-8'))
+    check_copy_bridge(bridge_ir.read_text(encoding='utf-8'))
     digest = archive_digest(archive)
     exports = gx_symbols([archive], '-gUj')
-    if ALLOWED.keys() - exports:
+    if ARCHIVE_ABI.keys() - exports:
         raise ValueError('描画アーカイブの照合済みGX関数が不足しています')
 
     command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
@@ -153,10 +189,12 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
             ir.write_text(updated, encoding='utf-8')
             subprocess.run([*command, ir, '-o', obj], check=True)
             replacements[unit] = obj
-    if EXACT.keys() - checked:
+    if (EXACT.keys() | COPY_BRIDGE_ABI.keys()) - checked:
         raise ValueError('固定版GC6E01の照合対象GX呼び出しが不足しています')
-    return replacements, {'archive_sha256': digest, 'checked_gx_imports': sorted(checked),
-                          'quarantined_gx_imports': sorted(blocked), 'rewritten_units': sorted(replacements)}
+    bridge_object = bridge_ir.with_suffix('.o')
+    subprocess.run([*command, bridge_ir, '-o', bridge_object], check=True)
+    return replacements, bridge_object, {'archive_sha256': digest, 'checked_gx_imports': sorted(checked),
+                                        'quarantined_gx_imports': sorted(blocked), 'rewritten_units': sorted(replacements)}
 
 
 def verify_archive_imports(objects, archive, report):

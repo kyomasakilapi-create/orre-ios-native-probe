@@ -7,11 +7,47 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_gx_archive import ALLOWED, gate_unit, check_provider_signatures, gx_symbols, verify_archive_imports
+from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, check_copy_bridge, check_provider_signatures,
+                                  gate_unit, gx_symbols, verify_archive_imports)
 from symbol_bindings import binding_ir
 
 
 class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_copy_and_clear_use_the_guest_bridge(self):
+        source = '''declare void @GXCopyDisp(ptr, i8 zeroext)
+declare void @GXSetCopyClear(i32, i32)
+declare void @orre_sms_GXCopyDisp(ptr, i8 zeroext)
+declare void @GXSetCopyFilter(i8 zeroext, ptr, i8 zeroext, ptr)
+define void @copy(ptr %xfb) {
+  call void @GXSetCopyClear(i32 1122867, i32 16777215)
+  call void @GXCopyDisp(ptr %xfb, i8 zeroext 1)
+  call void @orre_sms_GXCopyDisp(ptr %xfb, i8 zeroext 1)
+  ret void
+}
+'''
+        result, checked, blocked = gate_unit('fixture', source, ARCHIVE_ABI.keys())
+        self.assertIn('@orre_gc6e01_GXCopyDisp(ptr %xfb, i8 zeroext 1)', result)
+        self.assertIn('@orre_gc6e01_GXSetCopyClear(i32 1122867, i32 16777215)', result)
+        self.assertIn('declare void @GXSetCopyFilter', result)
+        self.assertEqual(checked, {'orre_gc6e01_GXCopyDisp', 'orre_gc6e01_GXSetCopyClear'})
+        self.assertEqual(blocked, {'orre_sms_GXCopyDisp'})
+        self.assertIn('@orre_gc6e01_unbound_orre_sms_GXCopyDisp(ptr %xfb', result)
+
+    def test_copy_bridge_calls_the_native_color_aggregate_abi(self):
+        ir = '''define void @orre_gc6e01_GXSetCopyClear(i32 %rgba, i32 %depth) {
+  %color = zext i32 %rgba to i64
+  call void @orre_sms_GXSetCopyClear(i64 %color, i32 %depth)
+  ret void
+}
+define void @orre_gc6e01_GXCopyDisp(ptr %xfb, i8 zeroext %clear) {
+  call void @orre_sms_GXCopyDisp(ptr %xfb, i8 zeroext %clear)
+  ret void
+}
+'''
+        check_copy_bridge(ir)
+        with self.assertRaisesRegex(ValueError, '描画ABIと一致しません'):
+            check_copy_bridge(ir.replace('GXSetCopyClear(i64 %color', 'GXSetCopyClear(i32 %rgba'))
+
     def test_only_exact_copy_state_calls_forward_to_renderer_namespace(self):
         source = '''declare void @GXSetDispCopySrc(i16 zeroext, i16 zeroext, i16 zeroext, i16 zeroext)
 declare void @GXSetDispCopyDst(i16 zeroext, i16 zeroext)
@@ -77,7 +113,7 @@ define void @setup(ptr %p) {
 
     def test_pinned_provider_declarations_are_rechecked(self):
         provider = '\n'.join(binding_ir(name, signature, 'fixture', signature)
-                             for name, signature in ALLOWED.items())
+                             for name, signature in ARCHIVE_ABI.items())
         check_provider_signatures(provider)
         with self.assertRaisesRegex(ValueError, '提供元のABIが一致しません'):
             check_provider_signatures(provider.replace('define void @GXSetCullMode(i32', 'define void @GXSetCullMode(i64'))
