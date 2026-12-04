@@ -18,7 +18,7 @@ from xd_static_tools import compiler_include
 SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'os_threads',
-                      'native_thread', 'thread_stack', 'colosseum_thread_abi')
+                      'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
@@ -27,6 +27,39 @@ VOID_UNITS = frozenset(('game_fsys_fsys_file_candidate_8017C414', 'game_gs_range
 VOID_ABI = Signature(Scalar('void'), (Scalar('i32'),))
 NAME = re.compile(r'@([-\w.$]+)\(')
 LOCAL = re.compile(r'\b(?:internal|private|available_externally)\b')
+MI_UNIT = 'game_main_tail'
+MI_FUNCTION = 'OSProtectRange'
+MI_ABI = Signature(Scalar('void'), (Scalar('i32'),) * 4)
+MI_CALLER = 'fn_80006250'
+MI_CALLS = [(0, 0, -2147483648, 3), (1, -2122317824, 25165824, 3)]
+MI_REFERENCE = re.compile(r'@"?OSProtectRange"?(?![-\w.$])')
+MI_CALL = re.compile(r'\s+call void @OSProtectRange\(i32 noundef (-?\d+), i32 noundef (-?\d+), '
+                     r'i32 noundef (-?\d+), i32 noundef (-?\d+)\) #\d+')
+
+
+def verify_memory_protection_calls(unit, ir):
+    calls = []
+    declarations = 0
+    caller = None
+    for line in ir.splitlines():
+        if line.startswith('define '):
+            match = NAME.search(line)
+            caller = match[1] if match else None
+        elif line == '}':
+            caller = None
+        if not MI_REFERENCE.search(line):
+            continue
+        if unit != MI_UNIT or parse_signature(line) != (MI_FUNCTION, MI_ABI):
+            raise ValueError(f'{unit}: 固定版のメモリー保護の単位またはABIが一致しません')
+        if line.startswith('declare ') and not caller:
+            declarations += 1
+        else:
+            call = MI_CALL.fullmatch(line)
+            if caller != MI_CALLER or not call:
+                raise ValueError(f'{unit}: メモリー保護の呼び出し元または引数が一致しません')
+            calls.append(tuple(map(int, call.groups())))
+    if unit == MI_UNIT and (declarations != 1 or calls != MI_CALLS):
+        raise ValueError(f'{unit}: 固定版のメモリー保護の2呼び出しが一致しません')
 
 
 def check_imports(units, exports):
@@ -119,6 +152,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if os_utilities and (any(exports.get(name) != abi for name, abi in thread_exports.items()) or
                          THREAD_CALLERS.keys() - units.keys()):
         raise ValueError('固定版のスレッドの提供元または呼出元が一致しません')
+    if os_utilities and (exports.get(MI_FUNCTION) != MI_ABI or MI_UNIT not in units):
+        raise ValueError('固定版のメモリー保護の提供元または呼出元が一致しません')
     if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
         raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
     if matrix_host:
@@ -153,6 +188,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if os_utilities and unit in THREAD_CALLERS:
                 text = normalize_thread_abi(unit, text)
                 normalized[unit] = text
+            if os_utilities:
+                verify_memory_protection_calls(unit, text)
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text
@@ -183,6 +220,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if os_utilities:
         summary['thread_adapter_imports'] = sorted(thread_exports)
         summary['thread_adapter_units'] = sorted(THREAD_CALLERS)
+        summary['memory_protection'] = {'unit': MI_UNIT, 'caller': MI_CALLER,
+                                        'checked_calls': len(MI_CALLS), 'read_write_only': True}
     if volume_port:
         summary['audio_volume'] = {'source': 'host/settings.c', 'source_sha256': SETTINGS_SHA256,
                                    'exports': sorted(VOLUME_ABI), 'call_counts': {'xd_ai': 1, volume_group_unit: 2}}
