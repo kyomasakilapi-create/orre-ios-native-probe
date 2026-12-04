@@ -6,6 +6,7 @@ extern "C" {
 #include "guest_stack.h"
 void orre_sms_GXFlush(void);
 int orre_sms_fifo_recording(void);
+int orre_sms_display_list_recording(void);
 void orre_sms_gx_restore_revision_state(void);
 void colo_log(const char *format, ...);
 }
@@ -345,6 +346,10 @@ extern "C" void orre_xd_GXDisableBreakPt(void) {
 extern "C" void orre_xd_GXFlush(void) {
     const Site site=GX_SITE(nullptr);
     auto *s=state(site);
+    if(orre_sms_display_list_recording()) {
+        orre_sms_GXFlush();
+        return;
+    }
     if(!orre_xd_fifo_flush(s))rejected_fifo(site,s);
     if(!orre_sms_fifo_recording())orre_sms_GXFlush();
 }

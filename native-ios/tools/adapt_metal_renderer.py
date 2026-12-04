@@ -96,19 +96,101 @@ def adapt(source,pins,bridge=False,fifo=False):
             patch('ext/sms_gx/src/gx_fifo.cpp', '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
                   '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));\n'
                   '        orre_sms_gx_diagnostics_bp(0, 1, data << 5, g.texImage[map] != nullptr);')
-            patch('ext/sms_gx/src/gx_fifo.cpp','static uint8_t* s_redirect = nullptr;',
-                  'static uint8_t* s_redirect = nullptr;\nstatic int (*s_orreFifoGuard)(uint32_t) = nullptr;')
+            patch('ext/sms_gx/src/gx_internal.h', 'void setPipeRedirect(uint8_t* dest);', '''void setPipeRedirect(uint8_t* dest);
+bool canRecordDisplayList(const void* dest, uint32_t size);
+bool recordingDisplayList();
+void startDisplayList(uint8_t* dest, uint32_t size);
+uint32_t finishDisplayList(bool complete);''')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'static uint8_t* s_redirect = nullptr;', '''static uint8_t* s_redirect = nullptr;
+static int (*s_orreFifoGuard)(uint32_t) = nullptr;
+static int (*s_orreDisplayListGuard)(const void*, uint32_t) = nullptr;
+static uint8_t* s_displayListLimit = nullptr;
+static bool s_displayListOverflow = false;''')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'void setPipeRedirect(uint8_t* dest) {',
+                  'void setPipeRedirect(uint8_t* dest) {\n'
+                  '    if (recordingDisplayList()) fatal("GX cannot redirect an active display list");')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'bool pipeIdle() { return s_pipeLen == 0; }', '''bool pipeIdle() { return s_pipeLen == 0; }
+
+bool recordingDisplayList() { return s_displayListLimit != nullptr; }
+bool canRecordDisplayList(const void* dest, uint32_t size) {
+    return dest && size && size <= UINTPTR_MAX - reinterpret_cast<uintptr_t>(dest) &&
+           (!s_orreDisplayListGuard || s_orreDisplayListGuard(dest, size));
+}
+void startDisplayList(uint8_t* dest, uint32_t size) {
+    setPipeRedirect(dest);
+    s_displayListLimit = dest + size;
+    s_displayListOverflow = false;
+}
+uint32_t finishDisplayList(bool complete) {
+    uint32_t size = 0;
+    if (complete && !s_displayListOverflow) {
+        const uint32_t used = uint32_t(s_redirect - s_redirectStart);
+        const uint32_t padding = (0u - used) & 31;
+        if (padding <= size_t(s_displayListLimit - s_redirect)) {
+            memset(s_redirect, 0, padding);
+            s_redirect += padding;  // Include the padding when stamping the writes on restore.
+            size = used + padding;
+        }
+    }
+    s_displayListLimit = nullptr;
+    s_displayListOverflow = false;
+    return size;
+}''')
             patch('ext/sms_gx/src/gx_fifo.cpp','    if (s_redirect) {\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)',
-                  '    if (s_redirect) {\n        if (s_orreFifoGuard && !s_orreFifoGuard(n)) return;\n'
+                  '''    if (recordingDisplayList()) {
+        if (s_displayListOverflow || n > size_t(s_displayListLimit - s_redirect)) {
+            s_displayListOverflow = true;
+            return;
+        }
+        memcpy(s_redirect, bytes, n);
+        s_redirect += n;
+        orre_sms_gx_render_event(ORRE_FIFO_RECORDED_BYTES, n, 0);
+        return;
+    }
+    if (s_redirect) {
+        if (s_orreFifoGuard && !s_orreFifoGuard(n)) return;
+'''
                   '        orre_sms_gx_render_event(ORRE_FIFO_RECORDED_BYTES, n, 0);\n'
                   '        if (s_ringEnd && s_redirect + n >= s_ringEnd)')
             path=source/'ext/sms_gx/src/gx_fifo.cpp'
             with path.open('a',encoding='utf-8',newline='\n') as f:
-                f.write('\nextern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t)) { gx::s_orreFifoGuard = guard; }\n')
+                f.write('\nextern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t), '
+                        'int (*displayListGuard)(const void*, uint32_t)) {\n'
+                        '    gx::s_orreFifoGuard = guard;\n'
+                        '    gx::s_orreDisplayListGuard = displayListGuard;\n}\n')
                 f.write('extern "C" int orre_sms_fifo_guard_active(void) { return gx::s_orreFifoGuard != nullptr; }\n')
             next(row for row in patches if row['ファイル']=='ext/sms_gx/src/gx_fifo.cpp')['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
             patch('ext/sms_gx/src/gx_api.cpp','static bool s_recording = false;',
                   'static bool s_recording = false;\nextern "C" int orre_sms_fifo_recording(void) { return s_recording; }')
+            patch('ext/sms_gx/src/gx_api.cpp', 'static uint8_t* s_dlBegin = nullptr;\nstatic uint32_t s_dlSize = 0;\n', '')
+            patch('ext/sms_gx/src/gx_api.cpp', 'void GXBeginDisplayList(void* list, u32 size) {\n    flushDirtyVtx();',
+                  'void GXBeginDisplayList(void* list, u32 size) {\n'
+                  '    if (recordingDisplayList() || !canRecordDisplayList(list, size))\n'
+                  '        fatal("GX display-list recording buffer is invalid or already in use");\n'
+                  '    flushDirtyVtx();')
+            patch('ext/sms_gx/src/gx_api.cpp', '''    s_dlBegin = static_cast<uint8_t*>(list);
+    s_dlSize = size;
+    setPipeRedirect(s_dlBegin);
+}
+u32 GXEndDisplayList(void) {
+    uint8_t* end = getPipeRedirect();''', '''    startDisplayList(static_cast<uint8_t*>(list), size);
+}
+static u32 restoreAfterDisplayList(bool complete) {
+    const u32 n = finishDisplayList(complete);''')
+            patch('ext/sms_gx/src/gx_api.cpp', '''    uint32_t n = uint32_t(end - s_dlBegin);
+    while (n & 31) s_dlBegin[n++] = 0;  // pad with NOPs to 32 bytes
+    if (n > s_dlSize) logmsg("display list overflow (%u > %u)", n, s_dlSize);
+    return n;
+}''', '''    return n;
+}
+u32 GXEndDisplayList(void) {
+    if (!recordingDisplayList()) fatal("GX has no active display list to end");
+    return restoreAfterDisplayList(true);
+}
+extern "C" int orre_sms_display_list_recording(void) { return recordingDisplayList(); }
+extern "C" void orre_sms_cancel_display_list(void) {
+    if (recordingDisplayList()) restoreAfterDisplayList(false);
+}''')
             patch('ext/sms_gx/src/gx_api.cpp', '#include "gx_internal.h"',
                   '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
             patch('ext/sms_gx/src/gx_api.cpp', '    traceNoteBegin();',
