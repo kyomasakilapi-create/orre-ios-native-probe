@@ -318,10 +318,30 @@ jobs:
         run: bash scripts/setup_mac_static_compiler.sh
       - name: 合成RELとApple ldの診断書式を確認
         run: python3 -m unittest discover -s native-ios/tests -p 'test_colosseum_*.py'
-      - name: GC6E01のみにApple SDKの厳格リンクを実施
+      - name: iPhone向けの固定Metalアーカイブを構築
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/gc6e01-metal-source"
+          build="$RUNNER_TEMP/gc6e01-metal-build"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          python3 - "$source" <<'PY'
+          import sys
+          sys.path.insert(0, 'native-ios/tools')
+          from fetch_metal_renderer import fetch
+          from adapt_metal_renderer import adapt
+          source = sys.argv[1]
+          adapt(source, fetch(source), bridge=True, fifo=True)
+          PY
+          cmake -S native-ios/renderer-check -B "$build" -G Ninja \
+            -DORRE_RENDERER_SOURCE="$source" -DORRE_RENDERER_BRIDGE=ON -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
+            -DCMAKE_OSX_SYSROOT="$sdk"
+          cmake --build "$build" --target OrreRendererLinkCheck --parallel 3
+      - name: GC6E01のみに固定MetalとApple SDKの厳格リンクを実施
         run: |
           python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
-            --cache "$RUNNER_TEMP/gc6e01-cache"
+            --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/gc6e01-metal-build"
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

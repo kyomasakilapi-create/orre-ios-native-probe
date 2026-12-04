@@ -1,4 +1,5 @@
 """AppleのiPhone SDKを選び、厳格リンクの診断から未解決と重複を数える。"""
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -36,6 +37,22 @@ def build_apple_media(core, output, *, input_provider):
         objects.append(gamepad)
         options += ['-lobjc', '-framework', 'Foundation', '-framework', 'GameController', '-framework', 'CoreHaptics']
     return objects, options
+
+
+def metal_archive(directory):
+    directory = directory.resolve()
+    manifest = json.loads((directory / 'renderer-targets.json').read_text(encoding='utf-8'))
+    archive = Path(manifest['library']).resolve()
+    if archive.name != 'libsms_gx.a' or not archive.is_relative_to(directory) or not archive.is_file():
+        raise ValueError('固定Metalアーカイブの出力先が一致しません')
+    shader_dir = directory / '_vkdeps/glslang-build'
+    shader_libraries = sorted(shader_dir.rglob('*.a'))
+    required = {'libglslang.a', 'libSPIRV.a', 'libglslang-default-resource-limits.a'}
+    if not required <= {path.name for path in shader_libraries}:
+        raise ValueError('固定シェーダー依存のライブラリーが足りません')
+    if any(not path.resolve().is_relative_to(shader_dir) for path in shader_libraries):
+        raise ValueError('固定シェーダーの出力先が一致しません')
+    return archive, shader_libraries
 
 
 def parse_apple_diagnostics(log, returncode):

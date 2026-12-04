@@ -1,5 +1,6 @@
 """Apple ldの標準診断とツール設定の失敗を、SDK不要の合成ログで確認する。"""
 from pathlib import Path
+import json
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -7,7 +8,7 @@ from unittest.mock import patch
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_apple_sdk import parse_apple_diagnostics, sdk_link_options
+from colosseum_apple_sdk import metal_archive, parse_apple_diagnostics, sdk_link_options
 
 
 class AppleLinkDiagnostics(unittest.TestCase):
@@ -56,6 +57,27 @@ ld: 1 duplicate symbols
             with patch('colosseum_apple_sdk.subprocess.check_output', return_value=str(sdk)):
                 with self.assertRaises(ValueError):
                     sdk_link_options(Path(directory) / 'iPhoneSimulator.sdk')
+
+    def test_metal_archive_requires_local_renderer_and_shader_libraries(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / 'renderer-build'
+            shaders = root / '_vkdeps/glslang-build'
+            shaders.mkdir(parents=True)
+            archive = root / 'libsms_gx.a'
+            archive.touch()
+            manifest = root / 'renderer-targets.json'
+            manifest.write_text(json.dumps({'library': str(archive)}), encoding='utf-8')
+            names = ('libglslang.a', 'libSPIRV.a', 'libglslang-default-resource-limits.a')
+            with self.assertRaises(ValueError):
+                metal_archive(root)
+            for name in names:
+                (shaders / name).touch()
+            self.assertEqual(metal_archive(root), (archive.resolve(), sorted(shaders.resolve() / n for n in names)))
+            foreign_archive = Path(directory) / archive.name
+            foreign_archive.touch()
+            manifest.write_text(json.dumps({'library': str(foreign_archive)}), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                metal_archive(root)
 
 
 if __name__ == '__main__':

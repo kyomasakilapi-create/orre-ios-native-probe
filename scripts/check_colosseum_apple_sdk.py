@@ -10,7 +10,7 @@ import sys
 REPO = Path(__file__).resolve().parents[1]
 
 
-def check(root, cache, jobs):
+def check(root, cache, jobs, renderer_build=None):
     root, cache = root.resolve(), cache.resolve()
     if root.exists():
         raise ValueError('検査ごとに新しい作業先を指定してください')
@@ -23,6 +23,7 @@ def check(root, cache, jobs):
     target = ['--game', 'colosseum', '--root', root, '--port', port]
     compile_options = [*target, '--jobs', jobs]
     prepare = ['--root', root, '--prepared', '--iphoneos-sdk', sdk]
+    renderer_options = ['--renderer-build', renderer_build] if renderer_build else []
     steps = (
         ('固定版ソースと25 RELの準備', 'scripts/prepare_colosseum_static.py',
          ['--root', root, '--cache', cache, '--fetch']),
@@ -32,11 +33,14 @@ def check(root, cache, jobs):
          [*compile_options, '--reuse-ir', '--extra-plan', root / 'build/native-ios-colosseum-extra', '--allow-variadic']),
         ('重複する提供元を固定', tools + 'prepare_static_link.py', ['--root', root, '--game', 'colosseum']),
         ('DOLとRELの静的入口を照合', tools + 'build_colosseum_registry.py', ['--root', root]),
+        ('原作リソース管理のREL呼出しを生成', tools + 'build_colosseum_rel_hooks.py',
+         ['--root', root, '--output', root / 'build/native-ios-colosseum-rel-hooks']),
         ('Apple SDKで別名の接続対象を調査', tools + 'audit_colosseum_link.py', prepare),
         ('同一ABIの別名を接続', tools + 'build_colosseum_aliases.py', ['--root', root]),
         ('共有実装を含めてApple SDKで厳格リンクを診断', tools + 'audit_colosseum_link.py',
          [*prepare, '--bindings', '--boot-providers', '--runtime-headers', sdk / 'usr/include',
-          '--video-providers', '--input-providers', '--os-utilities', '--matrix-providers', '--gx-state-headers', cxx]),
+          '--video-providers', '--input-providers', '--os-utilities', '--matrix-providers', '--gx-state-headers', cxx,
+          *renderer_options]),
     )
     # Keep raw compiler/linker output on the runner. It can contain source lines.
     for label, script, options in steps:
@@ -48,7 +52,8 @@ def check(root, cache, jobs):
         if process.returncode:
             raise RuntimeError(f'{label}が終了コード {process.returncode} で停止しました。')
 
-    report = root / 'reports/colosseum-static-link-runtime-vi-padsi-os-matrix-gxstate.json'
+    suffix = '-metal' if renderer_build else ''
+    report = root / 'reports' / f'colosseum-static-link-runtime-vi-padsi-os-matrix-gxstate{suffix}.json'
     result = json.loads(report.read_text(encoding='utf-8'))
     if (result['disc_id'], result['linker'], result['compiled_units']) != ('GC6E01', 'Apple ld', 1633):
         raise RuntimeError('対象版・Apple ld・生成単位数が一致しません')
@@ -69,5 +74,6 @@ if __name__ == '__main__':
     parser.add_argument('--root', required=True, type=Path)
     parser.add_argument('--cache', required=True, type=Path)
     parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--renderer-build', type=Path)
     options = parser.parse_args()
-    check(options.root, options.cache, options.jobs)
+    check(options.root, options.cache, options.jobs, options.renderer_build)

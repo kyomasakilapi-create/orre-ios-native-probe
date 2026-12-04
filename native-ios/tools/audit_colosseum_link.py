@@ -6,9 +6,12 @@ from pathlib import Path
 import re
 import subprocess
 
-from colosseum_apple_sdk import APPLE_LD, build_apple_media, parse_apple_diagnostics, sdk_link_options
+from colosseum_apple_sdk import (APPLE_LD, build_apple_media, metal_archive, parse_apple_diagnostics,
+                                 sdk_link_options)
 from colosseum_boot_providers import build_boot_providers
+from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
 from colosseum_gx_state import build_gx_state_providers
+from colosseum_host_log_cache import build_host_log_cache_providers
 from colosseum_sdk_providers import build_sdk_providers
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
@@ -62,7 +65,7 @@ def prepared_objects(root, units):
 
 def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False,
           runtime_headers=None, video_providers=False, input_providers=False, os_utilities=False,
-          matrix_providers=False, gx_state_headers=None, iphoneos_sdk=None):
+          matrix_providers=False, gx_state_headers=None, iphoneos_sdk=None, renderer_build=None):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
@@ -75,6 +78,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         raise ValueError('共有実装の診断にはランタイムのヘッダーが必要です')
     if iphoneos_sdk and ld:
         raise ValueError('iPhone SDK診断はXcodeのApple ldを使います')
+    if renderer_build and not (iphoneos_sdk and gx_state_headers):
+        raise ValueError('固定MetalにはiPhone SDKとGX呼出しのABI照合が必要です')
     suffix = '-runtime' if runtime_headers else '-boot' if boot_providers else '-bound' if bindings else ''
     if video_providers:
         suffix += '-vi'
@@ -86,6 +91,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         suffix += '-matrix'
     if gx_state_headers:
         suffix += '-gxstate'
+    if renderer_build:
+        suffix += '-metal'
     directory = build / ('native-ios-colosseum-link' + suffix)
     prepared_manifest = build / 'native-ios-colosseum-link-prepared/manifest.json'
     report = json.loads((root / 'reports/native-ios-colosseum-static-audit.json').read_text(encoding='utf-8'))
@@ -112,6 +119,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     toolchain = compiler(root, clang)
     runtime = None
     gx_state = None
+    gx_archive = None
     if boot_providers:
         provenance = {row['単位']: row['生成IRのSHA256'] for row in json.loads(prepared_manifest.read_bytes())['単位別']}
         index = order.index('game_main')
@@ -135,10 +143,28 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     path = obj.with_suffix('.ll')
                     units[unit] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
                 changed_gx, gx_objects, gx_state = build_gx_state_providers(
-                    units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
+                    units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers,
+                    renderer_archive=bool(renderer_build))
                 for unit, path in changed_gx.items():
                     objects[order.index(unit)] = path
                 objects.extend(gx_objects)
+                if renderer_build:
+                    archive, shaders = metal_archive(renderer_build)
+                    for unit, path in changed_gx.items():
+                        ir = path.with_suffix('.ll')
+                        units[unit] = (ir, hashlib.sha256(ir.read_bytes()).hexdigest())
+                    changed_host, host_objects, log_cache = build_host_log_cache_providers(
+                        units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
+                    for unit, path in changed_host.items():
+                        objects[order.index(unit)] = path
+                        ir = path.with_suffix('.ll')
+                        units[unit] = (ir, hashlib.sha256(ir.read_bytes()).hexdigest())
+                    objects.extend(host_objects)
+                    runtime['log_cache'] = log_cache
+                    changed_archive, gx_archive = build_gx_archive_providers(
+                        units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers, archive)
+                    for unit, path in changed_archive.items():
+                        objects[order.index(unit)] = path
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
@@ -152,6 +178,12 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         objects.extend(media)
         apple_options[1].extend(options)
         runtime['apple_media_units'] = [path.stem for path in media]
+    if renderer_build:
+        verify_archive_imports(objects, archive, gx_archive)
+        objects.extend(['-force_load', archive, *shaders])
+        apple_options[1].extend(['-lc++', '-lobjc'])
+        for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics', 'UIKit'):
+            apple_options[1].extend(['-framework', framework])
     result = {'disc_id': 'GC6E01', 'stage': 'strict_link_diagnostic', 'source_units': len(order),
               'compiled_units': len(compiled), 'extra_registry': extra, 'verified_duplicate_providers': prepared,
               'prepared_manifest_sha256': prepared_hash, 'typed_bindings': bindings, 'boot_providers': boot_providers,
@@ -161,6 +193,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
               'currently_reachable_from_entry': strict_link(command, directory, objects, True, apple_options=apple_options)}
     if gx_state:
         result['gx_state_bindings'] = gx_state
+    if gx_archive:
+        result['gx_archive_bindings'] = gx_archive
     report_path = root / 'reports' / ('colosseum-static-link' + suffix + '.json')
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     for label in ('all_objects', 'currently_reachable_from_entry'):
@@ -183,8 +217,10 @@ if __name__ == '__main__':
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     parser.add_argument('--iphoneos-sdk', type=Path, help='XcodeのApple ldとiPhone実機SDKのlibSystemで診断する')
+    parser.add_argument('--renderer-build', type=Path, help='ABI照合後に固定のiPhone向けMetalアーカイブをリンクする')
     args = parser.parse_args()
     audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings,
           boot_providers=args.boot_providers, runtime_headers=args.runtime_headers,
           video_providers=args.video_providers, input_providers=args.input_providers, os_utilities=args.os_utilities,
-          matrix_providers=args.matrix_providers, gx_state_headers=args.gx_state_headers, iphoneos_sdk=args.iphoneos_sdk)
+          matrix_providers=args.matrix_providers, gx_state_headers=args.gx_state_headers, iphoneos_sdk=args.iphoneos_sdk,
+          renderer_build=args.renderer_build)
