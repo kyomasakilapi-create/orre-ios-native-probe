@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS, DEPTH_UNIT, DRAW_BRIDGE_ABI,
                                   DRAW_REQUIRED_EXPORTS, DRAW_UNIT, PIXEL_SYNC_TARGET,
+                                  SYNC_CALLBACK, SYNC_SET,
                                   check_copy_bridge, check_provider_signatures, gate_unit, gx_symbols,
                                   verify_archive_imports)
 from colosseum_gx_textures import (GS_TEXTURE_CALL_ABI, GS_TEXTURE_TARGETS, GS_TEXTURE_UNITS,
@@ -87,7 +88,7 @@ define void @original(ptr %callback) {
 }
 '''
         result, checked, blocked = gate_unit(DRAW_UNIT, original, DRAW_REQUIRED_EXPORTS)
-        self.assertEqual(checked, DRAW_BRIDGE_ABI.keys())
+        self.assertEqual(checked, DRAW_BRIDGE_ABI.keys() - {f'orre_gc6e01_{SYNC_CALLBACK}', f'orre_gc6e01_{SYNC_SET}'})
         self.assertFalse(blocked)
         self.assertEqual(result.count('@orre_gc6e01_GX'), 8)
         incomplete = DRAW_REQUIRED_EXPORTS - {'orre_sms_GXCreateDrawFenceGC6E01'}
@@ -97,6 +98,20 @@ define void @original(ptr %callback) {
         with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
             gate_unit(DRAW_UNIT, original.replace('void @GXSetDrawDoneCallback', 'ptr @GXSetDrawDoneCallback'),
                       DRAW_REQUIRED_EXPORTS)
+
+    def test_draw_sync_rewrites_only_fixed_units_and_word_abi(self):
+        for name, unit, declaration, argument, return_type in (
+            (SYNC_CALLBACK, 'game_gapp_exact_80101FB8', 'ptr', 'ptr %callback', 'ptr'),
+            (SYNC_SET, 'game_gapp_exact_80101B90', 'i32', 'i32 3', 'void'),
+        ):
+            with self.subTest(name=name):
+                ir = f'declare {return_type} @{name}({declaration})\n  call {return_type} @{name}({argument})\n'
+                rewritten, checked, blocked = gate_unit(unit, ir, DRAW_REQUIRED_EXPORTS)
+                self.assertFalse(blocked)
+                self.assertEqual(checked, {f'orre_gc6e01_{name}'})
+                self.assertNotIn(f'@{name}(', rewritten)
+                with self.assertRaisesRegex(ValueError, '登録位置が一致しません'):
+                    gate_unit(DRAW_UNIT, ir, DRAW_REQUIRED_EXPORTS)
 
     def test_depth_texture_keeps_the_renderer_alias_local_to_the_hsd_pair(self):
         original = '''declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i8 zeroext)

@@ -6,7 +6,9 @@
 extern "C" {
 #include "os_context.h"
 void orre_sms_GXObserveDrawDoneGC6E01(void (*observer)(void));
+void orre_sms_GXObserveDrawSyncGC6E01(void (*observer)(uint16_t));
 void orre_sms_GXIssueDrawDoneGC6E01(void);
+void orre_sms_GXIssueDrawSyncGC6E01(uint16_t token);
 void *orre_sms_GXCreateDrawFenceGC6E01(void);
 int orre_sms_GXPollDrawFenceGC6E01(void *fence);
 void orre_sms_GXDestroyDrawFenceGC6E01(void *fence);
@@ -16,7 +18,14 @@ void orre_sms_GXFlush(void);
 
 namespace {
 constexpr uint32_t hsdCallback = UINT32_C(0x801bfcb0);
+constexpr uint32_t gappSyncCallback = UINT32_C(0x80101b34);
 constexpr uint64_t pollInterval = 40500; // ゲストのタイムベースで1ms。
+
+struct Fence {
+    void *handle;
+    uint64_t sequence;
+    uint16_t token;
+};
 
 struct DrawDone {
     OrreRuntime *runtime = nullptr;
@@ -24,12 +33,13 @@ struct DrawDone {
     uint64_t generation = 0;
     uint32_t interruptContext = 0;
     OrreNativeFunction callback = nullptr;
+    OrreNativeFunction syncCallback = nullptr;
     uint64_t issued = 0;
     uint64_t consumed = 0;
     uint64_t completed = 0;
     uint64_t nextPoll = UINT64_MAX;
     bool failed = false;
-    std::deque<void *> fences;
+    std::deque<Fence> fences;
 };
 DrawDone drawDone;
 
@@ -44,7 +54,7 @@ bool active(const DrawDone &state) {
 }
 
 void discardFences(DrawDone &state) {
-    for (void *fence : state.fences) orre_sms_GXDestroyDrawFenceGC6E01(fence);
+    for (const auto &fence : state.fences) orre_sms_GXDestroyDrawFenceGC6E01(fence.handle);
     state.fences.clear();
     state.nextPoll = UINT64_MAX;
 }
@@ -55,6 +65,17 @@ void fail(DrawDone &state, const char *message) {
     orre_xd_startup_diagnostic(message);
 }
 
+bool enqueueFence(DrawDone &state, uint64_t sequence, uint16_t token) {
+    void *fence = orre_sms_GXCreateDrawFenceGC6E01();
+    if (!fence) {
+        fail(state, "GC6E01の描画完了フェンスを作成できませんでした。");
+        return false;
+    }
+    if (state.fences.empty()) state.nextPoll = orre_runtime_ticks(state.runtime);
+    state.fences.push_back({fence, sequence, token});
+    return true;
+}
+
 void consume() {
     DrawDone &state = drawDone;
     if (!active(state) || state.failed) return;
@@ -62,22 +83,21 @@ void consume() {
         fail(state, "GC6E01のFIFOが未発行の描画完了命令を消費しました。");
         return;
     }
-    void *fence = orre_sms_GXCreateDrawFenceGC6E01();
-    if (!fence) {
-        fail(state, "GC6E01の描画完了フェンスを作成できませんでした。");
-        return;
-    }
-    ++state.consumed;
-    if (state.fences.empty()) state.nextPoll = orre_runtime_ticks(state.runtime);
-    state.fences.push_back(fence);
+    if (enqueueFence(state, state.consumed + 1, 0)) ++state.consumed;
+}
+
+void consumeSync(uint16_t token) {
+    DrawDone &state = drawDone;
+    if (active(state) && !state.failed && state.syncCallback) enqueueFence(state, 0, token);
 }
 
 uint64_t deadline(void *context) {
     return static_cast<DrawDone *>(context)->nextPoll;
 }
 
-bool notify(DrawDone &state) {
-    if (!state.callback) return true;
+bool notify(DrawDone &state, const Fence &fence) {
+    const auto callback = fence.sequence ? state.callback : state.syncCallback;
+    if (!callback) return true;
     uint32_t previousAddress = 0;
     void *previous = OSGetCurrentContext();
     if (!previous || !orre_guest_logical(state.runtime->window, previous, &previousAddress) ||
@@ -87,7 +107,8 @@ bool notify(DrawDone &state) {
     if (!interrupt) return false;
     std::memset(interrupt, 0, ORRE_CONTEXT_SIZE);
     OSSetCurrentContext(interrupt);
-    state.callback();
+    if (fence.sequence) callback();
+    else reinterpret_cast<void (*)(uint32_t)>(callback)(fence.token);
     state.runtime->interrupts = 0;
     OSClearContext(interrupt);
     orre_context_switch(state.runtime, previousAddress);
@@ -100,18 +121,18 @@ size_t poll(void *context, uint64_t now) {
     size_t completed = 0;
     size_t budget = state.fences.size();
     while (budget-- && !state.fences.empty()) {
-        void *fence = state.fences.front();
-        const int status = orre_sms_GXPollDrawFenceGC6E01(fence);
+        const auto fence = state.fences.front();
+        const int status = orre_sms_GXPollDrawFenceGC6E01(fence.handle);
         if (status < 0) {
             fail(state, "GC6E01の描画完了フェンスがGPUの失敗を返しました。");
             return completed;
         }
         if (!status) break;
-        orre_sms_GXDestroyDrawFenceGC6E01(fence);
+        orre_sms_GXDestroyDrawFenceGC6E01(fence.handle);
         state.fences.pop_front();
-        ++state.completed;
-        if (!notify(state)) {
-            --state.completed;
+        if (fence.sequence) ++state.completed;
+        if (!notify(state, fence)) {
+            if (fence.sequence) --state.completed;
             fail(state, "GC6E01の描画完了通知用OSコンテキストを利用できません。");
             return completed;
         }
@@ -136,12 +157,14 @@ extern "C" int orre_gc6e01_draw_done_bind(OrreRuntime *runtime, const OrreDispat
     drawDone.generation = runtime->generation;
     drawDone.interruptContext = logical;
     orre_sms_GXObserveDrawDoneGC6E01(consume);
+    orre_sms_GXObserveDrawSyncGC6E01(consumeSync);
     return 1;
 }
 
 extern "C" int orre_gc6e01_draw_done_unbind(OrreRuntime *runtime) {
     if (!active(drawDone) || drawDone.runtime != runtime || !orre_runtime_remove_source(runtime, &drawDone)) return 0;
     orre_sms_GXObserveDrawDoneGC6E01(nullptr);
+    orre_sms_GXObserveDrawSyncGC6E01(nullptr);
     discardFences(drawDone);
     drawDone = DrawDone{};
     return 1;
@@ -205,4 +228,31 @@ extern "C" void orre_gc6e01_GXWaitDrawDone(void) {
 extern "C" void orre_gc6e01_GXDrawDone(void) {
     orre_gc6e01_GXSetDrawDone();
     orre_gc6e01_GXWaitDrawDone();
+}
+
+extern "C" void *orre_gc6e01_GXSetDrawSyncCallback(void *guestCallback) {
+    if (!active(drawDone))
+        rejected("GC6E01のGX同期通知がゲスト実行セッションに接続されていません。");
+    OrreNativeFunction callback = nullptr;
+    if (guestCallback) {
+        uint32_t address = 0;
+        const auto *window = drawDone.runtime->window;
+        if (!orre_guest_logical(window, guestCallback, &address) || address != gappSyncCallback)
+            rejected("GC6E01のGX同期コールバックが固定版と一致しません。");
+        const char *abi = orre_dispatch_word_signature(address);
+        callback = orre_dispatch_lookup(drawDone.dispatch, address);
+        if (!abi || std::strcmp(abi, "vi") || !callback)
+            rejected("GC6E01のGX同期コールバックのABIが一致しません。");
+    }
+    void *previous = drawDone.syncCallback
+        ? reinterpret_cast<void *>(orre_guest_base + gappSyncCallback) : nullptr;
+    drawDone.syncCallback = callback;
+    return previous;
+}
+
+extern "C" void orre_gc6e01_GXSetDrawSync(uint32_t token) {
+    if (!active(drawDone) || drawDone.failed || token > UINT16_MAX || orre_sms_fifo_recording())
+        rejected("GC6E01のGX同期命令を実行中のFIFOへ送れませんでした。");
+    orre_sms_GXIssueDrawSyncGC6E01(static_cast<uint16_t>(token));
+    orre_sms_GXFlush();
 }

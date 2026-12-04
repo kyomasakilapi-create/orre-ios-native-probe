@@ -66,8 +66,14 @@ PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
 PIXEL_SYNC_ABI = Signature(VOID, ())
 DRAW_CALLBACK = 'GXSetDrawDoneCallback'
 DRAW_UNIT = 'hsd_video'
+SYNC_CALLBACK = 'GXSetDrawSyncCallback'
+SYNC_SET = 'GXSetDrawSync'
+DRAW_FIXED_UNITS = {DRAW_CALLBACK: DRAW_UNIT, SYNC_CALLBACK: 'game_gapp_exact_80101FB8',
+                    SYNC_SET: 'game_gapp_exact_80101B90'}
 DRAW_ABI = {
     DRAW_CALLBACK: Signature(VOID, (Scalar('ptr'),)),
+    SYNC_CALLBACK: Signature(Scalar('ptr'), (Scalar('ptr'),)),
+    SYNC_SET: Signature(VOID, (WORD,)),
     **dict.fromkeys(('GXSetDrawDone', 'GXWaitDrawDone', 'GXDrawDone'), Signature(VOID, ())),
 }
 DRAW_TARGETS = {name: 'orre_gc6e01_' + name for name in DRAW_ABI}
@@ -75,6 +81,8 @@ DRAW_BRIDGE_ABI = {DRAW_TARGETS[name]: signature for name, signature in DRAW_ABI
 DRAW_RENDERER_ABI = {
     'orre_sms_GXObserveDrawDoneGC6E01': Signature(VOID, (Scalar('ptr'),)),
     'orre_sms_GXIssueDrawDoneGC6E01': Signature(VOID, ()),
+    'orre_sms_GXObserveDrawSyncGC6E01': Signature(VOID, (Scalar('ptr'),)),
+    'orre_sms_GXIssueDrawSyncGC6E01': Signature(VOID, (HALF,)),
     'orre_sms_GXCreateDrawFenceGC6E01': Signature(Scalar('ptr'), ()),
     'orre_sms_GXPollDrawFenceGC6E01': Signature(WORD, (Scalar('ptr'),)),
     'orre_sms_GXDestroyDrawFenceGC6E01': Signature(VOID, (Scalar('ptr'),)),
@@ -214,7 +222,7 @@ def gate_unit(unit, text, exports):
             blocked.add(name)
             renamed[name] = UNBOUND + name
             continue
-        if target == DRAW_TARGETS[DRAW_CALLBACK] and unit != DRAW_UNIT:
+        if name in DRAW_FIXED_UNITS and unit != DRAW_FIXED_UNITS[name]:
             raise ValueError(f'{unit}: 固定版の描画完了コールバック登録位置が一致しません')
         if (not line[match.end():].startswith('(') or
                 not (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()])) or

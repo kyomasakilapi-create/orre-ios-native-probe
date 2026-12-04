@@ -320,8 +320,16 @@ void GXAbortFrame(void) {}''')
             patch(fifo_source, 'void (*drawSyncCallback)(uint16_t) = nullptr;',
                   'void (*drawSyncCallback)(uint16_t) = nullptr;\n'
                   'static void (*s_gc6e01DrawDone)(void) = nullptr;\n'
+                  'static void (*s_gc6e01DrawSync)(uint16_t) = nullptr;\n'
                   'extern "C" void orre_sms_GXObserveDrawDoneGC6E01(void (*observer)(void)) {\n'
-                  '    s_gc6e01DrawDone = observer;\n}')
+                  '    s_gc6e01DrawDone = observer;\n}\n'
+                  'extern "C" void orre_sms_GXObserveDrawSyncGC6E01(void (*observer)(uint16_t)) {\n'
+                  '    s_gc6e01DrawSync = observer;\n}')
+            patch(fifo_source, '        if (reg == BP_PE_TOKEN_INT && drawSyncCallback && !g_gxReplay) {',
+                  '        if (reg == BP_PE_TOKEN_INT && s_gc6e01DrawSync) {\n'
+                  '            flushBatch();\n'
+                  '            s_gc6e01DrawSync(g.drawSyncToken);\n'
+                  '        } else if (reg == BP_PE_TOKEN_INT && drawSyncCallback && !g_gxReplay) {')
             patch(fifo_source, '    case BP_DRAWDONE:\n        flushBatch();\n        g.bp[reg] = data;\n        return;',
                   '    case BP_DRAWDONE:\n        flushBatch();\n        g.bp[reg] = data;\n'
                   '        if (data == 2 && s_gc6e01DrawDone) s_gc6e01DrawDone();\n        return;')
@@ -375,7 +383,10 @@ static const uint8_t* gc6e01TexturePointer(uint32_t physical) {
             api_source = 'ext/sms_gx/src/gx_api.cpp'
             patch(api_source, 'void GXWaitDrawDone(void) { flushBatch(); }',
                   'void GXWaitDrawDone(void) { flushBatch(); }\n'
-                  'extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) { apiBP(BP_DRAWDONE, 2); }')
+                  'extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) { apiBP(BP_DRAWDONE, 2); }\n'
+                  'extern "C" void orre_sms_GXIssueDrawSyncGC6E01(uint16_t token) {\n'
+                  '    apiBP(BP_PE_TOKEN_INT, token);\n'
+                  '    apiBP(BP_PE_TOKEN, token);\n}')
             patch(api_source, 'using namespace gx;',
                   'namespace gx { uint32_t gc6e01TexturePhysical(const void*); }\nusing namespace gx;')
             patch(api_source,

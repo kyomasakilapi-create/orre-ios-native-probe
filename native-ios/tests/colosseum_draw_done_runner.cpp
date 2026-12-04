@@ -7,18 +7,23 @@ void orre_gc6e01_GXSetDrawDoneCallback(void *);
 void orre_gc6e01_GXSetDrawDone(void);
 void orre_gc6e01_GXWaitDrawDone(void);
 void orre_gc6e01_GXDrawDone(void);
+void *orre_gc6e01_GXSetDrawSyncCallback(void *);
+void orre_gc6e01_GXSetDrawSync(uint32_t);
 }
 
 namespace {
 constexpr uint32_t callbackAddress = 0x801bfcb0;
+constexpr uint32_t syncAddress = 0x80101b34;
 struct Fence {
     int status;
     bool destroyed;
 };
-Fence fences[6]{};
+Fence fences[8]{};
 size_t allocated, notifications, commands, diagnostics;
+uint32_t syncToken;
 bool synchronous;
 void (*consumeCommand)(void);
+void (*consumeToken)(uint16_t);
 void *interruptContext;
 
 void completed() {
@@ -26,6 +31,11 @@ void completed() {
     assert(orre_runtime_current()->interrupts == 0);
     assert(OSGetCurrentContext() == interruptContext);
     assert(orre_runtime_poll(orre_runtime_current()) == 0);
+}
+void synced(uint32_t token) {
+    assert(orre_runtime_current()->interrupts == 0);
+    assert(OSGetCurrentContext() == interruptContext);
+    syncToken = token;
 }
 uint64_t clock(void *context) { return *static_cast<uint64_t *>(context); }
 void advanceClock(void *context, uint64_t nanoseconds) {
@@ -36,6 +46,7 @@ void diagnostic(void *, const char *) { ++diagnostics; }
 }
 
 extern "C" void orre_sms_GXObserveDrawDoneGC6E01(void (*observer)(void)) { consumeCommand = observer; }
+extern "C" void orre_sms_GXObserveDrawSyncGC6E01(void (*observer)(uint16_t)) { consumeToken = observer; }
 extern "C" void orre_host_wait_ns(void *, uint64_t) { assert(false); }
 extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) {
     ++commands;
@@ -44,6 +55,7 @@ extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) {
         fences[allocated - 1].status = 1;
     }
 }
+extern "C" void orre_sms_GXIssueDrawSyncGC6E01(uint16_t token) { consumeToken(token); }
 extern "C" int orre_sms_fifo_recording(void) { return 0; }
 extern "C" void orre_sms_GXFlush(void) {}
 extern "C" void *orre_sms_GXCreateDrawFenceGC6E01(void) {
@@ -68,14 +80,17 @@ int main() {
     OrreDiscBoot boot{};
     boot.arena_low = 0x80500000;
     boot.arena_high = 0x81700000;
-    const OrreFunctionEntry callback{callbackAddress, completed, "HSD_VIGXDrawDoneCB", "", "v"};
+    const OrreFunctionEntry functions[] = {
+        {syncAddress, reinterpret_cast<OrreNativeFunction>(synced), "fn_80101B34", nullptr, "vi"},
+        {callbackAddress, completed, "HSD_VIGXDrawDoneCB", "", "v"},
+    };
     uint64_t now = 0;
 
     assert(orre_guest_window_open(&window));
     assert(orre_runtime_bind(&runtime, &window, &boot, clock, &now));
     assert(orre_runtime_set_wait(&runtime, advanceClock, &now));
     runtime.xd_startup_diagnostic = diagnostic;
-    assert(orre_dispatch_bind(&dispatch, &window, &callback, 1, nullptr));
+    assert(orre_dispatch_bind(&dispatch, &window, functions, 2, nullptr));
     interruptContext = orre_guest_pointer(&window, 0x80500100, ORRE_CONTEXT_SIZE);
     void *gameContext = orre_guest_pointer(&window, 0x80500500, ORRE_CONTEXT_SIZE);
     OSSetCurrentContext(gameContext);
@@ -123,6 +138,7 @@ int main() {
     assert(orre_runtime_unbind(&runtime));
 
     assert(orre_runtime_bind(&runtime, &window, &boot, clock, &now));
+    assert(orre_runtime_set_wait(&runtime, advanceClock, &now));
     assert(orre_dispatch_claim_current(&dispatch));
     assert(orre_gc6e01_draw_done_bind(&runtime, &dispatch, interruptContext));
     assert(orre_gc6e01_draw_done_issue() == 1);
@@ -137,7 +153,18 @@ int main() {
     synchronous = true;
     orre_gc6e01_GXDrawDone();
     assert(notifications == 3 && fences[5].destroyed);
+    auto *syncPointer = reinterpret_cast<void *>(orre_guest_base + syncAddress);
+    assert(!orre_gc6e01_GXSetDrawSyncCallback(syncPointer));
+    assert(orre_gc6e01_GXSetDrawSyncCallback(syncPointer) == syncPointer);
+    orre_gc6e01_GXSetDrawSync(3);
+    orre_gc6e01_GXSetDrawDone();
+    assert(!orre_runtime_poll(&runtime) && !syncToken && notifications == 3);
+    fences[6].status = 1;
+    orre_gc6e01_GXWaitDrawDone();
+    assert(syncToken == 3 && notifications == 4 && fences[6].destroyed && fences[7].destroyed);
+    assert(orre_gc6e01_GXSetDrawSyncCallback(nullptr) == syncPointer);
     assert(orre_gc6e01_draw_done_unbind(&runtime));
+    assert(!consumeToken);
     assert(orre_dispatch_release_current(&dispatch));
     assert(orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
