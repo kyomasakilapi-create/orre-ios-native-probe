@@ -17,6 +17,10 @@ int main(int argc, char **argv) {
         NSError *error = nil;
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
         CHECK([error.localizedDescription containsString:@"起動するディスクがありません"]);
+        CHECK([store importURL:source role:OrreDiscColosseumRuntime progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
+        CHECK([store selectRuntimeGameID:@"GC6E01" error:NULL]);
+        CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
+        CHECK([error.localizedDescription containsString:@"北米版コロシアムの固定リビジョンに一致しません"]);
         CHECK([error.localizedDescription containsString:OrreDiscInboxLocation]);
         CHECK([store prepare:NULL]);
         NSMutableData *fixture = [NSMutableData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]];
@@ -32,8 +36,9 @@ int main(int argc, char **argv) {
         CHECK([fixture writeToURL:source options:0 error:NULL]);
         NSDictionary *retargeted = [store importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:NULL];
         CHECK(retargeted);
+        CHECK([store selectRuntimeGameID:@"GXXE01" error:NULL]);
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
-        CHECK([error.localizedDescription containsString:@"固定リビジョンに一致しません"]);
+        CHECK([error.localizedDescription containsString:@"北米版XDの固定リビジョンに一致しません"]);
         CHECK([[[store current:NULL] objectForKey:@"directory"] isEqual:retargeted[@"directory"]]);
         CHECK([NSFileManager.defaultManager removeItemAtURL:root error:NULL]);
         printf("PASS: retail disc opening %u checks\n", checks);

@@ -31,14 +31,16 @@ static NSError *launchError(NSString *message) {
     if (!self) return nil;
     _descriptor = -1;
     NSError *problem = nil;
-    NSDictionary *receipt = [store current:&problem];
+    NSDictionary *receipt = [store selectedRuntime:&problem];
     if (!receipt) {
         if (error) *error = problem ?: launchError([NSString stringWithFormat:
             @"起動するディスクがありません。%@にコピーしてから取り込んでください。", OrreDiscInboxLocation]);
         return nil;
     }
-    if (![receipt[@"game_id"] isEqual:@"GXXE01"]) {
-        if (error) *error = launchError(@"この候補が起動できるのは北米版XD（GXXE01）の固定リビジョンです。");
+    NSString *gameID = receipt[@"game_id"];
+    const BOOL xd = [gameID isEqual:@"GXXE01"];
+    if (!xd && ![gameID isEqual:@"GC6E01"]) {
+        if (error) *error = launchError(@"選択されたディスクIDは実行用に対応していません。");
         return nil;
     }
     NSURL *url = receipt[@"local_url"];
@@ -57,10 +59,14 @@ static NSError *launchError(NSString *message) {
         if (error) *error = launchError(@"取り込み済みディスクの読み出しまたは版の確認に失敗しました。");
         return nil;
     }
-    if (!orre_disc_revision_is_pinned_xd(&revision)) {
-        if (error) *error = launchError(@"ディスクの版が北米版XDの固定リビジョンに一致しません。");
+    const BOOL verified = xd ? orre_disc_revision_is_pinned_xd(&revision) :
+        orre_disc_revision_is_pinned_colosseum(&revision);
+    if (!verified) {
+        if (error) *error = launchError([NSString stringWithFormat:
+            @"ディスクの版が%@の固定リビジョンに一致しません。", xd ? @"北米版XD" : @"北米版コロシアム"]);
         return nil;
     }
+    _title = xd ? OrreRetailTitleXD : OrreRetailTitleColosseum;
     return self;
 }
 - (void)dealloc {
