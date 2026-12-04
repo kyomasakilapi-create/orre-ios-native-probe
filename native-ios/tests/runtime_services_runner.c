@@ -204,10 +204,29 @@ done:
 }
 #ifdef ORRE_RUNTIME_TEST_STANDALONE
 int main(int argc,char **argv) {
-    char message[2048]; if(argc!=2) return 2;
-    for(int repeat=0;repeat<2;++repeat) {
-        if(!orre_runtime_services_self_test(argv[1],message,sizeof(message))) { puts(message); return 1; }
+    char message[2][2048]; if(argc!=2 && argc!=3) return 2;
+    if(argc==3) {
+        for(int i=1;i<argc;++i) {
+            char id[6];
+            FILE *fixture=fopen(argv[i],"rb");
+            if(!fixture) return 2;
+            size_t count=fread(id,1,sizeof(id),fixture);
+            fclose(fixture);
+            if(count!=sizeof(id) || memcmp(id,i==1 ? "GXXE01" : "GC6E01",sizeof(id))) return 2;
+        }
     }
-    puts(message); puts("同じプロセスで2回実行し、再初期化・解放も確認しました。"); return 0;
+    for(int repeat=0;repeat<2;++repeat) {
+        if(!orre_runtime_services_self_test(argv[argc==3 ? repeat+1 : 1],message[repeat],sizeof(message[repeat]))) {
+            puts(message[repeat]); return 1;
+        }
+    }
+    puts(message[1]);
+    if(argc==3) {
+        printf("GXXE01 合成ディスク：%s\nGC6E01 合成ディスク：%s\n",message[0],message[1]);
+        puts("XDの解放後にコロシアムを読み込むOS・DVD基盤を確認しました。");
+    } else {
+        puts("同じプロセスで2回実行し、再初期化・解放も確認しました。");
+    }
+    return 0;
 }
 #endif

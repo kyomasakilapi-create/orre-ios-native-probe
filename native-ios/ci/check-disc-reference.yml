@@ -1,11 +1,16 @@
 name: ISO・RVZ読み取りの参照検証
 on:
   workflow_dispatch:
+    inputs:
+      app_store_only:
+        description: アプリのディスク取り込み・保存・パック生成だけを試験
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   check:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && !inputs.app_store_only
     runs-on: macos-15
     timeout-minutes: 5
     steps:
@@ -83,3 +88,23 @@ jobs:
           path: build/runtime-package/runtime-manifest.json
           retention-days: 1
           if-no-files-found: error
+  app-store:
+    if: github.event.repository.private == false && inputs.app_store_only
+    runs-on: macos-15-intel
+    timeout-minutes: 5
+    steps:
+      - name: 指定コミットの検証コードを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 固定版Zstandardを取得して合成ディスクを試験
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 native-ios/tools/fetch_zstd.py --output "$RUNNER_TEMP/orre-zstd"
+          python3 native-ios/tools/build_ios_retail.py --check-discs \
+            --zstd "$RUNNER_TEMP/orre-zstd" --output "$RUNNER_TEMP/xd-disc-check"

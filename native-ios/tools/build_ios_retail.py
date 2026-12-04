@@ -43,12 +43,16 @@ def test_mac_disc(work, zstd):
     fixture = bytearray(0x4000)
     fixture[:6] = b'GC6E01'
     struct.pack_into('>I', fixture, 0x1c, 0xc2339f3d)
-    struct.pack_into('>4I', fixture, 0x420, 0x1000, 0x2000, 12, 12)
+    name = b'fixture.dat\0'
+    fst_size = 24 + len(name)
+    struct.pack_into('>4I', fixture, 0x420, 0x1000, 0x2000, fst_size, fst_size)
     struct.pack_into('>I', fixture, 0x1000, 0x100)
     struct.pack_into('>I', fixture, 0x1048, 0x80003100)
     struct.pack_into('>I', fixture, 0x1090, 4)
     struct.pack_into('>I', fixture, 0x10e0, 0x80003100)
-    struct.pack_into('>3I', fixture, 0x2000, 0x01000000, 0, 1)
+    struct.pack_into('>6I', fixture, 0x2000, 0x01000000, 0, 2, 0, 0x2400, 4)
+    fixture[0x2018:0x2018 + len(name)] = name
+    fixture[0x2400:0x2404] = b'AB12'
     image = work / 'synthetic.iso'
     image.write_bytes(fixture)
     library = build_disc_library(NATIVE, zstd, work / 'host-disc')
@@ -67,7 +71,7 @@ def test_mac_disc(work, zstd):
             raise RuntimeError('Macでのディスク検査が結果を返しませんでした')
         records[key] = result
         print(result, flush=True)
-    records['DVD制御と非同期読み込み'] = check_dvd_services(library)
+    records['DVD制御と非同期読み込み'] = check_dvd_services(library, both_titles=True)
     pack = work / 'host-pack-save'
     run('xcrun', '--sdk', 'macosx', 'clang', '-fobjc-arc', '-O2', '-DORRE_PACK_SELFTEST=1',
         EXPANDED / 'main.m', '-framework', 'Foundation', '-o', pack)
@@ -236,6 +240,18 @@ def build(root, zstd, renderer_source, renderer_build, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check-discs', action='store_true')
     for name in ('root', 'zstd', 'renderer-source', 'renderer-build', 'output'):
-        parser.add_argument('--' + name, required=True, type=lambda value: Path(value).resolve())
-    build(**vars(parser.parse_args()))
+        parser.add_argument('--' + name, required=name in ('zstd', 'output'), type=lambda value: Path(value).resolve())
+    args = vars(parser.parse_args())
+    if args.pop('check_discs'):
+        args['output'].mkdir(parents=True, exist_ok=True)
+        test_mac_disc(args['output'], args['zstd'])
+        run('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-miphoneos-version-min=17.4',
+            '-fobjc-arc', '-fsyntax-only', '-I', APP, '-I', EXPANDED, '-I', NATIVE / 'core',
+            EXPANDED / 'disc_import.m', EXPANDED / 'main.m')
+        print('ディスク取り込みと画面のiPhone SDKコンパイル検査に合格しました。', flush=True)
+    else:
+        if any(value is None for value in args.values()):
+            parser.error('IPA生成には --root、--renderer-source、--renderer-build が必要です')
+        build(**args)

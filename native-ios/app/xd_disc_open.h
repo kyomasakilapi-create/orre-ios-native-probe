@@ -8,8 +8,14 @@ extern "C" {
 }
 #endif
 
+typedef NS_ENUM(NSInteger, OrreRetailTitle) {
+    OrreRetailTitleXD,
+    OrreRetailTitleColosseum,
+};
+
 @interface OrreRetailDisc : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithStore:(OrreDiscStore *)store error:(NSError **)error;
 @property(nonatomic, readonly) OrreDiscReader *reader;
+@property(nonatomic, readonly) OrreRetailTitle title;
 @end

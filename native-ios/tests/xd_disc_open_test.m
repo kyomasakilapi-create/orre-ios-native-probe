@@ -23,16 +23,22 @@ int main(int argc, char **argv) {
         CHECK(fixture.length >= 6);
         NSURL *source = [store.inbox URLByAppendingPathComponent:@"fixture.iso"];
         CHECK([fixture writeToURL:source options:0 error:NULL]);
-        CHECK([store importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
+        CHECK(![store importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
+        CHECK([store importURL:source role:OrreDiscColosseumComparison progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
-        CHECK([error.localizedDescription containsString:@"この候補が起動できるのは"]);
+        CHECK([error.localizedDescription containsString:@"起動するディスクがありません"]);
+        CHECK([store importURL:source role:OrreDiscColosseumRuntime progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
+        CHECK([store selectRuntimeGameID:@"GC6E01" error:NULL]);
+        CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
+        CHECK([error.localizedDescription containsString:@"北米版コロシアムの固定リビジョンに一致しません"]);
 
         memcpy(fixture.mutableBytes, "GXXE01", 6);
         CHECK([fixture writeToURL:source options:0 error:NULL]);
         NSDictionary *retargeted = [store importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:NULL];
         CHECK(retargeted);
+        CHECK([store selectRuntimeGameID:@"GXXE01" error:NULL]);
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
-        CHECK([error.localizedDescription containsString:@"固定リビジョンに一致しません"]);
+        CHECK([error.localizedDescription containsString:@"北米版XDの固定リビジョンに一致しません"]);
         CHECK([[[store current:NULL] objectForKey:@"directory"] isEqual:retargeted[@"directory"]]);
         CHECK([NSFileManager.defaultManager removeItemAtURL:root error:NULL]);
         printf("PASS: retail disc opening %u checks\n", checks);
