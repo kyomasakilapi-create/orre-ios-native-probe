@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from colosseum_apple_sdk import APPLE_LD, build_apple_media, parse_apple_diagnostics, sdk_link_options
 from colosseum_boot_providers import build_boot_providers
 from colosseum_gx_state import build_gx_state_providers
 from colosseum_sdk_providers import build_sdk_providers
@@ -13,10 +14,11 @@ from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
 
 
-def strict_link(command, directory, objects, entry_only):
+def strict_link(command, directory, objects, entry_only, *, apple_options=None):
     name = 'entry' if entry_only else 'all'
-    args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', '18.5', '-e', '_colo_game_main',
-            '-undefined', 'error', '--error-limit=0', '-o', str(directory / (name + '.macho'))]
+    version, variant = apple_options if apple_options else ('18.5', ['--error-limit=0'])
+    args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', version, '-e', '_colo_game_main',
+            '-undefined', 'error', *variant, '-o', str(directory / (name + '.macho'))]
     if entry_only:
         args.append('-dead_strip')
     args.extend(map(str, objects))
@@ -25,6 +27,8 @@ def strict_link(command, directory, objects, entry_only):
     linked = subprocess.run([*command, '@' + str(response)], capture_output=True, text=True, errors='replace')
     log = linked.stdout + linked.stderr
     (directory / (name + '.log')).write_text(log, encoding='utf-8')
+    if apple_options:
+        return parse_apple_diagnostics(log, linked.returncode)
     undefined = sorted(set(re.findall(r'error: undefined symbol: (.+)', log)))
     duplicates = sorted(set(re.findall(r'error: duplicate symbol: (.+)', log)))
     direct = []
@@ -58,7 +62,7 @@ def prepared_objects(root, units):
 
 def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False,
           runtime_headers=None, video_providers=False, input_providers=False, os_utilities=False,
-          matrix_providers=False, gx_state_headers=None):
+          matrix_providers=False, gx_state_headers=None, iphoneos_sdk=None):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
@@ -69,6 +73,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         raise ValueError('共有ランタイムの診断には型付きの起動接続が必要です')
     if (video_providers or input_providers or os_utilities or matrix_providers or gx_state_headers) and not runtime_headers:
         raise ValueError('共有実装の診断にはランタイムのヘッダーが必要です')
+    if iphoneos_sdk and ld:
+        raise ValueError('iPhone SDK診断はXcodeのApple ldを使います')
     suffix = '-runtime' if runtime_headers else '-boot' if boot_providers else '-bound' if bindings else ''
     if video_providers:
         suffix += '-vi'
@@ -139,13 +145,20 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                         '-isystem', str(compiler_include(toolchain)), '-I' + str(core), '-c',
                         str(build / 'native-ios-colosseum-extra/registry.c'), '-o', str(registry)], check=True)
         objects.append(registry)
-    command = linker(root, ld)
+    apple_options = sdk_link_options(iphoneos_sdk) if iphoneos_sdk else None
+    command = APPLE_LD if apple_options else linker(root, ld)
+    if apple_options and runtime_headers:
+        media, options = build_apple_media(core, directory, input_provider=input_providers)
+        objects.extend(media)
+        apple_options[1].extend(options)
+        runtime['apple_media_units'] = [path.stem for path in media]
     result = {'disc_id': 'GC6E01', 'stage': 'strict_link_diagnostic', 'source_units': len(order),
               'compiled_units': len(compiled), 'extra_registry': extra, 'verified_duplicate_providers': prepared,
               'prepared_manifest_sha256': prepared_hash, 'typed_bindings': bindings, 'boot_providers': boot_providers,
-              'shared_runtime': runtime,
-              'all_objects': strict_link(command, directory, objects, False),
-              'currently_reachable_from_entry': strict_link(command, directory, objects, True)}
+              'shared_runtime': runtime, 'linker': 'Apple ld' if apple_options else 'Mach-O LLD',
+              'iphoneos_sdk_version': apple_options[0] if apple_options else None,
+              'all_objects': strict_link(command, directory, objects, False, apple_options=apple_options),
+              'currently_reachable_from_entry': strict_link(command, directory, objects, True, apple_options=apple_options)}
     if gx_state:
         result['gx_state_bindings'] = gx_state
     report_path = root / 'reports' / ('colosseum-static-link' + suffix + '.json')
@@ -169,8 +182,9 @@ if __name__ == '__main__':
     parser.add_argument('--gx-state-headers', type=Path, help='既存GXスカラー実装の診断に使う固定libc++ヘッダー')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
+    parser.add_argument('--iphoneos-sdk', type=Path, help='XcodeのApple ldとiPhone実機SDKのlibSystemで診断する')
     args = parser.parse_args()
     audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings,
           boot_providers=args.boot_providers, runtime_headers=args.runtime_headers,
           video_providers=args.video_providers, input_providers=args.input_providers, os_utilities=args.os_utilities,
-          matrix_providers=args.matrix_providers, gx_state_headers=args.gx_state_headers)
+          matrix_providers=args.matrix_providers, gx_state_headers=args.gx_state_headers, iphoneos_sdk=args.iphoneos_sdk)

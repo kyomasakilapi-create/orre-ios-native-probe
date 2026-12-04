@@ -1,0 +1,73 @@
+"""GC6E01を一時領域で新規生成し、AppleのiPhone SDKで厳格リンクを診断する。"""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def check(root, cache, jobs):
+    root, cache = root.resolve(), cache.resolve()
+    if root.exists():
+        raise ValueError('検査ごとに新しい作業先を指定してください')
+    sdk = Path(subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip())
+    cxx = Path(os.environ['COLO_CLANG_INC']).parent / 'libcxx/include'
+    if not (cxx / 'cstdint').is_file():
+        raise ValueError('固定版Zigのlibc++ヘッダーが必要です')
+    port = root / 'build/native-port-colosseum-pin'
+    tools = 'native-ios/tools/'
+    target = ['--game', 'colosseum', '--root', root, '--port', port]
+    compile_options = [*target, '--jobs', jobs]
+    prepare = ['--root', root, '--prepared', '--iphoneos-sdk', sdk]
+    steps = (
+        ('固定版ソースと25 RELの準備', 'scripts/prepare_colosseum_static.py',
+         ['--root', root, '--cache', cache, '--fetch']),
+        ('原作IRを生成', tools + 'audit_xd_static.py', compile_options),
+        ('追加データ領域を割当', tools + 'build_extra_pool.py', target),
+        ('追加データを適用してiOSオブジェクトを生成', tools + 'audit_xd_static.py',
+         [*compile_options, '--reuse-ir', '--extra-plan', root / 'build/native-ios-colosseum-extra', '--allow-variadic']),
+        ('重複する提供元を固定', tools + 'prepare_static_link.py', ['--root', root, '--game', 'colosseum']),
+        ('DOLとRELの静的入口を照合', tools + 'build_colosseum_registry.py', ['--root', root]),
+        ('Apple SDKで別名の接続対象を調査', tools + 'audit_colosseum_link.py', prepare),
+        ('同一ABIの別名を接続', tools + 'build_colosseum_aliases.py', ['--root', root]),
+        ('共有実装を含めてApple SDKで厳格リンクを診断', tools + 'audit_colosseum_link.py',
+         [*prepare, '--bindings', '--boot-providers', '--runtime-headers', sdk / 'usr/include',
+          '--video-providers', '--input-providers', '--os-utilities', '--matrix-providers', '--gx-state-headers', cxx]),
+    )
+    # Keep raw compiler/linker output on the runner. It can contain source lines.
+    for label, script, options in steps:
+        print(label, flush=True)
+        process = subprocess.run([sys.executable, script, *map(str, options)], cwd=REPO,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if root.is_dir():
+            (root / 'last-stage.log').write_bytes(process.stdout)
+        if process.returncode:
+            raise RuntimeError(f'{label}が終了コード {process.returncode} で停止しました。')
+
+    report = root / 'reports/colosseum-static-link-runtime-vi-padsi-os-matrix-gxstate.json'
+    result = json.loads(report.read_text(encoding='utf-8'))
+    if (result['disc_id'], result['linker'], result['compiled_units']) != ('GC6E01', 'Apple ld', 1633):
+        raise RuntimeError('対象版・Apple ld・生成単位数が一致しません')
+    plan = json.loads((report.parent / 'colosseum-static-plan.json').read_text(encoding='utf-8'))
+    entries = json.loads((report.parent / 'colosseum-function-registry.json').read_text(encoding='utf-8'))
+    result.update(source_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPO, text=True).strip(),
+                  source_pins=plan['sources'], rel_modules=len(plan['rel_modules']),
+                  dol_entries=entries['dol_entries'], rel_entries=entries['rel_candidates'], rom_input=False)
+    (report.parent / 'gc6e01-apple-sdk-link.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+    print('対象 GC6E01 / iPhone SDK ' + result['iphoneos_sdk_version'])
+    for phase in ('all_objects', 'currently_reachable_from_entry'):
+        link = result[phase]
+        print(f'{phase}: 未解決 {link["undefined_count"]}、重複 {link["duplicate_count"]}、終了コード {link["exit_code"]}')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--root', required=True, type=Path)
+    parser.add_argument('--cache', required=True, type=Path)
+    parser.add_argument('--jobs', type=int, default=4)
+    options = parser.parse_args()
+    check(options.root, options.cache, options.jobs)
