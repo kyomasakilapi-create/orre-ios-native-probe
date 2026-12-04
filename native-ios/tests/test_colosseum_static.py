@@ -15,6 +15,17 @@ from rewrite_ios_ir import rewrite
 
 
 class ColosseumStaticTests(unittest.TestCase):
+    def test_rel_relocations_stay_in_the_declared_streams_and_sections(self):
+        tests = Path(__file__).resolve().parent
+        core = tests.parent / 'core'
+        _, cc, _, flags, env, extension = native_tools()
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / ('colosseum-rel-relocations-test' + extension)
+            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(core),
+                            str(tests / 'colosseum_rel_relocations_test.c'), str(core / 'colosseum_rel_layout.c'),
+                            '-o', str(executable)], check=True, env=env)
+            subprocess.run([str(executable)], check=True, env=env)
+
     def test_rel_layout_generated_table_is_checked_without_mutation(self):
         layout = {'id': 7, 'base': 0x81c03000, 'size': 0xa0, 'bss': 0x81c030c0, 'bss_size': 0x20,
                   'sections': [[0, 0], [0x6d, 0x10], [0x7c, 0x10], [0, 0x20]],
