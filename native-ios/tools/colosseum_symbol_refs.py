@@ -49,3 +49,33 @@ def rel_ranges(build):
         ranges[name] = ((start, stop), (bss, end))
         previous = end
     return ranges
+
+
+def rel_layouts(build):
+    """固定配置と上流の未リンク節表を、モジュール名とIDで照合する。"""
+    placements = rel_ranges(build)
+    headers = json.loads((build.parent / 'tools/rel_headers.json').read_text(encoding='utf-8'))
+    rows = json.loads((build / 'rels.json').read_text(encoding='utf-8'))
+    if headers.keys() != placements.keys():
+        raise ValueError('固定版GC6E01のREL節表の一覧が一致しません')
+    for row in rows:
+        name = row['name']
+        header = headers[name]
+        sections = header['sections']
+        if ((header['id'], header['size'], header['bss']) != (row['id'], row['size'], row['bss_size']) or
+                not 1 <= len(sections) <= 255 or sections[0] != [0, 0]):
+            raise ValueError('固定版GC6E01のRELヘッダーが一致しません: ' + name)
+        executable = []
+        for flags, size in sections:
+            offset = flags & ~1
+            if not 0 <= offset <= offset + size <= row['size'] or (
+                    not offset and (flags or size > row['bss_size'])):
+                raise ValueError('固定版GC6E01のREL節が範囲外です: ' + name)
+            if flags & 1:
+                start = row['base'] + offset
+                if start % 4 or size < 4 or size % 4:
+                    raise ValueError('固定版GC6E01のREL実行節が不正です: ' + name)
+                executable.append((start, start + size))
+        if executable != [(row['text'], row['text'] + row['text_size'])]:
+            raise ValueError('固定版GC6E01のREL実行節が一致しません: ' + name)
+        yield {**row, 'sections': sections, 'executable': executable}

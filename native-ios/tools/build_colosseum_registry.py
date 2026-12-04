@@ -8,7 +8,7 @@ import re
 import subprocess
 
 from audit_colosseum_link import prepared_objects
-from colosseum_symbol_refs import rel_ranges
+from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
 from symbol_bindings import parse_signature, word_signature
@@ -37,19 +37,39 @@ def registry_source(entries):
     return '\n'.join(lines) + '\n'
 
 
-def build(root, clang=None):
+def rel_layout_source(layouts):
+    lines = ['#include "colosseum_rel_layout.h"']
+    entries = []
+    for layout in layouts:
+        name = f'sections_{layout["id"]}'
+        lines.append(f'static const OrreGc6e01RelSection {name}[] = {{')
+        lines.extend(f'  {{ UINT32_C({offset}), UINT32_C({size}) }},'
+                     for offset, size in layout['sections'])
+        lines.append('};')
+        words = ', '.join(f'UINT32_C({layout[key]})' for key in ('id', 'base', 'size', 'bss', 'bss_size'))
+        addresses = ', '.join(f'UINT32_C({address})' for address in layout['entry_addresses'])
+        entries.append(f'  {{ {words}, {name}, sizeof({name}) / sizeof({name}[0]), {{ {addresses} }} }},')
+    lines.extend(['const OrreGc6e01RelLayout orre_gc6e01_rel_layouts[] = {', *entries, '};',
+                  'const size_t orre_gc6e01_rel_layout_count =',
+                  '    sizeof(orre_gc6e01_rel_layouts) / sizeof(orre_gc6e01_rel_layouts[0]);'])
+    return '\n'.join(lines) + '\n'
+
+
+def build(root, clang=None, output=None):
     root = root.resolve()
     directory = root / 'build'
     build_dir = directory / 'native-port-colosseum-pin/build'
     raw = directory / 'native-ios-colosseum-audit'
     prepared = directory / 'native-ios-colosseum-link-prepared'
-    manifest = json.loads((prepared / 'manifest.json').read_text(encoding='utf-8'))
+    prepared_manifest = (prepared / 'manifest.json').read_bytes()
+    manifest = json.loads(prepared_manifest)
     units = source_plan(build_dir)
     objects = prepared_objects(root, [row['unit'] for row in units])
     provenance = {row['単位']: row for row in manifest['単位別']}
-    placements = rel_ranges(build_dir)
+    modules = {row['name']: row for row in rel_layouts(build_dir)}
 
     candidates = defaultdict(set)
+    module_candidates = defaultdict(set)
     metadata = {}
     uses = set()
     unsupported = set()
@@ -68,12 +88,13 @@ def build(root, clang=None):
         addresses = {**metadata[table]['funcs'], **report['funcaddr'], **report['localfn'], **report['cxxfn']}
         if unit == 'game_main':
             addresses['colo_game_main'] = addresses['main']
-        regions = placements[src.split('/')[1]] if src.startswith('rel/') else ((0x80003100, 0x81800000),)
+        module = src.split('/')[1] if src.startswith('rel/') else None
+        regions = modules[module]['executable'] if module else ((0x80003100, 0x81800000),)
         uses.update(report['funcaddr'].values())
         for definition in definitions(unit, ir.decode('utf-8')):
             name = definition.name
             address = addresses.get(name, 0)
-            if address & 3 or not any(start <= address < end for start, end in regions):
+            if address & 3 or not any(start <= address <= end - 4 for start, end in regions):
                 continue
             try:
                 _, signature = parse_signature(definition.header)
@@ -81,25 +102,42 @@ def build(root, clang=None):
                 unsupported.add(address)
                 continue
             candidates[address].add((name, signature))
+            if module:
+                module_candidates[module].add(address)
     unique = {address: next(iter(names)) for address, names in sorted(candidates.items())
               if len(names) == 1 and address not in unsupported}
     dol = {address: definition for address, definition in unique.items() if address < 0x81800000}
     if dol.get(0x800055E0, (None,))[0] != 'colo_game_main':
         raise ValueError('固定版GC6E01のゲーム入口を登録できません')
-    # RELの候補はローダーと生存期間を照合するまで、実行用の表へ入れない。
-    output = directory / 'native-ios-colosseum-registry'
-    output.mkdir(exist_ok=True)
-    source = output / 'function_registry.c'
-    source.write_text(registry_source(dol), encoding='utf-8')
+    # REL候補は検査用の一覧に残し、リンクと生存期間の検証が済むまで実行表へ入れない。
+    for name, layout in modules.items():
+        entries = {unique[address][0]: address for address in module_candidates[name] & unique.keys()
+                   if word_signature(unique[address][1]) == 'v'}
+        required = [f'{name}__{entry}' for entry in ('prolog', 'epilog', 'unresolved')]
+        if entries.keys() != set(required) or len(module_candidates[name]) != len(required):
+            raise ValueError('固定版GC6E01のREL入口と関数型が一致しません: ' + name)
+        layout['entry_addresses'] = [entries[symbol] for symbol in required]
+        layout['candidates'] = [{'address': entries[symbol], 'symbol': symbol} for symbol in required]
+    rel_manifest = {'disc_id': 'GC6E01', 'prepared_manifest_sha256': hashlib.sha256(prepared_manifest).hexdigest(),
+                    'modules': list(modules.values())}
+    summary_path = output / 'summary.json' if output else root / 'reports/colosseum-function-registry.json'
+    output = output or directory / 'native-ios-colosseum-registry'
+    output.mkdir(parents=True, exist_ok=True)
     clang = compiler(root, clang)
-    subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
-                    '-isystem', str(compiler_include(clang)), '-I' + str(Path(__file__).resolve().parents[1] / 'core'),
-                    '-O2', '-c', str(source), '-o', str(output / 'function_registry.o')], check=True)
+    core = Path(__file__).resolve().parents[1] / 'core'
+    flags = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
+             '-isystem', str(compiler_include(clang)), '-I' + str(core), '-O2']
+    for name, generated in (('function_registry', registry_source(dol)),
+                            ('rel_layouts', rel_layout_source(modules.values()))):
+        source = output / (name + '.c')
+        source.write_text(generated, encoding='utf-8')
+        subprocess.run([*flags, '-c', source, '-o', source.with_suffix('.o')], check=True)
 
     summary = {'disc_id': 'GC6E01', 'dol_entries': len(dol), 'rel_candidates': len(unique) - len(dol),
                'ambiguous_addresses': sorted(address for address, names in candidates.items() if len(names) > 1),
                'unsupported_addresses': sorted(unsupported), 'address_refs_without_provider': sorted(uses - unique.keys())}
-    (root / 'reports/colosseum-function-registry.json').write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
+    (output / 'rel_candidates.json').write_text(json.dumps(rel_manifest, indent=2) + '\n', encoding='utf-8')
+    summary_path.write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(f'GC6E01: DOL登録 {len(dol)}、REL候補 {summary["rel_candidates"]}、未登録の関数アドレス参照 {len(uses - unique.keys())}')
 
 
@@ -107,5 +145,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True, type=Path)
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
+    parser.add_argument('--output', type=Path, help='登録表と診断の別出力先')
     args = parser.parse_args()
-    build(args.root, args.clang)
+    build(args.root, args.clang, args.output)
