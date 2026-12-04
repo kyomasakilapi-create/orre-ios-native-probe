@@ -5,6 +5,10 @@ extern "C" {
 }
 #include "xd_render_diagnostics.h"
 #include "xd_bootstrap.h"
+#ifdef ORRE_XD_BOOT_SELFTEST
+#include "xd_fifo_sdk.h"
+#include <algorithm>
+#endif
 #include "sms_gx/gx_pc.h"
 #include <dolphin/gx.h>
 #include <cstdio>
@@ -40,6 +44,80 @@ static bool writeWarningProjection(const float (&matrix)[4][4]) {
     orre_write_be32(command + 29, 1);
     return GXPC_FifoRun(command, sizeof command) == sizeof command;
 }
+
+#ifdef ORRE_XD_BOOT_SELFTEST
+static bool allBytes(const uint8_t *first, const uint8_t *last, uint8_t expected) {
+    return std::all_of(first, last, [expected](uint8_t byte) { return byte == expected; });
+}
+
+static bool captureList(OrreXdFifo *fifo, unsigned char *list) {
+    const auto *saved = GXPC_FifoRecordPtr();
+    constexpr uint8_t expected[] = {0x61, 0xf6, 0x01, 0x23, 0x45, 0x61, 0xf7, 0xab, 0xcd, 0xe0};
+    std::memset(list - 32, 0xa5, 128);
+    GXBeginDisplayList(list, 64);
+    GXResetWriteGatherPipe();
+    orre_xd_wgpipe_i8(0x61);
+    orre_xd_wgpipe_i16(0xf601);
+    orre_xd_wgpipe_i16(0x2345);
+    orre_xd_GXFlush();  // While the list owns the write pipe, the outer ring stays uncommitted.
+    orre_xd_wgpipe_i8(0x61);
+    orre_xd_wgpipe_i32(0xf7abcde0);
+    const uint32_t size = GXEndDisplayList();
+    if (size != 32 || GXPC_FifoRecordPtr() != saved || orre_xd_fifo_fault(fifo) ||
+        std::memcmp(list, expected, sizeof expected) || !allBytes(list + sizeof expected, list + size, 0) ||
+        !allBytes(list - 32, list, 0xa5) || !allBytes(list + size, list + 96, 0xa5)) return false;
+
+    // Exercise the real display-list opcode's address translation and command decoder.
+    orre_sms_gx_diagnostics_enable(1);
+    unsigned char call[9] = {0x40};
+    orre_write_be32(call + 1, GXPC_PtrToPhys(list));
+    orre_write_be32(call + 5, size);
+    OrreXdRenderSummary summary{};
+    const bool played = GXPC_FifoRun(call, sizeof call) == sizeof call &&
+        orre_sms_gx_diagnostics_take(nullptr, &summary) && summary.events[ORRE_LIST_FIFO] == 1 &&
+        !summary.events[ORRE_LIST_REJECT] && !summary.events[ORRE_FIFO_UNKNOWN] &&
+        !summary.events[ORRE_FIFO_TRUNCATED] && summary.tev_writes == 2;
+    orre_sms_gx_diagnostics_enable(0);
+
+    std::memset(list - 32, 0xa5, 128);
+    GXBeginDisplayList(list, 32);
+    for (unsigned i = 0; i < 8; ++i) orre_xd_wgpipe_i32(0);
+    orre_xd_wgpipe_i16(0x5678);
+    return GXEndDisplayList() == 0 && GXPC_FifoRecordPtr() == saved && !orre_xd_fifo_fault(fifo) &&
+        allBytes(list - 32, list, 0xa5) && allBytes(list, list + 32, 0) &&
+        allBytes(list + 32, list + 96, 0xa5) && played;
+}
+
+static bool testGuestDisplayLists(OrreRuntime &runtime, OrreGuestWindow &window) {
+    auto *fifo = orre_xd_fifo_open(&runtime);
+    if (!fifo) return false;
+    auto *gp = window.mem1 + 0x4000;
+    auto *cpu = window.mem1 + 0x4080;
+    auto *ring = window.mem1 + 0x71000;
+    auto *list = window.mem1 + 0x72000;
+    const bool sdk = orre_xd_fifo_sdk_bind(fifo);
+    bool passed = sdk && orre_xd_fifo_init(fifo, gp, window.mem1 + 0x70000, 1024) &&
+        orre_xd_fifo_init(fifo, cpu, ring, 1024) && orre_xd_fifo_gpu(fifo, gp) && orre_xd_fifo_cpu(fifo, gp) &&
+        captureList(fifo, list) && orre_xd_fifo_cpu(fifo, cpu);
+    if (passed) {
+        std::memset(ring, 0xa5, 1024);
+        orre_xd_wgpipe_i8(0);  // Start a ring write without publishing it to the GPU.
+        unsigned char descriptor[128];
+        std::memcpy(descriptor, cpu, sizeof descriptor);
+        passed = GXPC_FifoRecordPtr() == ring + 1 && captureList(fifo, list) &&
+            !std::memcmp(cpu, descriptor, sizeof descriptor) && ring[0] == 0 && allBytes(ring + 1, ring + 1024, 0xa5);
+        if (passed) {
+            orre_xd_wgpipe_i16(0x1234);
+            orre_xd_GXFlush();
+            OrreXdFifoInfo committed{};
+            passed = ring[1] == 0x12 && ring[2] == 0x34 && orre_xd_fifo_info(fifo, cpu, &committed) &&
+                committed.cpu && !committed.gpu && committed.count == 32;
+        }
+    }
+    if (sdk) passed = orre_xd_fifo_sdk_unbind() && passed;
+    return orre_xd_fifo_close(fifo) && passed;
+}
+#endif
 
 #ifdef __APPLE__
 extern "C" int orre_xd_test_scan_textured_xfb(OrreRuntime *, void *, u16, u16, OrreVideoPresent, void *);
@@ -85,7 +163,7 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
     const GXTexFmt format = intensity ? GX_TF_I4 : GX_TF_RGBA8;
     OrreGuestWindow window{};
     if (!orre_guest_window_open(&window)) return false;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(ORRE_XD_BOOT_SELFTEST)
     OrreRuntime runtime{};
     OrreDiscBoot boot{};
     boot.arena_low = 0x80500000;
@@ -98,8 +176,15 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
 #endif
     const bool bound = orre_renderer_memory_acquire(&window);
     const bool renderer = bound && start(nullptr);
+    bool initialized = renderer && GXInit(window.mem1 + 0x40000, 0x10000);
+#ifdef ORRE_XD_BOOT_SELFTEST
+    if (initialized && fixture == TextureFixture::Opaque && !testGuestDisplayLists(runtime, window)) {
+        std::fputs("GX list capture: raw FIFO recording, bounds, replay or restoration failed\n", stderr);
+        initialized = false;
+    }
+#endif
     bool result = false;
-    if (renderer && GXInit(window.mem1 + 0x40000, 0x10000)) {
+    if (initialized) {
         auto *tex = window.mem1 + 0x510000;
         void *xfb = window.mem1 + (intensity ? 0x100000 : 0x10000);
         GXTexObj guest{};
@@ -240,7 +325,7 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
     }
     if (renderer) stop(nullptr);
     if (bound) result = orre_renderer_memory_release() && result;
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(ORRE_XD_BOOT_SELFTEST)
     result = orre_runtime_unbind(&runtime) && result;
 #endif
     orre_guest_window_close(&window);
