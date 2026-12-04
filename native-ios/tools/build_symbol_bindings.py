@@ -245,6 +245,27 @@ def rewrite_hologram_fifo(text):
     return text[:match.start()] + match[1] + match[1].rstrip('\n') + text[match.end():]
 
 
+def guard_discarded_resource_flush(text):
+    # The loader also drains resources with no destination. Only a real destination needs a cache flush.
+    function = re.compile(
+        r'^define [^\n]*@colo\.game_pxdvs_GSAPI_GSfsys_GSfsys2\.'
+        r'_ZL29_fsysBackgroundTaskNormalTypeP6FsysBGh\([^\n]*\n.*?^}', re.M | re.S,
+    )
+    flush = re.compile(
+        r'^(  call void @DCFlushRange\(ptr noundef (%[-.\w]+), i32 noundef )(%[-.\w]+)(\)[^\n]*)$', re.M,
+    )
+    task, = function.finditer(text)
+    body, count = flush.subn(
+        lambda call: f'  %orre.resource.discarded = icmp eq ptr {call[2]}, null\n'
+                     f'  %orre.resource.flush_length = select i1 %orre.resource.discarded, i32 0, i32 {call[3]}\n'
+                     f'{call[1]}%orre.resource.flush_length{call[4]}',
+        task[0],
+    )
+    if count != 1:
+        raise ValueError('資源の読み捨てに対応するキャッシュ更新を一意に確認できません')
+    return text[:task.start()] + body + text[task.end():]
+
+
 def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     sdk = {name: shape for name, shape in FIFO_SIGNATURES.items() if '_' + name in undefined}
     textures = {name: ('void', args) for name, args in RENDERER_TEXTURE_ARGUMENTS.items()}
@@ -331,6 +352,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         if text != expected[unit]: raise ValueError('準備済みIRが提供元の選択規則と一致しません: ' + unit)
         if unit == 'game_floorRead': text = restore_unload_arguments(text)
         if unit in RETAIN: text = retain_functions(text, RETAIN[unit])
+        if unit == 'game_pxdvs_GSAPI_GSfsys_GSfsys2':
+            text = guard_discarded_resource_flush(text)
+            replacement_units.add(unit)
         # Metalやlibc++からのdeleteが、原作専用のゲストヒープへ入らないようにする。
         isolated = replace_symbols(text, GAME_ALLOCATORS)
         if isolated != text:

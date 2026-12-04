@@ -90,6 +90,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s native-ios/tests -p test_ir_adaptation.py
+          python3 -m unittest discover -s native-ios/tests -p test_symbol_bindings.py
           root="$RUNNER_TEMP/xd-audit"
           port="$root/build/native-port-xd-pin"
           python3 scripts/prepare_xd_static.py --root "$root" --cache "$RUNNER_TEMP/xd-cache" > "$RUNNER_TEMP/xd-preparation.log" 2>&1

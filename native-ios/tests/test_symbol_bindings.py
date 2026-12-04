@@ -9,10 +9,61 @@ from symbol_bindings import (Scalar, Signature, binding_ir, isolate_camera_entri
                              normalize_ppc_sync, parse_signature, restore_unload_arguments, retain_functions)
 from native_test_support import native_tools
 from build_ios_runtime import check_provider_abi
-from build_symbol_bindings import rewrite_hologram_fifo
+from build_symbol_bindings import guard_discarded_resource_flush, rewrite_hologram_fifo
 
 
 class BindingTests(unittest.TestCase):
+    def test_discarded_resource_has_no_range_to_flush(self):
+        name = 'colo.game_pxdvs_GSAPI_GSfsys_GSfsys2._ZL29_fsysBackgroundTaskNormalTypeP6FsysBGh'
+        ir = f'''declare void @DCFlushRange(ptr, i32)
+define void @{name}(ptr %destination, i32 %length, ptr %done) {{
+  call void @DCFlushRange(ptr noundef %destination, i32 noundef %length)
+  store i8 1, ptr %done
+  ret void
+}}
+define void @other_resource(ptr %destination, i32 %length) {{
+  call void @DCFlushRange(ptr noundef %destination, i32 noundef %length)
+  ret void
+}}
+'''
+        text = guard_discarded_resource_flush(ir)
+        self.assertEqual(text.split('define void @other_resource')[1], ir.split('define void @other_resource')[1])
+        with self.assertRaises(ValueError):
+            guard_discarded_resource_flush(ir.replace('call void @DCFlushRange', 'call void @unexpected'))
+
+        main = '''#include <stddef.h>
+unsigned flushes;
+void *seen;
+unsigned size;
+void DCFlushRange(void *pointer, unsigned length) {
+    if (!length) return;
+    ++flushes;
+    seen = pointer;
+    size = length;
+}
+void finish(void *, unsigned, unsigned char *);
+int main(void) {
+    unsigned char destination[64];
+    unsigned char done = 0;
+    finish(NULL, sizeof destination, &done);
+    if (done != 1 || flushes != 0) return 1;
+    done = 0;
+    finish(destination, sizeof destination, &done);
+    if (done != 1 || flushes != 1 || seen != destination || size != sizeof destination) return 2;
+    return 0;
+}
+'''
+        clang, cc, flags, host_flags, env, suffix = native_tools()
+        with tempfile.TemporaryDirectory(prefix='orre-resource-flush-') as directory:
+            folder = Path(directory)
+            llvm, source, obj, executable = (folder / item for item in ('task.ll', 'main.c', 'task.o', 'check' + suffix))
+            llvm.write_text(text.replace(f'@{name}(', '@finish('), encoding='utf-8')
+            source.write_text(main, encoding='utf-8')
+            for command in ([clang, '--no-default-config', *flags, '-O2', '-c', llvm, '-o', obj],
+                            [cc, *host_flags, source, obj, '-o', executable], [executable]):
+                result = subprocess.run(list(map(str, command)), env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_hologram_writes_two_zero_halfwords(self):
         ir = """define void @synthetic() {
   call void @colo_wgpipe_i16(i16 0)
