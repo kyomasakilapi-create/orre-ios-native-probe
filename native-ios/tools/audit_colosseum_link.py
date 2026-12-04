@@ -9,6 +9,7 @@ import subprocess
 from colosseum_apple_sdk import (APPLE_LD, build_apple_media, metal_archive, parse_apple_diagnostics,
                                  sdk_link_options)
 from colosseum_boot_providers import build_boot_providers
+from colosseum_dvd_providers import DVD_ROOTS, build_dvd_providers
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
 from colosseum_gx_light import build_gx_light_providers
 from colosseum_gx_matrix_inputs import build_gx_matrix_input_providers
@@ -195,14 +196,18 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                         '-isystem', str(compiler_include(toolchain)), '-I' + str(core), '-c',
                         str(build / 'native-ios-colosseum-extra/registry.c'), '-o', str(registry)], check=True)
         objects.append(registry)
-    rel = None
+    rel = dvd = None
     if rel_index is not None:
         if objects[rel_index] != original_rel:
             raise ValueError('GC6E01のREL呼出し単位に、未統合の変更が存在します')
         replacement, providers, rel = build_rel_link_providers(
-            root, directory / 'rel-providers', clang, core, runtime_headers.resolve(), rel_zstd_headers.resolve())
+            root, directory / 'rel-providers', clang, core, runtime_headers.resolve(), rel_zstd_headers.resolve(),
+            shared_disc_reader=bool(iphoneos_sdk))
         objects[rel_index] = replacement
         objects.extend(providers)
+        if iphoneos_sdk:
+            disc_objects, dvd = build_dvd_providers(units, core, directory / 'dvd-providers', rel_zstd_headers)
+            objects.extend(disc_objects)
     apple_options = sdk_link_options(iphoneos_sdk) if iphoneos_sdk else None
     command = APPLE_LD if apple_options else linker(root, ld)
     if apple_options and runtime_headers:
@@ -231,8 +236,17 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         result['gx_archive_bindings'] = gx_archive
     if rel:
         result['rel_providers'] = rel
+        roots = (*LINK_ROOTS, *DVD_ROOTS) if dvd else LINK_ROOTS
         result['entry_and_rel_roots'] = strict_link(command, directory, objects, True,
-                                                   apple_options=apple_options, roots=LINK_ROOTS)
+                                                   apple_options=apple_options, roots=roots)
+    if dvd:
+        result['dvd_init_provider'] = dvd
+        dvd_symbols = {'_DVDInit', *('_' + symbol for symbol in DVD_ROOTS)}
+        for phase in ('all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots'):
+            link = result[phase]
+            conflicts = dvd_symbols.intersection(link['undefined_symbols'] + link['duplicate_symbols'])
+            if conflicts:
+                raise ValueError('GC6E01のDVDサービスを一意にリンクできません: ' + phase + ' ' + str(sorted(conflicts)))
     report_path = root / 'reports' / ('colosseum-static-link' + suffix + '.json')
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     labels = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel else ())

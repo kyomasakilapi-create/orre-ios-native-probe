@@ -63,7 +63,7 @@ def build_fingerprint(core, zstd, output, command, flags):
     return selected
 
 
-def build_rel_link_providers(root, output, clang, core, headers, zstd):
+def build_rel_link_providers(root, output, clang, core, headers, zstd, *, shared_disc_reader=False):
     # 登録表生成器は厳格リンクと同じ準備済みオブジェクト検査を使う。
     from build_colosseum_registry import build as build_registry
 
@@ -83,7 +83,8 @@ def build_rel_link_providers(root, output, clang, core, headers, zstd):
         programs.append(ir)
     calls = verify_hook_abis((hooks / (UNIT + '.ll')).read_text(encoding='utf-8'),
                              (output / 'colosseum_rel_entry.ll').read_text(encoding='utf-8'))
-    programs.append(build_fingerprint(core, zstd, output, command, flags))
+    if not shared_disc_reader:
+        programs.append(build_fingerprint(core, zstd, output, command, flags))
     objects = []
     for ir in programs:
         obj = ir.with_suffix('.o')
