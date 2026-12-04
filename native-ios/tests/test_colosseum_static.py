@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from audit_colosseum_gxvi import collect_imports
 from build_colosseum_aliases import bindings
 from colosseum_boot_providers import bind_early_clear
+from colosseum_input_abi import normalize_input_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from extra_data import packed_bytes
 from prepare_static_link import keep_colosseum_hsd
@@ -138,3 +139,43 @@ define void @entry() {
         observed = collect_imports({'GXSetAlphaUpdate', 'VISetBlack'}, [('fixture', use)])
         self.assertEqual(observed['GXSetAlphaUpdate'], {'void(i8 zeroext)': {'fixture'}, 'void(i32)': {'fixture'}})
         self.assertEqual(observed['VISetBlack'], {'void(i32)': {'fixture'}, 'unsupported': {'fixture'}})
+
+    def test_pad_recalibrate_preserves_discarded_result(self):
+        source = '''declare dso_local void @PADRecalibrate(i32 noundef) #1
+define void @release_pad() {
+  call void @PADRecalibrate(i32 noundef -268435456) #2
+  ret void
+}
+'''
+        updated = normalize_input_abi('game_main', source)
+        self.assertIn('declare dso_local i32 @PADRecalibrate', updated)
+        self.assertIn('%orre.pad.recalibrate.status = call i32 @PADRecalibrate', updated)
+
+    def test_sampling_rate_changes_only_an_unused_result(self):
+        source = '''declare dso_local i32 @SISetSamplingRate(i32 noundef) #1
+define i32 @init_pad() {
+  %value = call i32 @SISetSamplingRate(i32 noundef 11) #2
+  ret i32 0
+}
+'''
+        updated = normalize_input_abi('game_input_input', source)
+        self.assertIn('declare dso_local void @SISetSamplingRate', updated)
+        self.assertIn('call void @SISetSamplingRate(i32 noundef 11)', updated)
+        self.assertNotIn('%value', updated)
+        with self.assertRaisesRegex(ValueError, '返値が未使用'):
+            normalize_input_abi('game_input_input', source.replace('ret i32 0', 'ret i32 %value'))
+
+    def test_si_probe_uses_the_fixed_argument_type(self):
+        unit = 'game_menu_menu_candidate_r47_80079C1C'
+        source = '''declare dso_local i32 @SIProbe(...) #1
+define i32 @probe_twice() {
+  %first = call i32 (i32) @SIProbe(i32 noundef 1) #2
+  %second = call i32 (i32) @SIProbe(i32 noundef 1) #2
+  ret i32 %second
+}
+'''
+        updated = normalize_input_abi(unit, source)
+        self.assertIn('declare dso_local i32 @SIProbe(i32)', updated)
+        self.assertEqual(updated.count('call i32 @SIProbe(i32 noundef 1)'), 2)
+        with self.assertRaisesRegex(ValueError, '宣言が一致しません'):
+            normalize_input_abi(unit, source.replace('%first = call i32 (i32)', '%first = call i32 (i64)'))

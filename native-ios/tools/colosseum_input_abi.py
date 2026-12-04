@@ -1,0 +1,49 @@
+"""固定版GC6E01のPAD／SI宣言を、既存の共有実装と同じ呼出ABIへそろえる。"""
+import re
+
+from function_providers import FUNCTION
+
+
+INPUT_UNITS = frozenset(('game_main', 'game_input_input', 'game_menu_menu_candidate_r47_80079C1C'))
+
+
+def replace_checked(text, pattern, replacement, count, symbol):
+    updated, found = re.subn(pattern, replacement, text, flags=re.M)
+    if found != count:
+        raise ValueError('GC6E01の入力呼び出しまたは宣言が一致しません: ' + symbol)
+    return updated
+
+
+def normalize_input_abi(unit, text):
+    if unit == 'game_main':
+        name = 'PADRecalibrate'
+        result = '%orre.pad.recalibrate.status'
+        if result in text:
+            raise ValueError('GC6E01の入力呼び出し用のSSA名が既に使われています')
+        # 返値を無視する元の呼び出しを、実装と同じi32の呼び出しとして明示する。
+        text = replace_checked(text, r'^(  )call void (@PADRecalibrate\(i32 noundef -268435456\) #\d+)$',
+                               r'\1' + result + r' = call i32 \2', 1, name)
+        return replace_checked(text, r'^(declare dso_local )void (@PADRecalibrate\(i32 noundef\) #\d+)$',
+                               r'\1i32 \2', 1, name)
+    if unit == 'game_input_input':
+        name = 'SISetSamplingRate'
+        definitions = [match for match in FUNCTION.finditer(text) if '@SISetSamplingRate(' in match[0]]
+        if len(definitions) != 1:
+            raise ValueError('GC6E01のSIサンプリング設定関数を一意に確認できません')
+        definition, = definitions
+        call = re.compile(r'^  (%[-\w.$]+) = call i32 (@SISetSamplingRate\(i32 noundef 11\) #\d+)$', re.M)
+        matches = list(call.finditer(definition[0]))
+        if len(matches) != 1 or len(re.findall(re.escape(matches[0][1]) + r'(?![-\w.$])', definition[0])) != 1:
+            raise ValueError('GC6E01のSIサンプリング設定の返値が未使用であることを確認できません')
+        body = call.sub(r'  call void \2', definition[0])
+        text = text[:definition.start()] + body + text[definition.end():]
+        return replace_checked(text, r'^(declare dso_local )i32 (@SISetSamplingRate\(i32 noundef\) #\d+)$',
+                               r'\1void \2', 1, name)
+    if unit == 'game_menu_menu_candidate_r47_80079C1C':
+        name = 'SIProbe'
+        # 可変引数の宣言に対する実際の2呼び出しは、どちらも明示的にi32(i32)になっている。
+        text = replace_checked(text, r'^(  %[-\w.$]+ = call i32) \(i32\)( @SIProbe\(i32 noundef 1\) #\d+)$',
+                               r'\1\2', 2, name)
+        return replace_checked(text, r'^(declare dso_local i32 @SIProbe)\(\.\.\.\)( #\d+)$',
+                               r'\1(i32)\2', 1, name)
+    return text
