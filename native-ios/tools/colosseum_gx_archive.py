@@ -45,6 +45,9 @@ ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
 ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI}
 GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI}
+PIXEL_SYNC = 'GXPixModeSync'
+PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
+PIXEL_SYNC_ABI = Signature(VOID, ())
 GX = r'(?:(?:orre_sms_|orre_xd_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin)'
 REFERENCE = re.compile(r'@(?:"(' + GX + r')"|(' + GX + r')(?![-\w.$]))')
 LINK_SYMBOL = re.compile(r'_' + GX)
@@ -113,7 +116,10 @@ def check_copy_bridge(text):
 
 def gate_unit(unit, text, exports):
     references, local = [], set()
-    relevant = exports | COPY_TARGETS.keys()
+    pixel_sync = PIXEL_SYNC_TARGET in exports
+    targets = {**COPY_TARGETS, PIXEL_SYNC: PIXEL_SYNC_TARGET} if pixel_sync else COPY_TARGETS
+    allowed_calls = {**GAME_CALLS, PIXEL_SYNC_TARGET: PIXEL_SYNC_ABI} if pixel_sync else GAME_CALLS
+    relevant = exports | targets.keys()
     for line in text.splitlines():
         definition = NAME.search(line) if line.startswith('define ') else None
         for match in REFERENCE.finditer(line):
@@ -138,14 +144,14 @@ def gate_unit(unit, text, exports):
     for name, line, match in references:
         if name in local:
             continue
-        target = COPY_TARGETS.get(name, name)
-        if target not in GAME_CALLS:
+        target = targets.get(name, name)
+        if target not in allowed_calls:
             blocked.add(name)
             renamed[name] = UNBOUND + name
             continue
         if (not line[match.end():].startswith('(') or
                 not (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()])) or
-                parse_signature(line) != (name, GAME_CALLS[target])):
+                parse_signature(line) != (name, allowed_calls[target])):
             raise ValueError(f'{unit}: 原作GX呼び出しのABIが一致しません: {name}')
         checked.add(target)
         if target != name:
@@ -189,7 +195,10 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
             ir.write_text(updated, encoding='utf-8')
             subprocess.run([*command, ir, '-o', obj], check=True)
             replacements[unit] = obj
-    if (EXACT.keys() | COPY_BRIDGE_ABI.keys()) - checked:
+    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys()
+    if PIXEL_SYNC_TARGET in exports:
+        expected.add(PIXEL_SYNC_TARGET)
+    if expected - checked:
         raise ValueError('固定版GC6E01の照合対象GX呼び出しが不足しています')
     bridge_object = bridge_ir.with_suffix('.o')
     subprocess.run([*command, bridge_ir, '-o', bridge_object], check=True)
@@ -203,6 +212,12 @@ def verify_archive_imports(objects, archive, report):
         raise ValueError('GX呼び出しの照合後に描画アーカイブが変更されました')
     exports = gx_symbols([archive], '-gUj')
     incoming = gx_symbols(list(objects), '-uj')
-    bypasses = (incoming & (exports | COPY_TARGETS.keys())) - ALLOWED.keys()
+    targets = set(COPY_TARGETS)
+    allowed = set(ALLOWED)
+    if PIXEL_SYNC_TARGET in exports:
+        targets.add(PIXEL_SYNC)
+        if PIXEL_SYNC_TARGET in report['checked_gx_imports']:
+            allowed.add(PIXEL_SYNC_TARGET)
+    bypasses = (incoming & (exports | targets)) - allowed
     if bypasses:
         raise ValueError('照合を経ない原作GX参照があります: ' + ', '.join(sorted(bypasses)))

@@ -2,7 +2,7 @@
 import hashlib
 from pathlib import Path
 
-def adapt(source,pins,bridge=False,fifo=False):
+def adapt(source,pins,bridge=False,fifo=False,gc6e01=False):
     if fifo and not bridge:raise ValueError('FIFOには動的メモリー接続が必要です')
     source=Path(source)
     patches=[]
@@ -24,6 +24,11 @@ def adapt(source,pins,bridge=False,fifo=False):
     patch('ext/sms_gx/src/mtl/glmtl_shader.mm','        o.platform = spirv_cross::CompilerMSL::Options::macOS;',
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
+    if gc6e01:
+        # 画素モードを再送する。記録中は apiBP がCPU側の値をFIFOへ書く。
+        patch('ext/sms_gx/src/gx_api.cpp', 'void GXPixModeSync(void) {}',
+              'void GXPixModeSync(void) {}\nextern "C" void orre_sms_GXPixModeSyncGC6E01(void) {\n'
+              '    apiBP(BP_PE_CONTROL, ST.bp[BP_PE_CONTROL]);\n}')
     if bridge:
         if fifo:
             patch('ext/sms_gx/CMakeLists.txt', 'else()\n    message(STATUS "sms_gx: SDL2 not found - no window support")',

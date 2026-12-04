@@ -331,7 +331,7 @@ jobs:
           from fetch_metal_renderer import fetch
           from adapt_metal_renderer import adapt
           source = sys.argv[1]
-          adapt(source, fetch(source), bridge=True, fifo=True)
+          adapt(source, fetch(source), bridge=True, fifo=True, gc6e01=True)
           PY
           cmake -S native-ios/renderer-check -B "$build" -G Ninja \
             -DORRE_RENDERER_SOURCE="$source" -DORRE_RENDERER_BRIDGE=ON -DCMAKE_BUILD_TYPE=Release \

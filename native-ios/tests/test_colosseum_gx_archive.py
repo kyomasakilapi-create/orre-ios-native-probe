@@ -7,12 +7,23 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, check_copy_bridge, check_provider_signatures,
+from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, PIXEL_SYNC_TARGET, check_copy_bridge, check_provider_signatures,
                                   gate_unit, gx_symbols, verify_archive_imports)
 from symbol_bindings import binding_ir
 
 
 class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_pixel_sync_requires_the_renderer_implementation(self):
+        original = 'declare void @GXPixModeSync()\n  call void @GXPixModeSync()\n'
+        self.assertEqual(gate_unit('fixture', original, ALLOWED.keys()), (original, set(), set()))
+        exports = ALLOWED.keys() | {PIXEL_SYNC_TARGET}
+        result, checked, blocked = gate_unit('fixture', original, exports)
+        self.assertEqual(result, original.replace('@GXPixModeSync(', '@' + PIXEL_SYNC_TARGET + '('))
+        self.assertEqual(checked, {PIXEL_SYNC_TARGET})
+        self.assertEqual(blocked, set())
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            gate_unit('fixture', original.replace('()', '(i32)'), exports)
+
     def test_copy_and_clear_use_the_guest_bridge(self):
         source = '''declare void @GXCopyDisp(ptr, i8 zeroext)
 declare void @GXSetCopyClear(i32, i32)
