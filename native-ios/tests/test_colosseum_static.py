@@ -10,6 +10,7 @@ from audit_colosseum_gxvi import collect_imports
 from build_colosseum_aliases import bindings
 from build_colosseum_registry import rel_layout_source
 from colosseum_boot_providers import bind_early_clear
+from colosseum_gx_state import adapt_imports
 from colosseum_input_abi import normalize_input_abi
 from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
@@ -244,3 +245,26 @@ define i32 @probe_twice() {
         self.assertEqual(updated.count('call i32 @SIProbe(i32 noundef 1)'), 2)
         with self.assertRaisesRegex(ValueError, '宣言が一致しません'):
             normalize_input_abi(unit, source.replace('%first = call i32 (i32)', '%first = call i32 (i64)'))
+
+    def test_gx_state_selects_only_verified_argument_widths(self):
+        source = '''declare void @GXSetAlphaUpdate(i32)
+declare void @GXSetCoPlanar(i8 zeroext)
+declare void @GXSetProjection(ptr, i32)
+define void @setup(ptr %matrix) {
+  call void @GXSetAlphaUpdate(i32 1)
+  call void @GXSetCoPlanar(i8 zeroext 0)
+  call void @GXSetProjection(ptr %matrix, i32 1)
+  ret void
+}
+'''
+        updated, names, adapters = adapt_imports('fixture', source)
+        self.assertEqual(names, {'GXSetAlphaUpdate': 'orre_gc6e01_gx_state_GXSetAlphaUpdate_legacy',
+                                 'GXSetCoPlanar': 'orre_gc6e01_gx_state_GXSetCoPlanar'})
+        self.assertEqual(adapters, {'GXSetAlphaUpdate'})
+        self.assertIn('call void @GXSetProjection(ptr %matrix, i32 1)', updated)
+        with self.assertRaisesRegex(ValueError, '単位内の型が混在'):
+            adapt_imports('fixture', source.replace('GXSetAlphaUpdate(i32 1)', 'GXSetAlphaUpdate(i8 zeroext 1)'))
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            adapt_imports('fixture', source.replace('GXSetAlphaUpdate(i32 1)', 'GXSetAlphaUpdate(ptr null)'))
+        with self.assertRaisesRegex(ValueError, '参照形式が一致しません'):
+            adapt_imports('fixture', source + '@callback = global ptr @GXSetAlphaUpdate\n')

@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from colosseum_boot_providers import build_boot_providers
+from colosseum_gx_state import build_gx_state_providers
 from colosseum_sdk_providers import build_sdk_providers
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
@@ -57,7 +58,7 @@ def prepared_objects(root, units):
 
 def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False,
           runtime_headers=None, video_providers=False, input_providers=False, os_utilities=False,
-          matrix_providers=False):
+          matrix_providers=False, gx_state_headers=None):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
@@ -66,7 +67,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         raise ValueError('起動接続の診断には提供元を固定したオブジェクトが必要です')
     if runtime_headers and not boot_providers:
         raise ValueError('共有ランタイムの診断には型付きの起動接続が必要です')
-    if (video_providers or input_providers or os_utilities or matrix_providers) and not runtime_headers:
+    if (video_providers or input_providers or os_utilities or matrix_providers or gx_state_headers) and not runtime_headers:
         raise ValueError('共有実装の診断にはランタイムのヘッダーが必要です')
     suffix = '-runtime' if runtime_headers else '-boot' if boot_providers else '-bound' if bindings else ''
     if video_providers:
@@ -77,6 +78,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         suffix += '-os'
     if matrix_providers:
         suffix += '-matrix'
+    if gx_state_headers:
+        suffix += '-gxstate'
     directory = build / ('native-ios-colosseum-link' + suffix)
     prepared_manifest = build / 'native-ios-colosseum-link-prepared/manifest.json'
     report = json.loads((root / 'reports/native-ios-colosseum-static-audit.json').read_text(encoding='utf-8'))
@@ -102,6 +105,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     core = Path(__file__).resolve().parents[1] / 'core'
     toolchain = compiler(root, clang)
     runtime = None
+    gx_state = None
     if boot_providers:
         provenance = {row['単位']: row['生成IRのSHA256'] for row in json.loads(prepared_manifest.read_bytes())['単位別']}
         index = order.index('game_main')
@@ -120,6 +124,15 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
             for unit, path in changed.items():
                 objects[order.index(unit)] = path
             objects.extend(providers)
+            if gx_state_headers:
+                for unit, obj in changed.items():
+                    path = obj.with_suffix('.ll')
+                    units[unit] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
+                changed_gx, gx_objects, gx_state = build_gx_state_providers(
+                    units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
+                for unit, path in changed_gx.items():
+                    objects[order.index(unit)] = path
+                objects.extend(gx_objects)
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
@@ -133,6 +146,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
               'shared_runtime': runtime,
               'all_objects': strict_link(command, directory, objects, False),
               'currently_reachable_from_entry': strict_link(command, directory, objects, True)}
+    if gx_state:
+        result['gx_state_bindings'] = gx_state
     report_path = root / 'reports' / ('colosseum-static-link' + suffix + '.json')
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     for label in ('all_objects', 'currently_reachable_from_entry'):
@@ -151,10 +166,11 @@ if __name__ == '__main__':
     parser.add_argument('--input-providers', action='store_true', help='呼出ABIを照合したPADとSIの共有実装を追加する')
     parser.add_argument('--os-utilities', action='store_true', help='ABIが一致するロックドキャッシュと日付時刻の共有実装を追加する')
     parser.add_argument('--matrix-providers', action='store_true', help='ビッグエンディアンの投影行列に共有実装を追加する')
+    parser.add_argument('--gx-state-headers', type=Path, help='既存GXスカラー実装の診断に使う固定libc++ヘッダー')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     args = parser.parse_args()
     audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings,
           boot_providers=args.boot_providers, runtime_headers=args.runtime_headers,
           video_providers=args.video_providers, input_providers=args.input_providers, os_utilities=args.os_utilities,
-          matrix_providers=args.matrix_providers)
+          matrix_providers=args.matrix_providers, gx_state_headers=args.gx_state_headers)
