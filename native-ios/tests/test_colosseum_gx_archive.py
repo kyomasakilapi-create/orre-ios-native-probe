@@ -12,6 +12,33 @@ from symbol_bindings import binding_ir
 
 
 class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_only_exact_copy_state_calls_forward_to_renderer_namespace(self):
+        source = '''declare void @GXSetDispCopySrc(i16 zeroext, i16 zeroext, i16 zeroext, i16 zeroext)
+declare void @GXSetDispCopyDst(i16 zeroext, i16 zeroext)
+declare i32 @GXSetDispCopyYScale(float)
+declare void @GXSetCopyClamp(i32)
+declare void @GXSetCopyFilter(i8 zeroext, ptr, i8 zeroext, ptr)
+define i32 @copy_settings() {
+  call void @GXSetDispCopySrc(i16 zeroext 0, i16 zeroext 0, i16 zeroext 640, i16 zeroext 480)
+  call void @GXSetDispCopyDst(i16 zeroext 640, i16 zeroext 480)
+  %lines = call i32 @GXSetDispCopyYScale(float 1.0)
+  call void @GXSetCopyClamp(i32 3)
+  call void @GXSetCopyFilter(i8 zeroext 0, ptr null, i8 zeroext 0, ptr null)
+  ret i32 %lines
+}
+'''
+        result, checked, blocked = gate_unit('fixture', source, ALLOWED.keys())
+        names = ('GXSetDispCopySrc', 'GXSetDispCopyDst', 'GXSetDispCopyYScale', 'GXSetCopyClamp')
+        expected = {'orre_sms_' + name for name in names}
+        self.assertEqual(checked, expected)
+        self.assertFalse(blocked)
+        for name in names:
+            self.assertEqual(result.count('@orre_sms_' + name + '('), 2)
+            self.assertNotIn('@' + name + '(', result)
+        self.assertIn('call void @GXSetCopyFilter(', result)
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            gate_unit('fixture', source.replace('GXSetDispCopySrc(i16 zeroext 0', 'GXSetDispCopySrc(i16 0'), ALLOWED.keys())
+
     def test_only_typed_native_calls_retain_archive_names(self):
         source = '''declare void @GXSetCullMode(i32)
 declare void @GXSetAlphaUpdate(i8 zeroext)
@@ -70,9 +97,11 @@ define void @setup(ptr %p) {
             archive.write_bytes(b'fixture')
             report = {'archive_sha256': hashlib.sha256(b'fixture').hexdigest(), 'quarantined_gx_imports': ['GXInit']}
             exports = {'GXInit', 'GXSetCullMode'}
-            read_symbols.side_effect = (exports, {'GXSetCullMode'}, exports, {'GXInit'})
+            read_symbols.side_effect = (exports, {'GXSetCullMode'}, exports, {'GXInit'}, exports, {'GXSetDispCopySrc'})
             verify_archive_imports([Path('original.o')], archive, report)
             with self.assertRaisesRegex(ValueError, '照合を経ない原作GX参照'):
+                verify_archive_imports([Path('original.o')], archive, report)
+            with self.assertRaisesRegex(ValueError, '照合を経ない原作GX参照.*GXSetDispCopySrc'):
                 verify_archive_imports([Path('original.o')], archive, report)
             archive.write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'アーカイブが変更されました'):

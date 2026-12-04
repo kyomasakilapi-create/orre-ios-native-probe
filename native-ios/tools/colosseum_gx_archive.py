@@ -11,6 +11,13 @@ from symbol_bindings import Scalar, Signature, parse_signature
 
 HALF = Scalar('i16', 'zeroext')
 FLOAT = Scalar('float')
+COPY_STATE = {
+    'GXSetDispCopySrc': Signature(VOID, (HALF,) * 4),
+    'GXSetDispCopyDst': Signature(VOID, (HALF,) * 2),
+    'GXSetDispCopyYScale': Signature(WORD, (FLOAT,)),
+    'GXSetCopyClamp': Signature(VOID, (WORD,)),
+}
+COPY_TARGETS = {name: 'orre_sms_' + name for name in COPY_STATE}
 EXACT = {
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
     'GXSetCullMode': Signature(VOID, (WORD,)),
@@ -21,6 +28,7 @@ EXACT = {
     'GXSetViewportJitter': Signature(VOID, (FLOAT,) * 6 + (WORD,)),
     'GXGetYScaleFactor': Signature(FLOAT, (HALF, HALF)),
     'GXGetTexBufferSize': Signature(WORD, (HALF, HALF, WORD, BYTE, BYTE)),
+    **{COPY_TARGETS[name]: signature for name, signature in COPY_STATE.items()},
 }
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
@@ -71,11 +79,12 @@ def check_provider_signatures(text):
 
 def gate_unit(unit, text, exports):
     references, local = [], set()
+    relevant = exports | COPY_TARGETS.keys()
     for line in text.splitlines():
         definition = NAME.search(line) if line.startswith('define ') else None
         for match in REFERENCE.finditer(line):
             name = referenced_symbol(match)
-            if name not in exports:
+            if name not in relevant:
                 continue
             prefix = line[:match.start()]
             if definition and definition.start() == match.start():
@@ -91,23 +100,27 @@ def gate_unit(unit, text, exports):
                     raise ValueError(f'{unit}: 原作と描画アーカイブの定義が重複しています: {name}')
             references.append((name, line, match))
 
-    checked, blocked = set(), set()
+    checked, blocked, renamed = set(), set(), {}
     for name, line, match in references:
         if name in local:
             continue
-        if name not in ALLOWED:
+        target = COPY_TARGETS.get(name, name)
+        if target not in ALLOWED:
             blocked.add(name)
+            renamed[name] = UNBOUND + name
             continue
         if (not line[match.end():].startswith('(') or
                 not (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()])) or
-                parse_signature(line) != (name, ALLOWED[name])):
+                parse_signature(line) != (name, ALLOWED[target])):
             raise ValueError(f'{unit}: 原作GX呼び出しのABIが一致しません: {name}')
-        checked.add(name)
+        checked.add(target)
+        if target != name:
+            renamed[name] = target
 
-    if blocked:
+    if renamed:
         def rename(match):
             name = referenced_symbol(match)
-            return '@' + UNBOUND + name if name in blocked else match[0]
+            return '@' + renamed[name] if name in renamed else match[0]
         text = REFERENCE.sub(rename, text)
     return text, checked, blocked
 
@@ -131,10 +144,11 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
         data = path.read_bytes()
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError(f'{unit}: GXアーカイブ接続前のIRのハッシュが一致しません')
-        updated, direct, pending = gate_unit(unit, data.decode('utf-8'), exports)
+        original = data.decode('utf-8')
+        updated, direct, pending = gate_unit(unit, original, exports)
         checked.update(direct)
         blocked.update(pending)
-        if pending:
+        if updated != original:
             ir, obj = work / (unit + '.ll'), work / (unit + '.o')
             ir.write_text(updated, encoding='utf-8')
             subprocess.run([*command, ir, '-o', obj], check=True)
@@ -151,6 +165,6 @@ def verify_archive_imports(objects, archive, report):
         raise ValueError('GX呼び出しの照合後に描画アーカイブが変更されました')
     exports = gx_symbols([archive], '-gUj')
     incoming = gx_symbols(list(objects), '-uj')
-    bypasses = (incoming & exports) - ALLOWED.keys()
+    bypasses = (incoming & (exports | COPY_TARGETS.keys())) - ALLOWED.keys()
     if bypasses:
         raise ValueError('照合を経ない原作GX参照があります: ' + ', '.join(sorted(bypasses)))
