@@ -71,7 +71,7 @@ def test_mac_disc(work, zstd):
             raise RuntimeError('Macでのディスク検査が結果を返しませんでした')
         records[key] = result
         print(result, flush=True)
-    records['DVD制御と非同期読み込み'] = check_dvd_services(library)
+    records['DVD制御と非同期読み込み'] = check_dvd_services(library, both_titles=True)
     return records
 
 
