@@ -14,6 +14,8 @@ from static_source_plan import source_plan
 from symbol_bindings import parse_signature, word_signature
 from xd_static_tools import compiler, compiler_include
 
+LABEL_LINES = ('#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n', '#else', '#define ORRE_LABEL(n) n', '#endif')
+
 
 def rel_disc_fingerprints(path, modules):
     # chasem-dev/pkmn-colosseum c2684d5dfc059603c7cb4c0063a9c383b5de8111
@@ -35,15 +37,19 @@ def rel_disc_fingerprints(path, modules):
     return source_hash, entries
 
 
+def declare_function(lines, name):
+    if not re.fullmatch(r'[-\w.$]+', name):
+        raise ValueError('C登録表に未対応のネイティブ名があります: ' + name)
+    identifier = 'f_' + hashlib.sha256(name.encode()).hexdigest()[:24]
+    lines.append(f'extern void {identifier}(void) __asm__(ORRE_LABEL({json.dumps(name)}));')
+    return identifier
+
+
 def registry_source(entries):
-    lines = ['#include "function_dispatch.h"', '#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n',
-             '#else', '#define ORRE_LABEL(n) n', '#endif']
+    lines = ['#include "function_dispatch.h"', *LABEL_LINES]
     table = []
     for address, (name, signature) in entries.items():
-        if not re.fullmatch(r'[-\w.$]+', name):
-            raise ValueError('C登録表に未対応のネイティブ名があります: ' + name)
-        identifier = 'f_' + hashlib.sha256(name.encode()).hexdigest()[:24]
-        lines.append(f'extern void {identifier}(void) __asm__(ORRE_LABEL({json.dumps(name)}));')
+        identifier = declare_function(lines, name)
         floating = None
         if (signature.result.kind == 'void' and not signature.arguments) or (
                 any(arg.kind in ('float', 'double') for arg in signature.arguments)):
@@ -74,6 +80,24 @@ def rel_layout_source(layouts):
     lines.extend(['const OrreGc6e01RelLayout orre_gc6e01_rel_layouts[] = {', *entries, '};',
                   'const size_t orre_gc6e01_rel_layout_count =',
                   '    sizeof(orre_gc6e01_rel_layouts) / sizeof(orre_gc6e01_rel_layouts[0]);'])
+    return '\n'.join(lines) + '\n'
+
+
+def rel_functions_source(layouts):
+    lines = ['#include "colosseum_rel_runtime.h"', *LABEL_LINES]
+    initializers = []
+    for index, layout in enumerate(layouts):
+        entries = []
+        for candidate in layout['candidates']:
+            name, address = candidate['symbol'], candidate['address']
+            identifier = declare_function(lines, name)
+            entries.append(f'{{ UINT32_C({address}), {identifier}, {json.dumps(name)}, "", "v" }}')
+        if len(entries) != 3:
+            raise ValueError('固定版GC6E01のREL入口の数が不正です')
+        initializers.append(f'  {{ &orre_gc6e01_rel_layouts[{index}], {{ {", ".join(entries)} }} }},')
+    lines.extend(['const OrreGc6e01RelModule orre_gc6e01_rel_modules[] = {', *initializers, '};',
+                  'const size_t orre_gc6e01_rel_module_count =',
+                  '    sizeof(orre_gc6e01_rel_modules) / sizeof(orre_gc6e01_rel_modules[0]);'])
     return '\n'.join(lines) + '\n'
 
 
@@ -132,7 +156,7 @@ def build(root, clang=None, output=None):
     dol = {address: definition for address, definition in unique.items() if address < 0x81800000}
     if dol.get(0x800055E0, (None,))[0] != 'colo_game_main':
         raise ValueError('固定版GC6E01のゲーム入口を登録できません')
-    # REL候補は検査用の一覧に残し、リンクと生存期間の検証が済むまで実行表へ入れない。
+    # REL入口はDOL関数表から分け、実行時はロード済みのモジュールだけを検索する。
     for name, layout in modules.items():
         entries = {unique[address][0]: address for address in module_candidates[name] & unique.keys()
                    if word_signature(unique[address][1]) == 'v'}
@@ -153,7 +177,8 @@ def build(root, clang=None, output=None):
     flags = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
              '-isystem', str(compiler_include(clang)), '-I' + str(core), '-O2']
     for name, generated in (('function_registry', registry_source(dol)),
-                            ('rel_layouts', rel_layout_source(modules.values()))):
+                            ('rel_layouts', rel_layout_source(modules.values())),
+                            ('rel_functions', rel_functions_source(modules.values()))):
         source = output / (name + '.c')
         source.write_text(generated, encoding='utf-8')
         subprocess.run([*flags, '-c', source, '-o', source.with_suffix('.o')], check=True)

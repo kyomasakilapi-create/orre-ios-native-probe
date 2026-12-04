@@ -20,7 +20,10 @@ static const OrreFunctionEntry *entry(const OrreDispatchState *state, uint32_t a
         size_t mid = low + (high - low) / 2;
         if (state->functions[mid].address < address) low = mid + 1; else high = mid;
     }
-    return low < state->count && state->functions[low].address == address ? state->functions + low : NULL;
+    if (low < state->count && state->functions[low].address == address) return state->functions + low;
+    if (address < ORRE_MEM1_BASE + ORRE_MEM1_SIZE || !state->linked_entry) return NULL;
+    const OrreFunctionEntry *linked = state->linked_entry(state->linked_context, address);
+    return linked && linked->address == address ? linked : NULL;
 }
 int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,
                        const OrreFunctionEntry *functions, size_t count, const OrreExtraState *extra) {
@@ -41,6 +44,8 @@ int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,
     state->window = window; state->generation = window->generation;
     state->functions = functions; state->count = count; state->extra = extra;
     state->failed_lookup = NULL;
+    state->linked_entry = NULL;
+    state->linked_context = NULL;
     return 1;
 }
 OrreNativeFunction orre_dispatch_lookup(const OrreDispatchState *state, uintptr_t pointer) {
@@ -67,6 +72,18 @@ int orre_dispatch_release_current(const OrreDispatchState *state) {
     if (!claimed || current != state) return 0;
     current = NULL;
     claimed = 0;
+    return 1;
+}
+int orre_dispatch_bind_linked_entries(OrreDispatchState *state, OrreLinkedEntryLookup lookup, const void *context) {
+    if (!active(state) || state->linked_entry || !lookup || !context) return 0;
+    state->linked_entry = lookup;
+    state->linked_context = context;
+    return 1;
+}
+int orre_dispatch_unbind_linked_entries(OrreDispatchState *state, const void *context) {
+    if (!active(state) || !context || state->linked_context != context) return 0;
+    state->linked_entry = NULL;
+    state->linked_context = NULL;
     return 1;
 }
 void *colo_fn(void *pointer) {

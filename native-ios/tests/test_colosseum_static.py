@@ -26,9 +26,11 @@ class ColosseumStaticTests(unittest.TestCase):
         _, cc, _, flags, env, extension = native_tools()
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / ('colosseum-rel-stage-test' + extension)
-            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(core),
+            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD', '-I', str(core),
                             str(tests / 'colosseum_rel_stage_test.c'), str(core / 'colosseum_rel_layout.c'),
                             str(core / 'colosseum_rel_fingerprint.c'), str(core / 'colosseum_rel_stage.c'),
+                            str(core / 'colosseum_rel_runtime.c'), str(core / 'function_dispatch.c'),
+                            str(core / 'extra_image.c'), str(core / 'guest_window.c'), str(core / 'guest_access.c'),
                             '-o', str(executable)], check=True, env=env)
             subprocess.run([str(executable)], check=True, env=env)
 

@@ -10,6 +10,8 @@ typedef struct {
     const char *word_signature; /* GSスレッド用。戻り値v/i/p、続いて整数iとゲストポインターp。 */
 } OrreFunctionEntry;
 
+typedef const OrreFunctionEntry *(*OrreLinkedEntryLookup)(const void *context, uint32_t address);
+
 typedef struct {
     OrreGuestWindow *window;
     uint64_t generation;
@@ -17,6 +19,8 @@ typedef struct {
     size_t count;
     const OrreExtraState *extra;
     void (*failed_lookup)(uint32_t address, const void *caller);
+    OrreLinkedEntryLookup linked_entry;
+    const void *linked_context;
 } OrreDispatchState;
 
 int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,
@@ -27,6 +31,9 @@ int orre_dispatch_set_current(OrreDispatchState *state);
 /* FIFOと間接呼出しが同じ表を使い、所有者だけが解除できるようにする。 */
 int orre_dispatch_claim_current(OrreDispatchState *state);
 int orre_dispatch_release_current(const OrreDispatchState *state);
+/* ゲームの実行権を持つスレッドで設定・解除・検索する。 */
+int orre_dispatch_bind_linked_entries(OrreDispatchState *state, OrreLinkedEntryLookup lookup, const void *context);
+int orre_dispatch_unbind_linked_entries(OrreDispatchState *state, const void *context);
 void *colo_fn(void *pointer);
 void *colo_fn_host(uint32_t address);
 const char *colo_fn_name(uint32_t address);
