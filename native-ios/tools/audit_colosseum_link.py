@@ -11,6 +11,7 @@ from colosseum_apple_sdk import (APPLE_LD, build_apple_media, metal_archive, par
 from colosseum_boot_providers import build_boot_providers
 from colosseum_dvd_providers import DVD_ROOTS, build_dvd_providers
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
+from colosseum_gx_fifo_init import build_gx_fifo_init_provider
 from colosseum_gx_light import build_gx_light_providers
 from colosseum_gx_matrix_inputs import build_gx_matrix_input_providers
 from colosseum_gx_state import build_gx_state_providers
@@ -178,6 +179,9 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     changed_mtx, gx_matrix_bridges, matrix_report = build_gx_matrix_input_providers(
                         units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
                     replace_units(objects, order, units, changed_mtx)
+                    changed_fifo_init, gx_fifo_providers, fifo_init_report = build_gx_fifo_init_provider(
+                        units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
+                    replace_units(objects, order, units, changed_fifo_init)
                     memory_source = core.parent / 'renderer-check/guest_bridge.cpp'
                     (_, memory_ir), = compile_abi_sources(core.parent, source.parent, directory, toolchain,
                                                           runtime_headers, gx_state_headers, (memory_source,))
@@ -190,6 +194,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     replace_units(objects, order, units, changed_archive)
                     gx_archive['light_bridge'] = light_report
                     gx_archive['matrix_inputs'] = matrix_report
+                    gx_archive['fifo_init'] = fifo_init_report
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
@@ -219,6 +224,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     if renderer_build:
         verify_archive_imports(objects, archive, gx_archive)
         objects.extend([*gx_archive_bridges, gx_light_bridge, *gx_matrix_bridges, gx_memory_bridge,
+                        *gx_fifo_providers,
                         '-force_load', archive, *shaders])
         apple_options[1].extend(['-lc++', '-lobjc'])
         for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics', 'UIKit'):
