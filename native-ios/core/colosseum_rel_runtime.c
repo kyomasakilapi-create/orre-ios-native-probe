@@ -1,6 +1,9 @@
 #include "colosseum_rel_runtime.h"
+#include "colosseum_rel_internal.h"
 #include "guest_access.h"
 #include <string.h>
+
+static const uint8_t resource_fields[] = {0x10, 0x34, 0x38, 0x3c};
 
 static int active(const OrreGc6e01RelRuntime *state) {
     const OrreDispatchState *dispatch = state ? state->dispatch : NULL;
@@ -61,6 +64,7 @@ static void clear_module(OrreGc6e01RelRuntime *state, size_t index) {
     const OrreGc6e01RelLayout *layout = state->modules[index].layout;
     state->loaded &= ~(UINT32_C(1) << index);
     state->imports[index] = 0;
+    state->resources[index] = (OrreGc6e01RelResource){0};
     memset(orre_guest_main(window, layout->base, layout->size), 0, layout->size);
     if (layout->bss_size) memset(orre_guest_main(window, layout->bss, layout->bss_size), 0, layout->bss_size);
 }
@@ -104,7 +108,7 @@ const OrreGc6e01RelLayout *orre_gc6e01_rel_load(OrreGc6e01RelRuntime *state, con
     const OrreGc6e01RelLayout *linked[ORRE_GC6E01_REL_LIMIT];
     size_t linked_count = 0;
     for (size_t i = 0; i < state->count; ++i) {
-        if (state->loaded & (UINT32_C(1) << i)) linked[linked_count++] = state->modules[i].layout;
+        if ((state->loaded & ~state->closing) & (UINT32_C(1) << i)) linked[linked_count++] = state->modules[i].layout;
     }
     OrreGc6e01RelStage stage = {0};
     if (!orre_gc6e01_rel_stage_image(image, size, dol_ranges, dol_range_count, linked, linked_count, &stage)) return NULL;
@@ -139,19 +143,72 @@ const OrreGc6e01RelLayout *orre_gc6e01_rel_load(OrreGc6e01RelRuntime *state, con
     return layout;
 }
 
-int orre_gc6e01_rel_unload(OrreGc6e01RelRuntime *state, uint32_t id) {
-    if (!active(state)) return 0;
-    const size_t index = find_module(state, id);
-    if (index == state->count || !(state->loaded & (UINT32_C(1) << index))) return 0;
+static int can_unload(const OrreGc6e01RelRuntime *state, size_t index) {
+    if (index >= state->count || !((state->loaded & ~state->closing) & (UINT32_C(1) << index))) return 0;
     for (size_t i = 0; i < state->count; ++i) {
         if (state->imports[i] & (UINT32_C(1) << index)) return 0;
     }
+    return 1;
+}
+
+int orre_gc6e01_rel_unload(OrreGc6e01RelRuntime *state, uint32_t id) {
+    if (!active(state)) return 0;
+    const size_t index = find_module(state, id);
+    if (!can_unload(state, index) || state->resources[index].address) return 0;
+    clear_module(state, index);
+    return 1;
+}
+
+static size_t find_resource(const OrreGc6e01RelRuntime *state, uint32_t address) {
+    for (size_t i = 0; i < state->count; ++i) {
+        if (state->resources[i].address == address) return i;
+    }
+    return state->count;
+}
+
+int orre_gc6e01_rel_link_resource(OrreGc6e01RelRuntime *state, void *resource, size_t size,
+                                 const OrreDiscDolMap *dol) {
+    if (!active(state) || !dol || dol->count > ORRE_DISC_DOL_REGION_LIMIT || size < 0x40) return 0;
+    OrreGuestWindow *window = state->dispatch->window;
+    uint32_t address = 0;
+    if (!orre_guest_logical(window, resource, &address) || address < ORRE_MEM1_BASE ||
+        address >= ORRE_GC6E01_REL_REGION_START || size > ORRE_GC6E01_REL_REGION_START - address ||
+        find_resource(state, address) != state->count) return 0;
+    unsigned char *header = orre_guest_main(window, address, size);
+    if (!header) return 0;
+    const OrreGc6e01RelLayout *layout = orre_gc6e01_rel_load(state, header, size, dol->regions, dol->count);
+    if (!layout) return 0;
+    OrreGc6e01RelResource *owner = &state->resources[find_module(state, layout->id)];
+    owner->address = address;
+    const unsigned char *linked = orre_guest_main(window, layout->base, layout->size);
+    for (size_t i = 0; i < sizeof resource_fields; ++i) {
+        const size_t field = resource_fields[i];
+        owner->header[i] = orre_read_be32(header + field);
+        orre_write_be32(header + field, orre_read_be32(linked + field));
+    }
+    return 1;
+}
+
+int orre_gc6e01_rel_unlink_resource(OrreGc6e01RelRuntime *state, void *resource) {
+    if (!active(state)) return 0;
+    uint32_t address = 0;
+    unsigned char *header = orre_guest_checked(state->dispatch->window, resource, 0x40, &address);
+    if (!header || !address) return 0;
+    const size_t index = find_resource(state, address);
+    if (!can_unload(state, index) || orre_read_be32(header) != state->modules[index].layout->id) return 0;
+    const uint32_t mark = UINT32_C(1) << index;
+    state->closing |= mark;
+    state->modules[index].entries[1].native();
+    for (size_t i = 0; i < sizeof resource_fields; ++i) {
+        orre_write_be32(header + resource_fields[i], state->resources[index].header[i]);
+    }
+    state->closing &= ~mark;
     clear_module(state, index);
     return 1;
 }
 
 int orre_gc6e01_rel_runtime_unbind(OrreGc6e01RelRuntime *state) {
-    if (!active(state) || !orre_dispatch_unbind_linked_entries(state->dispatch, state)) return 0;
+    if (!active(state) || state->closing || !orre_dispatch_unbind_linked_entries(state->dispatch, state)) return 0;
     for (size_t i = 0; i < state->count; ++i) {
         if (state->loaded & (UINT32_C(1) << i)) clear_module(state, i);
     }
