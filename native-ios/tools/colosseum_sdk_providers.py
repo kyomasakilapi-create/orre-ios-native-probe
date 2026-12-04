@@ -3,6 +3,7 @@ import hashlib
 import re
 import subprocess
 
+from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
                                         normalize_projection_abi, projection_provider)
@@ -58,7 +59,7 @@ def check_imports(units, exports):
 
 
 def build_sdk_providers(units, output, clang, core, headers, *, video=False, inputs=False, os_utilities=False,
-                        matrix_host=None):
+                        matrix_host=None, volume_port=None):
     headers = headers.resolve()
     if not (headers / 'mach/mach.h').is_file() or not (headers / 'stdlib.h').is_file():
         raise ValueError('Darwinのmach/mach.hとstdlib.hを含むヘッダーを指定してください')
@@ -105,8 +106,16 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if matrix_host:
         check_projection_provider(*(path.read_text(encoding='utf-8') for path in (
             ir_dir / 'xd_matrix_bridge.ll', projection.with_suffix('.ll'))))
+    if volume_port:
+        if exports.keys() & VOLUME_ABI.keys():
+            raise ValueError('音量関数の提供元が重複しています')
+        volume = build_volume_ir(volume_port, ir_dir / 'colosseum-audio-volume.ll', compiler, flags)
+        check_volume_calls((ir_dir / 'xd_ai.ll').read_text(encoding='utf-8'), {'colo_volume_master': 1})
+        exports.update(VOLUME_ABI)
+        provider_objects.append(volume.with_suffix('.o'))
 
     normalized = {}
+    volume_group_unit = 'port_musyx_dsp'
 
     def contents():
         for unit, (path, expected_hash) in units.items():
@@ -114,6 +123,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if hashlib.sha256(data).hexdigest() != expected_hash:
                 raise ValueError('リンク対象IRのハッシュが一致しません: ' + unit)
             text = data.decode('utf-8')
+            if volume_port and unit == volume_group_unit:
+                check_volume_calls(text, {'colo_volume_group': 2})
             if inputs:
                 text = normalize_motor_abi(unit, text)
                 if unit in INPUT_UNITS:
@@ -129,6 +140,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('固定版の入力呼び出しを照合する単位が足りません')
     if matrix_host and (LEGACY_UNIT not in normalized or PROJECTIONS.keys() - imports):
         raise ValueError('固定版の投影行列の呼び出しを照合できません')
+    if volume_port and (volume_group_unit not in units or 'colo_volume_group' not in imports):
+        raise ValueError('固定版のMusyXの音量呼び出しを照合できません')
     options = ['-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']
     for path in provider_objects:
         subprocess.run([*compiler, *options, path.with_suffix('.ll'), '-o', path], check=True)
@@ -144,4 +157,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         summary['normalized_input_units'] = sorted(normalized.keys() & INPUT_UNITS)
     if matrix_host:
         summary['matrix_projection_imports'] = sorted(PROJECTIONS)
+    if volume_port:
+        summary['audio_volume'] = {'source': 'host/settings.c', 'source_sha256': SETTINGS_SHA256,
+                                   'exports': sorted(VOLUME_ABI), 'call_counts': {'xd_ai': 1, volume_group_unit: 2}}
     return replacements, provider_objects, summary
