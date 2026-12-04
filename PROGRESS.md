@@ -670,4 +670,12 @@
 - Linuxの固定描画部で、原作と同じ行列番号27とXF投影、640×480、自作I4の四角形を使い、旧経路ではアップロードがあっても色画素0、修正後はEFBとXFBで各83,424色画素とVI出力を確認した。既存3ケースも合格。原作552単位から生成した静的接続で7種類の切替を確認し、入出力8呼出しの合成検査で2×4の読込境界と出力の隣接領域を確認した。
 - エンジンコミット `8f5e98e37ce4b456b085819df7a2dee12cbc123d` の標準無料macOS 15で、原作552単位のiPhone向け厳格リンクは**全14分類で未解決0件**。自作I4でのMetal描画完了・EFB・XFB・VI、ADPCMヘッダー読み取り、合成ディスク、90秒報告の35項目が合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47268392681)
 - **0.1.2 / build 21** を本人専用非公開コミット `946b6a7f13ac60ce17ea7dfa71c9a329ed32d772` に保存した。4,573,354バイト。SHA-256 `3cf35c0c2b2f52d9dedd72470e3392cfd503e36b01d1cba98f147af939f20b8d`。配置されたIPAの版・ID・同梱ファイル・ZIP CRCと実行ファイルのハッシュを照合した。 [本人専用の検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/946b6a7f13ac60ce17ea7dfa71c9a329ed32d772/builds/expanded-retail/0.1.2-b21-8f5e98e37ce4-3cf35c0c2b2f/build-report.json)
-- **次にやること**。iPhoneの試験はbuild 21の1回。SideStoreで上書き更新し、起動後に「警告を進める」を1回押し、90秒後に `Orre-boot-report.html` を共有する。途中で閉じた場合は開き直して前回の報告を共有する。同じ返信に画面と音の状態を添える。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/946b6a7f13ac60ce17ea7dfa71c9a329ed32d772/builds/expanded-retail/0.1.2-b21-8f5e98e37ce4-3cf35c0c2b2f/OrreAssetFreeProbe-0.1.2-b21-unsigned.ipa)
+- build 21の実機試験を実施済み。結果は下記を参照。 [本人専用IPAの履歴](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/946b6a7f13ac60ce17ea7dfa71c9a329ed32d772/builds/expanded-retail/0.1.2-b21-8f5e98e37ce4-3cf35c0c2b2f/OrreAssetFreeProbe-0.1.2-b21-unsigned.ipa)
+
+## 2026年12月4日（日本時間） — build 21で原作初回表示と音を実機確認
+
+- **D-018の初回表示条件に到達**。iPhoneで手元の北米版XD（GXXE01 rev0）を起動し、本人が原作の画面表示と音を確認した。2.333秒に初回画面を受信し、3.001秒にVI表示先で黒以外の画素27,060件、UIKitへの反映21回を記録。4.003秒の計測でもEFB・XFB・VIの各段階で27,060件を記録した。6.102秒に原作の警告画面がA入力を受け取った。
+- 7.554秒にBGMを要求し、7.909秒に非ゼロPCMを音声キューへ送信した。15.930秒に、前回の最後の記録だったストリーム音声のサンプル転送呼出し（起動193）から復帰。その後も表示リストの処理、画面更新、音声出力を継続した。30.346秒にUIKit反映824回、VI表示先の黒以外の画素282,082件、直近のMetalエラー0件。30.347秒に非ゼロPCM 99.98%・音声キューエラー0件を記録した。
+- 報告の範囲は30.347秒までで、共有時点の状態は実行中。60秒・90秒までの継続、通常のゲーム操作、セーブと再起動後の復帰、オフライン動作は実機未確認。ソース `8f5e98e37ce4b456b085819df7a2dee12cbc123d` の厳格リンクは552単位、全14分類で未解決0件。 [同じソースのMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47268392681)
+- D-017の実験ブランチをbuild 21のソースと照合した。現行の生成処理は実行用の参照がGC6E01であることを要求し、XDの起動はGXXE01を参照する。実行用の参照を共有したまま切り替えるとXDの自動起動に影響する。
+- **次にやること**。build 21を原作起動の比較基準とし、XDの実行用参照を維持しながらコロシアム用の2枚をパック生成で明示的に指定する経路を、既存のD-017実装と合成データで検証する。次の実機試験は検証項目が揃った時点で一回にまとめる。
