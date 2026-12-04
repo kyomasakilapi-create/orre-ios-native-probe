@@ -21,7 +21,8 @@ class ColosseumStaticTests(unittest.TestCase):
     def test_rel_layout_generated_table_is_checked_without_mutation(self):
         layout = {'id': 7, 'base': 0x81c03000, 'size': 0xa0, 'bss': 0x81c030c0, 'bss_size': 0x20,
                   'sections': [[0, 0], [0x6d, 0x10], [0x7c, 0x10], [0, 0x20]],
-                  'entry_addresses': [0x81c03078, 0x81c0306c, 0x81c03070]}
+                  'entry_addresses': [0x81c03078, 0x81c0306c, 0x81c03070],
+                  'disc_sha1': 'fc718d953276e6fdb42eaaea359a9cc7743a63cb'}
         tests = Path(__file__).resolve().parent
         core = tests.parent / 'core'
         _, cc, _, flags, env, extension = native_tools()

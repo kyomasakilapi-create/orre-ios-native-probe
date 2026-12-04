@@ -90,6 +90,7 @@ def configure(path):
     lib.orre_disc_reader_read.argtypes = [c.c_void_p, c.c_uint64, c.c_void_p, c.c_size_t]
     lib.orre_disc_reader_error.argtypes = [c.c_void_p]
     lib.orre_disc_reader_error.restype = c.c_char_p
+    lib.orre_disc_bytes_match_sha1.argtypes = [c.c_void_p, c.c_size_t, c.c_void_p]
     lib.orre_disc_reader_inspect.argtypes = [c.c_void_p, c.POINTER(Layout)]
     lib.orre_disc_reader_self_test.argtypes = [c.c_char_p, c.c_size_t]
     lib.orre_disc_reader_load_mem1.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.POINTER(Boot)]
@@ -110,6 +111,17 @@ class NativeDiscTests(unittest.TestCase):
         text = c.create_string_buffer(512)
         self.assertEqual(NativeReader.library.orre_disc_reader_self_test(text, len(text)), 1, text.value)
         self.assertIn('8項目成功', text.value.decode('utf-8'))
+
+    def test_pinned_fingerprint_requires_all_staged_bytes(self):
+        payload = b'example!\0'
+        expected = hashlib.sha1(payload).digest()
+        check = NativeReader.library.orre_disc_bytes_match_sha1
+        self.assertTrue(check(payload, len(payload), expected))
+        self.assertFalse(check(payload, len(payload) - 1, expected))
+        self.assertFalse(check(b'example!\1', len(payload), expected))
+        self.assertFalse(check(payload, 32 * 1024 * 1024 + 1, expected))
+        self.assertFalse(check(None, len(payload), expected))
+        self.assertFalse(check(payload, len(payload), None))
 
     def compare(self, compressed):
         reference = DiscReader(io.BytesIO(compressed))

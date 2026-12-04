@@ -14,11 +14,15 @@ typedef struct {
     const OrreGc6e01RelSection *sections;
     size_t section_count;
     uint32_t entry_addresses[3]; /* prolog、epilog、unresolved の順。 */
+    uint8_t disc_sha1[20];
 } OrreGc6e01RelLayout;
 
-/* 固定版の配置と未リンク画像の構造を照合する。内容ハッシュと再配置先の検証は別工程。 */
+/* 固定版の配置と未リンク画像の構造を照合する。 */
 int orre_gc6e01_rel_image_matches(const OrreGc6e01RelLayout *layout, const void *image, size_t size);
 int orre_gc6e01_rel_executable_address(const OrreGc6e01RelLayout *layout, uint32_t address);
+/* 同じ未リンク画像を固定版の構造とSHA-1で照合する。再配置や実行解禁は行わない。
+ * 呼出し側は照合から再配置の開始まで、画像を変更せずに保持する。 */
+const OrreGc6e01RelLayout *orre_gc6e01_rel_verify_image(const void *image, size_t size);
 
 /* 登録表ツールから生成する。リンク・解禁前に候補アドレスを実行しない。 */
 extern const OrreGc6e01RelLayout orre_gc6e01_rel_layouts[];
