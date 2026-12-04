@@ -135,7 +135,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                 units, directory, toolchain, core, runtime_headers,
                 video=video_providers, inputs=input_providers, os_utilities=os_utilities,
                 matrix_host=source.parent / 'host' if matrix_providers else None,
-                volume_port=source.parent if renderer_build else None)
+                volume_port=source.parent if renderer_build else None,
+                message_queue_host=source.parent / 'host' if os_utilities else None)
             for unit, path in changed.items():
                 objects[order.index(unit)] = path
             objects.extend(providers)

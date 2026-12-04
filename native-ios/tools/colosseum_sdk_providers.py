@@ -7,6 +7,8 @@ from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir,
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
                                         normalize_projection_abi, projection_provider)
+from colosseum_message_queue import (OS_SOURCE_SHA256, QUEUE_CALLS, QUEUE_INIT, QUEUE_INIT_ABI,
+                                     message_queue_impl, verify_queue_calls)
 from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
@@ -59,7 +61,7 @@ def check_imports(units, exports):
 
 
 def build_sdk_providers(units, output, clang, core, headers, *, video=False, inputs=False, os_utilities=False,
-                        matrix_host=None, volume_port=None):
+                        matrix_host=None, volume_port=None, message_queue_host=None):
     headers = headers.resolve()
     if not (headers / 'mach/mach.h').is_file() or not (headers / 'stdlib.h').is_file():
         raise ValueError('Darwinのmach/mach.hとstdlib.hを含むヘッダーを指定してください')
@@ -74,6 +76,9 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         sources += INPUT_SOURCES
     if os_utilities:
         sources += OS_UTILITY_SOURCES
+    if message_queue_host:
+        message_queue_impl(message_queue_host / 'os.c', ir_dir / 'colosseum_message_queue_pinned.inc')
+        sources += ('colosseum_message_queue',)
     if matrix_host:
         projection = projection_provider(matrix_host / 'mtx.c', ir_dir / 'colosseum_projection.c')
         sources += ('xd_matrix_bridge', projection.stem)
@@ -83,6 +88,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         if unit == 'xd_console_control':
             # GC6E01の例外コールバックは可変引数とゲストポインターを使う。
             options = ['-DOSSetErrorHandler=orre_gc6e01_OSSetErrorHandler_word']
+        elif unit == 'colosseum_message_queue':
+            options = ['-I' + str(ir_dir)]
         elif matrix_host and unit == 'xd_matrix_bridge':
             options = ['-DORRE_GC6E01_PROJECTION_ONLY']
         elif matrix_host and unit == projection.stem:
@@ -103,6 +110,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         provider_objects.append(obj)
     if exports.get(RESTORE_VOID) != VOID_ABI:
         raise ValueError('戻り値なしの割り込み復帰の提供元が一致しません')
+    if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
+        raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
     if matrix_host:
         check_projection_provider(*(path.read_text(encoding='utf-8') for path in (
             ir_dir / 'xd_matrix_bridge.ll', projection.with_suffix('.ll'))))
@@ -123,6 +132,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if hashlib.sha256(data).hexdigest() != expected_hash:
                 raise ValueError('リンク対象IRのハッシュが一致しません: ' + unit)
             text = data.decode('utf-8')
+            if message_queue_host:
+                verify_queue_calls(unit, text)
             if volume_port and unit == volume_group_unit:
                 check_volume_calls(text, {'colo_volume_group': 2})
             if inputs:
@@ -160,4 +171,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if volume_port:
         summary['audio_volume'] = {'source': 'host/settings.c', 'source_sha256': SETTINGS_SHA256,
                                    'exports': sorted(VOLUME_ABI), 'call_counts': {'xd_ai': 1, volume_group_unit: 2}}
+    if message_queue_host:
+        summary['message_queue_init'] = {'source': 'host/os.c', 'source_sha256': OS_SOURCE_SHA256,
+                                         'checked_calls': {unit: len(calls) for unit, calls in QUEUE_CALLS.items()}}
     return replacements, provider_objects, summary
