@@ -8,13 +8,14 @@ from function_providers import NAME
 from symbol_bindings import Scalar, Signature, parse_signature
 
 
-LOG, FLUSH = 'OSReport', 'DCFlushRange'
-SYMBOLS = (LOG, FLUSH)
-REFERENCE = re.compile(r'@"?(OSReport|DCFlushRange)"?(?![-\w.$])')
+LOGS = frozenset(('OSReport', 'colo_log'))
+FLUSH = 'DCFlushRange'
+SYMBOLS = ('OSReport', FLUSH, 'colo_log')
+REFERENCE = re.compile(r'@"?(OSReport|DCFlushRange|colo_log)"?(?![-\w.$])')
 FLUSH_ABI = Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32')))
 LEGACY_UNIT = 'game_field_candidate_801195AC'
 LEGACY_DECLARATION = re.compile(r'^declare (?:dso_local )?void @DCFlushRange\(\.\.\.\)(?: #\d+)?$')
-LOG_PARAMETERS = re.compile(r'^@OSReport\(ptr(?: noundef)?(?: %[-\w.$]+)?, \.\.\.\)')
+LOG_PARAMETERS = re.compile(r'^@(?:OSReport|colo_log)\(ptr(?: noundef)?(?: %[-\w.$]+)?, \.\.\.\)')
 VARIADIC_SCALARS = frozenset({'ptr', 'i32', 'i64', 'double'})
 CALL = r'\s*(?:(?:tail|notail) )?call void'
 LOCAL = re.compile(r'\b(?:internal|private)\b')
@@ -41,21 +42,21 @@ def verify_imports(unit, text):
             raise ValueError(f'{unit}: ログ・キャッシュの参照形式が一致しません: {name}')
         references += 1
         if prefix in ('declare void ', 'declare dso_local void '):
-            if name == LOG:
+            if name in LOGS:
                 if not LOG_PARAMETERS.match(line[match.start():]):
-                    raise ValueError(f'{unit}: OSReportの可変引数宣言が一致しません')
+                    raise ValueError(f'{unit}: {name}の可変引数宣言が一致しません')
             elif LEGACY_DECLARATION.fullmatch(line.rstrip('\n')):
                 old_declaration += 1
                 # この単位の呼出命令に明示された固定引数型を宣言にも使う。
                 line = line.replace('@DCFlushRange(...)', '@DCFlushRange(ptr, i32)', 1)
             elif parse_signature(line) != (FLUSH, FLUSH_ABI):
                 raise ValueError(f'{unit}: DCFlushRangeの宣言とABIが一致しません')
-        elif name == LOG and re.fullmatch(CALL + r' \(ptr, \.\.\.\) ', prefix):
+        elif name in LOGS and re.fullmatch(CALL + r' \(ptr, \.\.\.\) ', prefix):
             _, call = parse_signature('call void ' + line[match.start():])
             if (not call.arguments or call.arguments[0] != Scalar('ptr') or
                     any(arg.kind not in VARIADIC_SCALARS or arg.extension for arg in call.arguments[1:])):
-                raise ValueError(f'{unit}: OSReportの可変引数型が一致しません')
-            counts[LOG] += 1
+                raise ValueError(f'{unit}: {name}の可変引数型が一致しません')
+            counts[name] += 1
         elif name == FLUSH and re.fullmatch(CALL + r'(?: \(ptr, i32\))? ', prefix):
             if parse_signature('call void ' + line[match.start():]) != (FLUSH, FLUSH_ABI):
                 raise ValueError(f'{unit}: DCFlushRangeの呼出ABIが一致しません')
@@ -71,7 +72,7 @@ def verify_imports(unit, text):
 
 
 def isolate_provider(text):
-    """共有実装の定義を使い、今回の2件だけをリンク対象へ公開する。"""
+    """既存のロガー、原作ログ、キャッシュ反映の定義を公開する。"""
     names = set()
     output = []
     for line in text.splitlines(keepends=True):
@@ -85,10 +86,10 @@ def isolate_provider(text):
             if name in SYMBOLS:
                 if LOCAL.search(prefix) or name in names:
                     raise ValueError('ログ・キャッシュ提供元が一意な公開定義ではありません: ' + name)
-                if name == LOG:
+                if name in LOGS:
                     if (prefix not in ('define void ', 'define dso_local void ') or
                             not LOG_PARAMETERS.match(line[match.start():])):
-                        raise ValueError('OSReport提供元の可変引数ABIが一致しません')
+                        raise ValueError(f'{name}提供元の可変引数ABIが一致しません')
                 elif parse_signature(line) != (FLUSH, FLUSH_ABI):
                     raise ValueError('DCFlushRange提供元のABIが一致しません')
                 names.add(name)

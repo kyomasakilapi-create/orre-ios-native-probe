@@ -14,8 +14,10 @@ LEGACY = '''declare dso_local void @DCFlushRange(...) #1
   call void (ptr, i32) @DCFlushRange(ptr noundef %bytes, i32 noundef %count) #2
 '''
 TYPED = '''declare dso_local void @OSReport(ptr noundef, ...) #3
+declare dso_local void @colo_log(ptr noundef, ...) #3
 declare void @DCFlushRange(ptr noundef, i32 noundef) #1
   call void (ptr, ...) @OSReport(ptr noundef %format, i32 noundef %tag, double noundef %value) #2
+  call void (ptr, ...) @colo_log(ptr noundef %format, i32 noundef %tag) #2
   call void @DCFlushRange(ptr noundef %bytes, i32 noundef %count) #2
 '''
 PROVIDER = '''@__stderrp = external global ptr
@@ -32,15 +34,18 @@ define void @DCFlushRange(ptr noundef %bytes, i32 noundef %count) {
 define void @colo_log(ptr noundef %format, ...) {
   ret void
 }
+define void @unused() {
+  ret void
+}
 '''
 
 
 class HostLogCacheTests(unittest.TestCase):
     def test_preserves_typed_calls_and_normalizes_only_pinned_declaration(self):
-        self.assertEqual(verify_imports('typed', TYPED), (TYPED, {'OSReport': 1, 'DCFlushRange': 1}, True))
+        self.assertEqual(verify_imports('typed', TYPED), (TYPED, {'OSReport': 1, 'DCFlushRange': 1, 'colo_log': 1}, True))
         revised, counts, seen = verify_imports(LEGACY_UNIT, LEGACY)
         self.assertEqual(revised, LEGACY.replace('@DCFlushRange(...)', '@DCFlushRange(ptr, i32)'))
-        self.assertEqual(counts, {'OSReport': 0, 'DCFlushRange': 1})
+        self.assertEqual(counts, {'OSReport': 0, 'DCFlushRange': 1, 'colo_log': 0})
         self.assertTrue(seen)
 
     def test_rejects_new_legacy_sites_and_incompatible_calls(self):
@@ -56,8 +61,8 @@ class HostLogCacheTests(unittest.TestCase):
                 verify_imports(unit, text)
 
     def test_keeps_actual_dependencies_and_restricts_exports(self):
-        self.assertEqual(isolate_provider(PROVIDER), PROVIDER.replace('define void @colo_log',
-                                                                    'define internal void @colo_log'))
+        self.assertEqual(isolate_provider(PROVIDER), PROVIDER.replace('define void @unused',
+                                                                    'define internal void @unused'))
         for invalid in (PROVIDER.replace('define void @OSReport', 'define weak void @OSReport'),
                         PROVIDER.replace('ptr noundef %format, ...', 'i32 noundef %format, ...', 1),
                         PROVIDER.replace('i32 noundef %count', 'i64 noundef %count', 1),
