@@ -84,10 +84,17 @@ static void set_motor(void *context, unsigned port, int enabled) {
             stop(pad, port);
             return;
         }
+        GCController *controller = pad->_controllers[port];
+        // 入力採取の間に切断されたポートでも、保持中のエンジンでは振動を始めない。
+        if (!controller.haptics || ![[GCController controllers] containsObject:controller]) {
+            stop(pad, port);
+            pad->_engines[port] = nil;
+            return;
+        }
         if (pad->_motors[port]) return;
         CHHapticEngine *engine = pad->_engines[port];
         if (!engine) {
-            engine = [pad->_controllers[port].haptics createEngineWithLocality:GCHapticsLocalityDefault];
+            engine = [controller.haptics createEngineWithLocality:GCHapticsLocalityDefault];
             if (!engine || ![engine startAndReturnError:NULL]) return;
             pad->_engines[port] = engine;
         }

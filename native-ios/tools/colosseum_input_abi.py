@@ -1,10 +1,15 @@
 """固定版GC6E01のPAD／SI宣言を、既存の共有実装と同じ呼出ABIへそろえる。"""
 import re
 
-from function_providers import FUNCTION
+from extra_data import replace_symbols
+from function_providers import FUNCTION, NAME
 
 
 INPUT_UNITS = frozenset(('game_main', 'game_input_input', 'game_menu_menu_candidate_r47_80079C1C'))
+MOTOR_UNIT = 'game_input_input'
+MOTOR_SYMBOL = 'fn_800AB4FC'
+MOTOR_PROVIDER = 'PADControlAllMotors'
+MOTOR_CALLERS = {'inputUpdateMotors', 'GSinputInit'}
 
 
 def replace_checked(text, pattern, replacement, count, symbol):
@@ -12,6 +17,22 @@ def replace_checked(text, pattern, replacement, count, symbol):
     if found != count:
         raise ValueError('GC6E01の入力呼び出しまたは宣言が一致しません: ' + symbol)
     return updated
+
+
+def normalize_motor_abi(unit, text):
+    """固定版の4個のBE32を、既存PAD実装へ同じポインターで渡す。"""
+    references = re.findall(r'@"?' + MOTOR_SYMBOL + r'"?(?![-\w.$])', text)
+    if unit != MOTOR_UNIT:
+        if references:
+            raise ValueError(f'{unit}: 未確認の振動コマンド呼び出しがあります')
+        return text
+    declaration = r'^declare dso_local void @' + MOTOR_SYMBOL + r'\(ptr noundef\) #\d+$'
+    call = r'^  call void @' + MOTOR_SYMBOL + r'\(ptr noundef %[-\w.$]+\) #\d+$'
+    callers = [NAME.search(body)[1] for body in FUNCTION.findall(text) if re.search(call, body, re.M)]
+    if (len(references) != 3 or len(re.findall(declaration, text, re.M)) != 1 or
+            len(callers) != len(MOTOR_CALLERS) or set(callers) != MOTOR_CALLERS):
+        raise ValueError(f'{unit}: 振動コマンドの宣言または呼出ABIが一致しません')
+    return replace_symbols(text, {MOTOR_SYMBOL: MOTOR_PROVIDER})
 
 
 def normalize_input_abi(unit, text):

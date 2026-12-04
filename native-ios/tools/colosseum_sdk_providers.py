@@ -3,7 +3,7 @@ import hashlib
 import re
 import subprocess
 
-from colosseum_input_abi import INPUT_UNITS, normalize_input_abi
+from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
                                         normalize_projection_abi, projection_provider)
 from extra_data import replace_symbols
@@ -114,16 +114,18 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if hashlib.sha256(data).hexdigest() != expected_hash:
                 raise ValueError('リンク対象IRのハッシュが一致しません: ' + unit)
             text = data.decode('utf-8')
-            if inputs and unit in INPUT_UNITS:
-                text = normalize_input_abi(unit, text)
-                normalized[unit] = text
+            if inputs:
+                text = normalize_motor_abi(unit, text)
+                if unit in INPUT_UNITS:
+                    text = normalize_input_abi(unit, text)
+                    normalized[unit] = text
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text
             yield unit, text
 
     rewritten, imports = check_imports(contents(), exports)
-    if inputs and normalized.keys() & INPUT_UNITS != INPUT_UNITS:
+    if inputs and (normalized.keys() & INPUT_UNITS != INPUT_UNITS or MOTOR_PROVIDER not in imports):
         raise ValueError('固定版の入力呼び出しを照合する単位が足りません')
     if matrix_host and (LEGACY_UNIT not in normalized or PROJECTIONS.keys() - imports):
         raise ValueError('固定版の投影行列の呼び出しを照合できません')
