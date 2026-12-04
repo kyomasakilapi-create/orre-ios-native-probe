@@ -13,6 +13,18 @@ extern "C" void orre_gc6e01_GXSetCopyClear(u32 rgba, u32 depth) {
     GXSetCopyClear(color, depth);
 }
 
+extern "C" void orre_gc6e01_GXSetCopyFilter(u8 antialias, const void *, u8 vertical, const u8 *taps) {
+    // 固定版のHSD映像モードはすべてAAなし。垂直フィルターの7係数はゲスト側の値を使う。
+    OrreRuntime *runtime = orre_runtime_current();
+    auto *filter = vertical && runtime
+        ? static_cast<const u8 *>(orre_guest_checked(runtime->window, taps, 7, nullptr)) : nullptr;
+    if (antialias || vertical > 1 || (vertical && !filter)) {
+        orre_xd_startup_diagnostic("GXSetCopyFilter: AA設定またはゲストの垂直フィルターが不正です。");
+        std::abort();
+    }
+    GXSetCopyFilter(GX_FALSE, nullptr, vertical, filter);
+}
+
 extern "C" void orre_gc6e01_GXCopyDisp(const void *destination, u8 clear) {
     OrreRuntime *runtime = orre_runtime_current();
     uint32_t address;

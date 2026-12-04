@@ -31,6 +31,7 @@ declare void @orre_sms_GXCopyDisp(ptr, i8 zeroext)
 declare void @GXSetCopyFilter(i8 zeroext, ptr, i8 zeroext, ptr)
 define void @copy(ptr %xfb) {
   call void @GXSetCopyClear(i32 1122867, i32 16777215)
+  call void @GXSetCopyFilter(i8 zeroext 0, ptr null, i8 zeroext 0, ptr null)
   call void @GXCopyDisp(ptr %xfb, i8 zeroext 1)
   call void @orre_sms_GXCopyDisp(ptr %xfb, i8 zeroext 1)
   ret void
@@ -39,8 +40,9 @@ define void @copy(ptr %xfb) {
         result, checked, blocked = gate_unit('fixture', source, ARCHIVE_ABI.keys())
         self.assertIn('@orre_gc6e01_GXCopyDisp(ptr %xfb, i8 zeroext 1)', result)
         self.assertIn('@orre_gc6e01_GXSetCopyClear(i32 1122867, i32 16777215)', result)
-        self.assertIn('declare void @GXSetCopyFilter', result)
-        self.assertEqual(checked, {'orre_gc6e01_GXCopyDisp', 'orre_gc6e01_GXSetCopyClear'})
+        self.assertIn('call void @orre_gc6e01_GXSetCopyFilter(i8 zeroext 0, ptr null, i8 zeroext 0, ptr null)', result)
+        self.assertEqual(checked, {'orre_gc6e01_GXCopyDisp', 'orre_gc6e01_GXSetCopyClear',
+                                   'orre_gc6e01_GXSetCopyFilter'})
         self.assertEqual(blocked, {'orre_sms_GXCopyDisp'})
         self.assertIn('@orre_gc6e01_unbound_orre_sms_GXCopyDisp(ptr %xfb', result)
 
@@ -52,6 +54,10 @@ define void @copy(ptr %xfb) {
 }
 define void @orre_gc6e01_GXCopyDisp(ptr %xfb, i8 zeroext %clear) {
   call void @orre_sms_GXCopyDisp(ptr %xfb, i8 zeroext %clear)
+  ret void
+}
+define void @orre_gc6e01_GXSetCopyFilter(i8 zeroext %aa, ptr %pattern, i8 zeroext %vf, ptr %taps) {
+  call void @orre_sms_GXSetCopyFilter(i8 zeroext 0, ptr null, i8 zeroext %vf, ptr %taps)
   ret void
 }
 '''
@@ -76,13 +82,13 @@ define i32 @copy_settings() {
 '''
         result, checked, blocked = gate_unit('fixture', source, ALLOWED.keys())
         names = ('GXSetDispCopySrc', 'GXSetDispCopyDst', 'GXSetDispCopyYScale', 'GXSetCopyClamp')
-        expected = {'orre_sms_' + name for name in names}
+        expected = {'orre_sms_' + name for name in names} | {'orre_gc6e01_GXSetCopyFilter'}
         self.assertEqual(checked, expected)
         self.assertFalse(blocked)
         for name in names:
             self.assertEqual(result.count('@orre_sms_' + name + '('), 2)
             self.assertNotIn('@' + name + '(', result)
-        self.assertIn('call void @GXSetCopyFilter(', result)
+        self.assertIn('call void @orre_gc6e01_GXSetCopyFilter(', result)
         with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
             gate_unit('fixture', source.replace('GXSetDispCopySrc(i16 zeroext 0', 'GXSetDispCopySrc(i16 0'), ALLOWED.keys())
 

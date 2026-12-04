@@ -20,6 +20,7 @@ COPY_STATE = {
 COPY_BRIDGE = {
     'GXCopyDisp': Signature(VOID, (Scalar('ptr'), BYTE)),
     'GXSetCopyClear': Signature(VOID, (WORD, WORD)),
+    'GXSetCopyFilter': Signature(VOID, (BYTE, Scalar('ptr'), BYTE, Scalar('ptr'))),
 }
 COPY_TARGETS = {**{name: 'orre_sms_' + name for name in COPY_STATE},
                 **{name: 'orre_gc6e01_' + name for name in COPY_BRIDGE}}
@@ -27,6 +28,7 @@ COPY_BRIDGE_ABI = {COPY_TARGETS[name]: signature for name, signature in COPY_BRI
 COPY_NATIVE_ABI = {
     'orre_sms_GXCopyDisp': COPY_BRIDGE['GXCopyDisp'],
     'orre_sms_GXSetCopyClear': Signature(VOID, (Scalar('i64'), WORD)),
+    'orre_sms_GXSetCopyFilter': COPY_BRIDGE['GXSetCopyFilter'],
 }
 EXACT = {
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
