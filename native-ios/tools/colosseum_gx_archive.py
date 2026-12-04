@@ -5,6 +5,8 @@ import re
 import subprocess
 
 from colosseum_gx_state import BYTE, VOID, WORD, STATE_TYPES, archive_symbol
+from colosseum_gx_textures import (GS_TEXTURE_CALL_ABI, GS_TEXTURE_PROVIDER_ABI, GS_TEXTURE_TARGETS, GS_TEXTURE_UNITS,
+                                   gs_texture_calls, gs_texture_width_adapters)
 from colosseum_renderer_ir import compile_abi_sources
 from function_providers import NAME
 from symbol_bindings import Scalar, Signature, parse_signature
@@ -57,7 +59,7 @@ EXACT = {
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
-ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI}
+ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI, **GS_TEXTURE_PROVIDER_ABI}
 GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
@@ -159,6 +161,10 @@ def gate_unit(unit, text, exports):
         check_depth_texture_calls(text)
         targets = {**targets, **DEPTH_TARGETS}
         allowed_calls = {**allowed_calls, **DEPTH_BRIDGE_ABI}
+    if unit in GS_TEXTURE_UNITS and GS_TEXTURE_PROVIDER_ABI.keys() <= exports:
+        texture_targets = gs_texture_calls(unit, text)
+        targets = {**targets, **texture_targets}
+        allowed_calls = {**allowed_calls, **{name: GS_TEXTURE_CALL_ABI[name] for name in texture_targets.values()}}
     relevant = exports | targets.keys()
     for line in text.splitlines():
         definition = NAME.search(line) if line.startswith('define ') else None
@@ -210,10 +216,14 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     work = output / 'gx-archive-gate'
     work.mkdir(exist_ok=True)
     source = port / 'ext/sms_gx/src/gx_api.cpp'
+    check_source = work / 'gx_api_with_guest_texture.cpp'
+    check_source.write_text(f'#include "{source}"\n#include "xd_texture_objects.inc"\n', encoding='utf-8')
     bridge = native / 'renderer-check/colosseum_gx_copy.cpp'
-    (_, ir), (_, bridge_ir) = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (source, bridge))
+    (_, ir), (_, bridge_ir) = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (check_source, bridge))
     check_provider_signatures(ir.read_text(encoding='utf-8'))
-    check_copy_bridge(bridge_ir.read_text(encoding='utf-8'), depth=True)
+    bridge_text = bridge_ir.read_text(encoding='utf-8')
+    check_copy_bridge(bridge_text, depth=True)
+    bridge_ir.write_text(bridge_text + '\n' + gs_texture_width_adapters(), encoding='utf-8')
     digest = archive_digest(archive)
     exports = gx_symbols([archive], '-gUj')
     if (ARCHIVE_ABI.keys() | {DEPTH_MAP}) - exports:
@@ -239,7 +249,7 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
             ir.write_text(updated, encoding='utf-8')
             subprocess.run([*command, ir, '-o', obj], check=True)
             replacements[unit] = obj
-    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys()
+    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys() | GS_TEXTURE_CALL_ABI.keys()
     if PIXEL_SYNC_TARGET in exports:
         expected.add(PIXEL_SYNC_TARGET)
     if expected - checked:
@@ -256,8 +266,8 @@ def verify_archive_imports(objects, archive, report):
         raise ValueError('GX呼び出しの照合後に描画アーカイブが変更されました')
     exports = gx_symbols([archive], '-gUj')
     incoming = gx_symbols(list(objects), '-uj')
-    targets = set(COPY_TARGETS)
-    allowed = set(ALLOWED)
+    targets = COPY_TARGETS.keys() | GS_TEXTURE_TARGETS.keys()
+    allowed = ALLOWED.keys() | (GS_TEXTURE_PROVIDER_ABI.keys() & set(report.get('checked_gx_imports', ())))
     if PIXEL_SYNC_TARGET in exports:
         targets.add(PIXEL_SYNC)
         if PIXEL_SYNC_TARGET in report['checked_gx_imports']:

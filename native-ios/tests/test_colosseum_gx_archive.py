@@ -10,10 +10,68 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS, DEPTH_UNIT, PIXEL_SYNC_TARGET,
                                   check_copy_bridge, check_provider_signatures, gate_unit, gx_symbols,
                                   verify_archive_imports)
+from colosseum_gx_textures import (GS_TEXTURE_CALL_ABI, GS_TEXTURE_TARGETS, GS_TEXTURE_UNITS,
+                                   gs_texture_width_adapters)
 from symbol_bindings import binding_ir
 
 
 class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_gs_texture_initializers_adapt_scalar_widths_for_guest_descriptors(self):
+        original = '''declare void @GXInitTlutObj(ptr, ptr, i32, i32)
+declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i32)
+define internal void @textureInitGXObjects(ptr %gxTexObj, ptr %gxTlutObj, ptr %image, ptr %palette) {
+  %arraydecay = getelementptr inbounds [12 x i8], ptr %gxTlutObj, i32 0, i32 0
+  call void @GXInitTlutObj(ptr noundef %arraydecay, ptr %palette, i32 2, i32 256)
+  %arraydecay9 = getelementptr inbounds [32 x i8], ptr %gxTexObj, i32 0, i32 0
+  call void @GXInitTexObj(ptr noundef %arraydecay9, ptr %image, i16 zeroext 8, i16 zeroext 8, i32 1, i32 0, i32 0, i32 1)
+  ret void
+}
+'''
+        units = [name for name in GS_TEXTURE_UNITS if name.startswith('game_gs_texture_')]
+        exports = ARCHIVE_ABI.keys() | {'GXInitTlutObj'}
+        for unit in units:
+            result, checked, blocked = gate_unit(unit, original, exports)
+            names = ('GXInitTexObj', 'GXInitTlutObj')
+            self.assertEqual(checked, {GS_TEXTURE_TARGETS[name] for name in names})
+            self.assertFalse(blocked)
+            for name in names:
+                self.assertEqual(result.count('@' + GS_TEXTURE_TARGETS[name] + '('), 2)
+                self.assertNotIn('@' + name + '(', result)
+        self.assertEqual(gate_unit('port_pbrfx', original, exports)[2], set(names))
+        for replaced in (
+            original.replace('i32 0, i32 0, i32 1)', 'i32 0, i32 0, i8 zeroext 1)'),
+            original.replace('ptr noundef %arraydecay9,', 'ptr noundef %arraydecay,'),
+            original.replace('inbounds [12 x i8]', 'inbounds [32 x i8]'),
+        ):
+            with self.assertRaises(ValueError):
+                gate_unit(units[0], replaced, exports)
+        adapters = gs_texture_width_adapters()
+        self.assertIn('trunc i32 %a7 to i8', adapters)
+        self.assertIn('trunc i32 %a3 to i16', adapters)
+        self.assertIn('call void @orre_xd_GXInitTexObj(', adapters)
+        self.assertIn('call void @orre_xd_GXInitTlutObj(', adapters)
+
+    def test_gs_texture_updates_and_loads_reuse_the_guest_descriptors(self):
+        original = '''define void @gfxLoadTexture(ptr %0) {
+  %add.ptr = getelementptr i8, ptr %0, i32 84
+  call void @GXInitTexObjWrapMode(ptr noundef %add.ptr, i32 0, i32 0)
+  %add.ptr35 = getelementptr i8, ptr %0, i32 84
+  call void @GXInitTexObjLOD(ptr noundef %add.ptr35, i32 0, i32 0, float 0.0, float 0.0, float 0.0, i8 zeroext 0, i8 zeroext 0, i32 0)
+  %add.ptr51 = getelementptr i8, ptr %0, i32 116
+  call void @GXLoadTlut(ptr noundef %add.ptr51, i32 0)
+  %add.ptr54 = getelementptr i8, ptr %0, i32 84
+  call void @GXLoadTexObj(ptr noundef %add.ptr54, i32 0)
+  ret void
+}
+'''
+        unit = 'game_gs_gfx_layer_candidate_800D85D4'
+        result, checked, blocked = gate_unit(unit, original, ARCHIVE_ABI.keys())
+        self.assertEqual(checked, {name for name in GS_TEXTURE_CALL_ABI if name.startswith('orre_xd_')})
+        self.assertFalse(blocked)
+        self.assertTrue(all('@' + name + '(' in result for name in checked))
+        with self.assertRaisesRegex(ValueError, 'フィールドまたは呼出順'):
+            gate_unit(unit, original.replace('i32 116', 'i32 84'), ARCHIVE_ABI.keys())
+
     def test_depth_texture_keeps_the_renderer_alias_local_to_the_hsd_pair(self):
         original = '''declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i8 zeroext)
 declare void @GXLoadTexObj(ptr, i32)
