@@ -3,6 +3,7 @@
 #import "xd_disc_open.h"
 #import "xd_boot_log.h"
 #import <AVFoundation/AVFoundation.h>
+#import <Network/Network.h>
 #include "xd_bootstrap.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
@@ -163,6 +164,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_uint _lastRenderDraws;
     std::atomic_uint _uiFrames;
     std::atomic_uint_fast64_t _uiFrameID;
+    NSTimeInterval _lastUIPresentedAt;
+    uint64_t _lastCheckpointFrame;
+    BOOL _wasBackgrounded;
+    BOOL _missedAdvanceCheckpoint;
+    nw_path_monitor_t _networkAtBoot;
     BOOL _diagnostics;
     std::atomic_bool _warningTap;
     std::atomic_bool _warningFinished;
@@ -248,6 +254,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)reportBackground:(NSNotification *)notification {
     (void)notification;
+    _wasBackgrounded = YES;
     if (!_finished) [bootLog() finishWithState:@"中断"];
 }
 
@@ -258,11 +265,21 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)recordProgressAt:(NSUInteger)seconds {
     if (_finished) return;
-    [bootLog() recordProgressAt:seconds video:[NSString stringWithFormat:@"%@（映像出力 %u回、画素取得 %u回、直近の描画 %u回）",
+    const uint64_t frame = _uiFrameID.load();
+    const NSTimeInterval age = NSProcessInfo.processInfo.systemUptime - _lastUIPresentedAt;
+    const BOOL advancing = !_wasBackgrounded && _firstFrame && frame > _lastCheckpointFrame && age <= 2.0;
+    _lastCheckpointFrame = frame;
+    _missedAdvanceCheckpoint |= !advancing;
+    NSString *video = [NSString stringWithFormat:
+        @"%@・%@（映像出力 %u回、画素取得 %u回、直近の描画 %u回、UIKit F%llu）",
         _firstFrame ? @"UIKitへ初回画面を反映済み" : @"初回画面待ち",
-        _videoCallbacks.load(), _rgbaReads.load(), _lastRenderDraws.load()]];
+        advancing ? @"映像の更新を確認" : @"連続更新は未確認",
+        _videoCallbacks.load(), _rgbaReads.load(), _lastRenderDraws.load(), (unsigned long long)frame];
+    const BOOL continuouslyAdvancing = !_missedAdvanceCheckpoint;
+    [bootLog() recordProgressAt:seconds video:video continuouslyAdvancing:continuouslyAdvancing];
     if (seconds == 90) {
-        [bootLog() recordPhase:@"90秒の自動計測に到達しました。"];
+        [bootLog() recordPhase:continuouslyAdvancing ? @"90秒までの全計測時点で原作の映像更新を確認しました。" :
+            @"90秒の計測時刻に到達しました。原作の連続動作は未確認です。"];
         self.navigationItem.rightBarButtonItem.style = UIBarButtonItemStyleDone;
     }
 }
@@ -308,6 +325,22 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
     __weak OrreRetailController *weakSelf = self;
+    // 端末が通知した経路状態を記録する。起動中に外部へ疎通確認を送らない。
+    _networkAtBoot = nw_path_monitor_create();
+    if (_networkAtBoot) {
+        nw_path_monitor_set_queue(_networkAtBoot, dispatch_get_main_queue());
+        nw_path_monitor_set_update_handler(_networkAtBoot, ^(nw_path_t path) {
+            OrreRetailController *controller = weakSelf;
+            if (!controller || !controller->_networkAtBoot) return;
+            nw_path_status_t status = nw_path_get_status(path);
+            NSString *label = status == nw_path_status_satisfied ? @"利用可能" :
+                status == nw_path_status_unsatisfied ? @"利用不可" : @"接続要求時に確認";
+            [bootLog() recordGameplayCheckpoint:[@"起動時の端末通信経路　" stringByAppendingString:label]];
+            nw_path_monitor_cancel(controller->_networkAtBoot);
+            controller->_networkAtBoot = nil;
+        });
+        nw_path_monitor_start(_networkAtBoot);
+    }
     OrreScheduleBootProgress(dispatch_get_main_queue(), ^(NSUInteger seconds) { [weakSelf recordProgressAt:seconds]; });
     NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
     [events addObserver:self selector:@selector(reportBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
@@ -381,7 +414,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"iOSの音声キューが無音以外のバッファーを返却",
         @"ストリーム音声がすでに使用中かを確認", @"ストリーム音声の使用状態の確認から戻った",
         @"ストリーム音声の非同期読み込みを開始", @"ストリーム音声の非同期読み込みの呼出しから戻った",
-        @"ストリーム音声のサンプル転送を要求", @"ストリーム音声のサンプル転送の呼出しから戻った"};
+        @"ストリーム音声のサンプル転送を要求", @"ストリーム音声のサンプル転送の呼出しから戻った",
+        @"タイトル画面の処理を開始", @"タイトルメニューの入力処理へ移行",
+        @"はじめから用のゲーム状態を作成", @"つづきからの保存地点への移動を要求",
+        @"主人公の移動入力を処理する段階に到達",
+        @"原作のカード読込みをローカルファイルから完了",
+        @"原作のカード書込みをローカルファイルに反映（部分書込みを含む）"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
@@ -393,9 +431,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     }
     const bool audio = (step >= 168 && step <= ORRE_XD_AUDIO_SAMPLE_READY) ||
         (step >= ORRE_XD_AUDIO_BGM && step <= ORRE_XD_AUDIO_STREAM) ||
-        step >= ORRE_XD_AUDIO_AI_INIT;
+        (step >= ORRE_XD_AUDIO_AI_INIT && step <= ORRE_XD_AUDIO_STREAM_TRANSFER_DONE);
     if (audio) {
         [bootLog() recordAudioStage:message];
+        return;
+    }
+    if (step >= ORRE_XD_TITLE) {
+        [bootLog() recordGameplayCheckpoint:message];
         return;
     }
     [bootLog() recordStartupStage:message];
@@ -562,6 +604,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             self->_screen.image = [UIImage imageWithCGImage:image];
             self->_uiFrameID.store(frameID);
             self->_uiFrames.fetch_add(1);
+            self->_lastUIPresentedAt = NSProcessInfo.processInfo.systemUptime;
             if (!self->_firstFrame) {
                 self->_firstFrame = YES;
                 self->_status.text = @"原作の初回画面を受信しました。";

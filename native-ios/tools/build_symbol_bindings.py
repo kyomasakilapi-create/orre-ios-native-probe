@@ -151,6 +151,17 @@ STARTUP_CHECKPOINTS = {
             'GSfsysStreamGetData': (192, 193),
         },
     },
+    'game_menuTitle': {
+        'menuTitle': {'menuTitlePlayBGM': 194},
+        'colo.game_menuTitle._ZL11_selectMenuv': {'menuTop': 195},
+    },
+    'game_menuTop': {
+        'colo.game_menuTop._ZL15_menuTopNewGamePt': {'savedataCreate': 196},
+        'colo.game_menuTop._ZL17_menuTopLoadCheckv': {'floorReturnSavePoint': 197},
+    },
+    'game_pxdvs_app_hero_heroMove': {
+        'heroMoveMain': {'colo.game_pxdvs_app_hero_heroMove._ZL10moveLeader15HEROMOVE_MEMBER': 198},
+    },
 }
 
 

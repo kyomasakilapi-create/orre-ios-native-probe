@@ -92,14 +92,24 @@ int main(void) {
         NSMutableArray *milestones = [NSMutableArray array];
         OrreScheduleBootProgress(clock, ^(NSUInteger seconds) {
             [milestones addObject:@(seconds)];
-            [log recordProgressAt:seconds video:@"合成フレーム"];
+            [log recordProgressAt:seconds video:@"合成フレーム" continuouslyAdvancing:NO];
             if (seconds == 90) dispatch_semaphore_signal(done);
         });
         CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 97 * NSEC_PER_SEC)) == 0);
         CHECK(NSProcessInfo.processInfo.systemUptime - started >= 89.9);
         CHECK(([milestones isEqualToArray:@[@15, @30, @60, @90]]));
         CHECK([reopened.lastPhase containsString:@"90秒時点｜進行 フェードを開始｜音声 音声キューが再生"]);
+        [log recordGameplayCheckpoint:@"合成タイトルメニュー"];
+        [log recordGameplayCheckpoint:@"合成タイトルメニュー"];
+        CHECK([[reopened.text componentsSeparatedByString:@"合成タイトルメニュー"] count] == 2);
         CHECK([reopened hasUnfinishedRunForBuild:@"20"]);
+        [log finishWithState:@"中断"];
+        CHECK([reopened hasUnfinishedRunForBuild:@"20"]);
+        [log finishWithState:@"実行中"];
+        [log recordProgressAt:90 video:@"合成フレーム更新" continuouslyAdvancing:YES];
+        CHECK([reopened hasUnfinishedRunForBuild:@"20"]);
+        [log finishWithState:@"中断"];
+        CHECK(![reopened hasUnfinishedRunForBuild:@"20"]);
         [log finishWithState:@"正常終了"];
         CHECK(![reopened hasUnfinishedRunForBuild:@"20"]);
 
@@ -112,6 +122,13 @@ int main(void) {
         CHECK([reopened writeSnapshotToURL:exported error:NULL]);
         html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
         CHECK([[html componentsSeparatedByString:@"GX診断 "] count] == 11);
+        CHECK([log beginWithVersion:@"0.1.2" build:@"21"]);
+        CHECK([reopened.text containsString:@"前回の90秒判定　映像の更新を確認"] &&
+              [reopened.text containsString:@"前回の確認　合成タイトルメニュー"] &&
+              [reopened.text containsString:@"前回 build 19"]);
+        for (NSUInteger i = 22; i <= 26; ++i)
+            CHECK([log beginWithVersion:@"0.1.2" build:[@(i) stringValue]]);
+        CHECK([reopened.text containsString:@"前回 build 22"] && ![reopened.text containsString:@"前回 build 21"]);
         CHECK([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
         printf("PASS: startup log %u checks (90-second schedule)\n", checks);
         return 0;

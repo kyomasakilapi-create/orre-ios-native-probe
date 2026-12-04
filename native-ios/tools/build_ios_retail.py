@@ -115,7 +115,7 @@ def compile_app(app, work, root, renderer_source):
     args[entry] = '_main'
     args[args.index('-o') + 1] = str(app / EXECUTABLE)
     run(*xcrun, 'ld', *args, '-no_adhoc_codesign', *objects,
-        '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation',
+        '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation', '-framework', 'Network',
         '-framework', 'CoreGraphics', '-framework', 'ImageIO')
     shader = work / 'probe.air'
     run(*xcrun, 'metal', '-std=ios-metal2.3', '-mios-version-min=17.4',
