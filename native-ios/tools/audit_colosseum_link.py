@@ -23,6 +23,9 @@ from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
 
 
+BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', 'orre_gc6e01_boot_session_unbind')
+
+
 def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=()):
     name = 'entry-rel' if roots else 'entry' if entry_only else 'all'
     version, variant = apple_options if apple_options else ('18.5', ['--error-limit=0'])
@@ -221,8 +224,18 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         objects.extend(media)
         apple_options[1].extend(options)
         runtime['apple_media_units'] = [path.stem for path in media]
+    boot_session_included = False
     if renderer_build:
         verify_archive_imports(objects, archive, gx_archive)
+        if dvd and 'orre_gc6e01_GXSetDrawDone' in gx_archive['checked_gx_imports']:
+            boot_session = core.parent / 'renderer-check/colosseum_boot_session.c'
+            (_, session_ir), = compile_abi_sources(core.parent, source.parent, directory, toolchain,
+                                                    runtime_headers, gx_state_headers, (boot_session,))
+            session_object = session_ir.with_suffix('.o')
+            subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+                            '-ffp-contract=off', '-fno-stack-protector', '-c', session_ir, '-o', session_object], check=True)
+            objects.append(session_object)
+            boot_session_included = True
         objects.extend([*gx_archive_bridges, gx_light_bridge, *gx_matrix_bridges, gx_memory_bridge,
                         *gx_fifo_providers,
                         '-force_load', archive, *shaders])
@@ -243,6 +256,9 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     if rel:
         result['rel_providers'] = rel
         roots = (*LINK_ROOTS, *DVD_ROOTS) if dvd else LINK_ROOTS
+        if boot_session_included:
+            roots += BOOT_SESSION_ROOTS
+            result['boot_session'] = {'test_roots': list(BOOT_SESSION_ROOTS), 'boot_called': False}
         result['entry_and_rel_roots'] = strict_link(command, directory, objects, True,
                                                    apple_options=apple_options, roots=roots)
     if dvd:
