@@ -1,11 +1,19 @@
 #include "colosseum_rel_runtime.h"
 #include "disc_reader.h"
 #include "guest_access.h"
+#include "runtime_core.h"
 
 #include <assert.h>
+#include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum { FILE_SIZE = 0x160 };
+
+void orre_host_wait_ns(void *context, uint64_t nanoseconds) {
+    (void)context;
+    (void)nanoseconds;
+}
 
 static const OrreGc6e01RelSection sections[] = {{0, 0}, {0x6d, 0x28}, {0x94, 0x20}, {0, 0x20}};
 const OrreGc6e01RelLayout orre_gc6e01_rel_layouts[] = {
@@ -83,7 +91,11 @@ static const size_t dol_count = sizeof(dol) / sizeof(dol[0]);
 static unsigned entered;
 static void entry(void) { ++entered; }
 
-static void check_runtime(void) {
+static void expected_abort(int signal_number) {
+    _Exit(signal_number == SIGABRT ? 42 : 1);
+}
+
+static void check_runtime(int require_unlinked_dependency) {
     OrreGuestWindow window = {0};
     OrreDispatchState dispatch = {0};
     OrreGc6e01RelRuntime runtime = {0};
@@ -99,10 +111,13 @@ static void check_runtime(void) {
         }
     }
     const uint32_t address = modules[0].entries[0].address;
+    OrreDiscDolMap map = {.count = dol_count};
+    memcpy(map.regions, dol, sizeof dol);
     modules[0].entries[0].word_signature = "vi";
-    assert(!orre_gc6e01_rel_runtime_bind(&runtime, &dispatch, modules, 3));
+    assert(!orre_gc6e01_rel_runtime_bind(&runtime, &dispatch, modules, 3, &map));
     modules[0].entries[0].word_signature = "v";
-    assert(orre_gc6e01_rel_runtime_bind(&runtime, &dispatch, modules, 3));
+    assert(orre_gc6e01_rel_runtime_bind(&runtime, &dispatch, modules, 3, &map));
+    assert(orre_gc6e01_rel_runtime_current() == &runtime);
     assert(orre_dispatch_lookup_callback(&dispatch, dol_function.address) == entry);
     assert(!orre_dispatch_lookup_callback(&dispatch, address));
 
@@ -142,36 +157,46 @@ static void check_runtime(void) {
     assert(!orre_dispatch_lookup_callback(&dispatch, modules[1].entries[0].address));
     assert(orre_dispatch_lookup_callback(&dispatch, dol_function.address) == entry);
 
-    assert(orre_gc6e01_rel_runtime_bind(&runtime, &dispatch, modules, 3));
-    OrreDiscDolMap map = {.count = dol_count};
-    memcpy(map.regions, dol, sizeof dol);
+    assert(orre_gc6e01_rel_runtime_bind(&runtime, &dispatch, modules, 3, &map));
     unsigned char *resource = orre_guest_main(&window, 0x80600000, FILE_SIZE);
     unsigned char *other = orre_guest_main(&window, 0x80601000, FILE_SIZE);
     memcpy(resource, root_image, FILE_SIZE);
     memcpy(other, dependency, FILE_SIZE);
-    assert(!orre_gc6e01_rel_link_resource(&runtime, resource, FILE_SIZE, &map));
+    assert(!orre_gc6e01_rel_link_resource(&runtime, resource, FILE_SIZE, 1, 7));
     assert(memcmp(resource, root_image, FILE_SIZE) == 0);
-    assert(orre_gc6e01_rel_link_resource(&runtime, other, FILE_SIZE, &map));
-    assert(orre_gc6e01_rel_link_resource(&runtime, (void *)(uintptr_t)0x80600000, FILE_SIZE, &map));
-    assert(!orre_gc6e01_rel_link_resource(&runtime, resource, FILE_SIZE, &map));
+    if (require_unlinked_dependency) {
+        assert(signal(SIGABRT, expected_abort) != SIG_ERR);
+        orre_gc6e01_rel_require_resource(resource, FILE_SIZE, 1, 7);
+        _Exit(1);
+    }
+    orre_gc6e01_rel_require_resource(other, FILE_SIZE, 2, 8);
+    orre_gc6e01_rel_require_resource((void *)(uintptr_t)0x80600000, FILE_SIZE, 1, 7);
+    assert(!orre_gc6e01_rel_link_resource(&runtime, resource, FILE_SIZE, 1, 7));
     assert(orre_read_be32(resource + 0x34) == address);
     assert(orre_read_be32(resource + 0x10) == modules[0].layout->base + 0x4c);
-    assert(!orre_gc6e01_rel_unlink_resource(&runtime, other));
+    assert(!orre_gc6e01_rel_release_resource(other, 2, 8));
     assert(!orre_gc6e01_rel_unload(&runtime, modules[0].layout->id));
+    assert(!orre_gc6e01_rel_release_resource(resource, 2, 7));
+    assert(!orre_gc6e01_rel_release_resource(resource, 1, 8));
     assert(entered == 1);
-    assert(orre_gc6e01_rel_unlink_resource(&runtime, resource));
+    assert(orre_gc6e01_rel_release_resource(resource, 1, 7));
     assert(entered == 2 && memcmp(resource, root_image, FILE_SIZE) == 0);
     assert(!orre_dispatch_lookup_callback(&dispatch, address));
-    assert(orre_gc6e01_rel_link_resource(&runtime, resource, FILE_SIZE, &map));
-    assert(orre_gc6e01_rel_unlink_resource(&runtime, resource));
-    assert(orre_gc6e01_rel_unlink_resource(&runtime, other));
+    assert(orre_gc6e01_rel_link_resource(&runtime, resource, FILE_SIZE, 1, 7));
+    assert(orre_gc6e01_rel_release_resource(resource, 1, 7));
+    assert(orre_gc6e01_rel_release_resource(other, 2, 8));
     assert(entered == 4 && memcmp(other, dependency, FILE_SIZE) == 0);
     assert(orre_gc6e01_rel_runtime_unbind(&runtime));
+    assert(!orre_gc6e01_rel_runtime_current());
     assert(orre_dispatch_set_current(NULL));
     orre_guest_window_close(&window);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "require-unlinked-dependency")) {
+        check_runtime(1);
+        return 1;
+    }
     const OrreGc6e01RelLayout *layout = orre_gc6e01_rel_layouts;
     const OrreGc6e01RelLayout *linked[] = {orre_gc6e01_rel_layouts + 1};
     unsigned char image[FILE_SIZE], before[FILE_SIZE];
@@ -219,6 +244,6 @@ int main(void) {
     assert(!orre_gc6e01_rel_stage_image(image, FILE_SIZE, dol, dol_count, linked, 1, &stage));
     assert(!stage.image && !stage.layout);
     assert(memcmp(image, before, FILE_SIZE) == 0);
-    check_runtime();
+    check_runtime(0);
     return 0;
 }

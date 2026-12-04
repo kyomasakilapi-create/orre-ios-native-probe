@@ -32,9 +32,9 @@ static const OrreFunctionEntry *linked_entry(const void *context, uint32_t addre
 }
 
 int orre_gc6e01_rel_runtime_bind(OrreGc6e01RelRuntime *state, OrreDispatchState *dispatch,
-                                const OrreGc6e01RelModule *modules, size_t count) {
+                                const OrreGc6e01RelModule *modules, size_t count, const OrreDiscDolMap *dol) {
     if (!state || state->dispatch || !dispatch || !dispatch->window || !modules ||
-        !count || count > ORRE_GC6E01_REL_LIMIT) return 0;
+        !count || count > ORRE_GC6E01_REL_LIMIT || !dol || dol->count > ORRE_DISC_DOL_REGION_LIMIT) return 0;
     for (size_t i = 0; i < count; ++i) {
         const OrreGc6e01RelLayout *layout = modules[i].layout;
         if (!layout || layout->bss < layout->base || layout->size > layout->bss - layout->base ||
@@ -55,7 +55,7 @@ int orre_gc6e01_rel_runtime_bind(OrreGc6e01RelRuntime *state, OrreDispatchState 
     }
     if (!orre_dispatch_bind_linked_entries(dispatch, linked_entry, state)) return 0;
     *state = (OrreGc6e01RelRuntime){.dispatch = dispatch, .generation = dispatch->generation,
-                                    .modules = modules, .count = count};
+                                    .modules = modules, .count = count, .dol = *dol};
     return 1;
 }
 
@@ -167,8 +167,8 @@ static size_t find_resource(const OrreGc6e01RelRuntime *state, uint32_t address)
 }
 
 int orre_gc6e01_rel_link_resource(OrreGc6e01RelRuntime *state, void *resource, size_t size,
-                                 const OrreDiscDolMap *dol) {
-    if (!active(state) || !dol || dol->count > ORRE_DISC_DOL_REGION_LIMIT || size < 0x40) return 0;
+                                 uint32_t group, uint32_t handle) {
+    if (!active(state) || size < 0x40) return 0;
     OrreGuestWindow *window = state->dispatch->window;
     uint32_t address = 0;
     if (!orre_guest_logical(window, resource, &address) || address < ORRE_MEM1_BASE ||
@@ -176,10 +176,12 @@ int orre_gc6e01_rel_link_resource(OrreGc6e01RelRuntime *state, void *resource, s
         find_resource(state, address) != state->count) return 0;
     unsigned char *header = orre_guest_main(window, address, size);
     if (!header) return 0;
-    const OrreGc6e01RelLayout *layout = orre_gc6e01_rel_load(state, header, size, dol->regions, dol->count);
+    const OrreGc6e01RelLayout *layout = orre_gc6e01_rel_load(state, header, size, state->dol.regions, state->dol.count);
     if (!layout) return 0;
     OrreGc6e01RelResource *owner = &state->resources[find_module(state, layout->id)];
     owner->address = address;
+    owner->group = group;
+    owner->handle = handle;
     const unsigned char *linked = orre_guest_main(window, layout->base, layout->size);
     for (size_t i = 0; i < sizeof resource_fields; ++i) {
         const size_t field = resource_fields[i];
@@ -189,22 +191,31 @@ int orre_gc6e01_rel_link_resource(OrreGc6e01RelRuntime *state, void *resource, s
     return 1;
 }
 
-int orre_gc6e01_rel_unlink_resource(OrreGc6e01RelRuntime *state, void *resource) {
+int orre_gc6e01_rel_unlink_resource(OrreGc6e01RelRuntime *state, void *resource, uint32_t group, uint32_t handle) {
     if (!active(state)) return 0;
     uint32_t address = 0;
     unsigned char *header = orre_guest_checked(state->dispatch->window, resource, 0x40, &address);
     if (!header || !address) return 0;
     const size_t index = find_resource(state, address);
     if (!can_unload(state, index) || orre_read_be32(header) != state->modules[index].layout->id) return 0;
+    const OrreGc6e01RelResource *owner = &state->resources[index];
+    if (owner->group != group || owner->handle != handle) return 0;
     const uint32_t mark = UINT32_C(1) << index;
     state->closing |= mark;
     state->modules[index].entries[1].native();
     for (size_t i = 0; i < sizeof resource_fields; ++i) {
-        orre_write_be32(header + resource_fields[i], state->resources[index].header[i]);
+        orre_write_be32(header + resource_fields[i], owner->header[i]);
     }
     state->closing &= ~mark;
     clear_module(state, index);
     return 1;
+}
+
+OrreGc6e01RelRuntime *orre_gc6e01_rel_runtime_current(void) {
+    const OrreDispatchState *dispatch = orre_dispatch_current();
+    if (!dispatch || dispatch->linked_entry != linked_entry) return NULL;
+    OrreGc6e01RelRuntime *state = (OrreGc6e01RelRuntime *)dispatch->linked_context;
+    return active(state) ? state : NULL;
 }
 
 int orre_gc6e01_rel_runtime_unbind(OrreGc6e01RelRuntime *state) {

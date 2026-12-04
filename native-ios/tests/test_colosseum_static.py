@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from audit_colosseum_gxvi import collect_imports
 from build_colosseum_aliases import bindings
 from build_colosseum_registry import rel_layout_source
+from build_colosseum_rel_hooks import adapt_rel_resources
 from colosseum_boot_providers import bind_early_clear
 from colosseum_gx_state import adapt_imports
 from colosseum_input_abi import normalize_input_abi
@@ -32,9 +33,37 @@ class ColosseumStaticTests(unittest.TestCase):
                             str(tests / 'colosseum_rel_stage_test.c'), str(core / 'colosseum_rel_layout.c'),
                             str(core / 'colosseum_rel_fingerprint.c'), str(core / 'colosseum_rel_stage.c'),
                             str(core / 'colosseum_rel_runtime.c'), str(core / 'function_dispatch.c'),
+                            str(core / 'colosseum_rel_entry.c'), str(core / 'runtime_core.c'),
                             str(core / 'extra_image.c'), str(core / 'guest_window.c'), str(core / 'guest_access.c'),
                             '-o', str(executable)], check=True, env=env)
             subprocess.run([str(executable)], check=True, env=env)
+            refused = subprocess.run([str(executable), 'require-unlinked-dependency'], env=env)
+            self.assertEqual(refused.returncode, 42)
+
+    def test_rel_resource_hooks_preserve_logical_size_and_unload_result(self):
+        source = '''define dso_local ptr @fn_8017F484(i32 noundef %group, i32 noundef %handle, i32 noundef %size) #0 {
+  %call15 = call i32 @OSLink(ptr noundef %info14, ptr noundef %31) #2
+  %call26 = call i32 @OSLink(ptr noundef %info25, ptr noundef %55) #2
+  %call29 = call i32 @OSLink(ptr noundef %info28, ptr noundef %57) #2
+  ret ptr null
+}
+define dso_local i32 @fn_8017F6B4(ptr noundef %unused, i32 noundef %group, i32 noundef %handle) #0 {
+  %resource = call ptr @GSresGetResource(i32 noundef %group, i32 noundef %handle) #2
+  %epilog = call ptr @colo_fn(ptr %resource)
+  call void %epilog()
+  %unlinked = call i32 @fn_8009EFE4(ptr noundef %resource) #2
+  ret i32 1
+}
+declare dso_local i32 @OSLink(ptr noundef, ptr noundef) #1
+declare dso_local i32 @fn_8009EFE4(ptr noundef) #1
+'''
+        result = adapt_rel_resources(source)
+        self.assertEqual(result.count('call void @orre_gc6e01_rel_require_resource('), 3)
+        self.assertEqual(result.count('i32 %size, i32 %group, i32 %handle)'), 3)
+        self.assertNotIn('call ptr @colo_fn(', result)
+        self.assertIn('ret i32 %orre.released', result)
+        with self.assertRaisesRegex(ValueError, '未使用の戻り値'):
+            adapt_rel_resources(source.replace('  ret ptr null', '  %used = add i32 %call15, 1\n  ret ptr null'))
 
     def test_projection_legacy_declarations_follow_verified_calls(self):
         source = '''declare dso_local void @C_MTXPerspective() #1
