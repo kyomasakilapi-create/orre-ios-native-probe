@@ -25,7 +25,7 @@ def sdk_link_options(sdk):
     return sdk_version, ['-syslibroot', str(sdk), '-lSystem', '-no_adhoc_codesign']
 
 
-def build_apple_media(core, output, *, input_provider):
+def build_apple_media(core, output, *, input_provider, renderer_host=None):
     compiler = ['xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-mios-version-min=17.4',
                 '-O2', '-DORRE_RUNTIME_BUILD', '-I', str(core)]
     audio = output / 'xd_ai_apple.o'
@@ -36,6 +36,11 @@ def build_apple_media(core, output, *, input_provider):
         subprocess.run([*compiler, '-fobjc-arc', '-c', core / 'xd_pad_apple.m', '-o', gamepad], check=True)
         objects.append(gamepad)
         options += ['-lobjc', '-framework', 'Foundation', '-framework', 'GameController', '-framework', 'CoreHaptics']
+    if renderer_host:
+        bundle = output / 'renderer-bundle.o'
+        subprocess.run([*compiler, '-std=gnu11', '-DCOLO_XD=0', '-c', renderer_host / 'bundle.c', '-o', bundle],
+                       check=True)
+        objects.append(bundle)
     return objects, options
 
 

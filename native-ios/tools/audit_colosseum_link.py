@@ -174,7 +174,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     apple_options = sdk_link_options(iphoneos_sdk) if iphoneos_sdk else None
     command = APPLE_LD if apple_options else linker(root, ld)
     if apple_options and runtime_headers:
-        media, options = build_apple_media(core, directory, input_provider=input_providers)
+        media, options = build_apple_media(core, directory, input_provider=input_providers,
+                                           renderer_host=source.parent / 'host' if renderer_build else None)
         objects.extend(media)
         apple_options[1].extend(options)
         runtime['apple_media_units'] = [path.stem for path in media]
