@@ -1,4 +1,5 @@
 #include "colosseum_draw_done.h"
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 
@@ -9,6 +10,8 @@ void orre_sms_GXIssueDrawDoneGC6E01(void);
 void *orre_sms_GXCreateDrawFenceGC6E01(void);
 int orre_sms_GXPollDrawFenceGC6E01(void *fence);
 void orre_sms_GXDestroyDrawFenceGC6E01(void *fence);
+int orre_sms_fifo_recording(void);
+void orre_sms_GXFlush(void);
 }
 
 namespace {
@@ -33,6 +36,11 @@ DrawDone drawDone;
 bool active(const DrawDone &state) {
     return state.runtime && state.runtime == orre_runtime_current() &&
            state.generation == state.runtime->generation && state.dispatch == orre_dispatch_current();
+}
+
+[[noreturn]] void rejected(const char *message) {
+    orre_xd_startup_diagnostic(message);
+    std::abort();
 }
 
 void discardFences(DrawDone &state) {
@@ -164,4 +172,37 @@ extern "C" int orre_gc6e01_draw_done_status(uint64_t sequence) {
     if (!active(drawDone) || !sequence || sequence > drawDone.issued) return -1;
     if (sequence <= drawDone.completed) return 1;
     return drawDone.failed ? -1 : 0;
+}
+
+extern "C" void orre_gc6e01_GXSetDrawDoneCallback(void *guestCallback) {
+    if (!orre_gc6e01_draw_done_callback(guestCallback))
+        rejected("GC6E01のGX描画完了コールバックが固定版と一致しません。");
+}
+
+extern "C" void orre_gc6e01_GXSetDrawDone(void) {
+    // 固定版はGXInitの共有FIFOを使用する。リスト記録中はGX完了待ちに入れない。
+    if (!active(drawDone) || orre_sms_fifo_recording())
+        rejected("GC6E01のGXSetDrawDoneが実行中のFIFOに接続されていません。");
+    const auto sequence = orre_gc6e01_draw_done_issue();
+    if (!sequence || drawDone.consumed < sequence)
+        rejected("GC6E01のGXSetDrawDoneをGPUへ渡せませんでした。");
+    orre_sms_GXFlush();
+}
+
+extern "C" void orre_gc6e01_GXWaitDrawDone(void) {
+    if (!active(drawDone) || drawDone.runtime->polling)
+        rejected("GC6E01のGXWaitDrawDoneの実行文脈が不正です。");
+    const auto sequence = drawDone.issued;
+    if (!sequence) return;
+    int status;
+    while (!(status = orre_gc6e01_draw_done_status(sequence))) {
+        if (drawDone.consumed < sequence || !orre_runtime_wait(drawDone.runtime))
+            rejected("GC6E01のGX描画完了を待機できません。");
+    }
+    if (status < 0) rejected("GC6E01のGX描画が完了しませんでした。");
+}
+
+extern "C" void orre_gc6e01_GXDrawDone(void) {
+    orre_gc6e01_GXSetDrawDone();
+    orre_gc6e01_GXWaitDrawDone();
 }

@@ -64,7 +64,23 @@ GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
 PIXEL_SYNC_ABI = Signature(VOID, ())
-GX = r'(?:(?:orre_sms_|orre_xd_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin)'
+DRAW_CALLBACK = 'GXSetDrawDoneCallback'
+DRAW_UNIT = 'hsd_video'
+DRAW_ABI = {
+    DRAW_CALLBACK: Signature(VOID, (Scalar('ptr'),)),
+    **dict.fromkeys(('GXSetDrawDone', 'GXWaitDrawDone', 'GXDrawDone'), Signature(VOID, ())),
+}
+DRAW_TARGETS = {name: 'orre_gc6e01_' + name for name in DRAW_ABI}
+DRAW_BRIDGE_ABI = {DRAW_TARGETS[name]: signature for name, signature in DRAW_ABI.items()}
+DRAW_RENDERER_ABI = {
+    'orre_sms_GXObserveDrawDoneGC6E01': Signature(VOID, (Scalar('ptr'),)),
+    'orre_sms_GXIssueDrawDoneGC6E01': Signature(VOID, ()),
+    'orre_sms_GXCreateDrawFenceGC6E01': Signature(Scalar('ptr'), ()),
+    'orre_sms_GXPollDrawFenceGC6E01': Signature(WORD, (Scalar('ptr'),)),
+    'orre_sms_GXDestroyDrawFenceGC6E01': Signature(VOID, (Scalar('ptr'),)),
+}
+DRAW_REQUIRED_EXPORTS = DRAW_RENDERER_ABI.keys() | {'orre_sms_GXFlush'}
+GX = r'(?:(?:orre_sms_|orre_xd_|orre_gc6e01_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin)'
 REFERENCE = re.compile(r'@(?:"(' + GX + r')"|(' + GX + r')(?![-\w.$]))')
 LINK_SYMBOL = re.compile(r'_' + GX)
 LOCAL = re.compile(r'\b(?:internal|private)\b')
@@ -157,6 +173,9 @@ def gate_unit(unit, text, exports):
     pixel_sync = PIXEL_SYNC_TARGET in exports
     targets = {**COPY_TARGETS, PIXEL_SYNC: PIXEL_SYNC_TARGET} if pixel_sync else COPY_TARGETS
     allowed_calls = {**GAME_CALLS, PIXEL_SYNC_TARGET: PIXEL_SYNC_ABI} if pixel_sync else GAME_CALLS
+    if DRAW_REQUIRED_EXPORTS <= exports:
+        targets = {**targets, **DRAW_TARGETS}
+        allowed_calls = {**allowed_calls, **DRAW_BRIDGE_ABI}
     if unit == DEPTH_UNIT and DEPTH_MAP in exports:
         check_depth_texture_calls(text)
         targets = {**targets, **DEPTH_TARGETS}
@@ -195,6 +214,8 @@ def gate_unit(unit, text, exports):
             blocked.add(name)
             renamed[name] = UNBOUND + name
             continue
+        if target == DRAW_TARGETS[DRAW_CALLBACK] and unit != DRAW_UNIT:
+            raise ValueError(f'{unit}: 固定版の描画完了コールバック登録位置が一致しません')
         if (not line[match.end():].startswith('(') or
                 not (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()])) or
                 parse_signature(line) != (name, allowed_calls[target])):
@@ -228,6 +249,9 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     exports = gx_symbols([archive], '-gUj')
     if (ARCHIVE_ABI.keys() | {DEPTH_MAP}) - exports:
         raise ValueError('描画アーカイブの照合済みGX関数が不足しています')
+    if DRAW_RENDERER_ABI.keys() & exports and DRAW_REQUIRED_EXPORTS - exports:
+        raise ValueError('描画アーカイブの完了フェンス提供元が不足しています')
+    draw_enabled = DRAW_REQUIRED_EXPORTS <= exports
     extra = json.loads((output.parent / 'native-ios-colosseum-extra/plan.json').read_bytes())
     if (extra['modules'][DEPTH_UNIT]['data'].get(DEPTH_IMAGE) != DEPTH_ADDRESS or
             DEPTH_ADDRESS + DEPTH_SIZE > extra['base'] + extra['size']):
@@ -252,12 +276,26 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys() | GS_TEXTURE_CALL_ABI.keys()
     if PIXEL_SYNC_TARGET in exports:
         expected.add(PIXEL_SYNC_TARGET)
+    bridges = [bridge_ir.with_suffix('.o')]
+    if draw_enabled:
+        expected.update(DRAW_BRIDGE_ABI)
+        draw = native / 'renderer-check/colosseum_draw_done.cpp'
+        (_, draw_ir), = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (draw,))
+        draw_text = draw_ir.read_text(encoding='utf-8')
+        check_provider_signatures(draw_text, DRAW_BRIDGE_ABI)
+        declarations = {name: signature for line in draw_text.splitlines() if line.startswith('declare ') and
+                        (match := NAME.search(line)) and match[1] in DRAW_RENDERER_ABI
+                        for name, signature in (parse_signature(line),)}
+        if declarations != DRAW_RENDERER_ABI:
+            raise ValueError('描画完了フェンスの呼出先のABIが一致しません')
+        draw_object = draw_ir.with_suffix('.o')
+        subprocess.run([*command, draw_ir, '-o', draw_object], check=True)
+        bridges.append(draw_object)
     if expected - checked:
         raise ValueError('固定版GC6E01の照合対象GX呼び出しが不足しています')
-    bridge_object = bridge_ir.with_suffix('.o')
-    subprocess.run([*command, bridge_ir, '-o', bridge_object], check=True)
-    return replacements, bridge_object, {'archive_sha256': digest, 'checked_gx_imports': sorted(checked),
-                                        'quarantined_gx_imports': sorted(blocked), 'rewritten_units': sorted(replacements)}
+    subprocess.run([*command, bridge_ir, '-o', bridges[0]], check=True)
+    return replacements, bridges, {'archive_sha256': digest, 'checked_gx_imports': sorted(checked),
+                                  'quarantined_gx_imports': sorted(blocked), 'rewritten_units': sorted(replacements)}
 
 
 def verify_archive_imports(objects, archive, report):
@@ -272,6 +310,10 @@ def verify_archive_imports(objects, archive, report):
         targets.add(PIXEL_SYNC)
         if PIXEL_SYNC_TARGET in report['checked_gx_imports']:
             allowed.add(PIXEL_SYNC_TARGET)
+    targets.update(DRAW_BRIDGE_ABI)
+    if DRAW_REQUIRED_EXPORTS <= exports:
+        targets.update(DRAW_TARGETS)
+        allowed.update(DRAW_BRIDGE_ABI.keys() & set(report['checked_gx_imports']))
     bypasses = (incoming & (exports | targets)) - allowed
     if bypasses:
         raise ValueError('照合を経ない原作GX参照があります: ' + ', '.join(sorted(bypasses)))

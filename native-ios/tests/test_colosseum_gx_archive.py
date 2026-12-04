@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS, DEPTH_UNIT, PIXEL_SYNC_TARGET,
+from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS, DEPTH_UNIT, DRAW_BRIDGE_ABI,
+                                  DRAW_REQUIRED_EXPORTS, DRAW_UNIT, PIXEL_SYNC_TARGET,
                                   check_copy_bridge, check_provider_signatures, gate_unit, gx_symbols,
                                   verify_archive_imports)
 from colosseum_gx_textures import (GS_TEXTURE_CALL_ABI, GS_TEXTURE_TARGETS, GS_TEXTURE_UNITS,
@@ -71,6 +72,31 @@ define internal void @textureInitGXObjects(ptr %gxTexObj, ptr %gxTlutObj, ptr %i
         self.assertTrue(all('@' + name + '(' in result for name in checked))
         with self.assertRaisesRegex(ValueError, 'フィールドまたは呼出順'):
             gate_unit(unit, original.replace('i32 116', 'i32 84'), ARCHIVE_ABI.keys())
+
+    def test_draw_done_uses_the_checked_fifo_completion_bridge(self):
+        original = '''declare void @GXSetDrawDoneCallback(ptr)
+declare void @GXSetDrawDone()
+declare void @GXWaitDrawDone()
+declare void @GXDrawDone()
+define void @original(ptr %callback) {
+  call void @GXSetDrawDoneCallback(ptr %callback)
+  call void @GXSetDrawDone()
+  call void @GXWaitDrawDone()
+  call void @GXDrawDone()
+  ret void
+}
+'''
+        result, checked, blocked = gate_unit(DRAW_UNIT, original, DRAW_REQUIRED_EXPORTS)
+        self.assertEqual(checked, DRAW_BRIDGE_ABI.keys())
+        self.assertFalse(blocked)
+        self.assertEqual(result.count('@orre_gc6e01_GX'), 8)
+        incomplete = DRAW_REQUIRED_EXPORTS - {'orre_sms_GXCreateDrawFenceGC6E01'}
+        self.assertEqual(gate_unit(DRAW_UNIT, original, incomplete), (original, set(), set()))
+        with self.assertRaisesRegex(ValueError, '登録位置が一致しません'):
+            gate_unit('other', original, DRAW_REQUIRED_EXPORTS)
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            gate_unit(DRAW_UNIT, original.replace('void @GXSetDrawDoneCallback', 'ptr @GXSetDrawDoneCallback'),
+                      DRAW_REQUIRED_EXPORTS)
 
     def test_depth_texture_keeps_the_renderer_alias_local_to_the_hsd_pair(self):
         original = '''declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i8 zeroext)

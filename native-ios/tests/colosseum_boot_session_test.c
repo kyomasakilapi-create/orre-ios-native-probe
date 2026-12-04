@@ -30,6 +30,8 @@ const size_t orre_gc6e01_rel_module_count = 1;
 struct OrreXdFifo { OrreGuestWindow *window; };
 static OrreDispatchState sdk;
 static void *init_fifo;
+static OrreRuntime *draw_runtime;
+static int reject_draw_bind;
 OrreGuestWindow *orre_xd_fifo_window(OrreXdFifo *fifo) { return fifo ? fifo->window : NULL; }
 OrreDispatchState *orre_xd_fifo_sdk_game_dispatch(void) { return init_fifo ? &sdk : NULL; }
 int orre_xd_fifo_sdk_bind_game(OrreXdFifo *fifo, void *object, const OrreFunctionEntry *functions,
@@ -40,8 +42,19 @@ int orre_xd_fifo_sdk_bind_game(OrreXdFifo *fifo, void *object, const OrreFunctio
     return 1;
 }
 int orre_xd_fifo_sdk_unbind(void) {
-    if (!init_fifo || sdk.linked_context || !orre_dispatch_release_current(&sdk)) return 0;
+    if (!init_fifo || draw_runtime || sdk.linked_context || !orre_dispatch_release_current(&sdk)) return 0;
     init_fifo = NULL;
+    return 1;
+}
+int orre_gc6e01_draw_done_bind(OrreRuntime *runtime, const OrreDispatchState *dispatch, void *context) {
+    if (reject_draw_bind || draw_runtime || dispatch != orre_dispatch_current() ||
+        !orre_guest_checked(runtime->window, context, ORRE_CONTEXT_SIZE, NULL)) return 0;
+    draw_runtime = runtime;
+    return 1;
+}
+int orre_gc6e01_draw_done_unbind(OrreRuntime *runtime) {
+    if (draw_runtime != runtime || orre_dispatch_current() != &sdk) return 0;
+    draw_runtime = NULL;
     return 1;
 }
 
@@ -93,26 +106,32 @@ int main(void) {
     CHECK(orre_disc_reader_load_mem1_with_map(reader, window.mem1, ORRE_MEM1_SIZE, &boot, &dol));
     CHECK(orre_runtime_bind(&runtime, &window, &boot, clock_ns, NULL));
     CHECK(orre_extra_load(&window, &extra_image, &extra, error, sizeof(error)));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000));
+    void *draw_context = orre_guest_mem1(&window, 0x80010500, ORRE_CONTEXT_SIZE);
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
     OSSetArenaHi(orre_guest_main(&window, 0x81c00000, 0));
 
-    CHECK(!orre_gc6e01_boot_session_bind(&session, &runtime, &fifo, reader, &dol, &extra));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0xf00));
+    CHECK(!orre_gc6e01_boot_session_bind(&session, &runtime, &fifo, reader, &dol, &extra, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0xf00, draw_context));
     OrreDiscDolMap outside_bss = dol;
     outside_bss.regions[dol.count - 1].address = 0x803fb000;
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &outside_bss, &extra, 0x1000));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, NULL, &dol, &extra, 0x1000));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &outside_bss, &extra, 0x1000, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, NULL, &dol, &extra, 0x1000, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, NULL));
+    reject_draw_bind = 1;
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
+    reject_draw_bind = 0;
     CHECK(!session.runtime && !orre_dispatch_current() && !orre_gc6e01_rel_runtime_current());
     CHECK(!DVDGetCurrentDiskID());
 
-    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000));
+    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
     CHECK(init_fifo == orre_guest_mem1(&window, 0x803fcd58, 0x80));
     CHECK(session.dispatch == orre_dispatch_current() && session.dvd.dispatch == session.dispatch &&
-          session.rel.dispatch == session.dispatch && orre_gc6e01_rel_runtime_current() == &session.rel);
+          session.rel.dispatch == session.dispatch && orre_gc6e01_rel_runtime_current() == &session.rel &&
+          session.draw_done_bound && draw_runtime == &runtime);
     CHECK(!session.dvd.initialized && !orre_dispatch_lookup(session.dispatch, 0x81c00040) &&
           orre_dispatch_lookup(session.dispatch, 0x80003100) == completed && !calls);
     CHECK(!orre_runtime_unbind(&runtime));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
     DVDInit();
     char *path = orre_guest_mem1(&window, 0x80010000, 4);
     void *info = orre_guest_mem1(&window, 0x80010100, 60);
@@ -121,9 +140,9 @@ int main(void) {
     CHECK(DVDOpen(path, info) && DVDReadAsyncPrio(info, bytes, 4, 0, NULL, 2));
     CHECK(runtime.pending == 1 && !memcmp(bytes, "test", 4));
     CHECK(orre_gc6e01_boot_session_unbind(&session) && orre_gc6e01_boot_session_unbind(&session));
-    CHECK(!runtime.pending && !session.runtime && !orre_dispatch_current() && !DVDGetCurrentDiskID());
+    CHECK(!runtime.pending && !session.runtime && !orre_dispatch_current() && !DVDGetCurrentDiskID() && !draw_runtime);
     CHECK(orre_read_be32((unsigned char *)info + 0xc) == 10);
-    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000));
+    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
     CHECK(orre_gc6e01_boot_session_unbind(&session) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
     CHECK(!window.mem1);

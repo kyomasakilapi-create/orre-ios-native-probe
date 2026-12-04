@@ -3,6 +3,10 @@
 
 extern "C" {
 #include "os_context.h"
+void orre_gc6e01_GXSetDrawDoneCallback(void *);
+void orre_gc6e01_GXSetDrawDone(void);
+void orre_gc6e01_GXWaitDrawDone(void);
+void orre_gc6e01_GXDrawDone(void);
 }
 
 namespace {
@@ -13,6 +17,7 @@ struct Fence {
 };
 Fence fences[6]{};
 size_t allocated, notifications, commands, diagnostics;
+bool synchronous;
 void (*consumeCommand)(void);
 void *interruptContext;
 
@@ -32,7 +37,15 @@ void diagnostic(void *, const char *) { ++diagnostics; }
 
 extern "C" void orre_sms_GXObserveDrawDoneGC6E01(void (*observer)(void)) { consumeCommand = observer; }
 extern "C" void orre_host_wait_ns(void *, uint64_t) { assert(false); }
-extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) { ++commands; }
+extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) {
+    ++commands;
+    if (synchronous) {
+        consumeCommand();
+        fences[allocated - 1].status = 1;
+    }
+}
+extern "C" int orre_sms_fifo_recording(void) { return 0; }
+extern "C" void orre_sms_GXFlush(void) {}
 extern "C" void *orre_sms_GXCreateDrawFenceGC6E01(void) {
     assert(allocated < sizeof fences / sizeof *fences);
     return &fences[allocated++];
@@ -117,6 +130,14 @@ int main() {
     assert(allocated == 5 && !fences[4].destroyed);
     assert(orre_gc6e01_draw_done_unbind(&runtime) && fences[4].destroyed);
     assert(!consumeCommand && notifications == 2);
+    assert(orre_gc6e01_draw_done_bind(&runtime, &dispatch, interruptContext));
+    orre_gc6e01_GXWaitDrawDone();
+    assert(notifications == 2);
+    orre_gc6e01_GXSetDrawDoneCallback(reinterpret_cast<void *>(uintptr_t(callbackAddress)));
+    synchronous = true;
+    orre_gc6e01_GXDrawDone();
+    assert(notifications == 3 && fences[5].destroyed);
+    assert(orre_gc6e01_draw_done_unbind(&runtime));
     assert(orre_dispatch_release_current(&dispatch));
     assert(orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);

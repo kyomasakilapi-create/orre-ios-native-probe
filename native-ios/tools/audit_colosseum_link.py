@@ -185,7 +185,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
                                     '-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c',
                                     memory_ir, '-o', gx_memory_bridge], check=True)
-                    changed_archive, gx_copy_bridge, gx_archive = build_gx_archive_providers(
+                    changed_archive, gx_archive_bridges, gx_archive = build_gx_archive_providers(
                         units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers, archive)
                     replace_units(objects, order, units, changed_archive)
                     gx_archive['light_bridge'] = light_report
@@ -218,7 +218,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         runtime['apple_media_units'] = [path.stem for path in media]
     if renderer_build:
         verify_archive_imports(objects, archive, gx_archive)
-        objects.extend([gx_copy_bridge, gx_light_bridge, *gx_matrix_bridges, gx_memory_bridge,
+        objects.extend([*gx_archive_bridges, gx_light_bridge, *gx_matrix_bridges, gx_memory_bridge,
                         '-force_load', archive, *shaders])
         apple_options[1].extend(['-lc++', '-lobjc'])
         for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics', 'UIKit'):
