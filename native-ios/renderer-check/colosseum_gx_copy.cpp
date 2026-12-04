@@ -7,6 +7,8 @@
 extern "C" {
 #include "runtime_core.h"
 void orre_sms_GXMapDepthTextureGC6E01(const u8 *image);
+void orre_xd_GXInitTexObj(GXTexObj *object, void *image, u16 width, u16 height,
+                         GXTexFmt format, GXTexWrapMode s, GXTexWrapMode t, u8 mipmap);
 }
 
 namespace {
@@ -44,6 +46,27 @@ extern "C" void orre_gc6e01_GXLoadDepthTexture(GXTexObj *object, GXTexMapID map)
     if (!texture || reinterpret_cast<uintptr_t>(texture) % alignof(GXTexObj) || map != GX_TEXMAP0 ||
         orre_renderer_memory_window() != runtime->window) badDepthTexture();
     GXLoadTexObj(texture, map);
+}
+
+extern "C" void orre_gc6e01_GXInitThpTexture(GXTexObj *object, void *image, u16 width, u16 height,
+                                          GXTexFmt format, GXTexWrapMode s, GXTexWrapMode t, u8 mipmap) {
+    // THPPlayerSetBufferはGSmemから確保した領域にY・U・VのI8画像を配置する。
+    OrreRuntime *runtime = orre_runtime_current();
+    uint32_t address = 0;
+    if (!runtime || orre_renderer_memory_window() != runtime->window ||
+        !width || width > 1024 || !height || height > 1024 || format != GX_TF_I8 ||
+        s != GX_CLAMP || t != GX_CLAMP || mipmap ||
+        !orre_guest_logical(runtime->window, image, &address) || address <= ORRE_MEM1_BASE || (address & 31)) {
+        orre_xd_startup_diagnostic("THPの画像形式または画像メモリーが一致しません。");
+        std::abort();
+    }
+    const u32 size = GXGetTexBufferSize(width, height, format, GX_FALSE, 0);
+    void *plane = orre_guest_main(runtime->window, address, size);
+    if (!plane || GXPC_PhysToPtr(address - ORRE_MEM1_BASE) != plane) {
+        orre_xd_startup_diagnostic("THPの画像がMEM1の範囲を超えています。");
+        std::abort();
+    }
+    orre_xd_GXInitTexObj(object, plane, width, height, format, s, t, mipmap);
 }
 
 extern "C" void orre_gc6e01_GXSetCopyClear(u32 rgba, u32 depth) {

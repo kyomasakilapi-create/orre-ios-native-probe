@@ -12,7 +12,7 @@ from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS
                                   SYNC_CALLBACK, SYNC_SET,
                                   check_copy_bridge, check_provider_signatures, gate_unit, gx_symbols,
                                   verify_archive_imports)
-from colosseum_gx_textures import (GS_TEXTURE_CALL_ABI, GS_TEXTURE_TARGETS, GS_TEXTURE_UNITS,
+from colosseum_gx_textures import (GS_TEXTURE_CALL_ABI, GS_TEXTURE_TARGETS, GS_TEXTURE_UNITS, THP_INIT, THP_TEXTURE_UNIT,
                                    gs_texture_width_adapters)
 from symbol_bindings import binding_ir
 
@@ -112,6 +112,27 @@ define void @original(ptr %callback) {
                 self.assertNotIn(f'@{name}(', rewritten)
                 with self.assertRaisesRegex(ValueError, '登録位置が一致しません'):
                     gate_unit(DRAW_UNIT, ir, DRAW_REQUIRED_EXPORTS)
+
+    def test_thp_texture_records_keep_the_three_guest_planes_separate(self):
+        original = 'define void @THPGXYuv2RgbDraw(ptr %data) {\n'
+        for plane in range(3):
+            obj = f'%tobj{plane}'
+            original += f'''  {obj} = alloca %struct.GXTexObj, align 4
+  call void @GXInitTexObj(ptr noundef {obj}, ptr %data, i16 zeroext 8, i16 zeroext 8, i32 1, i32 0, i32 0, i8 zeroext 0)
+  call void @GXInitTexObjLOD(ptr noundef {obj}, i32 0, i32 0, float 0.0, float 0.0, float 0.0, i8 zeroext 0, i8 zeroext 0, i32 0)
+  call void @GXLoadTexObj(ptr noundef {obj}, i32 {plane})
+'''
+        original += '  ret void\n}\n'
+        raw = {'GXInitTexObj', 'GXInitTexObjLOD', 'GXLoadTexObj'}
+        exports = ARCHIVE_ABI.keys() | raw
+        result, checked, blocked = gate_unit(THP_TEXTURE_UNIT, original, exports)
+        self.assertEqual(checked, {THP_INIT, 'orre_xd_GXInitTexObjLOD', 'orre_xd_GXLoadTexObj'})
+        self.assertFalse(blocked)
+        self.assertTrue(all(result.count('@' + name + '(') == 3 for name in checked))
+        self.assertEqual(gate_unit('port_pbrfx', original, exports)[2], raw)
+        with self.assertRaisesRegex(ValueError, 'フィールドまたは呼出順'):
+            gate_unit(THP_TEXTURE_UNIT, original.replace('@GXLoadTexObj(ptr noundef %tobj2',
+                                                         '@GXLoadTexObj(ptr noundef %tobj1'), exports)
 
     def test_depth_texture_keeps_the_renderer_alias_local_to_the_hsd_pair(self):
         original = '''declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i8 zeroext)

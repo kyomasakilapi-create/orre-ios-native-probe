@@ -1,8 +1,8 @@
-"""GC6E01のGStextureHandleに埋め込まれたGX記述子を接続する。"""
+"""GC6E01の固定単位からゲスト形式のGX記述子を接続する。"""
 import re
 
 from function_providers import NAME
-from symbol_bindings import Scalar, Signature, binding_ir
+from symbol_bindings import Scalar, Signature, binding_ir, parse_signature
 
 
 PTR = Scalar('ptr')
@@ -45,12 +45,22 @@ GS_TEXTURE_UNITS = {
     'game_gs_texture_exact_800EFD14': ('textureInitGXObjects', INIT_CALLS),
     'game_gs_gfx_layer_candidate_800D85D4': ('gfxLoadTexture', LOAD_CALLS),
 }
+THP_TEXTURE_UNIT = 'dolphin_thp_THPDraw'
+THP_INIT = 'orre_gc6e01_GXInitThpTexture'
+THP_TEXTURE_TARGETS = {**GUEST_TARGETS, 'GXInitTexObj': THP_INIT}
+THP_TEXTURE_ABI = {THP_INIT: GS_TEXTURE_TYPES['GXInitTexObj']}
+TEXTURE_CALL_ABI = {**GS_TEXTURE_CALL_ABI, **THP_TEXTURE_ABI}
+THP_CALLS = tuple(
+    (name, f'%tobj{plane}', r'alloca %struct.GXTexObj, align 4')
+    for plane in range(3) for name in ('GXInitTexObj', 'GXInitTexObjLOD', 'GXLoadTexObj')
+)
+TEXTURE_UNITS = {**GS_TEXTURE_UNITS, THP_TEXTURE_UNIT: ('THPGXYuv2RgbDraw', THP_CALLS)}
 REFERENCE = re.compile(r'@(?:"(' + '|'.join(GS_TEXTURE_TYPES) + r')"|(' +
                        '|'.join(GS_TEXTURE_TYPES) + r')(?![-\w.$]))')
 
 
-def gs_texture_calls(unit, text):
-    expected_owner, expected_calls = GS_TEXTURE_UNITS[unit]
+def texture_family_calls(unit, text):
+    expected_owner, expected_calls = TEXTURE_UNITS[unit]
     expected = tuple((name, pointer) for name, pointer, _ in expected_calls)
     fields = {pointer: offset for _, pointer, offset in expected_calls}
     found_fields, found = set(), []
@@ -68,20 +78,26 @@ def gs_texture_calls(unit, text):
         for match in REFERENCE.finditer(line):
             argument = re.match(r'\(ptr noundef (%[-\w.$]+), ', line[match.end():])
             if owner != expected_owner or not argument:
-                raise ValueError(f'{unit}: GSテクスチャー記述子の呼出位置が一致しません')
+                raise ValueError(f'{unit}: テクスチャー記述子の呼出位置が一致しません')
             found.append((match[1] or match[2], argument[1]))
     if tuple(found) != expected or found_fields != fields.keys():
-        raise ValueError(f'{unit}: GSテクスチャー記述子のフィールドまたは呼出順が一致しません')
-    return {name: GS_TEXTURE_TARGETS[name] for name, _ in expected}
+        raise ValueError(f'{unit}: テクスチャー記述子のフィールドまたは呼出順が一致しません')
+    targets = THP_TEXTURE_TARGETS if unit == THP_TEXTURE_UNIT else GS_TEXTURE_TARGETS
+    return {name: targets[name] for name, _ in expected}
 
 
-def gs_texture_width_adapters():
+def gs_texture_width_adapters(bridge_text=''):
     # 固定版のmipmapとパレット項目数は、SDK本来の幅に戻してから渡す。
     declarations, wrappers = [], []
     for name in WIDE_NAMES:
         target = GUEST_TARGETS[name]
         destination = GS_TEXTURE_TYPES[name]
         wide = GS_TEXTURE_TARGETS[name]
-        declarations.append(destination.declaration(target))
+        existing = re.search(r'^declare .* @' + target + r'\([^\n]*$', bridge_text, re.M)
+        if existing:
+            if parse_signature(existing[0]) != (target, destination):
+                raise ValueError('テクスチャーの型変換先が描画ABIと一致しません: ' + target)
+        else:
+            declarations.append(destination.declaration(target))
         wrappers.append(binding_ir(wide, GS_TEXTURE_CALL_ABI[wide], target, destination, integer_adaptation=True))
     return '\n'.join(declarations) + '\n\n' + '\n'.join(wrappers)

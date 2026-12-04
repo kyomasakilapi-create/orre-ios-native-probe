@@ -5,8 +5,8 @@ import re
 import subprocess
 
 from colosseum_gx_state import BYTE, VOID, WORD, STATE_TYPES, archive_symbol
-from colosseum_gx_textures import (GS_TEXTURE_CALL_ABI, GS_TEXTURE_PROVIDER_ABI, GS_TEXTURE_TARGETS, GS_TEXTURE_UNITS,
-                                   gs_texture_calls, gs_texture_width_adapters)
+from colosseum_gx_textures import (GS_TEXTURE_PROVIDER_ABI, GS_TEXTURE_TARGETS, TEXTURE_CALL_ABI, TEXTURE_UNITS,
+                                   THP_TEXTURE_ABI, gs_texture_width_adapters, texture_family_calls)
 from colosseum_renderer_ir import compile_abi_sources
 from function_providers import NAME
 from symbol_bindings import Scalar, Signature, parse_signature
@@ -188,10 +188,10 @@ def gate_unit(unit, text, exports):
         check_depth_texture_calls(text)
         targets = {**targets, **DEPTH_TARGETS}
         allowed_calls = {**allowed_calls, **DEPTH_BRIDGE_ABI}
-    if unit in GS_TEXTURE_UNITS and GS_TEXTURE_PROVIDER_ABI.keys() <= exports:
-        texture_targets = gs_texture_calls(unit, text)
+    if unit in TEXTURE_UNITS and GS_TEXTURE_PROVIDER_ABI.keys() <= exports:
+        texture_targets = texture_family_calls(unit, text)
         targets = {**targets, **texture_targets}
-        allowed_calls = {**allowed_calls, **{name: GS_TEXTURE_CALL_ABI[name] for name in texture_targets.values()}}
+        allowed_calls = {**allowed_calls, **{name: TEXTURE_CALL_ABI[name] for name in texture_targets.values()}}
     relevant = exports | targets.keys()
     for line in text.splitlines():
         definition = NAME.search(line) if line.startswith('define ') else None
@@ -252,7 +252,8 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     check_provider_signatures(ir.read_text(encoding='utf-8'))
     bridge_text = bridge_ir.read_text(encoding='utf-8')
     check_copy_bridge(bridge_text, depth=True)
-    bridge_ir.write_text(bridge_text + '\n' + gs_texture_width_adapters(), encoding='utf-8')
+    check_provider_signatures(bridge_text, THP_TEXTURE_ABI)
+    bridge_ir.write_text(bridge_text + '\n' + gs_texture_width_adapters(bridge_text), encoding='utf-8')
     digest = archive_digest(archive)
     exports = gx_symbols([archive], '-gUj')
     if (ARCHIVE_ABI.keys() | {DEPTH_MAP}) - exports:
@@ -281,7 +282,7 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
             ir.write_text(updated, encoding='utf-8')
             subprocess.run([*command, ir, '-o', obj], check=True)
             replacements[unit] = obj
-    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys() | GS_TEXTURE_CALL_ABI.keys()
+    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys() | TEXTURE_CALL_ABI.keys()
     if PIXEL_SYNC_TARGET in exports:
         expected.add(PIXEL_SYNC_TARGET)
     bridges = [bridge_ir.with_suffix('.o')]
