@@ -471,6 +471,15 @@ int orre_xd_boot_audio_selftest(void) {
         ok = ok && orre_ai_take_metrics(&level) && level.samples == 32 && level.nonzero == 2 &&
             level.peak == 256 && level.squares == 2 * 256 * 256 &&
             orre_ai_take_metrics(&reset) && !reset.samples;
+        // 1 msまでに到来した残りの3ブロックを、ホスト時計を進めずに再生できる。
+        for (size_t count = 0; count < 3; ++count)
+            ok = orre_runtime_poll(&session.runtime) == 1 && ok;
+        ok = ok && fixture.submitted == 5 && orre_runtime_poll(&session.runtime) == 0;
+        // 長い中断では1ブロック進め、経過中の転送をまとめて再生しない。
+        fixture.ns = 100000000;
+        ok = ok && orre_runtime_poll(&session.runtime) == 1 && fixture.submitted == 6 &&
+            orre_runtime_poll(&session.runtime) == 0 && orre_ai_take_metrics(&level) &&
+            level.samples == 64 && level.dma_rebases == 1;
         AIStopDMA();
         fixture.ns += 1000000;
         ok = ok && orre_runtime_poll(&session.runtime) == 0;

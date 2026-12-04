@@ -21,6 +21,7 @@ enum {
 typedef struct {
     uint64_t samples, nonzero, squares;
     uint32_t peak, queued, returned, failures;
+    uint32_t dma_rebases, drained, dropped_frames;
     int running;
 } OrreAudioMetrics;
 

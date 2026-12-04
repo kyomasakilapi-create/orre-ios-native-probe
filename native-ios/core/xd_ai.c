@@ -14,6 +14,9 @@ typedef struct {
 
 int colo_volume_master(void);
 
+// 40 ms at the 40.5 MHz guest timer rate.
+enum { MAX_RECOVERY_DELAY_TICKS = 1620000 };
+
 static uint64_t next_dma(void *context) {
     const AudioInterface *ai = context;
     return ai->running ? ai->due : UINT64_MAX;
@@ -60,9 +63,14 @@ static size_t dma_completed(void *context, uint64_t now) {
     }
     submit_pcm(ai, pcm, frames);
     const uint64_t period = (uint64_t)frames * 10125 / 8;
-    // 遅れた期間の転送をまとめて再生せず、次のバッファーを原作に要求する。
-    uint64_t advancing = ai->due + period;
-    ai->due = advancing > now ? advancing : now + period;
+    // 後続のpollで原作の通知を挟みながら短い遅れを取り戻す。
+    // 長い中断のあとには取り戻せない分を再生せず、現時刻から続ける。
+    if (now - ai->due > MAX_RECOVERY_DELAY_TICKS) {
+        ai->due = now + period;
+        ++ai->metrics.dma_rebases;
+    } else {
+        ai->due += period;
+    }
     if (ai->callback) ((void (*)(void))colo_fn_host(ai->callback))();
     return 1;
 }

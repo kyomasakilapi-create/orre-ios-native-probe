@@ -741,9 +741,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
         [bootLog() recordVideoSummary:[NSString stringWithFormat:
-            @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u",
+            @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u"
+             " 空になった回数=%u 廃棄フレーム=%u DMA時刻の再設定=%u",
             serial(audio.samples), rms, double(audio.peak) / 32768.0, nonzero,
-            audio.running, audio.queued, audio.returned, audio.failures]];
+            audio.running, audio.queued, audio.returned, audio.failures,
+            audio.drained, audio.dropped_frames, audio.dma_rebases]];
     }
 }
 
