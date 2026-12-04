@@ -6,6 +6,7 @@
 #include "os_alarm.h"
 #include "os_context.h"
 #include "os_threads.h"
+#include "xd_card.h"
 #include "xd_fifo_sdk.h"
 #include "xd_render_diagnostics.h"
 #include <stdio.h>
@@ -169,6 +170,7 @@ static void shutdown_threads(BootSession *session) {
 static void release(BootSession *session) {
     /* 待機中の子を終了してから、割り込みで使用する文脈と関数表を解放する。 */
     shutdown_threads(session);
+    if (orre_runtime_active(&session->runtime) && !orre_xd_card_shutdown(&session->runtime)) abort();
     if (session->dvd_bound && !orre_dvd_shutdown(&session->dvd)) abort();
     if (session->copy && !orre_gx_copy_shutdown(session->copy)) abort();
     if (session->video && !orre_video_shutdown(session->video)) abort();

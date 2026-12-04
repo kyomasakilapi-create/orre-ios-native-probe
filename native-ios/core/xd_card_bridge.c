@@ -1,4 +1,4 @@
-#include "runtime_core.h"
+#include "xd_card.h"
 #include "function_dispatch.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,12 +45,36 @@ typedef struct {
     void *argument;
 } CardCompletion;
 
+void orre_rules_card_reset(void);
+
+void orre_rules_card_observe_read(void) { orre_xd_startup_checkpoint(ORRE_XD_CARD_READ_STEP); }
+void orre_rules_card_observe_write(void) { orre_xd_startup_checkpoint(ORRE_XD_CARD_WRITE_STEP); }
+
 static void card_complete(void *context, int32_t result, uint32_t token) {
     (void)result;
     (void)token;
     CardCompletion done = *(CardCompletion *)context;
     free(context);
     done.function(done.argument);
+}
+
+int orre_xd_card_shutdown(OrreRuntime *runtime) {
+    if (!orre_runtime_active(runtime) || runtime->polling) return 0;
+    for (size_t at = 0; at < runtime->pending;) {
+        OrreRuntimeEvent event = runtime->events[(runtime->head + at) % ORRE_EVENT_LIMIT];
+        if (event.function != card_complete) {
+            ++at;
+            continue;
+        }
+        // データの書込みは通知登録前に完了済み。終了したゲストには通知しない。
+        CardCompletion *pending = event.context;
+        if (orre_runtime_remove_events(runtime, card_complete, pending) != 1) return 0;
+        // 固定版カードの done() が通知引数を確保し、通常は card_cb() が解放する。
+        free(pending->argument);
+        free(pending);
+    }
+    orre_rules_card_reset();
+    return 1;
 }
 
 void orre_rules_card_defer(void (*function)(void *), void *argument) {

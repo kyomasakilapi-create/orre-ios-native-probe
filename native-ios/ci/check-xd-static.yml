@@ -188,6 +188,7 @@ jobs:
           card = {'_' + name for name in runtime['メモリーカードの型照合済み関数']}
           assert len(card) == 20 and card.issubset(runtime['定義シンボル'])
           assert not missing.intersection(card)
+          assert {'_orre_xd_card_shutdown', '_orre_rules_card_reset'}.issubset(runtime['定義シンボル'])
           stamps = {'_' + name for name in runtime['カードの拡張印の型照合済み関数']}
           assert len(stamps) == 2 and stamps.issubset(runtime['定義シンボル'])
           assert not missing.intersection(stamps)
@@ -269,6 +270,11 @@ jobs:
           assert report['未解決シンボル数'] == 0
           print('原作552単位と固定Metalの全体厳格リンクで未解決0件を確認しました。')
           PY
+      - name: Macで合成カードの保存と再起動後の再読込を検証
+        if: inputs.startup_host || inputs.device_boot
+        shell: bash
+        run: |
+          python3 -B native-ios/tests/test_xd_card_lifecycle.py --port "$RUNNER_TEMP/xd-audit/build/native-port-xd-pin"
       - name: Macで原作起動用のリンクとMetalを検証
         if: inputs.startup_host || inputs.device_boot
         shell: bash
