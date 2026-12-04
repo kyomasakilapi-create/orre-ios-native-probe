@@ -11,7 +11,7 @@ import shlex
 import subprocess
 import sys
 
-from rewrite_ios_ir import rewrite, rewrite_musyx_stream_alias
+from rewrite_ios_ir import rewrite, rewrite_musyx_interpolation, rewrite_musyx_stream_alias
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
@@ -136,6 +136,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             try:
                 if unit == 'musyx_runtime_stream':
                     text = rewrite_musyx_stream_alias(text)
+                if unit == 'port_musyx_dsp':
+                    text = rewrite_musyx_interpolation(text)
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
                                        allow_variadic=allow_variadic), encoding='utf-8', newline='\n')
             except ValueError as error:

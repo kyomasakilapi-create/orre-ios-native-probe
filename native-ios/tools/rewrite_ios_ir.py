@@ -31,6 +31,30 @@ def rewrite_musyx_stream_alias(text):
     return text
 
 
+def rewrite_musyx_interpolation(text):
+    function = re.compile(r'(^define [^\n]*@mix_voice\([^\n]*\) [^\n]*\{\n)(.*?)(^\})', re.M | re.S)
+    matches = list(function.finditer(text))
+    if len(matches) != 1:
+        raise ValueError('固定版のMusyXミキサー関数が一致しません')
+    mixer = matches[0]
+    value = r'%[-.\w]+'
+    interpolation = re.compile(
+        rf'^  (?P<product>{value}) = mul i32 (?P<difference>%sub), (?P<fraction>{value})\n'
+        rf'  (?P<term>{value}) = ashr i32 (?P=product), 16\n'
+        rf'(?=  {value} = add i32 {value}, (?P=term)$)', re.M)
+    # 符号付き16ビット標本の差とQ0.16位相の積は、符号付き32ビットに収まらない。
+    # シフト後は従来どおりi32で扱い、負数を丸める算術シフトも維持する。
+    body, count = interpolation.subn(
+        r'  %orre.musyx.difference = sext i32 \g<difference> to i64' '\n'
+        r'  %orre.musyx.fraction = zext i32 \g<fraction> to i64' '\n'
+        r'  %orre.musyx.product = mul i64 %orre.musyx.difference, %orre.musyx.fraction' '\n'
+        r'  %orre.musyx.term = ashr i64 %orre.musyx.product, 16' '\n'
+        r'  \g<term> = trunc i64 %orre.musyx.term to i32' '\n', mixer[2])
+    if count != 1:
+        raise ValueError('固定版のMusyX線形補間が一致しません')
+    return text[:mixer.start(2)] + body + text[mixer.end(2):]
+
+
 def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False):
     data_symbols = data_symbols or {}
     for name, address in data_symbols.items():
