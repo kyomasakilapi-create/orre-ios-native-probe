@@ -17,10 +17,6 @@ int main(int argc, char **argv) {
         NSError *error = nil;
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
         CHECK([error.localizedDescription containsString:@"起動するディスクがありません"]);
-        CHECK([store importURL:source role:OrreDiscColosseumRuntime progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
-        CHECK([store selectRuntimeGameID:@"GC6E01" error:NULL]);
-        CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
-        CHECK([error.localizedDescription containsString:@"北米版コロシアムの固定リビジョンに一致しません"]);
         CHECK([error.localizedDescription containsString:OrreDiscInboxLocation]);
         CHECK([store prepare:NULL]);
         NSMutableData *fixture = [NSMutableData dataWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]];
@@ -31,6 +27,10 @@ int main(int argc, char **argv) {
         CHECK([store importURL:source role:OrreDiscColosseumComparison progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
         CHECK([error.localizedDescription containsString:@"起動するディスクがありません"]);
+        CHECK([store importURL:source role:OrreDiscColosseumRuntime progress:[NSProgress progressWithTotalUnitCount:1] error:NULL]);
+        CHECK([store selectRuntimeGameID:@"GC6E01" error:NULL]);
+        CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
+        CHECK([error.localizedDescription containsString:@"北米版コロシアムの固定リビジョンに一致しません"]);
 
         memcpy(fixture.mutableBytes, "GXXE01", 6);
         CHECK([fixture writeToURL:source options:0 error:NULL]);
