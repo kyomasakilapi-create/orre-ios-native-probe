@@ -5,6 +5,7 @@ extern "C" {
 #endif
 #include "video.h"
 #include "xd_ai.h"
+#include "xd_card.h"
 #include "xd_pad.h"
 
 typedef enum {
@@ -27,8 +28,8 @@ typedef enum {
     ORRE_XD_NEW_GAME,
     ORRE_XD_CONTINUE,
     ORRE_XD_PLAYER_UPDATE,
-    ORRE_XD_CARD_READ,
-    ORRE_XD_CARD_WRITE,
+    ORRE_XD_CARD_READ = ORRE_XD_CARD_READ_STEP,
+    ORRE_XD_CARD_WRITE = ORRE_XD_CARD_WRITE_STEP,
     ORRE_XD_STARTUP_LAST = ORRE_XD_CARD_WRITE,
 } OrreXdBootPhase;
 
