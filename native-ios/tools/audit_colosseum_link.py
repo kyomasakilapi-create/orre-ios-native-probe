@@ -10,6 +10,7 @@ from colosseum_apple_sdk import (APPLE_LD, build_apple_media, metal_archive, par
                                  sdk_link_options)
 from colosseum_boot_providers import build_boot_providers
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
+from colosseum_gx_light import build_gx_light_providers
 from colosseum_gx_state import build_gx_state_providers
 from colosseum_host_log_cache import build_host_log_cache_providers
 from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link_providers
@@ -64,6 +65,13 @@ def prepared_objects(root, units):
     if set(objects) != set(units):
         raise ValueError('準備済みGC6E01オブジェクトの単位一覧が一致しません')
     return [objects[unit] for unit in units]
+
+
+def replace_units(objects, order, units, replacements):
+    for unit, object_file in replacements.items():
+        objects[order.index(unit)] = object_file
+        ir = object_file.with_suffix('.ll')
+        units[unit] = (ir, hashlib.sha256(ir.read_bytes()).hexdigest())
 
 
 def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False,
@@ -146,36 +154,28 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                 matrix_host=source.parent / 'host' if matrix_providers else None,
                 volume_port=source.parent if renderer_build else None,
                 message_queue_host=source.parent / 'host' if os_utilities else None)
-            for unit, path in changed.items():
-                objects[order.index(unit)] = path
+            replace_units(objects, order, units, changed)
             objects.extend(providers)
             if gx_state_headers:
-                for unit, obj in changed.items():
-                    path = obj.with_suffix('.ll')
-                    units[unit] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
                 changed_gx, gx_objects, gx_state = build_gx_state_providers(
                     units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers,
                     renderer_archive=bool(renderer_build))
-                for unit, path in changed_gx.items():
-                    objects[order.index(unit)] = path
+                replace_units(objects, order, units, changed_gx)
                 objects.extend(gx_objects)
                 if renderer_build:
                     archive, shaders = metal_archive(renderer_build)
-                    for unit, path in changed_gx.items():
-                        ir = path.with_suffix('.ll')
-                        units[unit] = (ir, hashlib.sha256(ir.read_bytes()).hexdigest())
                     changed_host, host_objects, log_cache = build_host_log_cache_providers(
                         units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
-                    for unit, path in changed_host.items():
-                        objects[order.index(unit)] = path
-                        ir = path.with_suffix('.ll')
-                        units[unit] = (ir, hashlib.sha256(ir.read_bytes()).hexdigest())
+                    replace_units(objects, order, units, changed_host)
                     objects.extend(host_objects)
                     runtime['log_cache'] = log_cache
+                    changed_light, gx_light_bridge, light_report = build_gx_light_providers(
+                        units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
+                    replace_units(objects, order, units, changed_light)
                     changed_archive, gx_copy_bridge, gx_archive = build_gx_archive_providers(
                         units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers, archive)
-                    for unit, path in changed_archive.items():
-                        objects[order.index(unit)] = path
+                    replace_units(objects, order, units, changed_archive)
+                    gx_archive['light_bridge'] = light_report
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
@@ -200,7 +200,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         runtime['apple_media_units'] = [path.stem for path in media]
     if renderer_build:
         verify_archive_imports(objects, archive, gx_archive)
-        objects.extend([gx_copy_bridge, '-force_load', archive, *shaders])
+        objects.extend([gx_copy_bridge, gx_light_bridge, '-force_load', archive, *shaders])
         apple_options[1].extend(['-lc++', '-lobjc'])
         for framework in ('Metal', 'QuartzCore', 'Foundation', 'CoreFoundation', 'CoreGraphics', 'UIKit'):
             apple_options[1].extend(['-framework', framework])

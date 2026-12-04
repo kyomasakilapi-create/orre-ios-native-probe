@@ -338,10 +338,13 @@ jobs:
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
             -DCMAKE_OSX_SYSROOT="$sdk"
           cmake --build "$build" --target OrreRendererLinkCheck --parallel 3
-      - name: GC6E01のみに固定MetalとApple SDKの厳格リンクを実施
+      - name: GC6E01のみに固定Metal、REL、Apple SDKの厳格リンクを実施
         run: |
+          set -euo pipefail
+          python3 native-ios/tools/fetch_zstd.py --output "$RUNNER_TEMP/gc6e01-zstd"
           python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
-            --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/gc6e01-metal-build"
+            --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/gc6e01-metal-build" \
+            --rel-zstd-headers "$RUNNER_TEMP/gc6e01-zstd"
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

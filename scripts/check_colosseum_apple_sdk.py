@@ -10,7 +10,7 @@ import sys
 REPO = Path(__file__).resolve().parents[1]
 
 
-def check(root, cache, jobs, renderer_build=None):
+def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
     root, cache = root.resolve(), cache.resolve()
     if root.exists():
         raise ValueError('検査ごとに新しい作業先を指定してください')
@@ -24,6 +24,7 @@ def check(root, cache, jobs, renderer_build=None):
     compile_options = [*target, '--jobs', jobs]
     prepare = ['--root', root, '--prepared', '--iphoneos-sdk', sdk]
     renderer_options = ['--renderer-build', renderer_build] if renderer_build else []
+    rel_options = ['--rel-zstd-headers', rel_zstd_headers] if rel_zstd_headers else []
     steps = (
         ('固定版ソースと25 RELの準備', 'scripts/prepare_colosseum_static.py',
          ['--root', root, '--cache', cache, '--fetch']),
@@ -40,7 +41,7 @@ def check(root, cache, jobs, renderer_build=None):
         ('共有実装を含めてApple SDKで厳格リンクを診断', tools + 'audit_colosseum_link.py',
          [*prepare, '--bindings', '--boot-providers', '--runtime-headers', sdk / 'usr/include',
           '--video-providers', '--input-providers', '--os-utilities', '--matrix-providers', '--gx-state-headers', cxx,
-          *renderer_options]),
+          *renderer_options, *rel_options]),
     )
     # Keep raw compiler/linker output on the runner. It can contain source lines.
     for label, script, options in steps:
@@ -52,7 +53,7 @@ def check(root, cache, jobs, renderer_build=None):
         if process.returncode:
             raise RuntimeError(f'{label}が終了コード {process.returncode} で停止しました。')
 
-    suffix = '-metal' if renderer_build else ''
+    suffix = ('-metal' if renderer_build else '') + ('-rel' if rel_zstd_headers else '')
     report = root / 'reports' / f'colosseum-static-link-runtime-vi-padsi-os-matrix-gxstate{suffix}.json'
     result = json.loads(report.read_text(encoding='utf-8'))
     if (result['disc_id'], result['linker'], result['compiled_units']) != ('GC6E01', 'Apple ld', 1633):
@@ -64,7 +65,8 @@ def check(root, cache, jobs, renderer_build=None):
                   dol_entries=entries['dol_entries'], rel_entries=entries['rel_candidates'], rom_input=False)
     (report.parent / 'gc6e01-apple-sdk-link.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('対象 GC6E01 / iPhone SDK ' + result['iphoneos_sdk_version'])
-    for phase in ('all_objects', 'currently_reachable_from_entry'):
+    phases = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel_zstd_headers else ())
+    for phase in phases:
         link = result[phase]
         print(f'{phase}: 未解決 {link["undefined_count"]}、重複 {link["duplicate_count"]}、終了コード {link["exit_code"]}')
 
@@ -75,5 +77,6 @@ if __name__ == '__main__':
     parser.add_argument('--cache', required=True, type=Path)
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--renderer-build', type=Path)
+    parser.add_argument('--rel-zstd-headers', type=Path)
     options = parser.parse_args()
-    check(options.root, options.cache, options.jobs, options.renderer_build)
+    check(options.root, options.cache, options.jobs, options.renderer_build, options.rel_zstd_headers)
