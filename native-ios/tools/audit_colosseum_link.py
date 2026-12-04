@@ -56,7 +56,7 @@ def prepared_objects(root, units):
 
 
 def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False,
-          runtime_headers=None, video_providers=False, os_utilities=False):
+          runtime_headers=None, video_providers=False, input_providers=False, os_utilities=False):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
@@ -65,11 +65,13 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         raise ValueError('起動接続の診断には提供元を固定したオブジェクトが必要です')
     if runtime_headers and not boot_providers:
         raise ValueError('共有ランタイムの診断には型付きの起動接続が必要です')
-    if (video_providers or os_utilities) and not runtime_headers:
+    if (video_providers or input_providers or os_utilities) and not runtime_headers:
         raise ValueError('共有実装の診断にはランタイムのヘッダーが必要です')
     suffix = '-runtime' if runtime_headers else '-boot' if boot_providers else '-bound' if bindings else ''
     if video_providers:
         suffix += '-vi'
+    if input_providers:
+        suffix += '-padsi'
     if os_utilities:
         suffix += '-os'
     directory = build / ('native-ios-colosseum-link' + suffix)
@@ -109,7 +111,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
             main_ir = objects[index].with_suffix('.ll')
             units['game_main'] = (main_ir, hashlib.sha256(main_ir.read_bytes()).hexdigest())
             changed, providers, runtime = build_sdk_providers(
-                units, directory, toolchain, core, runtime_headers, video=video_providers, os_utilities=os_utilities)
+                units, directory, toolchain, core, runtime_headers,
+                video=video_providers, inputs=input_providers, os_utilities=os_utilities)
             for unit, path in changed.items():
                 objects[order.index(unit)] = path
             objects.extend(providers)
@@ -141,10 +144,11 @@ if __name__ == '__main__':
     parser.add_argument('--boot-providers', action='store_true', help='アリーナとARAMの型付き起動接続を追加する')
     parser.add_argument('--runtime-headers', type=Path, help='共有Cランタイムのコンパイルに使うDarwinヘッダー')
     parser.add_argument('--video-providers', action='store_true', help='ABIが一致するVIとOSコンテキストの共有実装を追加する')
+    parser.add_argument('--input-providers', action='store_true', help='呼出ABIを照合したPADとSIの共有実装を追加する')
     parser.add_argument('--os-utilities', action='store_true', help='ABIが一致するロックドキャッシュと日付時刻の共有実装を追加する')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     args = parser.parse_args()
     audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings,
-          boot_providers=args.boot_providers, runtime_headers=args.runtime_headers, video_providers=args.video_providers,
-          os_utilities=args.os_utilities)
+          boot_providers=args.boot_providers, runtime_headers=args.runtime_headers,
+          video_providers=args.video_providers, input_providers=args.input_providers, os_utilities=args.os_utilities)

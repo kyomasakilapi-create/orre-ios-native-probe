@@ -3,6 +3,7 @@ import hashlib
 import re
 import subprocess
 
+from colosseum_input_abi import INPUT_UNITS, normalize_input_abi
 from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
@@ -12,6 +13,7 @@ SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 VI_SOURCES = ('os_context', 'video')
 OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar')
+INPUT_SOURCES = ('xd_pad', 'xd_serial')
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
 VOID_UNITS = frozenset(('game_fsys_fsys_file_candidate_8017C414', 'game_gs_range_8017A814_suffix',
@@ -53,7 +55,7 @@ def check_imports(units, exports):
     return rewrites, sorted(imports)
 
 
-def build_sdk_providers(units, output, clang, core, headers, *, video=False, os_utilities=False):
+def build_sdk_providers(units, output, clang, core, headers, *, video=False, inputs=False, os_utilities=False):
     headers = headers.resolve()
     if not (headers / 'mach/mach.h').is_file() or not (headers / 'stdlib.h').is_file():
         raise ValueError('Darwinのmach/mach.hとstdlib.hを含むヘッダーを指定してください')
@@ -64,6 +66,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, os_
     ir_dir = output / 'runtime-providers'
     ir_dir.mkdir(exist_ok=True)
     sources = SDK_SOURCES + (VI_SOURCES if video else ())
+    if inputs:
+        sources += INPUT_SOURCES
     if os_utilities:
         sources += OS_UTILITY_SOURCES
     for unit in sources:
@@ -84,22 +88,33 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, os_
     if exports.get(RESTORE_VOID) != VOID_ABI:
         raise ValueError('戻り値なしの割り込み復帰の提供元が一致しません')
 
+    normalized = {}
+
     def contents():
         for unit, (path, expected_hash) in units.items():
             data = path.read_bytes()
             if hashlib.sha256(data).hexdigest() != expected_hash:
                 raise ValueError('リンク対象IRのハッシュが一致しません: ' + unit)
-            yield unit, data.decode('utf-8')
+            text = data.decode('utf-8')
+            if inputs and unit in INPUT_UNITS:
+                text = normalize_input_abi(unit, text)
+                normalized[unit] = text
+            yield unit, text
 
     rewritten, imports = check_imports(contents(), exports)
+    if inputs and normalized.keys() != INPUT_UNITS:
+        raise ValueError('固定版の入力呼び出しを照合する単位が足りません')
     options = ['-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']
     for path in provider_objects:
         subprocess.run([*compiler, *options, path.with_suffix('.ll'), '-o', path], check=True)
     replacements = {}
-    for unit, text in rewritten.items():
+    for unit, text in {**normalized, **rewritten}.items():
         ir, obj = ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
         ir.write_text(text, encoding='utf-8')
         subprocess.run([*compiler, *options, ir, '-o', obj], check=True)
         replacements[unit] = obj
-    return replacements, provider_objects, {'provider_units': list(sources), 'checked_imports': imports,
-                                            'typed_adapter_units': sorted(replacements), 'guest_base': 'orre_guest_base'}
+    summary = {'provider_units': list(sources), 'checked_imports': imports,
+               'typed_adapter_units': sorted(rewritten), 'guest_base': 'orre_guest_base'}
+    if inputs:
+        summary['normalized_input_units'] = sorted(normalized)
+    return replacements, provider_objects, summary
