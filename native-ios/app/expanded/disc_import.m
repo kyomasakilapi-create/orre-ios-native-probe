@@ -60,6 +60,7 @@ static NSString *RoleName(OrreDiscRole role) {
         case OrreDiscRuntime: return @"runtime";
         case OrreDiscLanguageSource: return @"language-source";
         case OrreDiscColosseumComparison: return @"colosseum-comparison";
+        case OrreDiscColosseumRuntime: return @"colosseum-runtime";
     }
     return nil;
 }
@@ -67,7 +68,8 @@ static NSString *GameForRole(OrreDiscRole role) {
     switch (role) {
         case OrreDiscRuntime: return @"GXXE01";
         case OrreDiscLanguageSource: return @"GC6J01";
-        case OrreDiscColosseumComparison: return @"GC6E01";
+        case OrreDiscColosseumComparison:
+        case OrreDiscColosseumRuntime: return @"GC6E01";
     }
     return nil;
 }
@@ -196,7 +198,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     return YES;
 }
 - (NSURL *)directoryForRole:(OrreDiscRole)role {
-    return role==OrreDiscRuntime ? self.root :
+    return role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ? self.root :
         [self.root URLByAppendingPathComponent:@"language-sources" isDirectory:YES];
 }
 - (NSURL *)manifestForRole:(OrreDiscRole)role {
@@ -205,6 +207,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         case OrreDiscRuntime: name=@"active-xd.json"; break;
         case OrreDiscLanguageSource: name=@"selected-source.json"; break;
         case OrreDiscColosseumComparison: name=@"selected-comparison.json"; break;
+        case OrreDiscColosseumRuntime: name=@"active-colosseum.json"; break;
         default: return nil;
     }
     return [[self directoryForRole:role] URLByAppendingPathComponent:name];
@@ -224,7 +227,8 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
 - (NSDictionary *)resolveReceipt:(NSDictionary *)receipt role:(OrreDiscRole)role error:(NSError **)error {
     if (![receipt[@"schema_version"] isEqual:@2] ||
         ![receipt[@"role"] isEqual:RoleName(role)] || ![receipt[@"disc_number"] isEqual:@0] ||
-        (receipt[@"legacy_root"] && (role==OrreDiscRuntime || ![receipt[@"legacy_root"] isEqual:@YES])) ||
+        (receipt[@"legacy_root"] && (role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ||
+         ![receipt[@"legacy_root"] isEqual:@YES])) ||
         ![receipt[@"directory"] isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:receipt[@"directory"]] ||
         ![@[@"disc.iso",@"disc.rvz"] containsObject:receipt[@"filename"]] ||
         !IsDigest(receipt[@"sha256"],64) || !IsDigest(receipt[@"dol_sha1"],40) ||
@@ -263,7 +267,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         updated[@"schema_version"]=@2;
         updated[@"disc_number"]=@0;
         updated[@"role"]=RoleName(role);
-        if (role!=OrreDiscRuntime) updated[@"legacy_root"]=@YES;
+        if (role==OrreDiscLanguageSource || role==OrreDiscColosseumComparison) updated[@"legacy_root"]=@YES;
         NSDictionary *resolved=[self resolveReceipt:updated role:role error:error];
         // Keep the old reference and disc in place for a downgrade.
         if (resolved && PublishReceipt(updated,[self manifestForRole:role],nil,error)) return resolved;
@@ -283,8 +287,64 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
 - (NSDictionary *)current:(NSError **)error {
     return [self currentForRole:OrreDiscRuntime error:error];
 }
+- (NSDictionary *)runtimeForGameID:(NSString *)gameID error:(NSError **)error {
+    if ([gameID isEqual:@"GXXE01"]) return [self currentForRole:OrreDiscRuntime error:error];
+    if ([gameID isEqual:@"GC6E01"]) return [self currentForRole:OrreDiscColosseumRuntime error:error];
+    if (error) *error=DiscError(@"このディスクIDは実行用に選択できません。");
+    return nil;
+}
+- (NSURL *)runtimeSelection {
+    return [self.root URLByAppendingPathComponent:@"selected-runtime-game.json"];
+}
+- (NSDictionary *)selectedRuntime:(NSError **)error {
+    @synchronized (OrreDiscStore.class) {
+        if (![self prepare:error]) return nil;
+        NSURL *selection=[self runtimeSelection];
+        if (!ReferenceExists(selection)) {
+            NSError *readError=nil;
+            NSDictionary *xd=[self current:&readError];
+            if (readError) {
+                if (error) *error=readError;
+                return nil;
+            }
+            return xd ?: [self runtimeForGameID:@"GC6E01" error:error];
+        }
+        NSDictionary *record=ReadReceipt(selection,error);
+        if (!record || ![record[@"schema_version"] isEqual:@1]) {
+            if (error && !*error) *error=DiscError(@"実行用ディスクの選択情報が不正です。");
+            return nil;
+        }
+        NSDictionary *receipt=[self runtimeForGameID:record[@"game_id"] error:error];
+        if (!receipt && error && !*error) *error=DiscError(@"選択した実行用ディスクが見つかりません。");
+        return receipt;
+    }
+}
+- (BOOL)selectRuntimeGameID:(NSString *)gameID error:(NSError **)error {
+    @synchronized (OrreDiscStore.class) {
+        if (![self runtimeForGameID:gameID error:error]) {
+            if (error && !*error) *error=DiscError(@"実行用ディスクを先に取り込んでください。");
+            return NO;
+        }
+        return PublishReceipt(@{@"schema_version":@1,@"game_id":gameID},[self runtimeSelection],nil,error);
+    }
+}
 - (NSDictionary *)currentColosseumComparison:(NSError **)error {
     return [self currentForRole:OrreDiscColosseumComparison error:error];
+}
+- (BOOL)selectInstalledColosseumForComparison:(NSError **)error {
+    @synchronized (OrreDiscStore.class) {
+        NSDictionary *runtime=[self runtimeForGameID:@"GC6E01" error:error];
+        if (!runtime) {
+            if (error && !*error) *error=DiscError(@"実行用の北米版コロシアムを先に取り込んでください。");
+            return NO;
+        }
+        NSMutableDictionary *comparison=[runtime mutableCopy];
+        [comparison removeObjectForKey:@"local_url"];
+        comparison[@"role"]=RoleName(OrreDiscColosseumComparison);
+        comparison[@"legacy_root"]=@YES;
+        return [self resolveReceipt:comparison role:OrreDiscColosseumComparison error:error] &&
+            PublishReceipt(comparison,[self manifestForRole:OrreDiscColosseumComparison],nil,error);
+    }
 }
 - (NSDictionary *)currentLanguageSource:(NSError **)error {
     return [self currentForRole:OrreDiscLanguageSource error:error];

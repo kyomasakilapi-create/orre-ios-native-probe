@@ -7,6 +7,7 @@ typedef NS_ENUM(NSInteger, OrreDiscRole) {
     OrreDiscRuntime,
     OrreDiscLanguageSource,
     OrreDiscColosseumComparison,
+    OrreDiscColosseumRuntime,
 };
 // Compilers are app-owned and synchronous. The readers are valid only during this call.
 typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
@@ -21,7 +22,11 @@ typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
 - (BOOL)prepare:(NSError **)error;
 - (NSArray<NSURL *> *)candidates:(NSError **)error;
 - (NSDictionary *)current:(NSError **)error;
+- (NSDictionary *)runtimeForGameID:(NSString *)gameID error:(NSError **)error;
+- (NSDictionary *)selectedRuntime:(NSError **)error;
+- (BOOL)selectRuntimeGameID:(NSString *)gameID error:(NSError **)error;
 - (NSDictionary *)currentColosseumComparison:(NSError **)error;
+- (BOOL)selectInstalledColosseumForComparison:(NSError **)error;
 - (NSDictionary *)currentLanguageSource:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;

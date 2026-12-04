@@ -160,6 +160,33 @@ int main(int argc,char **argv) { @autoreleasepool {
         [[NSData dataWithContentsOfURL:comparison[@"local_url"]] isEqual:fixture] &&
         [[NSData dataWithContentsOfURL:runtimeManifest] isEqual:runtimeBytes]);
 
+    // Runtime title selection and both pack input references are independent.
+    CHECK([[reopened selectedRuntime:&error][@"directory"] isEqual:first[@"directory"]] && !error);
+    CHECK(![store selectRuntimeGameID:@"GC6E01" error:&error] && error);
+    error=nil;
+    NSDictionary *colosseum=[store importURL:comparisonURL role:OrreDiscColosseumRuntime
+        progress:[NSProgress progressWithTotalUnitCount:1] error:&error];
+    CHECK([colosseum[@"game_id"] isEqual:@"GC6E01"] && !error);
+    CHECK([[reopened selectedRuntime:nil][@"game_id"] isEqual:@"GXXE01"]);
+    CHECK([store selectRuntimeGameID:@"GC6E01" error:&error] && !error);
+    CHECK([[reopened selectedRuntime:nil][@"directory"] isEqual:colosseum[@"directory"]]);
+    CHECK([[reopened currentColosseumComparison:nil][@"directory"] isEqual:comparison[@"directory"]]);
+    setenv("ORRE_TEST_DISC_FAULT","before-commit",1);
+    CHECK(![store selectRuntimeGameID:@"GXXE01" error:&error] && error);
+    CHECK([[reopened selectedRuntime:nil][@"game_id"] isEqual:@"GC6E01"]);
+    unsetenv("ORRE_TEST_DISC_FAULT");
+    error=nil;
+    CHECK([store selectRuntimeGameID:@"GXXE01" error:&error] && !error);
+    CHECK([store selectInstalledColosseumForComparison:&error] && !error);
+    CHECK([[reopened currentColosseumComparison:nil][@"local_url"] isEqual:
+        [reopened runtimeForGameID:@"GC6E01" error:nil][@"local_url"]]);
+    CHECK([[reopened selectedRuntime:nil][@"directory"] isEqual:first[@"directory"]]);
+    CHECK(![store selectRuntimeGameID:@"GC6J01" error:&error] && error);
+    error=nil;
+    CHECK([store importURL:comparisonURL role:OrreDiscColosseumComparison progress:[NSProgress progressWithTotalUnitCount:1] error:&error]);
+    CHECK([[reopened runtimeForGameID:@"GC6E01" error:&error][@"directory"] isEqual:colosseum[@"directory"]] && !error);
+    comparison=[reopened currentColosseumComparison:&error];
+
     // The old experimental US reference may coexist with the released XD reference.
     OrreDiscStore *bothLegacy=[[OrreDiscStore alloc] initWithSupport:[base URLByAppendingPathComponent:@"legacy-us"] documents:documents];
     CHECK([bothLegacy prepare:nil]);
