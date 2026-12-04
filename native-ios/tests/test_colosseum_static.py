@@ -1,19 +1,39 @@
 """ROM不要のGC6E01静的接続に使う合成入力。"""
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from build_colosseum_aliases import bindings
+from build_colosseum_registry import rel_layout_source
 from colosseum_boot_providers import bind_early_clear
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from extra_data import packed_bytes
+from native_test_support import native_tools
 from prepare_static_link import keep_colosseum_hsd
 from rewrite_ios_ir import rewrite
 from symbol_bindings import Scalar, Signature
 
 
 class ColosseumStaticTests(unittest.TestCase):
+    def test_rel_layout_generated_table_is_checked_without_mutation(self):
+        layout = {'id': 7, 'base': 0x81c03000, 'size': 0xa0, 'bss': 0x81c030c0, 'bss_size': 0x20,
+                  'sections': [[0, 0], [0x6d, 0x10], [0x7c, 0x10], [0, 0x20]],
+                  'entry_addresses': [0x81c03078, 0x81c0306c, 0x81c03070]}
+        tests = Path(__file__).resolve().parent
+        core = tests.parent / 'core'
+        _, cc, _, flags, env, extension = native_tools()
+        with tempfile.TemporaryDirectory() as directory:
+            table = Path(directory) / 'layout.c'
+            table.write_text(rel_layout_source([layout]), encoding='utf-8')
+            executable = Path(directory) / ('colosseum-rel-layout-test' + extension)
+            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(core),
+                            str(tests / 'colosseum_rel_layout_test.c'), str(core / 'colosseum_rel_layout.c'),
+                            str(table), '-o', str(executable)], check=True, env=env)
+            subprocess.run([str(executable)], check=True, env=env)
+
     def test_private_byte_array(self):
         source = r'@s = private unnamed_addr constant [4 x i8] c"ab\\\00", align 1'
         self.assertEqual(packed_bytes(source), (b'ab\\\0', 1))
