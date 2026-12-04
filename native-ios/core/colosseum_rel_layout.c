@@ -4,6 +4,8 @@
 #define REL_REGION_START UINT32_C(0x81c00000)
 #define REL_REGION_END UINT32_C(0x82000000)
 
+enum { RELOC_RECORD_SIZE = 8, RELOC_NOP = 201, RELOC_SECTION = 202, RELOC_END = 203 };
+
 static int span_inside(size_t start, size_t length, size_t limit) {
     return start <= limit && length <= limit - start;
 }
@@ -76,4 +78,99 @@ int orre_gc6e01_rel_image_matches(const OrreGc6e01RelLayout *layout, const void 
         if (layout->base + start + offset != layout->entry_addresses[i]) return 0;
     }
     return bss_left == 0;
+}
+
+static const OrreGc6e01RelLayout *import_layout(const OrreGc6e01RelLayout *layout, uint32_t id) {
+    if (id == layout->id) return layout;
+    for (size_t i = 0; i < orre_gc6e01_rel_layout_count; ++i)
+        if (orre_gc6e01_rel_layouts[i].id == id) return orre_gc6e01_rel_layouts + i;
+    return NULL;
+}
+
+static size_t relocation_width(unsigned type) {
+    /* 現行のXD側で扱っているPPC再配置と同じ幅。未知の種類は拒否する。 */
+    switch (type) {
+    case 1: case 2: case 10: case 11: return 4;
+    case 3: case 4: case 5: case 6: return 2;
+    default: return 0;
+    }
+}
+
+static int relocation_target_valid(const OrreGc6e01RelLayout *against, unsigned section, uint32_t addend,
+                                   const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count) {
+    if (against) {
+        if (section >= against->section_count) return 0;
+        const OrreGc6e01RelSection *target = against->sections + section;
+        /* セクション末尾を示すポインターは合成できる。参照や命令の検証は適用側で行う。 */
+        return target->size && addend <= target->size;
+    }
+    for (size_t i = 0; i < dol_range_count; ++i)
+        if (addend >= dol_ranges[i].address && addend - dol_ranges[i].address < dol_ranges[i].size) return 1;
+    return 0;
+}
+
+static int relocation_stream_valid(const OrreGc6e01RelLayout *layout, const OrreGc6e01RelLayout *against,
+                                   const unsigned char *image, size_t start, size_t limit,
+                                   const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count) {
+    const OrreGc6e01RelSection *destination = NULL;
+    size_t cursor = 0;
+    for (size_t position = start; span_inside(position, RELOC_RECORD_SIZE, limit); position += RELOC_RECORD_SIZE) {
+        const unsigned char *record = image + position;
+        const unsigned type = record[2], section = record[3];
+        if (type == RELOC_END) return 1;
+        if (type == RELOC_SECTION) {
+            if (section >= layout->section_count || !layout->sections[section].size) return 0;
+            destination = layout->sections + section;
+            cursor = 0;
+            continue;
+        }
+        const size_t advance = (size_t)record[0] << 8 | record[1];
+        if (!destination || !span_inside(cursor, advance, destination->size)) return 0;
+        cursor += advance;
+        if (type == 0 || type == RELOC_NOP) continue;
+        const size_t width = relocation_width(type);
+        if (!width || !span_inside(cursor, width, destination->size) ||
+            !relocation_target_valid(against, section, orre_read_be32(record + 4), dol_ranges, dol_range_count)) return 0;
+    }
+    return 0;
+}
+
+int orre_gc6e01_rel_relocations_valid(const OrreGc6e01RelLayout *layout, const void *image, size_t size,
+                                    const OrreGc6e01DolRange *dol_ranges, size_t dol_range_count) {
+    if ((!dol_ranges && dol_range_count) || !orre_gc6e01_rel_image_matches(layout, image, size)) return 0;
+    const unsigned char *bytes = image;
+    const size_t import_size = orre_read_be32(bytes + 0x2c);
+    if (!import_size) return 1;
+    const size_t imports = orre_read_be32(bytes + 0x28), import_end = imports + import_size;
+    const size_t relocations = orre_read_be32(bytes + 0x24);
+    size_t section_end = orre_read_be32(bytes + 0x10) + layout->section_count * 8;
+    const size_t name = orre_read_be32(bytes + 0x14);
+    const size_t name_size = orre_read_be32(bytes + 0x18);
+    for (size_t i = 0; i < layout->section_count; ++i) {
+        const size_t start = layout->sections[i].raw_offset & ~1u;
+        const size_t end = start + layout->sections[i].size;
+        if (start && end > section_end) section_end = end;
+    }
+    if (imports < section_end || relocations < section_end || ((imports | relocations) & 3) ||
+        import_size / RELOC_RECORD_SIZE > orre_gc6e01_rel_layout_count + 1 ||
+        (name && name < import_end && imports < name + name_size)) return 0;
+
+    for (size_t row = imports; row < import_end; row += RELOC_RECORD_SIZE) {
+        const uint32_t id = orre_read_be32(bytes + row);
+        const size_t start = orre_read_be32(bytes + row + 4);
+        const OrreGc6e01RelLayout *against = id ? import_layout(layout, id) : NULL;
+        if ((id && !valid_slot(against)) || start < relocations || (start & 3) ||
+            (start >= imports && start < import_end) ||
+            (name && start >= name && start < name + name_size)) return 0;
+        size_t limit = start < imports ? imports : size;
+        if (name && start < name && name < limit) limit = name;
+        for (size_t other = imports; other < import_end; other += RELOC_RECORD_SIZE) {
+            if (other == row) continue;
+            const size_t next = orre_read_be32(bytes + other + 4);
+            if (id == orre_read_be32(bytes + other) || start == next) return 0;
+            if (start < next && next < limit) limit = next;
+        }
+        if (!relocation_stream_valid(layout, against, bytes, start, limit, dol_ranges, dol_range_count)) return 0;
+    }
+    return 1;
 }
