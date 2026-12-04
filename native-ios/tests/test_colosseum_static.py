@@ -11,6 +11,7 @@ from build_colosseum_aliases import bindings
 from build_colosseum_registry import rel_layout_source
 from colosseum_boot_providers import bind_early_clear
 from colosseum_input_abi import normalize_input_abi
+from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from extra_data import packed_bytes
 from native_test_support import native_tools
@@ -20,6 +21,24 @@ from symbol_bindings import Scalar, Signature
 
 
 class ColosseumStaticTests(unittest.TestCase):
+    def test_projection_legacy_declarations_follow_verified_calls(self):
+        source = '''declare dso_local void @C_MTXPerspective() #1
+declare dso_local void @C_MTXOrtho() #1
+define void @project(ptr %matrix) {
+  call void @C_MTXPerspective(ptr %matrix, float 1.0, float 2.0, float 3.0, float 4.0) #2
+  call void @C_MTXOrtho(ptr %matrix, float 1.0, float 2.0, float 3.0, float 4.0, float 5.0, float 6.0) #2
+  ret void
+}
+'''
+        result = normalize_projection_abi(PROJECTION_UNIT, source)
+        self.assertIn('declare dso_local void @C_MTXPerspective(ptr, float, float, float, float)', result)
+        self.assertIn('declare dso_local void @C_MTXOrtho(ptr, float, float, float, float, float, float)', result)
+        self.assertEqual(normalize_projection_abi('other', source), source)
+        with self.assertRaisesRegex(ValueError, '呼び出しABI'):
+            normalize_projection_abi(PROJECTION_UNIT, source.replace('float 6.0', 'double 6.0'))
+        with self.assertRaisesRegex(ValueError, '旧宣言'):
+            normalize_projection_abi(PROJECTION_UNIT, source.replace('C_MTXOrtho()', 'C_MTXOrtho(ptr)'))
+
     def test_rel_relocations_stay_in_the_declared_streams_and_sections(self):
         tests = Path(__file__).resolve().parent
         core = tests.parent / 'core'

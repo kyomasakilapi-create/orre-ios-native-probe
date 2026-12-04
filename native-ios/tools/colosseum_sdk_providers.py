@@ -4,6 +4,8 @@ import re
 import subprocess
 
 from colosseum_input_abi import INPUT_UNITS, normalize_input_abi
+from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
+                                        normalize_projection_abi, projection_provider)
 from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
@@ -55,7 +57,8 @@ def check_imports(units, exports):
     return rewrites, sorted(imports)
 
 
-def build_sdk_providers(units, output, clang, core, headers, *, video=False, inputs=False, os_utilities=False):
+def build_sdk_providers(units, output, clang, core, headers, *, video=False, inputs=False, os_utilities=False,
+                        matrix_host=None):
     headers = headers.resolve()
     if not (headers / 'mach/mach.h').is_file() or not (headers / 'stdlib.h').is_file():
         raise ValueError('Darwinのmach/mach.hとstdlib.hを含むヘッダーを指定してください')
@@ -70,9 +73,18 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         sources += INPUT_SOURCES
     if os_utilities:
         sources += OS_UTILITY_SOURCES
+    if matrix_host:
+        projection = projection_provider(matrix_host / 'mtx.c', ir_dir / 'colosseum_projection.c')
+        sources += ('xd_matrix_bridge', projection.stem)
     for unit in sources:
         source, ir, obj = core / (unit + '.c'), ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
-        subprocess.run([*compiler, *flags, '-Wall', '-Wextra', '-Werror', '-S', '-emit-llvm', source, '-o', ir], check=True)
+        options = []
+        if matrix_host and unit == 'xd_matrix_bridge':
+            options = ['-DORRE_GC6E01_PROJECTION_ONLY']
+        elif matrix_host and unit == projection.stem:
+            source = projection
+            options = ['-std=gnu11', '-DCOLO_XD=0', '-I' + str(matrix_host), '-include', core / 'xd_matrix_compat.h']
+        subprocess.run([*compiler, *flags, *options, '-Wall', '-Wextra', '-Werror', '-S', '-emit-llvm', source, '-o', ir], check=True)
         text = ir.read_text(encoding='utf-8')
         if unit == 'guest_window' and not re.search(r'^@orre_guest_base = (?:local_unnamed_addr )?global i64 0, align 8$', text, re.M):
             raise ValueError('ゲストメモリー基点の型が一致しません')
@@ -87,6 +99,9 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         provider_objects.append(obj)
     if exports.get(RESTORE_VOID) != VOID_ABI:
         raise ValueError('戻り値なしの割り込み復帰の提供元が一致しません')
+    if matrix_host:
+        check_projection_provider(*(path.read_text(encoding='utf-8') for path in (
+            ir_dir / 'xd_matrix_bridge.ll', projection.with_suffix('.ll'))))
 
     normalized = {}
 
@@ -99,11 +114,16 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if inputs and unit in INPUT_UNITS:
                 text = normalize_input_abi(unit, text)
                 normalized[unit] = text
+            if matrix_host and unit == LEGACY_UNIT:
+                text = normalize_projection_abi(unit, text)
+                normalized[unit] = text
             yield unit, text
 
     rewritten, imports = check_imports(contents(), exports)
-    if inputs and normalized.keys() != INPUT_UNITS:
+    if inputs and normalized.keys() & INPUT_UNITS != INPUT_UNITS:
         raise ValueError('固定版の入力呼び出しを照合する単位が足りません')
+    if matrix_host and (LEGACY_UNIT not in normalized or PROJECTIONS.keys() - imports):
+        raise ValueError('固定版の投影行列の呼び出しを照合できません')
     options = ['-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']
     for path in provider_objects:
         subprocess.run([*compiler, *options, path.with_suffix('.ll'), '-o', path], check=True)
@@ -116,5 +136,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     summary = {'provider_units': list(sources), 'checked_imports': imports,
                'typed_adapter_units': sorted(rewritten), 'guest_base': 'orre_guest_base'}
     if inputs:
-        summary['normalized_input_units'] = sorted(normalized)
+        summary['normalized_input_units'] = sorted(normalized.keys() & INPUT_UNITS)
+    if matrix_host:
+        summary['matrix_projection_imports'] = sorted(PROJECTIONS)
     return replacements, provider_objects, summary

@@ -56,7 +56,8 @@ def prepared_objects(root, units):
 
 
 def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False,
-          runtime_headers=None, video_providers=False, input_providers=False, os_utilities=False):
+          runtime_headers=None, video_providers=False, input_providers=False, os_utilities=False,
+          matrix_providers=False):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
@@ -65,7 +66,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         raise ValueError('起動接続の診断には提供元を固定したオブジェクトが必要です')
     if runtime_headers and not boot_providers:
         raise ValueError('共有ランタイムの診断には型付きの起動接続が必要です')
-    if (video_providers or input_providers or os_utilities) and not runtime_headers:
+    if (video_providers or input_providers or os_utilities or matrix_providers) and not runtime_headers:
         raise ValueError('共有実装の診断にはランタイムのヘッダーが必要です')
     suffix = '-runtime' if runtime_headers else '-boot' if boot_providers else '-bound' if bindings else ''
     if video_providers:
@@ -74,6 +75,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         suffix += '-padsi'
     if os_utilities:
         suffix += '-os'
+    if matrix_providers:
+        suffix += '-matrix'
     directory = build / ('native-ios-colosseum-link' + suffix)
     prepared_manifest = build / 'native-ios-colosseum-link-prepared/manifest.json'
     report = json.loads((root / 'reports/native-ios-colosseum-static-audit.json').read_text(encoding='utf-8'))
@@ -112,7 +115,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
             units['game_main'] = (main_ir, hashlib.sha256(main_ir.read_bytes()).hexdigest())
             changed, providers, runtime = build_sdk_providers(
                 units, directory, toolchain, core, runtime_headers,
-                video=video_providers, inputs=input_providers, os_utilities=os_utilities)
+                video=video_providers, inputs=input_providers, os_utilities=os_utilities,
+                matrix_host=source.parent / 'host' if matrix_providers else None)
             for unit, path in changed.items():
                 objects[order.index(unit)] = path
             objects.extend(providers)
@@ -146,9 +150,11 @@ if __name__ == '__main__':
     parser.add_argument('--video-providers', action='store_true', help='ABIが一致するVIとOSコンテキストの共有実装を追加する')
     parser.add_argument('--input-providers', action='store_true', help='呼出ABIを照合したPADとSIの共有実装を追加する')
     parser.add_argument('--os-utilities', action='store_true', help='ABIが一致するロックドキャッシュと日付時刻の共有実装を追加する')
+    parser.add_argument('--matrix-providers', action='store_true', help='ビッグエンディアンの投影行列に共有実装を追加する')
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     args = parser.parse_args()
     audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings,
           boot_providers=args.boot_providers, runtime_headers=args.runtime_headers,
-          video_providers=args.video_providers, input_providers=args.input_providers, os_utilities=args.os_utilities)
+          video_providers=args.video_providers, input_providers=args.input_providers, os_utilities=args.os_utilities,
+          matrix_providers=args.matrix_providers)

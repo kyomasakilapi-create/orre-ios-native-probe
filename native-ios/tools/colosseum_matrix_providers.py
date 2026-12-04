@@ -1,0 +1,61 @@
+"""固定版GC6E01の投影行列を共有のビッグエンディアン橋渡しへ接続する。"""
+import hashlib
+import re
+
+from symbol_bindings import Scalar, Signature, parse_signature
+
+
+PROJECTIONS = {'C_MTXFrustum': 6, 'C_MTXOrtho': 6, 'C_MTXPerspective': 4}
+LEGACY_PROJECTIONS = ('C_MTXOrtho', 'C_MTXPerspective')
+LEGACY_UNIT = 'game_gs_math_mtx44'
+MATRIX_SOURCE_SHA256 = '068cc2e0d5f61e6d46cd03cc3b896fe78842cd5809dcdfbd55c395fb464c1c8a'
+
+
+def projection_signature(argument, floats):
+    return Signature(Scalar('void'), (Scalar(argument), *(Scalar('float'),) * floats))
+
+
+def normalize_projection_abi(unit, text):
+    if unit != LEGACY_UNIT:
+        return text
+    for name in LEGACY_PROJECTIONS:
+        signature = projection_signature('ptr', PROJECTIONS[name])
+        calls = [line for line in text.splitlines() if re.search(r'\bcall void @' + name + r'\(', line)]
+        if len(calls) != 1 or parse_signature(calls[0]) != (name, signature):
+            raise ValueError('GC6E01の投影行列の呼び出しABIが一致しません: ' + name)
+        pattern = r'^(declare dso_local void @' + name + r')\(\)( #\d+)$'
+        arguments = ', '.join(arg.kind for arg in signature.arguments)
+        text, count = re.subn(pattern, lambda match: f'{match[1]}({arguments}){match[2]}', text, flags=re.M)
+        if count != 1:
+            raise ValueError('GC6E01の投影行列の旧宣言を確認できません: ' + name)
+    return text
+
+
+def projection_provider(source, output):
+    data = source.read_bytes()
+    if hashlib.sha256(data).hexdigest() != MATRIX_SOURCE_SHA256:
+        raise ValueError('固定版の行列ソースのSHA256が一致しません')
+    text = data.decode('utf-8')
+    _, body = text.split('static void st44(')
+    body, _ = body.split('void C_MTXLightFrustum(')
+    names = re.findall(r'^void (C_MTX\w+)\(', body, re.M)
+    if sorted(names) != sorted(PROJECTIONS):
+        raise ValueError('固定版の投影行列の提供元が一致しません')
+    # XD固有の画角変更は固定版の条件分岐で無効化し、起動時の表示に不要なログも外す。
+    body, count = re.subn(r'^    static int dbg;[^\n]*\bcolo_log\([^\n]*\);\n', '', body, flags=re.M)
+    if count != 1 or 'colo_log' in body:
+        raise ValueError('固定版の投影行列のログを一意に確認できません')
+    names = ''.join(f'#define {name} orre_mtx_{name}\n' for name in sorted(PROJECTIONS))
+    output.write_text('#include <math.h>\ntypedef f32 M44[4][4];\n' + names +
+                      'static void st44(' + body, encoding='utf-8')
+    return output
+
+
+def check_projection_provider(bridge, provider):
+    for name, floats in PROJECTIONS.items():
+        target = 'orre_mtx_' + name
+        signature = projection_signature('i32', floats)
+        for text, kind in ((bridge, 'declare'), (provider, 'define')):
+            entries = [line for line in text.splitlines() if line.startswith(kind + ' ') and f'@{target}(' in line]
+            if len(entries) != 1 or parse_signature(entries[0]) != (target, signature):
+                raise ValueError('投影行列の橋渡しと固定版の提供ABIが一致しません: ' + name)
