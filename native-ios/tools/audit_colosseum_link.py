@@ -12,18 +12,21 @@ from colosseum_boot_providers import build_boot_providers
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
 from colosseum_gx_state import build_gx_state_providers
 from colosseum_host_log_cache import build_host_log_cache_providers
+from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link_providers
 from colosseum_sdk_providers import build_sdk_providers
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
 
 
-def strict_link(command, directory, objects, entry_only, *, apple_options=None):
-    name = 'entry' if entry_only else 'all'
+def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=()):
+    name = 'entry-rel' if roots else 'entry' if entry_only else 'all'
     version, variant = apple_options if apple_options else ('18.5', ['--error-limit=0'])
     args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', version, '-e', '_colo_game_main',
             '-undefined', 'error', *variant, '-o', str(directory / (name + '.macho'))]
     if entry_only:
         args.append('-dead_strip')
+    for symbol in roots:
+        args.extend(('-u', '_' + symbol))
     args.extend(map(str, objects))
     response = directory / (name + '.rsp')
     response.write_text('\n'.join(json.dumps(arg, ensure_ascii=False) for arg in args) + '\n', encoding='utf-8')
@@ -65,7 +68,8 @@ def prepared_objects(root, units):
 
 def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_providers=False,
           runtime_headers=None, video_providers=False, input_providers=False, os_utilities=False,
-          matrix_providers=False, gx_state_headers=None, iphoneos_sdk=None, renderer_build=None):
+          matrix_providers=False, gx_state_headers=None, iphoneos_sdk=None, renderer_build=None,
+          rel_zstd_headers=None):
     root = root.resolve()
     build = root / 'build'
     source = build / 'native-port-colosseum-pin/build'
@@ -74,7 +78,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         raise ValueError('起動接続の診断には提供元を固定したオブジェクトが必要です')
     if runtime_headers and not boot_providers:
         raise ValueError('共有ランタイムの診断には型付きの起動接続が必要です')
-    if (video_providers or input_providers or os_utilities or matrix_providers or gx_state_headers) and not runtime_headers:
+    if (video_providers or input_providers or os_utilities or matrix_providers or gx_state_headers or
+            rel_zstd_headers) and not runtime_headers:
         raise ValueError('共有実装の診断にはランタイムのヘッダーが必要です')
     if iphoneos_sdk and ld:
         raise ValueError('iPhone SDK診断はXcodeのApple ldを使います')
@@ -93,6 +98,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         suffix += '-gxstate'
     if renderer_build:
         suffix += '-metal'
+    if rel_zstd_headers:
+        suffix += '-rel'
     directory = build / ('native-ios-colosseum-link' + suffix)
     prepared_manifest = build / 'native-ios-colosseum-link-prepared/manifest.json'
     report = json.loads((root / 'reports/native-ios-colosseum-static-audit.json').read_text(encoding='utf-8'))
@@ -103,6 +110,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     if prepared and compiled != set(order):
         raise ValueError('準備済みリンク診断には、全単位のオブジェクト生成成功が必要です')
     objects = prepared_objects(root, order) if prepared else [audit_dir / unit / 'ios.o' for unit in order if unit in compiled]
+    rel_index = order.index(REL_HOOK_UNIT) if rel_zstd_headers else None
+    original_rel = objects[rel_index] if rel_index is not None else None
     prepared_hash = hashlib.sha256(prepared_manifest.read_bytes()).hexdigest() if prepared else None
     if bindings:
         bound = build / 'native-ios-colosseum-bindings'
@@ -173,6 +182,14 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                         '-isystem', str(compiler_include(toolchain)), '-I' + str(core), '-c',
                         str(build / 'native-ios-colosseum-extra/registry.c'), '-o', str(registry)], check=True)
         objects.append(registry)
+    rel = None
+    if rel_index is not None:
+        if objects[rel_index] != original_rel:
+            raise ValueError('GC6E01のREL呼出し単位に、未統合の変更が存在します')
+        replacement, providers, rel = build_rel_link_providers(
+            root, directory / 'rel-providers', clang, core, runtime_headers.resolve(), rel_zstd_headers.resolve())
+        objects[rel_index] = replacement
+        objects.extend(providers)
     apple_options = sdk_link_options(iphoneos_sdk) if iphoneos_sdk else None
     command = APPLE_LD if apple_options else linker(root, ld)
     if apple_options and runtime_headers:
@@ -198,9 +215,14 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         result['gx_state_bindings'] = gx_state
     if gx_archive:
         result['gx_archive_bindings'] = gx_archive
+    if rel:
+        result['rel_providers'] = rel
+        result['entry_and_rel_roots'] = strict_link(command, directory, objects, True,
+                                                   apple_options=apple_options, roots=LINK_ROOTS)
     report_path = root / 'reports' / ('colosseum-static-link' + suffix + '.json')
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
-    for label in ('all_objects', 'currently_reachable_from_entry'):
+    labels = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel else ())
+    for label in labels:
         counts = result[label]
         print(f'{label}: 未解決 {counts["undefined_count"]}、重複 {counts["duplicate_count"]}')
 
@@ -221,9 +243,10 @@ if __name__ == '__main__':
     parser.add_argument('--linker', help='Mach-O用LLDのコマンド。例: ld64.lld')
     parser.add_argument('--iphoneos-sdk', type=Path, help='XcodeのApple ldとiPhone実機SDKのlibSystemで診断する')
     parser.add_argument('--renderer-build', type=Path, help='ABI照合後に固定のiPhone向けMetalアーカイブをリンクする')
+    parser.add_argument('--rel-zstd-headers', type=Path, help='GC6E01のRELを厳格リンクし、固定Zstandardのヘッダーを使う')
     args = parser.parse_args()
     audit(args.root, args.clang, args.linker, prepared=args.prepared, bindings=args.bindings,
           boot_providers=args.boot_providers, runtime_headers=args.runtime_headers,
           video_providers=args.video_providers, input_providers=args.input_providers, os_utilities=args.os_utilities,
           matrix_providers=args.matrix_providers, gx_state_headers=args.gx_state_headers, iphoneos_sdk=args.iphoneos_sdk,
-          renderer_build=args.renderer_build)
+          renderer_build=args.renderer_build, rel_zstd_headers=args.rel_zstd_headers)
