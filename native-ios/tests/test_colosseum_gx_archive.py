@@ -1,0 +1,79 @@
+"""原作の未照合GX呼び出しが全体リンクで解決される経路を検査する。"""
+import hashlib
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from colosseum_gx_archive import ALLOWED, gate_unit, check_provider_signatures, gx_symbols, verify_archive_imports
+from symbol_bindings import binding_ir
+
+
+class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_only_typed_native_calls_retain_archive_names(self):
+        source = '''declare void @GXSetCullMode(i32)
+declare void @GXSetAlphaUpdate(i8 zeroext)
+declare ptr @GXInit(ptr, i32)
+declare void @orre_sms_GXSetDrawDoneCallback(ptr)
+@texture_init = global ptr @"GXInitTexObj"
+define void @setup(ptr %p) {
+  call void @GXSetCullMode(i32 1)
+  call void @GXSetAlphaUpdate(i8 zeroext 1)
+  %fifo = call ptr @GXInit(ptr %p, i32 65536)
+  call void @orre_sms_GXSetDrawDoneCallback(ptr %p)
+  ret void
+}
+'''
+        exports = ALLOWED.keys() | {'GXInit', 'orre_sms_GXSetDrawDoneCallback', 'GXInitTexObj'}
+        result, checked, blocked = gate_unit('fixture', source, exports)
+        self.assertEqual(checked, {'GXSetCullMode', 'GXSetAlphaUpdate'})
+        self.assertEqual(blocked, {'GXInit', 'orre_sms_GXSetDrawDoneCallback', 'GXInitTexObj'})
+        self.assertIn('@orre_gc6e01_unbound_GXInit(ptr %p', result)
+        self.assertIn('global ptr @orre_gc6e01_unbound_GXInitTexObj', result)
+        self.assertIn('call void @orre_gc6e01_unbound_orre_sms_GXSetDrawDoneCallback(ptr %p)', result)
+        self.assertIn('call void @GXSetCullMode(i32 1)', result)
+        self.assertIn('call void @GXSetAlphaUpdate(i8 zeroext 1)', result)
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            gate_unit('fixture', source.replace('GXSetCullMode(i32 1)', 'GXSetCullMode(i64 1)'), exports)
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            gate_unit('fixture', source + '@fn = global ptr @GXSetCullMode\n', exports)
+
+    def test_local_symbols_survive_and_externally_defined_collisions_are_rejected(self):
+        for head in ('define void @GXSetCullMode(i32 %x) {\n  ret void\n}\n',
+                     '@GXSetCullMode = global i32 0\n'):
+            with self.subTest(head=head), self.assertRaisesRegex(ValueError, '定義が重複しています'):
+                gate_unit('fixture', head, ALLOWED.keys())
+        local = 'define internal void @GXSetCullMode(i32 %x) {\n  ret void\n}\n'
+        self.assertEqual(gate_unit('fixture', local, ALLOWED.keys()), (local, set(), set()))
+
+    def test_pinned_provider_declarations_are_rechecked(self):
+        provider = '\n'.join(binding_ir(name, signature, 'fixture', signature)
+                             for name, signature in ALLOWED.items())
+        check_provider_signatures(provider)
+        with self.assertRaisesRegex(ValueError, '提供元のABIが一致しません'):
+            check_provider_signatures(provider.replace('define void @GXSetCullMode(i32', 'define void @GXSetCullMode(i64'))
+        with self.assertRaisesRegex(ValueError, '提供元が不足しています'):
+            check_provider_signatures(provider.replace('@GXSetCullMode(', '@GXSetCullMode_alternate('))
+
+    @patch('colosseum_gx_archive.subprocess.check_output')
+    def test_nm_keeps_only_guest_gx_symbols(self, nm):
+        nm.return_value = 'library(member):\n_GXInit\n_orre_sms_GXSetCopyClear\n_GXPC_Init\n___GXinBegin\n'
+        self.assertEqual(gx_symbols([Path('library')], '-gUj'), {'GXInit', 'orre_sms_GXSetCopyClear', '__GXinBegin'})
+        nm.assert_called_once_with(['xcrun', '--sdk', 'iphoneos', 'nm', '-arch', 'arm64', '-gUj', Path('library')], text=True)
+
+    @patch('colosseum_gx_archive.gx_symbols')
+    def test_final_object_scan_rejects_unapproved_archive_intersections(self, read_symbols):
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'renderer.a'
+            archive.write_bytes(b'fixture')
+            report = {'archive_sha256': hashlib.sha256(b'fixture').hexdigest(), 'quarantined_gx_imports': ['GXInit']}
+            exports = {'GXInit', 'GXSetCullMode'}
+            read_symbols.side_effect = (exports, {'GXSetCullMode'}, exports, {'GXInit'})
+            verify_archive_imports([Path('original.o')], archive, report)
+            with self.assertRaisesRegex(ValueError, '照合を経ない原作GX参照'):
+                verify_archive_imports([Path('original.o')], archive, report)
+            archive.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'アーカイブが変更されました'):
+                verify_archive_imports([Path('original.o')], archive, report)

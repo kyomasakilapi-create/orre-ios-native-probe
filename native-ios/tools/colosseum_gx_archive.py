@@ -1,0 +1,156 @@
+"""GC6E01の原作GX呼び出しを、照合済みの描画アーカイブの入口に限定する。"""
+import hashlib
+import re
+import subprocess
+
+from colosseum_gx_state import BYTE, VOID, WORD, STATE_TYPES, archive_symbol
+from colosseum_renderer_ir import compile_abi_sources
+from function_providers import NAME
+from symbol_bindings import Scalar, Signature, parse_signature
+
+
+HALF = Scalar('i16', 'zeroext')
+FLOAT = Scalar('float')
+EXACT = {
+    'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
+    'GXSetCullMode': Signature(VOID, (WORD,)),
+    'GXSetCurrentMtx': Signature(VOID, (WORD,)),
+    'GXSetScissor': Signature(VOID, (WORD,) * 4),
+    'GXSetTevDirect': Signature(VOID, (WORD,)),
+    'GXSetViewport': Signature(VOID, (FLOAT,) * 6),
+    'GXSetViewportJitter': Signature(VOID, (FLOAT,) * 6 + (WORD,)),
+    'GXGetYScaleFactor': Signature(FLOAT, (HALF, HALF)),
+    'GXGetTexBufferSize': Signature(WORD, (HALF, HALF, WORD, BYTE, BYTE)),
+}
+# 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
+ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
+                      for name, (native, _) in STATE_TYPES.items()}}
+GX = r'(?:(?:orre_sms_|orre_xd_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin)'
+REFERENCE = re.compile(r'@(?:"(' + GX + r')"|(' + GX + r')(?![-\w.$]))')
+LINK_SYMBOL = re.compile(r'_' + GX)
+LOCAL = re.compile(r'\b(?:internal|private)\b')
+UNSAFE_LINKAGE = re.compile(r'\b(?:weak|linkonce|available_externally|hidden|protected)\w*\b')
+UNBOUND = 'orre_gc6e01_unbound_'
+
+
+def referenced_symbol(match):
+    return match[1] or match[2]
+
+
+def archive_digest(archive):
+    with archive.open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+def gx_symbols(paths, flags):
+    command = ['xcrun', '--sdk', 'iphoneos', 'nm', '-arch', 'arm64', flags]
+    symbols = set()
+    # 全原作単位を一度に引数へ渡すと、ホストの引数長を超えることがある。
+    for start in range(0, len(paths), 64):
+        output = subprocess.check_output([*command, *paths[start:start + 64]], text=True)
+        symbols.update(line[1:] for raw in output.splitlines() if LINK_SYMBOL.fullmatch(line := raw.strip()))
+    return symbols
+
+
+def check_provider_signatures(text):
+    verified = set()
+    for line in text.splitlines():
+        if not line.startswith('define ') or not (match := REFERENCE.search(line)):
+            continue
+        name = referenced_symbol(match)
+        if name not in ALLOWED:
+            continue
+        prefix = line[:match.start()]
+        if (name in verified or LOCAL.search(prefix) or UNSAFE_LINKAGE.search(prefix) or
+                parse_signature(line) != (name, ALLOWED[name])):
+            raise ValueError('固定GX描画提供元のABIが一致しません: ' + name)
+        verified.add(name)
+    if verified != ALLOWED.keys():
+        raise ValueError('固定GX描画提供元が不足しています: ' + ', '.join(sorted(ALLOWED.keys() - verified)))
+
+
+def gate_unit(unit, text, exports):
+    references, local = [], set()
+    for line in text.splitlines():
+        definition = NAME.search(line) if line.startswith('define ') else None
+        for match in REFERENCE.finditer(line):
+            name = referenced_symbol(match)
+            if name not in exports:
+                continue
+            prefix = line[:match.start()]
+            if definition and definition.start() == match.start():
+                if LOCAL.search(prefix):
+                    local.add(name)
+                else:
+                    raise ValueError(f'{unit}: 原作と描画アーカイブの定義が重複しています: {name}')
+            elif not prefix.strip() and line[match.end():].startswith(' = '):
+                declaration = line[match.end() + 3:]
+                if LOCAL.match(declaration):
+                    local.add(name)
+                elif not declaration.startswith('external '):
+                    raise ValueError(f'{unit}: 原作と描画アーカイブの定義が重複しています: {name}')
+            references.append((name, line, match))
+
+    checked, blocked = set(), set()
+    for name, line, match in references:
+        if name in local:
+            continue
+        if name not in ALLOWED:
+            blocked.add(name)
+            continue
+        if (not line[match.end():].startswith('(') or
+                not (line.startswith('declare ') or re.search(r'\bcall\b', line[:match.start()])) or
+                parse_signature(line) != (name, ALLOWED[name])):
+            raise ValueError(f'{unit}: 原作GX呼び出しのABIが一致しません: {name}')
+        checked.add(name)
+
+    if blocked:
+        def rename(match):
+            name = referenced_symbol(match)
+            return '@' + UNBOUND + name if name in blocked else match[0]
+        text = REFERENCE.sub(rename, text)
+    return text, checked, blocked
+
+
+def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_headers, archive):
+    """型の違う原作参照を隔離し、書き換えた単位だけを返す。"""
+    work = output / 'gx-archive-gate'
+    work.mkdir(exist_ok=True)
+    source = port / 'ext/sms_gx/src/gx_api.cpp'
+    (_, ir), = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (source,))
+    check_provider_signatures(ir.read_text(encoding='utf-8'))
+    digest = archive_digest(archive)
+    exports = gx_symbols([archive], '-gUj')
+    if ALLOWED.keys() - exports:
+        raise ValueError('描画アーカイブの照合済みGX関数が不足しています')
+
+    command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+               '-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']
+    replacements, checked, blocked = {}, set(), set()
+    for unit, (path, expected) in units.items():
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() != expected:
+            raise ValueError(f'{unit}: GXアーカイブ接続前のIRのハッシュが一致しません')
+        updated, direct, pending = gate_unit(unit, data.decode('utf-8'), exports)
+        checked.update(direct)
+        blocked.update(pending)
+        if pending:
+            ir, obj = work / (unit + '.ll'), work / (unit + '.o')
+            ir.write_text(updated, encoding='utf-8')
+            subprocess.run([*command, ir, '-o', obj], check=True)
+            replacements[unit] = obj
+    if EXACT.keys() - checked:
+        raise ValueError('固定版GC6E01の照合対象GX呼び出しが不足しています')
+    return replacements, {'archive_sha256': digest, 'checked_gx_imports': sorted(checked),
+                          'quarantined_gx_imports': sorted(blocked), 'rewritten_units': sorted(replacements)}
+
+
+def verify_archive_imports(objects, archive, report):
+    """原作由来オブジェクトのGX参照を最終リンクの直前に照合する。"""
+    if archive_digest(archive) != report['archive_sha256']:
+        raise ValueError('GX呼び出しの照合後に描画アーカイブが変更されました')
+    exports = gx_symbols([archive], '-gUj')
+    incoming = gx_symbols(list(objects), '-uj')
+    bypasses = (incoming & exports) - ALLOWED.keys()
+    if bypasses:
+        raise ValueError('照合を経ない原作GX参照があります: ' + ', '.join(sorted(bypasses)))
