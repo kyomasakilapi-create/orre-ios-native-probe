@@ -735,3 +735,9 @@
 - 固定版の `DVDInit` と、起動時に読み書きを許可する2件の `OSProtectRange` を型照合した。GSのテクスチャー・パレットと、THP映像の3面をゲストの記述子から描画部へ接続した。合成と静的照合の計62件が通過した。
 - Apple ldとiPhoneOS SDK 18.5で固定版1,633単位を診断した。原作入口の未解決は10件から4件、REL入口を含めても4件。以前の10件のうち7件を解消し、共有FIFOが使う `port_ptr32_trap` が新たに1件残った。ゲスト関数表を含む起動セッションの検査は1,854件、全体は1,921件、重複は各0件だった。Macで合成ディスクの接続と解除を確認済み。原作ディスクの起動は未確認。 [統合ソース](https://github.com/kyomasakilapi-create/orre-ios-native-probe/tree/99237a2f76b7dbaaf843d4a7659961bc4811b82e) · [GC6E01のMac診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47384010270)
 - `port_ptr32_trap` の型を照合し、32ビットの領域に格納できないポインターを検出して停止する既存実装を接続した。Apple ldでの再計測は1,633単位で重複0件。原作入口とREL入口を含む検査はそれぞれ未解決3件で、`OSGetStackPointer`、`OSSetErrorHandler`、GPU計測を設定する `fn_800BD91C` が残った。ゲスト関数表を含む起動セッションでは1,853件、全体では1,920件。 [接続ソース](https://github.com/kyomasakilapi-create/orre-ios-native-probe/tree/08c84d69fdbe7ab22c7866c28d4e89855b5f6638) · [再計測](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47385419053)
+
+## 2026年12月5日（日本時間） — XD build 24の実機結果
+
+- iPhoneのbuild 24では、2.344秒に原作の初回画面を受信し、19.996秒にローカルカードを読み込み、20.529秒にタイトルメニューの入力処理へ移行した。42.265秒に「はじめから」のゲーム状態作成処理（起動196）へ入り、48秒台に3D描画へ進んだ。60秒時点でUIKitの画面更新を確認し、77.570秒の映像計測でも画面更新を記録した。共有範囲では、build 23で描画リスト作成を止めたFIFOエラーは再発していない。 [build 24のソース](https://github.com/kyomasakilapi-create/orre-ios-native-probe/tree/1c6b4090e377f1c8027a24f1b1b57ddc465a368b)
+- 通常時は毎秒およそ64,000サンプル（32 kHzステレオ）を生成した。「空になった回数」はアプリ側の最後のAudioQueueバッファーが返った回数。3D移行時の約2.49秒間では生成量が約0.44秒分に下がり、DMA時刻の再設定を合計8回記録した。音声キューのエラーと廃棄フレームは0件で、廃棄フレームの集計にはDMA時刻の再設定で飛ばした分が含まれない。49秒台に生成量が通常の水準へ戻った。聴感と処理遅延の発生箇所は未確認。 [Appleのバッファー返却仕様](https://developer.apple.com/documentation/audiotoolbox/audioqueueoutputcallback)
+- 共有範囲の最後は77.572秒の音声計測。90秒到達、最初の操作可能場面での入力、ゲーム内セーブと再起動後の復帰、build 24の機内モード起動は未確認。起動196はゲーム状態作成処理の入口を記録する。
