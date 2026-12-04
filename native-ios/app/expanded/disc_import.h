@@ -1,5 +1,11 @@
 #import <Foundation/Foundation.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 #include "disc_reader.h"
+#ifdef __cplusplus
+}
+#endif
 
 FOUNDATION_EXPORT NSString *const OrreDiscInboxLocation;
 
