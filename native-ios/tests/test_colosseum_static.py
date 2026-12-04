@@ -15,6 +15,7 @@ from colosseum_gx_state import adapt_imports
 from colosseum_input_abi import normalize_input_abi
 from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
+from colosseum_thread_abi import normalize_thread_abi
 from extra_data import packed_bytes
 from native_test_support import native_tools
 from prepare_static_link import keep_colosseum_hsd
@@ -23,6 +24,18 @@ from symbol_bindings import Scalar, Signature
 
 
 class ColosseumStaticTests(unittest.TestCase):
+    def test_thread_abi_keeps_the_idle_clear_and_rejects_changed_calls(self):
+        source = '''declare dso_local void @OSSetIdleFunction(i32 noundef, i32 noundef, i32 noundef, i32 noundef) #1
+  call void @OSSetIdleFunction(i32 noundef 0, i32 noundef 0, i32 noundef 0, i32 noundef 0) #2
+'''
+        normalized = normalize_thread_abi('game_main', source)
+        self.assertEqual(normalized.count('@orre_gc6e01_OSSetIdleFunction_clear('), 2)
+        for modified in (source.replace('i32 noundef 0', 'i32 noundef 1', 1),
+                         source.replace('i32 noundef 0', 'ptr noundef null', 1),
+                         source + source.splitlines()[1] + '\n'):
+            with self.subTest(modified=modified), self.assertRaisesRegex(ValueError, 'スレッド'):
+                normalize_thread_abi('game_main', modified)
+
     def test_rel_stage_publishes_only_a_complete_relocated_copy(self):
         tests = Path(__file__).resolve().parent
         core = tests.parent / 'core'

@@ -9,6 +9,7 @@ from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projecti
                                         normalize_projection_abi, projection_provider)
 from colosseum_message_queue import (OS_SOURCE_SHA256, QUEUE_CALLS, QUEUE_INIT, QUEUE_INIT_ABI,
                                      message_queue_impl, verify_queue_calls)
+from colosseum_thread_abi import ADAPTERS as THREAD_ADAPTERS, CALLERS as THREAD_CALLERS, normalize_thread_abi
 from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
@@ -16,8 +17,8 @@ from xd_static_tools import compiler_include
 
 SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
-VI_SOURCES = ('os_context', 'video')
-OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control')
+OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'os_threads',
+                      'native_thread', 'thread_stack', 'colosseum_thread_abi')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
@@ -71,7 +72,11 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     exports, provider_objects = {}, []
     ir_dir = output / 'runtime-providers'
     ir_dir.mkdir(exist_ok=True)
-    sources = SDK_SOURCES + (VI_SOURCES if video else ())
+    sources = SDK_SOURCES
+    if video or os_utilities:
+        sources += ('os_context',)
+    if video:
+        sources += ('video',)
     if inputs:
         sources += INPUT_SOURCES
     if os_utilities:
@@ -110,6 +115,10 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         provider_objects.append(obj)
     if exports.get(RESTORE_VOID) != VOID_ABI:
         raise ValueError('戻り値なしの割り込み復帰の提供元が一致しません')
+    thread_exports = {f'orre_gc6e01_{name}_{suffix}': abi for (name, suffix), abi in THREAD_ADAPTERS.items()}
+    if os_utilities and (any(exports.get(name) != abi for name, abi in thread_exports.items()) or
+                         THREAD_CALLERS.keys() - units.keys()):
+        raise ValueError('固定版のスレッドの提供元または呼出元が一致しません')
     if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
         raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
     if matrix_host:
@@ -141,6 +150,9 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 if unit in INPUT_UNITS:
                     text = normalize_input_abi(unit, text)
                     normalized[unit] = text
+            if os_utilities and unit in THREAD_CALLERS:
+                text = normalize_thread_abi(unit, text)
+                normalized[unit] = text
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text
@@ -168,6 +180,9 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         summary['normalized_input_units'] = sorted(normalized.keys() & INPUT_UNITS)
     if matrix_host:
         summary['matrix_projection_imports'] = sorted(PROJECTIONS)
+    if os_utilities:
+        summary['thread_adapter_imports'] = sorted(thread_exports)
+        summary['thread_adapter_units'] = sorted(THREAD_CALLERS)
     if volume_port:
         summary['audio_volume'] = {'source': 'host/settings.c', 'source_sha256': SETTINGS_SHA256,
                                    'exports': sorted(VOLUME_ABI), 'call_counts': {'xd_ai': 1, volume_group_unit: 2}}
