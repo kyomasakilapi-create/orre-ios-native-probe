@@ -4,6 +4,7 @@ from pathlib import Path
 
 def adapt(source,pins,bridge=False,fifo=False,gc6e01=False):
     if fifo and not bridge:raise ValueError('FIFOには動的メモリー接続が必要です')
+    if gc6e01 and not fifo:raise ValueError('GC6E01の描画接続にはFIFOが必要です')
     source=Path(source)
     patches=[]
     def patch(relative,old,new):
@@ -232,6 +233,32 @@ void GXAbortFrame(void) {}''')
         patch('ext/sms_gx/src/gx_fifo.cpp','static uint32_t s_memSize = 0x02000000;', 'static uint32_t s_memSize = 0;')
         patch('ext/sms_gx/src/gx_fifo.cpp','    if (!phys) return nullptr;\n    return s_memBase + phys;',
               '    if (!phys || !s_memBase || phys >= s_memSize) return nullptr;\n    return s_memBase + phys;')
+        if gc6e01:
+            fifo_source = 'ext/sms_gx/src/gx_fifo.cpp'
+            patch(fifo_source, 'static uint32_t s_memSize = 0;', '''static uint32_t s_memSize = 0;
+// GPのテクスチャアドレスで表現でき、32MiBのMEM1窓とは重ならない固定スロット。
+static constexpr uint32_t kGc6e01DepthTexture = 0x03ffffe0;
+static const uint8_t* s_gc6e01DepthTexture = nullptr;
+
+uint32_t gc6e01TexturePhysical(const void* image) {
+    return image && image == s_gc6e01DepthTexture ? kGc6e01DepthTexture : ptrToPhys(image);
+}
+static const uint8_t* gc6e01TexturePointer(uint32_t physical) {
+    return physical == kGc6e01DepthTexture ? s_gc6e01DepthTexture : static_cast<const uint8_t*>(physToPtr(physical));
+}''')
+            patch(fifo_source,
+                  '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
+                  '        g.texImage[map] = gc6e01TexturePointer(data << 5);')
+            patch(fifo_source,
+                  'void GXPC_SetMemoryWindow(void* base, uint32_t size) {\n    s_memBase',
+                  'void orre_sms_GXMapDepthTextureGC6E01(const uint8_t* image) { s_gc6e01DepthTexture = image; }\n\n'
+                  'void GXPC_SetMemoryWindow(void* base, uint32_t size) {\n    s_gc6e01DepthTexture = nullptr;\n    s_memBase')
+            api_source = 'ext/sms_gx/src/gx_api.cpp'
+            patch(api_source, 'using namespace gx;',
+                  'namespace gx { uint32_t gc6e01TexturePhysical(const void*); }\nusing namespace gx;')
+            patch(api_source,
+                  '    apiBP(bpTexReg(BP_TX_IMAGE3, map), ptrToPhys(t->image) >> 5);',
+                  '    apiBP(bpTexReg(BP_TX_IMAGE3, map), gc6e01TexturePhysical(t->image) >> 5);')
         patch('ext/sms_gx/src/mtl/glmtl.h','    int vsync = 0;',
               '    void* metalLayer = nullptr; // UIKitが所有するCAMetalLayer。SDLとの同時指定は禁止。\n    int vsync = 0;')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    if (s_active) return true;',

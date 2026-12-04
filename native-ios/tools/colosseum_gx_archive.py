@@ -1,5 +1,6 @@
 """GC6E01の原作GX呼び出しを、照合済みの描画アーカイブの入口に限定する。"""
 import hashlib
+import json
 import re
 import subprocess
 
@@ -30,6 +31,17 @@ COPY_NATIVE_ABI = {
     'orre_sms_GXSetCopyClear': Signature(VOID, (Scalar('i64'), WORD)),
     'orre_sms_GXSetCopyFilter': COPY_BRIDGE['GXSetCopyFilter'],
 }
+DEPTH_UNIT = 'hsd_displayfunc'
+DEPTH_IMAGE = 'HSD_EraseRect.depth_image'
+DEPTH_ADDRESS = 0x10004CA8
+DEPTH_SIZE = 128
+DEPTH_MAP = 'orre_sms_GXMapDepthTextureGC6E01'
+DEPTH_NATIVE_ABI = {
+    'GXInitTexObj': Signature(VOID, (Scalar('ptr'), Scalar('ptr'), HALF, HALF, WORD, WORD, WORD, BYTE)),
+    'GXLoadTexObj': Signature(VOID, (Scalar('ptr'), WORD)),
+}
+DEPTH_TARGETS = {'GXInitTexObj': 'orre_gc6e01_GXInitDepthTexture', 'GXLoadTexObj': 'orre_gc6e01_GXLoadDepthTexture'}
+DEPTH_BRIDGE_ABI = {DEPTH_TARGETS[name]: signature for name, signature in DEPTH_NATIVE_ABI.items()}
 EXACT = {
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
     'GXSetCullMode': Signature(VOID, (WORD,)),
@@ -45,7 +57,7 @@ EXACT = {
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
-ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI}
+ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI}
 GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
@@ -94,8 +106,13 @@ def check_provider_signatures(text, expected=ARCHIVE_ABI):
         raise ValueError('固定GX描画提供元が不足しています: ' + ', '.join(sorted(expected.keys() - verified)))
 
 
-def check_copy_bridge(text):
-    check_provider_signatures(text, COPY_BRIDGE_ABI)
+def check_copy_bridge(text, depth=False):
+    expected = {**COPY_BRIDGE_ABI, **DEPTH_BRIDGE_ABI} if depth else COPY_BRIDGE_ABI
+    native_abi = {**COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI,
+                  DEPTH_MAP: Signature(VOID, (Scalar('ptr'),))} if depth else COPY_NATIVE_ABI
+    bridge = {**{name: COPY_TARGETS[name.removeprefix('orre_sms_')] for name in COPY_NATIVE_ABI},
+              **DEPTH_TARGETS, DEPTH_MAP: DEPTH_TARGETS['GXInitTexObj']}
+    check_provider_signatures(text, expected)
     targets = []
     owner = None
     for line in text.splitlines():
@@ -103,17 +120,34 @@ def check_copy_bridge(text):
             continue
         if line.startswith('define '):
             owner = match[1].strip('"')
-        if match[1] not in COPY_NATIVE_ABI:
+        if match[1] not in native_abi:
             continue
         name, signature = parse_signature(line)
-        if signature != COPY_NATIVE_ABI[name]:
+        if signature != native_abi[name]:
             raise ValueError('表示コピーの橋渡しが描画ABIと一致しません: ' + name)
         if not line.startswith('declare '):
-            if owner != COPY_TARGETS[name.removeprefix('orre_sms_')] or not re.search(r'\bcall\b', line[:match.start()]):
+            if owner != bridge[name] or not re.search(r'\bcall\b', line[:match.start()]):
                 raise ValueError('表示コピーの橋渡し先が一致しません: ' + name)
             targets.append(name)
-    if sorted(targets) != sorted(COPY_NATIVE_ABI):
+    if sorted(targets) != sorted(native_abi):
         raise ValueError('表示コピーの橋渡し先が一致しません')
+
+
+def check_depth_texture_calls(text):
+    owner, calls = None, []
+    for line in text.splitlines():
+        definition = NAME.search(line) if line.startswith('define ') else None
+        if definition:
+            owner = definition[1].strip('"')
+        for match in REFERENCE.finditer(line):
+            name = referenced_symbol(match)
+            if name not in DEPTH_TARGETS or line.startswith('declare '):
+                continue
+            if owner != 'HSD_EraseRect' or not re.match(r'\(ptr noundef %texobj, ', line[match.end():]):
+                raise ValueError('固定版HSD深度テクスチャーの呼出位置が一致しません')
+            calls.append(name)
+    if calls != list(DEPTH_TARGETS):
+        raise ValueError('固定版HSD深度テクスチャーの初期化と読み込みの順序が一致しません')
 
 
 def gate_unit(unit, text, exports):
@@ -121,6 +155,10 @@ def gate_unit(unit, text, exports):
     pixel_sync = PIXEL_SYNC_TARGET in exports
     targets = {**COPY_TARGETS, PIXEL_SYNC: PIXEL_SYNC_TARGET} if pixel_sync else COPY_TARGETS
     allowed_calls = {**GAME_CALLS, PIXEL_SYNC_TARGET: PIXEL_SYNC_ABI} if pixel_sync else GAME_CALLS
+    if unit == DEPTH_UNIT and DEPTH_MAP in exports:
+        check_depth_texture_calls(text)
+        targets = {**targets, **DEPTH_TARGETS}
+        allowed_calls = {**allowed_calls, **DEPTH_BRIDGE_ABI}
     relevant = exports | targets.keys()
     for line in text.splitlines():
         definition = NAME.search(line) if line.startswith('define ') else None
@@ -175,11 +213,15 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     bridge = native / 'renderer-check/colosseum_gx_copy.cpp'
     (_, ir), (_, bridge_ir) = compile_abi_sources(native, port, work, clang, headers, cxx_headers, (source, bridge))
     check_provider_signatures(ir.read_text(encoding='utf-8'))
-    check_copy_bridge(bridge_ir.read_text(encoding='utf-8'))
+    check_copy_bridge(bridge_ir.read_text(encoding='utf-8'), depth=True)
     digest = archive_digest(archive)
     exports = gx_symbols([archive], '-gUj')
-    if ARCHIVE_ABI.keys() - exports:
+    if (ARCHIVE_ABI.keys() | {DEPTH_MAP}) - exports:
         raise ValueError('描画アーカイブの照合済みGX関数が不足しています')
+    extra = json.loads((output.parent / 'native-ios-colosseum-extra/plan.json').read_bytes())
+    if (extra['modules'][DEPTH_UNIT]['data'].get(DEPTH_IMAGE) != DEPTH_ADDRESS or
+            DEPTH_ADDRESS + DEPTH_SIZE > extra['base'] + extra['size']):
+        raise ValueError('固定版HSD深度テクスチャーの追加データ配置が一致しません')
 
     command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
                '-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']
@@ -197,7 +239,7 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
             ir.write_text(updated, encoding='utf-8')
             subprocess.run([*command, ir, '-o', obj], check=True)
             replacements[unit] = obj
-    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys()
+    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys()
     if PIXEL_SYNC_TARGET in exports:
         expected.add(PIXEL_SYNC_TARGET)
     if expected - checked:

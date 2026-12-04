@@ -7,12 +7,38 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, PIXEL_SYNC_TARGET, check_copy_bridge, check_provider_signatures,
-                                  gate_unit, gx_symbols, verify_archive_imports)
+from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS, DEPTH_UNIT, PIXEL_SYNC_TARGET,
+                                  check_copy_bridge, check_provider_signatures, gate_unit, gx_symbols,
+                                  verify_archive_imports)
 from symbol_bindings import binding_ir
 
 
 class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_depth_texture_keeps_the_renderer_alias_local_to_the_hsd_pair(self):
+        original = '''declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i8 zeroext)
+declare void @GXLoadTexObj(ptr, i32)
+define void @HSD_EraseRect(ptr %texobj, ptr %image) {
+  call void @GXInitTexObj(ptr noundef %texobj, ptr %image, i16 zeroext 4, i16 zeroext 4, i32 17, i32 1, i32 1, i8 zeroext 0)
+  call void @GXLoadTexObj(ptr noundef %texobj, i32 0)
+  ret void
+}
+'''
+        exports = ARCHIVE_ABI.keys() | {DEPTH_MAP}
+        result, checked, blocked = gate_unit(DEPTH_UNIT, original, exports)
+        self.assertEqual(checked, set(DEPTH_TARGETS.values()))
+        self.assertFalse(blocked)
+        for name, target in DEPTH_TARGETS.items():
+            self.assertEqual(result.count('@' + target + '('), 2)
+            self.assertNotIn('@' + name + '(', result)
+        self.assertEqual(gate_unit('other', original, exports)[2], DEPTH_TARGETS.keys())
+        self.assertEqual(gate_unit(DEPTH_UNIT, original, exports - {DEPTH_MAP})[2], DEPTH_TARGETS.keys())
+        for changed in (
+            original.replace('HSD_EraseRect', 'other'), original.replace('ptr noundef %texobj, i32 0)', 'ptr null, i32 0)'),
+            original.replace('  call void @GXLoadTexObj(ptr noundef %texobj, i32 0)\n', ''),
+        ):
+            with self.subTest(source=changed), self.assertRaisesRegex(ValueError, '深度テクスチャー'):
+                gate_unit(DEPTH_UNIT, changed, exports)
+
     def test_pixel_sync_requires_the_renderer_implementation(self):
         original = 'declare void @GXPixModeSync()\n  call void @GXPixModeSync()\n'
         self.assertEqual(gate_unit('fixture', original, ALLOWED.keys()), (original, set(), set()))
