@@ -35,6 +35,7 @@ int orre_disc_reader_inspect(OrreDiscReader *reader, OrreDiscLayout *layout);
  * 全ディスク・全アセットの同一性を保証するAPIではない。 */
 int orre_disc_reader_revision(OrreDiscReader *reader, OrreDiscRevision *revision);
 int orre_disc_revision_is_pinned_xd(const OrreDiscRevision *revision);
+int orre_disc_revision_is_pinned_colosseum(const OrreDiscRevision *revision);
 /* 検査済みFSTをreader内に保持して探索する。相対パスもルートを基準とする。
  * ASCIIの大文字小文字は区別せず、Shift-JISの2バイト文字は同じバイト列だけに一致する。
  * '/'、'.'、'..'を扱う。ホストのファイルシステムへのパス変換は行わない。 */

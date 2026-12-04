@@ -96,6 +96,7 @@ def configure(path):
     lib.orre_disc_reader_load_mem1.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.POINTER(Boot)]
     lib.orre_disc_reader_revision.argtypes = [c.c_void_p, c.POINTER(Revision)]
     lib.orre_disc_revision_is_pinned_xd.argtypes = [c.POINTER(Revision)]
+    lib.orre_disc_revision_is_pinned_colosseum.argtypes = [c.POINTER(Revision)]
     lib.orre_disc_reader_find.argtypes = [c.c_void_p, c.c_char_p, c.POINTER(File)]
     lib.orre_disc_reader_entry.argtypes = [c.c_void_p, c.c_uint32, c.POINTER(File)]
     lib.orre_disc_reader_read_file.argtypes = [c.c_void_p, c.c_uint32, c.c_uint64, c.c_void_p, c.c_size_t]
@@ -331,20 +332,27 @@ class NativeDiscTests(unittest.TestCase):
 
     def test_pinned_revision_policy_with_synthetic_descriptor(self):
         # 比較条件だけの試験。実ROMが照合を通過したという証拠ではない。
-        revision = Revision(game_id=b'GXXE01', dol_size=0x120)
-        revision.dol_sha1[:] = bytes.fromhex('ff9e752ead9914af0b363ae6c831a34ccce189d2')
-        check = NativeReader.library.orre_disc_revision_is_pinned_xd
-        self.assertTrue(check(c.byref(revision)))
-        for field in ['disc_number', 'revision']:
-            setattr(revision, field, 1)
-            self.assertFalse(check(c.byref(revision)))
-            setattr(revision, field, 0)
-        revision.game_id = b'GC6J01'
-        self.assertFalse(check(c.byref(revision)))
-        revision.game_id = b'GXXE01'
-        revision.dol_sha1[19] ^= 1
-        self.assertFalse(check(c.byref(revision)))
-        self.assertFalse(check(None))
+        xd = NativeReader.library.orre_disc_revision_is_pinned_xd
+        colosseum = NativeReader.library.orre_disc_revision_is_pinned_colosseum
+        for game_id, sha1, check, other in (
+            (b'GXXE01', 'ff9e752ead9914af0b363ae6c831a34ccce189d2', xd, colosseum),
+            (b'GC6E01', '870e8b9693ca780782d80f22a6a4572d8ba9458f', colosseum, xd),
+        ):
+            with self.subTest(game_id=game_id):
+                revision = Revision(game_id=game_id, dol_size=0x120)
+                revision.dol_sha1[:] = bytes.fromhex(sha1)
+                self.assertTrue(check(c.byref(revision)))
+                self.assertFalse(other(c.byref(revision)))
+                for field in ['disc_number', 'revision']:
+                    setattr(revision, field, 1)
+                    self.assertFalse(check(c.byref(revision)))
+                    setattr(revision, field, 0)
+                revision.game_id = b'GC6J01'
+                self.assertFalse(check(c.byref(revision)))
+                revision.game_id = game_id
+                revision.dol_sha1[19] ^= 1
+                self.assertFalse(check(c.byref(revision)))
+                self.assertFalse(check(None))
 
 
     def test_named_file_reads_iso_and_rvz(self):
