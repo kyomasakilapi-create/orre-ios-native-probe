@@ -1,58 +1,119 @@
 #import "xd_boot_log.h"
+#import <ImageIO/ImageIO.h>
 #include <stdio.h>
 
 #define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "FAIL: startup log line %d\n", __LINE__); return 1; } ++checks; } while (0)
+
+// 容量不足などの書き込み拒否を、実際のデータを壊さずに再現する。
+@interface OrreBootLog (PersistenceTest)
+- (BOOL)persist:(NSDictionary *)run;
+@end
+@interface UnwritableBootLog : OrreBootLog
+@property(nonatomic) BOOL rejectWrites;
+@end
+@implementation UnwritableBootLog
+- (BOOL)persist:(NSDictionary *)run {
+    return !self.rejectWrites && [super persist:run];
+}
+@end
+
+static NSData *SyntheticThumbnail(void) {
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, 640, 480, 8, 640 * 4, rgb, kCGImageAlphaNoneSkipLast);
+    CGColorSpaceRelease(rgb);
+    CGContextSetRGBFillColor(context, 0.25, 0.6, 0.4, 1);
+    CGContextFillRect(context, CGRectMake(0, 0, 640, 480));
+    CGImageRef source = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    NSData *jpeg = OrreBootReportThumbnail(source);
+    CGImageRelease(source);
+    return jpeg;
+}
 
 int main(void) {
     @autoreleasepool {
         unsigned checks = 0;
         NSURL *folder = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
             URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-        CHECK([NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL]);
-        NSURL *stored = [folder URLByAppendingPathComponent:@"stored.txt"];
-        NSURL *exported = [folder URLByAppendingPathComponent:@"shared.txt"];
-        OrreBootLog *log = [[OrreBootLog alloc] initWithURL:stored];
+        CHECK(OrrePrepareReportDirectory(folder));
+        NSNumber *excluded = nil;
+        CHECK([folder getResourceValue:&excluded forKey:NSURLIsExcludedFromBackupKey error:NULL] && excluded.boolValue);
+        NSURL *stored = [folder URLByAppendingPathComponent:@"stored.plist"];
+        NSURL *exported = [folder URLByAppendingPathComponent:@"shared.html"];
+        UnwritableBootLog *log = [[UnwritableBootLog alloc] initWithURL:stored];
         CHECK(!log.text && !log.lastPhase);
         [log recordPhase:@"開始前"];
         CHECK(!log.text);
-        [log beginWithVersion:@"0.1.2" build:@"8"];
+        CHECK([log beginWithVersion:@"0.1.2" build:@"19" pins:@"synthetic" macCoverage:@"合成データ"]);
         CHECK(!log.lastPhase);
-        [log recordPhase:@"ディスク照合済み"];
-        [log recordPhase:@"起動 124　例外ベクターを準備"];
+        [log recordStartupStage:@"ディスク照合済み"];
+        [log recordAudioStage:@"音声DMAを開始"];
+        [log recordPhase:@"起動 192　転送を要求"];
         OrreBootLog *reopened = [[OrreBootLog alloc] initWithURL:stored];
         NSString *text = reopened.text;
-        CHECK([text containsString:@"0.1.2 / build 8"]);
-        CHECK([text rangeOfString:@"ディスク照合済み"].location < [text rangeOfString:@"起動 124"].location);
-        CHECK([reopened.lastPhase isEqualToString:@"起動 124　例外ベクターを準備"]);
+        CHECK([text containsString:@"0.1.2 / build 19"]);
+        CHECK([reopened hasUnfinishedRunForBuild:@"19"] && ![reopened hasUnfinishedRunForBuild:@"20"]);
+        CHECK([reopened.lastPhase isEqualToString:@"起動 192　転送を要求"]);
+        [log finishWithState:@"中断"];
+        CHECK([reopened hasUnfinishedRunForBuild:@"19"]);
+        log.rejectWrites = YES;
+        [log recordPhase:@"空き容量不足で保存されない"];
+        CHECK(![reopened.text containsString:@"空き容量不足で保存されない"]);
+        CHECK(![log beginWithVersion:@"0.1.2" build:@"20"] && [reopened hasUnfinishedRunForBuild:@"19"]);
+        log.rejectWrites = NO;
+        CHECK([log beginWithVersion:@"0.1.2" build:@"20"]);
+        CHECK([reopened hasUnfinishedRunForBuild:@"20"] && ![reopened hasUnfinishedRunForBuild:@"19"]);
+        CHECK([reopened.text containsString:@"前回 build 19 / 実行ID "]);
+        CHECK([reopened.text containsString:@"前回の起動段階 ディスク照合済み"]);
+        CHECK([reopened.text containsString:@"前回の音声段階 音声DMAを開始"]);
+        [log recordPhase:@"<原作データなし>"];
+        NSData *jpeg = SyntheticThumbnail();
+        CHECK(jpeg.length > 100 && jpeg.length < 16384);
+        CGImageSourceRef reader = CGImageSourceCreateWithData((__bridge CFDataRef)jpeg, NULL);
+        NSDictionary *props = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(reader, 0, NULL));
+        CFRelease(reader);
+        CHECK([props[(__bridge NSString *)kCGImagePropertyPixelWidth] intValue] == 160);
+        CHECK([props[(__bridge NSString *)kCGImagePropertyPixelHeight] intValue] == 120);
+        [log recordFrameAt:0 summary:@"合成ゲーム画素" jpeg:jpeg];
+        [log recordFrameAt:0 summary:@"重複" jpeg:jpeg];
+        [log recordFrameAt:3 summary:@"画像生成失敗" jpeg:nil];
+        [log recordFrameAt:8 summary:@"容量を超えた画像" jpeg:[NSMutableData dataWithLength:32768]];
         CHECK([reopened writeSnapshotToURL:exported error:NULL]);
-        [log recordStartupStage:@"警告画面が閉じるのを待機"];
-        [log recordProgressAt:15 video:@"初回画面待ち"];
-        CHECK([reopened.lastPhase isEqualToString:@"15秒時点｜進行 警告画面が閉じるのを待機｜音声 初期化前｜映像 初回画面待ち"]);
-        [log recordAudioStage:@"音声DMAを開始"];
-        [log recordPhase:@"映像出力の診断"];
-        [log recordProgressAt:30 video:@"黒以外の画面を表示済み"];
-        CHECK([reopened.lastPhase isEqualToString:@"30秒時点｜進行 警告画面が閉じるのを待機｜音声 音声DMAを開始｜映像 黒以外の画面を表示済み"]);
+        NSString *html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
+        CHECK([html containsString:@"合成ゲーム画素"] && [html containsString:@"画像生成失敗"]);
+        CHECK([html containsString:@"&lt;原作データなし&gt;"] && ![html containsString:@"重複"]);
+        CHECK([[html componentsSeparatedByString:@"data:image/jpeg;base64,"] count] == 2);
+
         [log recordStartupStage:@"フェードを開始"];
-        [log recordProgressAt:60 video:@"黒以外の画面を表示済み"];
-        CHECK([reopened.lastPhase containsString:@"60秒時点｜進行 フェードを開始｜音声 音声DMAを開始"]);
-        [log beginWithVersion:@"0.1.2" build:@"8"];
-        [log recordProgressAt:15 video:@"初回画面待ち"];
-        CHECK([reopened.lastPhase containsString:@"開始準備中｜音声 初期化前"]);
-        [log recordPhase:@"使用中のディスクを確認"];
-        CHECK(![reopened.text containsString:@"起動 124"]);
-        CHECK([reopened.lastPhase isEqualToString:@"使用中のディスクを確認"]);
-        CHECK([[NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL] isEqualToString:text]);
-        NSString *sample = [@"映像診断" stringByPaddingToLength:4096 withString:@"0" startingAtIndex:0];
-        for (unsigned i = 0; i < 32; ++i) [log recordVideoSummary:sample];
-        CHECK(reopened.text.length < 98304);
+        [log recordAudioStage:@"音声キューが再生"];
+        const NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        dispatch_queue_t clock = dispatch_queue_create("orre.report-test", DISPATCH_QUEUE_SERIAL);
+        NSMutableArray *milestones = [NSMutableArray array];
+        OrreScheduleBootProgress(clock, ^(NSUInteger seconds) {
+            [milestones addObject:@(seconds)];
+            [log recordProgressAt:seconds video:@"合成フレーム"];
+            if (seconds == 90) dispatch_semaphore_signal(done);
+        });
+        CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 97 * NSEC_PER_SEC)) == 0);
+        CHECK(NSProcessInfo.processInfo.systemUptime - started >= 89.9);
+        CHECK(([milestones isEqualToArray:@[@15, @30, @60, @90]]));
+        CHECK([reopened.lastPhase containsString:@"90秒時点｜進行 フェードを開始｜音声 音声キューが再生"]);
+        CHECK([reopened hasUnfinishedRunForBuild:@"20"]);
+        [log finishWithState:@"正常終了"];
+        CHECK(![reopened hasUnfinishedRunForBuild:@"20"]);
+
+        NSString *sample = [@"映像診断" stringByPaddingToLength:1800 withString:@"0" startingAtIndex:0];
+        for (unsigned i = 0; i < 72; ++i) [log recordVideoSummary:sample];
+        CHECK(reopened.text.length < 94000);
         for (unsigned i = 1; i <= 10; ++i)
             [log recordPhase:[NSString stringWithFormat:@"GX診断 %u/10", i]];
         CHECK([reopened.lastPhase isEqualToString:@"GX診断 10/10"]);
         CHECK([reopened writeSnapshotToURL:exported error:NULL]);
-        NSString *snapshot = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
-        CHECK([[snapshot componentsSeparatedByString:@"GX診断 "] count] == 11);
+        html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
+        CHECK([[html componentsSeparatedByString:@"GX診断 "] count] == 11);
         CHECK([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
-        printf("PASS: startup log %u checks\n", checks);
+        printf("PASS: startup log %u checks (90-second schedule)\n", checks);
         return 0;
     }
 }

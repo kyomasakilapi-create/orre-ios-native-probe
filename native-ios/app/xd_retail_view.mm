@@ -7,7 +7,8 @@
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
 #include <atomic>
-#include <initializer_list>
+#include <cmath>
+#include <iterator>
 
 static NSURL *bootCache(void) {
     NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
@@ -18,18 +19,62 @@ static OrreBootLog *bootLog(void) {
     static OrreBootLog *log;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSURL *cache = bootCache();
-        [NSFileManager.defaultManager createDirectoryAtURL:cache withIntermediateDirectories:YES attributes:nil error:NULL];
-        log = [[OrreBootLog alloc] initWithURL:[cache URLByAppendingPathComponent:@"orre-startup-log.txt"]];
+        NSFileManager *files = NSFileManager.defaultManager;
+        NSURL *support = [files URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+        NSURL *directory = [support URLByAppendingPathComponent:@"BootReport" isDirectory:YES];
+        if (!OrrePrepareReportDirectory(directory)) {
+            directory = bootCache();
+            [files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL];
+        }
+        log = [[OrreBootLog alloc] initWithURL:[directory URLByAppendingPathComponent:@"orre-boot-report.plist"]];
     });
     return log;
 }
 
+BOOL orre_xd_has_unfinished_boot(void) {
+    NSString *build = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"];
+    return [bootLog() hasUnfinishedRunForBuild:build];
+}
+
+static NSString *legacyPhase(void) {
+    NSURL *legacy = [bootCache() URLByAppendingPathComponent:@"orre-startup-log.txt"];
+    NSString *text = [NSString stringWithContentsOfURL:legacy encoding:NSUTF8StringEncoding error:NULL];
+    for (NSString *line in [[text componentsSeparatedByString:@"\n"] reverseObjectEnumerator]) {
+        NSRange tab = [line rangeOfString:@"\t"];
+        if (tab.location != NSNotFound && ![line hasPrefix:@"経過秒"])
+            return [line substringFromIndex:NSMaxRange(tab)];
+    }
+    return nil;
+}
+
 NSString *orre_xd_last_boot_message(void) {
-    NSString *message = bootLog().lastPhase;
+    NSString *message = bootLog().lastPhase ?: legacyPhase();
     if (!message) message = [NSString stringWithContentsOfURL:[bootCache() URLByAppendingPathComponent:@"orre-last-start.txt"]
                                                     encoding:NSUTF8StringEncoding error:NULL];
     return message ?: [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
+}
+
+static void shareReport(UIViewController *controller, UIBarButtonItem *button) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *snapshot = [directory URLByAppendingPathComponent:@"Orre-boot-report.html"];
+    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
+        ![bootLog() writeSnapshotToURL:snapshot error:NULL]) {
+        [files removeItemAtURL:directory error:NULL];
+        UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"書き出せませんでした"
+            message:@"端末の空き容量を確認してから共有してください。" preferredStyle:UIAlertControllerStyleAlert];
+        [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+        [controller presentViewController:notice animated:YES completion:nil];
+        return;
+    }
+    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[snapshot] applicationActivities:nil];
+    sheet.popoverPresentationController.barButtonItem = button;
+    sheet.completionWithItemsHandler = ^(UIActivityType activity, BOOL completed, NSArray *items, NSError *error) {
+        (void)activity; (void)completed; (void)items; (void)error;
+        [files removeItemAtURL:directory error:NULL];
+    };
+    [controller presentViewController:sheet animated:YES completion:nil];
 }
 
 @interface OrreBootLogController : UIViewController
@@ -41,9 +86,9 @@ NSString *orre_xd_last_boot_message(void) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"起動ログ";
+    self.title = @"原作起動報告";
     self.view.backgroundColor = UIColor.systemBackgroundColor;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"共有"
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"報告を共有"
         style:UIBarButtonItemStylePlain target:self action:@selector(shareLog)];
     _logText = [UITextView new];
     _logText.editable = NO;
@@ -67,28 +112,7 @@ NSString *orre_xd_last_boot_message(void) {
     self.navigationItem.rightBarButtonItem.enabled = text.length != 0;
 }
 
-- (void)shareLog {
-    NSFileManager *files = NSFileManager.defaultManager;
-    NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
-        URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-    NSURL *snapshot = [directory URLByAppendingPathComponent:@"Orre-startup-log.txt"];
-    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
-        ![bootLog() writeSnapshotToURL:snapshot error:NULL]) {
-        [files removeItemAtURL:directory error:NULL];
-        UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"書き出せませんでした"
-            message:@"起動ログを再度開いてから共有してください。" preferredStyle:UIAlertControllerStyleAlert];
-        [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:notice animated:YES completion:nil];
-        return;
-    }
-    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[snapshot] applicationActivities:nil];
-    sheet.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem;
-    sheet.completionWithItemsHandler = ^(UIActivityType activity, BOOL completed, NSArray *items, NSError *error) {
-        (void)activity; (void)completed; (void)items; (void)error;
-        [files removeItemAtURL:directory error:NULL];
-    };
-    [self presentViewController:sheet animated:YES completion:nil];
-}
+- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem); }
 @end
 
 UIViewController *orre_create_xd_boot_log_view(void) { return [OrreBootLogController new]; }
@@ -137,6 +161,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
     std::atomic_uint _lastRenderDraws;
+    std::atomic_uint _uiFrames;
+    std::atomic_uint_fast64_t _uiFrameID;
     BOOL _diagnostics;
     std::atomic_bool _warningTap;
     std::atomic_bool _warningFinished;
@@ -151,6 +177,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     BOOL _recordedSwitch;
     const void *_lastReadXfb;
     NSTimeInterval _nextVideoSummary;
+    NSTimeInterval _startTime;
+    NSUInteger _captureIndex;
 }
 
 - (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics {
@@ -166,8 +194,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"原作の起動";
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"起動ログ"
-        style:UIBarButtonItemStylePlain target:self action:@selector(openBootLog)];
+    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"報告を共有"
+        style:UIBarButtonItemStylePlain target:self action:@selector(shareLog)];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
     _status = [UILabel new];
     _status.text = @"使用中のディスクを確認しています。";
@@ -216,19 +244,27 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     return YES;
 }
 
-- (void)openBootLog {
-    [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];
+- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem); }
+
+- (void)reportBackground:(NSNotification *)notification {
+    (void)notification;
+    if (!_finished) [bootLog() finishWithState:@"中断"];
 }
 
-- (void)recordProgressAfter:(NSUInteger)seconds {
-    __weak OrreRetailController *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        OrreRetailController *controller = weakSelf;
-        if (!controller || controller->_finished) return;
-        [bootLog() recordProgressAt:seconds video:[NSString stringWithFormat:@"%@（映像出力 %u回、画素取得 %u回、直近の描画 %u回）",
-            controller->_firstFrame ? @"黒以外の画面を表示済み" : @"初回画面待ち",
-            controller->_videoCallbacks.load(), controller->_rgbaReads.load(), controller->_lastRenderDraws.load()]];
-    });
+- (void)reportForeground:(NSNotification *)notification {
+    (void)notification;
+    if (!_finished) [bootLog() finishWithState:@"実行中"];
+}
+
+- (void)recordProgressAt:(NSUInteger)seconds {
+    if (_finished) return;
+    [bootLog() recordProgressAt:seconds video:[NSString stringWithFormat:@"%@（映像出力 %u回、画素取得 %u回、直近の描画 %u回）",
+        _firstFrame ? @"UIKitへ初回画面を反映済み" : @"初回画面待ち",
+        _videoCallbacks.load(), _rgbaReads.load(), _lastRenderDraws.load()]];
+    if (seconds == 90) {
+        [bootLog() recordPhase:@"90秒の自動計測に到達しました。"];
+        self.navigationItem.rightBarButtonItem.style = UIBarButtonItemStyleDone;
+    }
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -239,11 +275,25 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _videoCallbacks.store(0);
     _rgbaReads.store(0);
     _lastRenderDraws.store(0);
-    _nextVideoSummary = NSProcessInfo.processInfo.systemUptime + 1.0;
+    _uiFrames.store(0);
+    _uiFrameID.store(0);
+    _captureIndex = 0;
+    _startTime = NSProcessInfo.processInfo.systemUptime;
+    _nextVideoSummary = _startTime + 1.0;
     NSBundle *bundle = NSBundle.mainBundle;
-    [bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
-                         build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]];
+    NSString *oldPhase = bootLog().text ? nil : legacyPhase();
+    if (![bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
+                              build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]
+                               pins:[bundle objectForInfoDictionaryKey:@"OrreRuntimePins"] ?: @"未記録"
+                        macCoverage:[bundle objectForInfoDictionaryKey:@"OrreMacCoverage"] ?: @"未記録"]) {
+        _finished = YES;
+        _status.text = @"起動報告を保存できません。端末の空き容量を確認してください。";
+        return;
+    }
+    if (oldPhase) [bootLog() recordPhase:[@"旧版の最終記録　" stringByAppendingString:oldPhase]];
     [bootLog() recordStartupStage:_status.text];
+    [bootLog() recordPhase:@"映像経路 GX→FIFO→Metal→EFB→XFB→VI→UIKit。原作画面の提示はUIImageViewを使用します。"];
+    [bootLog() recordPhase:@"GXBeginはAPI呼出数、primitiveはFIFO命令数、頂点・indexは要素数、GX描画はバッチ数、Metal描画はエンコーダー呼出数です。"];
     if (_diagnostics) [bootLog() recordPhase:@"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
     NSError *audioError = nil;
     AVAudioSession *audioSession = AVAudioSession.sharedInstance;
@@ -257,7 +307,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     }
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
-    for (NSUInteger seconds : {15u, 30u, 60u, 70u, 90u}) [self recordProgressAfter:seconds];
+    __weak OrreRetailController *weakSelf = self;
+    OrreScheduleBootProgress(dispatch_get_main_queue(), ^(NSUInteger seconds) { [weakSelf recordProgressAt:seconds]; });
+    NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    [events addObserver:self selector:@selector(reportBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [events addObserver:self selector:@selector(reportForeground:) name:UIApplicationWillEnterForegroundNotification object:nil];
 
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
@@ -266,7 +320,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             NSString *message = error.localizedDescription;
             if (disc) {
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic, _diagnostics, takeWarningTap};
+                    reportDiagnostic, _diagnostics, takeWarningTap, 1};
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
                 if (completed) message = @"原作が終了しました。";
@@ -277,6 +331,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             } else {
                 [bootLog() recordPhase:@"取り込み済みディスクの確認に失敗しました。"];
             }
+            [bootLog() finishWithState:disc && [message isEqualToString:@"原作が終了しました。"] ? @"正常終了" : @"起動失敗"];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_finished = YES;
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
@@ -348,22 +403,64 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)recordVideoSummary:(const OrreVideoFrame *)frame {
-    if (!_diagnostics) return;
     const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (now < _nextVideoSummary) return;
+    if (now < _nextVideoSummary || now - _startTime > 92.0) return;
     _nextVideoSummary = now + 1.0;
     OrreXdRenderSummary s{};
     if (!orre_sms_gx_diagnostics_take(frame->yuyv, &s)) return;
+    const auto v = [&](OrreXdRenderEvent event) { return static_cast<unsigned long long>(s.events[event]); };
+    const auto serial = [](uint64_t value) { return static_cast<unsigned long long>(value); };
+    const double batches = s.events[ORRE_PRIMITIVE] ? double(s.draws) / s.events[ORRE_PRIMITIVE] : 0;
+    const double encodes = s.draws ? double(s.events[ORRE_METAL_DRAW]) / s.draws : 0;
     [bootLog() recordVideoSummary:[NSString stringWithFormat:
-        @"映像診断｜フレーム %u 描画 合計%u 最小%u 最大%u｜TEV書込 %u 現段数 %u 設定hash=%08x テクスチャ読込指示 %u "
+        @"映像診断｜コピーF%llu–%llu 採取F%llu VI=F%llu retrace=%u UIKit=F%llu/%u回｜"
+         "GXBegin=%llu FIFO記録=%lluB 再生=%lluB リスト API=%llu FIFO=%llu 拒否=%llu キャッシュ=%llu "
+         "未知opcode=%llu 途中終了=%llu｜primitive=%llu 頂点=%llu/%llu index=%llu 空=%llu 座標なし=%llu｜"
+         "GXバッチ=%u 最小%u 最大%u バッチ/primitive=%.2f Metal呼出/バッチ=%.2f｜"
+         "Metal encode=%llu S%llu–%llu commit=%llu/S%llu complete=%llu/S%llu F%llu–%llu 描画%llu error=%llu/S%llu "
+         "拒否 program=%llu link=%llu cull=%llu target=%llu pipeline=%llu viewport/scissor=%llu vertex=%llu index=%llu drawable=%llu｜"
+         "TEV書込 %u 現段数 %u 設定hash=%08x テクスチャ読込指示 %u "
          "未変換 %u 最終物理=%08x アップロード %u｜EFB 色画素 %u/%u｜"
          "XFBコピー %ux%u RGBA8 色画素 %u/%u 採取先=%08x 最終コピー先=%08x 宛先不明 %u｜"
          "VI表示先=%08x %ux%u ストライド%u 黒指定=%d XFB登録=%d 色画素 %u/%u",
-        s.frames, s.draws, s.min_draws, s.max_draws, s.tev_writes, s.tev_stages, s.tev_state_hash, s.texture_loads,
+        serial(s.frame_from), serial(s.frame_through), serial(s.sampled_frame), serial(s.displayed_frame), frame->retrace,
+        serial(_uiFrameID.load()), _uiFrames.load(),
+        v(ORRE_GX_BEGIN), v(ORRE_FIFO_RECORDED_BYTES), v(ORRE_FIFO_PLAYED_BYTES), v(ORRE_LIST_API), v(ORRE_LIST_FIFO),
+        v(ORRE_LIST_REJECT), v(ORRE_LIST_CACHED_RUN), v(ORRE_FIFO_UNKNOWN), v(ORRE_FIFO_TRUNCATED),
+        v(ORRE_PRIMITIVE), v(ORRE_VERTICES_KEPT), v(ORRE_VERTICES_INPUT), v(ORRE_PRIMITIVE_INDICES),
+        v(ORRE_PRIMITIVE_EMPTY), v(ORRE_PRIMITIVE_NO_POSITION),
+        s.draws, s.min_draws, s.max_draws, batches, encodes,
+        v(ORRE_METAL_DRAW), serial(s.first_draw_serial), serial(s.last_draw_serial), v(ORRE_METAL_COMMIT),
+        serial(s.last_committed_serial), v(ORRE_METAL_COMPLETE), serial(s.last_completed_serial),
+        serial(s.completed_draw_from_frame), serial(s.completed_draw_through_frame), serial(s.completed_draws),
+        v(ORRE_METAL_ERROR), serial(s.last_error_serial), v(ORRE_METAL_NO_PROGRAM), v(ORRE_METAL_LINK), v(ORRE_METAL_CULL),
+        v(ORRE_METAL_TARGET), v(ORRE_METAL_PIPELINE), v(ORRE_METAL_SCISSOR), v(ORRE_METAL_VERTEX), v(ORRE_METAL_INDEX), v(ORRE_METAL_PRESENT),
+        s.tev_writes, s.tev_stages, s.tev_state_hash, s.texture_loads,
         s.texture_unmapped, s.last_texture_physical, s.texture_uploads, s.efb.nonblack, s.efb.total,
         s.width, s.height, s.copied_xfb.nonblack, s.copied_xfb.total, s.sampled_xfb, s.last_xfb,
         s.copies_without_destination, frame->xfb_guest, frame->width, frame->height, frame->stride,
         frame->black, s.displayed_xfb_exists, s.displayed_xfb.nonblack, s.displayed_xfb.total]];
+    OrreAudioMetrics audio{};
+    if (orre_ai_take_metrics(&audio)) {
+        const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;
+        const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
+        [bootLog() recordVideoSummary:[NSString stringWithFormat:
+            @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u",
+            serial(audio.samples), rms, double(audio.peak) / 32768.0, nonzero,
+            audio.running, audio.queued, audio.returned, audio.failures]];
+    }
+}
+
+- (void)captureFrame:(const OrreVideoFrame *)frame image:(CGImageRef)image reason:(NSString *)reason {
+    const NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startTime;
+    if (_captureIndex >= std::size(OrreBootReportSeconds) || elapsed < OrreBootReportSeconds[_captureIndex]) return;
+    // 中断から戻ったときは、経過済みの枠に現在の画面を遡って入れない。
+    while (_captureIndex + 1 < std::size(OrreBootReportSeconds) && elapsed >= OrreBootReportSeconds[_captureIndex + 1])
+        [bootLog() recordFrameAt:OrreBootReportSeconds[_captureIndex++] summary:@"取得時点に映像通知なし" jpeg:nil];
+    NSData *jpeg = image ? OrreBootReportThumbnail(image) : nil;
+    [bootLog() recordFrameAt:OrreBootReportSeconds[_captureIndex++] summary:[NSString stringWithFormat:
+        @"F%llu / retrace %u / XFB %08x / %@", (unsigned long long)orre_sms_gx_displayed_frame(frame->yuyv),
+        frame->retrace, frame->xfb_guest, jpeg ? @"画素採取" : (reason ?: @"縮小画像の生成に失敗")] jpeg:jpeg];
 }
 
 - (void)presentFrame:(const OrreVideoFrame *)frame {
@@ -371,6 +468,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     @autoreleasepool {
         [self recordVideoSummary:frame];
         if (frame->black || !frame->yuyv) {
+            [self captureFrame:frame image:nullptr reason:frame->black ? @"VIによる黒指定" : @"XFB未選択"];
             if (!_initialBlack && !_selectedXfb) {
                 _initialBlack = YES;
                 [bootLog() recordPhase:@"最初の映像出力は黒画面の状態です。"];
@@ -385,6 +483,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         int width = 0, height = 0;
         if (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) ||
             width <= 0 || height <= 0 || width > 1024 || height > 1024) {
+            [self captureFrame:frame image:nullptr reason:@"XFBの寸法を取得できない"];
             if (!_xfbReadFailure) {
                 _xfbReadFailure = YES;
                 [bootLog() recordPhase:@"画面バッファーに対応するMetalの画像を取得できませんでした。"];
@@ -395,6 +494,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         size_t stride = (size_t)width * 4;
         NSMutableData *pixels = [NSMutableData dataWithLength:stride * (size_t)height];
         if (!pixels || !GXPC_ReadXFB(frame->yuyv, (uint8_t *)pixels.mutableBytes, &width, &height)) {
+            [self captureFrame:frame image:nullptr reason:@"XFBの画素を読み出せない"];
             if (!_xfbReadFailure) {
                 _xfbReadFailure = YES;
                 [bootLog() recordPhase:@"Metalの画像から画素を読み出せませんでした。"];
@@ -422,7 +522,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 @"切り替え後の画面から画素を取得しました。画面は黒です。"];
         }
         _lastReadXfb = frame->yuyv;
-        if (!visible) {
+        const bool capture = _captureIndex < std::size(OrreBootReportSeconds) &&
+            NSProcessInfo.processInfo.systemUptime - _startTime >= OrreBootReportSeconds[_captureIndex];
+        if (!visible && !capture) {
             _framePending.store(false);
             return;
         }
@@ -433,12 +535,22 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         if (provider) CGDataProviderRelease(provider);
         if (color) CGColorSpaceRelease(color);
         if (!image) {
+            [self captureFrame:frame image:nullptr reason:@"ゲーム画素の画像を作成できない"];
             _framePending.store(false);
             return;
         }
+        [self captureFrame:frame image:image reason:nil];
+        if (!visible) {
+            CGImageRelease(image);
+            _framePending.store(false);
+            return;
+        }
+        const uint64_t frameID = orre_sms_gx_displayed_frame(frame->yuyv);
         _submittedFrame = YES;
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_screen.image = [UIImage imageWithCGImage:image];
+            self->_uiFrameID.store(frameID);
+            self->_uiFrames.fetch_add(1);
             if (!self->_firstFrame) {
                 self->_firstFrame = YES;
                 self->_status.text = @"原作の初回画面を受信しました。";

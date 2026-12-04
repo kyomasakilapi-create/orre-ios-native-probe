@@ -84,6 +84,23 @@ static NSDictionary *ReadSmallJSON(NSURL *url, NSError **error) {
     return parsed;
 }
 
+static NSDictionary *ReadProbeSave(NSURL *url, NSError **error) {
+    NSDictionary *state = ReadSmallJSON(url, error);
+    NSSet *keys = [NSSet setWithArray:@[@"schema_version",@"launch_count",@"interaction_count",@"selected_pack"]];
+    if (state && [[NSSet setWithArray:state.allKeys] isEqualToSet:keys] && IsInteger(state[@"schema_version"],1,1) &&
+        IsInteger(state[@"launch_count"],0,1000000) && IsInteger(state[@"interaction_count"],0,1000000) &&
+        ValidatePack(state[@"selected_pack"], error)) return state;
+    if (error && !*error) *error = ProbeError(@"未対応または壊れたsaveを保持しました。");
+    return nil;
+}
+
+static BOOL WriteProbeSave(NSURL *url, NSInteger launches, NSInteger interactions, NSDictionary *pack, NSError **error) {
+    if (!ValidatePack(pack, error)) return NO;
+    NSDictionary *state = @{@"schema_version":@1,@"launch_count":@(launches),@"interaction_count":@(interactions),@"selected_pack":pack};
+    NSData *data = [NSJSONSerialization dataWithJSONObject:state options:NSJSONWritingPrettyPrinted error:error];
+    return data && [data writeToURL:url options:NSDataWritingAtomic error:error];
+}
+
 #ifdef ORRE_PACK_SELFTEST
 #define PACK_CHECK(condition, name) do { if (!(condition)) { fprintf(stderr, "FAIL: pack %s\n", name); return 1; } ++checks; } while (0)
 int main(void) { @autoreleasepool {
@@ -112,6 +129,20 @@ int main(void) { @autoreleasepool {
         error = nil; PACK_CHECK([data writeToURL:url options:NSDataWritingAtomic error:&error], "malformed fixture write");
         PACK_CHECK(ReadSmallJSON(url,&error) == nil && error != nil, "nonpack and oversized content rejected");
     }
+    NSURL *save = [directory URLByAppendingPathComponent:@"probe-save.json"];
+    error = nil;
+    PACK_CHECK(WriteProbeSave(save, 19, 7, valid, &error), "preserve save schema");
+    NSDictionary *roundtrip = ReadProbeSave(save, &error);
+    PACK_CHECK([roundtrip[@"launch_count"] integerValue] == 19 && [roundtrip[@"interaction_count"] integerValue] == 7 &&
+        [roundtrip[@"selected_pack"] isEqual:valid], "reopen old counters and selected pack");
+    NSData *unchanged = [NSData dataWithContentsOfURL:save];
+    PACK_CHECK(!WriteProbeSave(save, 20, 8, bad, &error) && [unchanged isEqual:[NSData dataWithContentsOfURL:save]],
+        "failed save leaves previous data");
+    NSData *invalid = [@"{\"schema_version\":2}" dataUsingEncoding:NSUTF8StringEncoding];
+    PACK_CHECK([invalid writeToURL:save atomically:YES], "corrupt save fixture");
+    error = nil;
+    PACK_CHECK(!ReadProbeSave(save, &error) && error && [invalid isEqual:[NSData dataWithContentsOfURL:save]],
+        "invalid old data is held");
     PACK_CHECK([NSFileManager.defaultManager removeItemAtURL:directory error:&error], "fixture cleanup");
     printf("PASS: native pack %u checks\n",checks); return 0;
 } }
@@ -156,6 +187,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) NSDictionary *pack;
 @property(nonatomic) NSInteger launchCount, interactionCount;
 @property(nonatomic) BOOL storageHealthy;
+@property(nonatomic) BOOL autoBootEvaluated;
 @property(nonatomic) float angle;
 - (BOOL)persist:(NSError **)error;
 @end
@@ -183,7 +215,6 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
         [stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-32]]];
     self.status = [self label:@"日本語・タッチ・Metal・保存を確認する素材なしアプリです。" stack:stack];
     [self label:[NSString stringWithFormat:@"版 %@ / build %@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"],[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]] stack:stack];
-    [self label:@"ここには自作キューブを表示します。原作は「原作を起動」で開きます。" stack:stack];
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
     self.metalView = [[MTKView alloc] initWithFrame:CGRectZero device:device]; self.metalView.delegate = self;
     self.metalView.preferredFramesPerSecond = 30; self.metalView.depthStencilPixelFormat = MTLPixelFormatDepth32Float;
@@ -212,7 +243,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     [stack addArrangedSubview:diagnosticsSetting];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
     self.lastRetailStatus = [self label:@"" stack:stack];
-    [self button:@"起動ログ" action:@selector(openBootLog) stack:stack];
+    [self button:@"原作起動報告" action:@selector(openBootLog) stack:stack];
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     NSURL *support=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     self.discStore=[[OrreDiscStore alloc] initWithSupport:support documents:documents];
@@ -237,12 +268,28 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.lastRetailStatus.hidden = !phase.length;
     self.lastRetailStatus.text = phase ? [@"前回の原作起動　" stringByAppendingString:phase] : @"";
 }
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self startRetailAutomaticallyIfReady];
+}
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
     self.metalView.paused = YES;
 }
 - (void)changeDiagnostics:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreDiagnostics"];
+}
+
+- (void)startRetailAutomaticallyIfReady {
+    if (self.autoBootEvaluated || self.discProgress || !self.runtimeButton.enabled || !self.view.window ||
+        self.navigationController.topViewController != self || self.presentedViewController) return;
+    self.autoBootEvaluated = YES;
+    if (orre_xd_has_unfinished_boot()) {
+        [self openBootLog];
+        return;
+    }
+    NSDictionary *current = [self.discStore current:NULL];
+    if ([current[@"pinned_xd"] boolValue]) [self startRetail];
 }
 
 - (void)startRetail {
@@ -329,8 +376,12 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     self.retailButton.enabled = NO;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         NSString *result = RunNativeRuntimeTest();
-        dispatch_async(dispatch_get_main_queue(), ^{ self.runtimeStatus.text = result; self.runtimeButton.enabled = YES;
-            self.retailButton.enabled = !self.discProgress; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.runtimeStatus.text = result;
+            self.runtimeButton.enabled = YES;
+            self.retailButton.enabled = !self.discProgress;
+            [self startRetailAutomaticallyIfReady];
+        });
     });
 }
 - (void)loadSave {
@@ -341,12 +392,9 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     if (![NSFileManager.defaultManager createDirectoryAtURL:self.storage withIntermediateDirectories:YES attributes:nil error:&error]) self.storageHealthy = NO;
     NSURL *save = [self.storage URLByAppendingPathComponent:@"probe-save.json"];
     if (self.storageHealthy && [NSFileManager.defaultManager fileExistsAtPath:save.path]) {
-        NSDictionary *state = ReadSmallJSON(save, &error);
-        NSSet *keys = [NSSet setWithArray:@[@"schema_version",@"launch_count",@"interaction_count",@"selected_pack"]];
-        if (!state || ![[NSSet setWithArray:state.allKeys] isEqualToSet:keys] || !IsInteger(state[@"schema_version"],1,1) ||
-            !IsInteger(state[@"launch_count"],0,1000000) || !IsInteger(state[@"interaction_count"],0,1000000) || !ValidatePack(state[@"selected_pack"], &error)) {
-            self.storageHealthy = NO; if (!error) error = ProbeError(@"未対応または壊れたsaveを保持しました。");
-        } else { self.launchCount = [state[@"launch_count"] integerValue]; self.interactionCount = [state[@"interaction_count"] integerValue]; self.pack = state[@"selected_pack"]; }
+        NSDictionary *state = ReadProbeSave(save, &error);
+        if (!state) self.storageHealthy = NO;
+        else { self.launchCount = [state[@"launch_count"] integerValue]; self.interactionCount = [state[@"interaction_count"] integerValue]; self.pack = state[@"selected_pack"]; }
     }
     if (self.storageHealthy) { self.launchCount = MIN(1000000,self.launchCount+1); if (![self persist:&error]) self.storageHealthy = NO; }
     self.packButton.enabled = self.saveButton.enabled = self.storageHealthy;
@@ -358,10 +406,8 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
     if (self.storageHealthy) self.saveStatus.text = [NSString stringWithFormat:@"保存：起動 %ld回／タッチ %ld回\nアプリ終了・再起動後も値を確認してください。",(long)self.launchCount,(long)self.interactionCount];
 }
 - (BOOL)persist:(NSError **)error {
-    if (!self.storageHealthy || !self.storage || !ValidatePack(self.pack,error)) return NO;
-    NSDictionary *state = @{@"schema_version":@1,@"launch_count":@(self.launchCount),@"interaction_count":@(self.interactionCount),@"selected_pack":self.pack};
-    NSData *data = [NSJSONSerialization dataWithJSONObject:state options:NSJSONWritingPrettyPrinted error:error];
-    return data && [data writeToURL:[self.storage URLByAppendingPathComponent:@"probe-save.json"] options:NSDataWritingAtomic error:error];
+    return self.storageHealthy && self.storage && WriteProbeSave([self.storage URLByAppendingPathComponent:@"probe-save.json"],
+        self.launchCount, self.interactionCount, self.pack, error);
 }
 - (void)incrementSave {
     NSInteger previous = self.interactionCount; self.interactionCount = MIN(1000000,self.interactionCount+1);

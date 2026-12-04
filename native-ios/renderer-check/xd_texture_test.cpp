@@ -4,6 +4,7 @@ extern "C" {
 #include "guest_access.h"
 }
 #include "xd_render_diagnostics.h"
+#include "xd_bootstrap.h"
 #include "sms_gx/gx_pc.h"
 #include <dolphin/gx.h>
 #include <cstdio>
@@ -17,6 +18,30 @@ void orre_xd_GXInitTexObjWrapMode(GXTexObj *, GXTexWrapMode, GXTexWrapMode);
 void orre_xd_GXInitTexObjTlut(GXTexObj *, u32);
 void orre_xd_GXInitTlutObj(GXTlutObj *, void *, GXTlutFmt, u16);
 }
+
+#ifdef __APPLE__
+extern "C" int orre_xd_test_scan_textured_xfb(OrreGuestWindow *, void *, OrreVideoPresent, void *);
+namespace {
+struct Scan {
+    void *xfb;
+    uint64_t id;
+    bool ok = false;
+};
+
+void verifyScan(void *context, const OrreVideoFrame *frame) {
+    auto &scan = *static_cast<Scan *>(context);
+    if (frame->black || frame->yuyv != scan.xfb || frame->width != 64 || frame->height != 64 ||
+        orre_sms_gx_displayed_frame(frame->yuyv) != scan.id) return;
+    int width = 0, height = 0;
+    if (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) || width != 64 || height != 64) return;
+    uint8_t rgba[64 * 64 * 4] = {};
+    if (!GXPC_ReadXFB(frame->yuyv, rgba, &width, &height)) return;
+    const uint8_t *center = rgba + (32 * width + 32) * 4;
+    scan.ok = std::abs(int(center[0]) - 0xd0) < 4 && std::abs(int(center[1]) - 0x55) < 4 &&
+        std::abs(int(center[2]) - 0x13) < 4;
+}
+}
+#endif
 
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *)) {
     OrreGuestWindow window{};
@@ -124,10 +149,12 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
             summary.events[ORRE_LIST_FIFO] == 1 && summary.events[ORRE_PRIMITIVE] == 1 &&
             summary.events[ORRE_VERTICES_KEPT] == 4 && summary.events[ORRE_PRIMITIVE_INDICES] == 6;
 #ifdef __APPLE__
+        Scan scan{xfb, summary.displayed_frame};
         result = result && summary.events[ORRE_METAL_DRAW] && summary.events[ORRE_METAL_COMPLETE] &&
             !summary.events[ORRE_METAL_ERROR] && summary.completed_draws && summary.first_draw_serial &&
             summary.last_completed_serial >= summary.last_draw_serial &&
-            summary.completed_draw_through_frame == summary.displayed_frame;
+            summary.completed_draw_through_frame == summary.displayed_frame &&
+            orre_xd_test_scan_textured_xfb(&window, xfb, verifyScan, &scan) && scan.ok;
 #endif
         if (!result)
             std::fprintf(stderr, "2D GX list: layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u expected=%u\n",

@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '19'
+BUILD = '20'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -68,13 +68,22 @@ def test_mac_disc(work, zstd):
         records[key] = result
         print(result, flush=True)
     records['DVD制御と非同期読み込み'] = check_dvd_services(library)
+    pack = work / 'host-pack-save'
+    run('xcrun', '--sdk', 'macosx', 'clang', '-fobjc-arc', '-O2', '-DORRE_PACK_SELFTEST=1',
+        EXPANDED / 'main.m', '-framework', 'Foundation', '-o', pack)
+    result = run(pack)
+    if not result.startswith('PASS: native pack '):
+        raise RuntimeError('Macでの既存の保存形式・選択パックの検査が失敗しました')
+    records['既存の保存形式と選択パック'] = result
+    print(result, flush=True)
     return records
 
 
 def test_mac_boot_log(work):
     runner = work / 'host-startup-log'
     run('xcrun', '--sdk', 'macosx', 'clang', '-fobjc-arc', '-O2', '-I', APP,
-        NATIVE / 'tests/xd_boot_log_test.m', APP / 'xd_boot_log.m', '-framework', 'Foundation', '-o', runner)
+        NATIVE / 'tests/xd_boot_log_test.m', APP / 'xd_boot_log.m',
+        '-framework', 'Foundation', '-framework', 'CoreGraphics', '-framework', 'ImageIO', '-o', runner)
     result = run(runner)
     if not result.startswith('PASS: startup log '):
         raise RuntimeError('Macでの起動ログ検査が結果を返しませんでした')
@@ -106,7 +115,8 @@ def compile_app(app, work, root, renderer_source):
     args[entry] = '_main'
     args[args.index('-o') + 1] = str(app / EXECUTABLE)
     run(*xcrun, 'ld', *args, '-no_adhoc_codesign', *objects,
-        '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation')
+        '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation',
+        '-framework', 'CoreGraphics', '-framework', 'ImageIO')
     shader = work / 'probe.air'
     run(*xcrun, 'metal', '-std=ios-metal2.3', '-mios-version-min=17.4',
         '-c', EXPANDED / 'preview.metal', '-o', shader)
@@ -180,7 +190,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
                                      '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA',
                                      '描画レイヤーのFIFO解放と再利用', 'FIFO診断の安全な継続と停止',
                                      'EFB・XFB・VIの画素診断', 'TEV設定とテクスチャ変換の診断', '警告画面のA入力',
-                                     '原作形式のテクスチャ記述子と描画')):
+                                     '原作形式のテクスチャ記述子と描画', '警告画面相当の自作2DリストとMetal完了・VI')):
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)
@@ -190,7 +200,13 @@ def build(root, zstd, renderer_source, renderer_build, output):
     compile_app(app, output, root, renderer_source)
     info = plistlib.loads((EXPANDED / 'Info.plist').read_bytes())
     notice = (NATIVE / 'LICENSE').read_text(encoding='utf-8')
-    info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2]})
+    dependencies = read_json(NATIVE.parent / 'cloud/dependencies.lock.json')['repositories']
+    commits = {row['path']: row['commit'] for row in dependencies}
+    pins = (f"GXXE01 rev0 / XD {commits['repos/Pokemon-XD-Decomp']} / "
+            f"port {commits['repos/pokemon-colosseum']} / GX {read_json(NATIVE / 'tools/metal-renderer-pins.json')['固定コミット']}")
+    info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2],
+                 'OrreRuntimePins': pins,
+                 'OrreMacCoverage': '自作2DリストのFIFO→Metal完了→EFB→XFB→VI、報告の再読込と90秒計測、合成ディスクと保存。実ディスク・iPhoneのUIKit表示は未試験。'})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())

@@ -19,14 +19,22 @@ enum {
     ORRE_XD_AUDIO_STREAM_TRANSFER_DONE,
 };
 typedef struct {
+    uint64_t samples, nonzero, squares;
+    uint32_t peak, queued, returned, failures;
+    int running;
+} OrreAudioMetrics;
+
+typedef struct {
     void *context;
     void (*submit)(void *context, const int16_t *samples, size_t frames);
     void (*stop)(void *context);
     void (*dispose)(void *context);
+    void (*metrics)(void *context, OrreAudioMetrics *summary);
 } OrreAudioOutput;
 
 int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output);
 OrreAudioOutput orre_ai_apple_output(void);
+int orre_ai_take_metrics(OrreAudioMetrics *summary);
 void AIInit(void *stack);
 void AIInitDMA(uint32_t address, uint32_t length);
 void AIStartDMA(void);

@@ -112,6 +112,7 @@ def build(root, zstd, renderer_source):
     fade_ready = 'ORRE_XD_START logo-fade-ready' in milestones
     audio_ready = 'ORRE_XD_START audio-dma-ready' in milestones
     texture_objects = 'ORRE_XD_START guest-texture-ready' in milestones
+    texture_vi = 'ORRE_XD_START textured-2d-fifo-metal-vi-ready' in milestones
     tap_ready = 'ORRE_XD_START warning-tap-ready' in milestones
     pixel_ready = 'ORRE_XD_START pixel-diagnostics-ready' in milestones
     texture_tev_ready = 'ORRE_XD_START texture-tev-diagnostics-ready' in milestones
@@ -145,6 +146,7 @@ def build(root, zstd, renderer_source):
               'TEV設定とテクスチャ変換の診断': texture_tev_ready,
               '警告画面のA入力': tap_ready,
               '原作形式のテクスチャ記述子と描画': texture_objects,
+              '警告画面相当の自作2DリストとMetal完了・VI': texture_vi,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
     (reports / 'native-macos-xd-startup.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n',
                                                         encoding='utf-8')
@@ -167,10 +169,12 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('Macの材質クラス初期化検査が失敗しました')
         if not (warning_ready and fade_ready and audio_ready):
             raise RuntimeError('Macの警告画面・フェード・音声DMA検査が失敗しました')
-        if not (fifo_diagnostics and pixel_ready and texture_tev_ready and texture_objects and tap_ready):
+        if not (fifo_diagnostics and pixel_ready and texture_tev_ready and texture_objects and texture_vi and tap_ready):
             for line in milestones:
                 if line.startswith('ORRE_XD_START '):
                     print(line)
+            if result.stderr:
+                print(result.stderr[-2400:].strip())
             raise RuntimeError('MacのFIFO・映像・警告入力の診断試験が失敗しました')
         if not host_ready:
             raise RuntimeError('MacのMetal初期化検査が失敗しました')

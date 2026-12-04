@@ -1,8 +1,69 @@
 #import "xd_boot_log.h"
+#import <ImageIO/ImageIO.h>
+
+enum { TextLimit = 106000, VideoTextLimit = 94000, FrameLimit = 7, JPEGBytes = 16384,
+       CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
+
+void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
+    for (NSUInteger i = 0; i < sizeof OrreBootReportSeconds / sizeof OrreBootReportSeconds[0]; ++i) {
+        NSUInteger seconds = OrreBootReportSeconds[i];
+        if (seconds >= 15)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), queue, ^{ checkpoint(seconds); });
+    }
+}
+
+BOOL OrrePrepareReportDirectory(NSURL *directory) {
+    return [NSFileManager.defaultManager createDirectoryAtURL:directory withIntermediateDirectories:YES
+                                                  attributes:nil error:NULL] &&
+        [directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:NULL];
+}
+
+NSData *OrreBootReportThumbnail(CGImageRef source) {
+    const size_t sourceWidth = CGImageGetWidth(source), sourceHeight = CGImageGetHeight(source);
+    const size_t longest = MAX(sourceWidth, sourceHeight);
+    if (!sourceWidth || !sourceHeight || longest > 2048) return nil;
+    const size_t width = (160 * sourceWidth + longest - 1) / longest;
+    const size_t height = (160 * sourceHeight + longest - 1) / longest;
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef canvas = rgb ? CGBitmapContextCreate(NULL, width, height, 8, width * 4, rgb, kCGImageAlphaNoneSkipLast) : NULL;
+    if (rgb) CGColorSpaceRelease(rgb);
+    if (!canvas) return nil;
+    CGContextDrawImage(canvas, CGRectMake(0, 0, width, height), source);
+    CGImageRef image = CGBitmapContextCreateImage(canvas);
+    CGContextRelease(canvas);
+    if (!image) return nil;
+    NSMutableData *bytes = [NSMutableData data];
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)bytes, CFSTR("public.jpeg"), 1, NULL);
+    BOOL complete = NO;
+    if (destination) {
+        CGImageDestinationAddImage(destination, image, (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageDestinationLossyCompressionQuality:@0.72});
+        complete = CGImageDestinationFinalize(destination);
+        CFRelease(destination);
+    }
+    CGImageRelease(image);
+    return complete && bytes.length <= JPEGBytes ? bytes : nil;
+}
+
+static NSString *LastPhase(NSString *text) {
+    for (NSString *line in [[text componentsSeparatedByString:@"\n"] reverseObjectEnumerator]) {
+        NSRange separator = [line rangeOfString:@"\t"];
+        if (separator.location != NSNotFound && ![line hasPrefix:@"経過秒"])
+            return [line substringFromIndex:NSMaxRange(separator)];
+    }
+    return nil;
+}
+
+static NSString *EscapeHTML(NSString *value) {
+    value = [value stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
+    value = [value stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
+    return [value stringByReplacingOccurrencesOfString:@">" withString:@"&gt;"];
+}
 
 @implementation OrreBootLog {
     NSURL *_url;
+    NSMutableDictionary *_run;
     NSMutableString *_attempt;
+    NSMutableArray *_frames;
     NSTimeInterval _startedAt;
     NSString *_startupStage;
     NSString *_audioStage;
@@ -13,40 +74,103 @@
     return self;
 }
 
-- (void)beginWithVersion:(NSString *)version build:(NSString *)build {
+- (NSDictionary *)storedRun {
+    NSNumber *size = nil;
+    if (![_url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] ||
+        size.unsignedLongLongValue > CheckpointBytes) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:_url];
+    if (!data.length || data.length > CheckpointBytes) return nil;
+    NSDictionary *run = [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:NULL];
+    if (![run isKindOfClass:NSDictionary.class] || ![run[@"id"] isKindOfClass:NSString.class] ||
+        ![run[@"text"] isKindOfClass:NSString.class] || ![run[@"frames"] isKindOfClass:NSArray.class]) return nil;
+    return run;
+}
+
+- (BOOL)persist:(NSDictionary *)run {
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:run format:NSPropertyListBinaryFormat_v1_0
+                                                             options:0 error:NULL];
+    return data.length && data.length <= CheckpointBytes && [data writeToURL:_url options:NSDataWritingAtomic error:NULL];
+}
+
+- (BOOL)beginWithVersion:(NSString *)version build:(NSString *)build {
+    return [self beginWithVersion:version build:build pins:@"未記録" macCoverage:@"未記録"];
+}
+
+- (BOOL)beginWithVersion:(NSString *)version build:(NSString *)build pins:(NSString *)pins macCoverage:(NSString *)coverage {
     @synchronized (self) {
+        NSDictionary *previous = self.storedRun;
+        NSString *previousPhase = previous[@"stage"] ?: LastPhase(previous[@"text"]);
+        NSString *identifier = NSUUID.UUID.UUIDString;
+        NSMutableString *attempt = [NSMutableString stringWithFormat:
+            @"Orre 原作起動報告\n版 %@ / build %@\n実行ID %@\n固定版 %@\nMac試験 %@\n",
+            version, build, identifier, pins, coverage];
+        if (previous) {
+            [attempt appendFormat:@"前回 build %@ / 実行ID %@ / 状態 %@ / %.3f秒\n前回の起動段階 %@\n前回の音声段階 %@\n前回の最終記録 %@\n",
+                previous[@"build"], previous[@"id"], previous[@"state"], [previous[@"elapsed"] doubleValue],
+                previousPhase ?: @"初期化前", previous[@"audio"] ?: @"初期化前",
+                LastPhase(previous[@"text"]) ?: @"初期化前"];
+        }
+        [attempt appendString:@"経過秒\t起動段階\n"];
+        NSMutableArray *frames = [NSMutableArray array];
+        NSMutableDictionary *run = [@{@"id":identifier, @"build":build, @"state":@"実行中",
+            @"elapsed":@0, @"text":attempt, @"frames":frames} mutableCopy];
+        if (![self persist:run]) return NO;
         _startedAt = NSProcessInfo.processInfo.systemUptime;
         _startupStage = nil;
         _audioStage = nil;
-        _attempt = [NSMutableString stringWithFormat:@"Orre 原作起動ログ\n版 %@ / build %@\n経過秒\t起動段階\n", version, build];
-        [_attempt writeToURL:_url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        _attempt = attempt;
+        _frames = frames;
+        _run = run;
+        return YES;
+    }
+}
+
+- (BOOL)hasUnfinishedRunForBuild:(NSString *)build {
+    @synchronized (self) {
+        NSDictionary *run = self.storedRun;
+        return [run[@"build"] isEqual:build] &&
+            ([run[@"state"] isEqual:@"実行中"] || [run[@"state"] isEqual:@"中断"]);
+    }
+}
+
+- (BOOL)checkpoint {
+    if (!_run) return NO;
+    _run[@"elapsed"] = @(NSProcessInfo.processInfo.systemUptime - _startedAt);
+    return [self persist:_run];
+}
+
+- (void)finishWithState:(NSString *)state {
+    @synchronized (self) {
+        if (!_run) return;
+        _run[@"state"] = state;
+        [self appendPhase:[@"実行状態 " stringByAppendingString:state]];
     }
 }
 
 - (void)appendPhase:(NSString *)phase {
-    if (!_attempt || phase.length == 0 || _attempt.length >= 131072) return;
+    if (!_attempt || !phase.length) return;
+    if (phase.length > 1800) phase = [phase substringWithRange:[phase rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 1799)]];
     NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
-    [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
-    // 次の処理がクラッシュしても、ここまでの履歴を読み直せるようにする。
-    [_attempt writeToURL:_url atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    if (_attempt.length + phase.length + 32 <= TextLimit)
+        [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
+    // 空き容量が足りない場合も前回の完全なチェックポイントが残る。
+    [self checkpoint];
 }
 
 - (void)recordPhase:(NSString *)phase {
-    @synchronized (self) {
-        [self appendPhase:phase];
-    }
+    @synchronized (self) { [self appendPhase:phase]; }
 }
 
 - (void)recordVideoSummary:(NSString *)summary {
     @synchronized (self) {
-        // 長時間動作しても、異常と起動段階を書き込む余地を残す。
-        if (_attempt.length + summary.length < 98304) [self appendPhase:summary];
+        if (_attempt.length + summary.length < VideoTextLimit) [self appendPhase:summary];
     }
 }
 
 - (void)recordStartupStage:(NSString *)stage {
     @synchronized (self) {
         _startupStage = [stage copy];
+        _run[@"stage"] = stage;
         [self appendPhase:stage];
     }
 }
@@ -54,6 +178,7 @@
 - (void)recordAudioStage:(NSString *)stage {
     @synchronized (self) {
         _audioStage = [stage copy];
+        _run[@"audio"] = stage;
         [self appendPhase:stage];
     }
 }
@@ -65,23 +190,59 @@
     }
 }
 
-- (NSString *)text {
+- (void)recordFrameAt:(NSUInteger)seconds summary:(NSString *)summary jpeg:(NSData *)image {
     @synchronized (self) {
-        return [NSString stringWithContentsOfURL:_url encoding:NSUTF8StringEncoding error:NULL];
+        if (!_run || _frames.count >= FrameLimit) return;
+        for (NSDictionary *frame in _frames)
+            if ([frame[@"at"] unsignedIntegerValue] == seconds) return;
+        NSMutableDictionary *frame = [@{@"at":@(seconds), @"elapsed":@(NSProcessInfo.processInfo.systemUptime - _startedAt),
+            @"summary":summary} mutableCopy];
+        if (image.length >= 4 && image.length <= JPEGBytes) {
+            const unsigned char *bytes = image.bytes;
+            if (bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[image.length - 2] == 0xff && bytes[image.length - 1] == 0xd9)
+                frame[@"jpeg"] = [image copy];
+        }
+        [_frames addObject:frame];
+        if (![self checkpoint]) [_frames removeLastObject];
     }
 }
 
-- (NSString *)lastPhase {
-    for (NSString *line in [[[self text] componentsSeparatedByString:@"\n"] reverseObjectEnumerator]) {
-        NSRange separator = [line rangeOfString:@"\t"];
-        if (separator.location != NSNotFound && ![line hasPrefix:@"経過秒"])
-            return [line substringFromIndex:NSMaxRange(separator)];
-    }
-    return nil;
+- (NSString *)text {
+    @synchronized (self) { return self.storedRun[@"text"]; }
 }
+
+- (NSString *)lastPhase { return LastPhase(self.text); }
 
 - (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error {
-    NSString *text = self.text;
-    return [text writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:error];
+    @synchronized (self) {
+        NSDictionary *run = self.storedRun;
+        if (!run) return NO;
+        NSMutableString *html = [NSMutableString stringWithString:
+            @"<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content=\"width=device-width, initial-scale=1\">"
+             "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; img-src data:\">"
+             "<title>Orre 原作起動報告</title><h1>Orre 原作起動報告</h1>"];
+        NSString *state = !_run && [run[@"state"] isEqual:@"実行中"] ? @"前回の実行が中断" : run[@"state"];
+        double elapsed = [run[@"elapsed"] doubleValue];
+        [html appendFormat:@"<p>実行状態 %@・経過 %.3f秒</p><h2>ゲームの映像</h2>", EscapeHTML(state), elapsed];
+        for (NSUInteger i = 0; i < sizeof OrreBootReportSeconds / sizeof OrreBootReportSeconds[0]; ++i) {
+            NSUInteger seconds = OrreBootReportSeconds[i];
+            NSDictionary *frame = nil;
+            for (NSDictionary *item in run[@"frames"])
+                if ([item[@"at"] unsignedIntegerValue] == seconds) { frame = item; break; }
+            if (!frame) {
+                [html appendFormat:@"<p>%lu秒枠 %@</p>", (unsigned long)seconds, elapsed >= seconds ? @"画素なし" : @"未到達"];
+                continue;
+            }
+            [html appendFormat:@"<figure><figcaption>%@秒枠（取得 %.3f秒） %@</figcaption>",
+                frame[@"at"], [frame[@"elapsed"] doubleValue], EscapeHTML(frame[@"summary"])];
+            NSData *image = frame[@"jpeg"];
+            if (image) [html appendFormat:@"<img width=160 src=\"data:image/jpeg;base64,%@\" alt=\"ゲーム映像\">",
+                [image base64EncodedStringWithOptions:0]];
+            [html appendString:@"</figure>"];
+        }
+        [html appendFormat:@"<h2>起動段階と計測</h2><pre>%@</pre></html>", EscapeHTML(run[@"text"])];
+        NSData *data = [html dataUsingEncoding:NSUTF8StringEncoding];
+        return data.length && data.length <= ReportBytes && [data writeToURL:url options:NSDataWritingAtomic error:error];
+    }
 }
 @end

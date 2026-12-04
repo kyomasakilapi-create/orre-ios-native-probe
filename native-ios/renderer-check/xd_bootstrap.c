@@ -111,7 +111,7 @@ static int initialize_services(BootSession *session, OrreDiscReader *reader, con
     if (!session->owns_memory) return failed(session, "Metalにゲストメモリーを登録できません。");
     session->renderer = session->host->start_renderer(session->host->context);
     if (!session->renderer) return failed(session, "Metalの初期化に失敗しました。");
-    orre_sms_gx_diagnostics_enable(session->host->diagnostic_mode);
+    orre_sms_gx_diagnostics_enable(session->host->trace_frames || session->host->diagnostic_mode);
     if (session->host->diagnostic_mode) orre_sms_gx_diagnostics_set_fatal(orre_xd_report_renderer_fatal);
     session->fifo = orre_xd_fifo_open(runtime);
     if (!session->fifo) return failed(session, "GX FIFOを確保できません。");
@@ -314,6 +314,38 @@ static void audio_test_submit(void *context, const int16_t *samples, size_t fram
     fixture->right = samples[1];
 }
 
+int orre_xd_test_scan_textured_xfb(OrreGuestWindow *memory, void *xfb, OrreVideoPresent present, void *context) {
+    OrreRuntime runtime = {0};
+    OrreDispatchState dispatch = {0};
+    const OrreDiscBoot boot = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    if (!orre_runtime_bind(&runtime, memory, &boot, orre_host_monotonic_ns, NULL)) return 0;
+    const uint32_t storage = 0x80540000;
+    unsigned char *mode = orre_guest_mem1(memory, storage, 0x3c);
+    void *queue = orre_guest_mem1(memory, storage + 0x40, 8);
+    void *interrupt = orre_guest_mem1(memory, storage + 0x80, ORRE_CONTEXT_SIZE);
+    void *current = orre_guest_mem1(memory, storage + 0x400, ORRE_CONTEXT_SIZE);
+    OrreVideo *video = NULL;
+    if (mode && queue && interrupt && current && orre_dispatch_bind(&dispatch, memory, NULL, 0, NULL))
+        video = orre_video_bind(&runtime, &dispatch, queue, interrupt, 0, present, context, NULL, 0);
+    int scanned = 0;
+    if (video) {
+        orre_context_switch(&runtime, storage + 0x400);
+        memset(mode, 0, 0x3c);
+        orre_write_be32(mode + 4, 0x00400040);
+        orre_write_be32(mode + 8, 0x00400000);
+        orre_write_be32(mode + 0x0c, 0x00000040);
+        orre_write_be32(mode + 0x10, 0x00400000);
+        VIInit();
+        VIConfigure(mode);
+        VISetBlack(0);
+        VISetNextFrameBuffer(xfb);
+        VIFlush();
+        scanned = orre_runtime_wait(&runtime) && VIGetCurrentFrameBuffer() == xfb;
+        scanned = orre_video_shutdown(video) && scanned;
+    }
+    return orre_runtime_unbind(&runtime) && scanned;
+}
+
 int orre_xd_boot_audio_selftest(void) {
     AudioFixture fixture = {0};
     const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone};
@@ -338,6 +370,10 @@ int orre_xd_boot_audio_selftest(void) {
         fixture.ns = 1000000;
         ok = orre_runtime_poll(&session.runtime) == 1 && ok && fixture.submitted == 2 &&
             fixture.milestones == 7 && fixture.left == 256 && fixture.right == -256;
+        OrreAudioMetrics level, reset;
+        ok = ok && orre_ai_take_metrics(&level) && level.samples == 32 && level.nonzero == 2 &&
+            level.peak == 256 && level.squares == 2 * 256 * 256 &&
+            orre_ai_take_metrics(&reset) && !reset.samples;
         AIStopDMA();
         fixture.ns += 1000000;
         ok = ok && orre_runtime_poll(&session.runtime) == 0;

@@ -9,6 +9,7 @@ typedef struct {
     uint64_t due;
     uint32_t address, length, callback;
     int running, heard_pcm;
+    OrreAudioMetrics metrics;
 } AudioInterface;
 
 int colo_volume_master(void);
@@ -26,8 +27,14 @@ static void submit_pcm(AudioInterface *ai, const unsigned char *bytes, size_t fr
         size_t n = frames < ORRE_AI_BLOCK ? frames : ORRE_AI_BLOCK;
         for (size_t i = 0; i < n * 2; ++i) {
             int16_t pcm = bytes ? (int16_t)((uint16_t)bytes[i*2] << 8 | bytes[i*2+1]) : 0;
-            host[i] = (int16_t)((int)pcm * volume >> 8);
+            const int sample = (int16_t)((int)pcm * volume >> 8);
+            const unsigned magnitude = (unsigned)(sample < 0 ? -sample : sample);
+            host[i] = (int16_t)sample;
+            ai->metrics.nonzero += sample != 0;
+            ai->metrics.squares += (uint64_t)magnitude * magnitude;
+            if (magnitude > ai->metrics.peak) ai->metrics.peak = magnitude;
         }
+        ai->metrics.samples += n * 2;
         if (!ai->heard_pcm) {
             for (size_t i = 0; i < n * 2; ++i) {
                 if (!host[i]) continue;
@@ -74,6 +81,16 @@ int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output) {
     ai->output = *output;
     runtime->audio = (OrreRuntimeSource){ai, next_dma, dma_completed};
     runtime->audio_dispose = dispose;
+    return 1;
+}
+
+int orre_ai_take_metrics(OrreAudioMetrics *summary) {
+    OrreRuntime *runtime = orre_runtime_current();
+    AudioInterface *ai = runtime ? runtime->audio.context : NULL;
+    if (!summary || !ai) return 0;
+    *summary = ai->metrics;
+    ai->metrics = (OrreAudioMetrics){0};
+    if (ai->output.metrics) ai->output.metrics(ai->output.context, summary);
     return 1;
 }
 

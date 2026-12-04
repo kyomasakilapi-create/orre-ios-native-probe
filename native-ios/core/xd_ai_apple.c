@@ -10,10 +10,12 @@ typedef struct {
     AudioQueueRef queue;
     AudioQueueBufferRef buffers[BUFFERS];
     atomic_uint available, audible;
+    atomic_uint returned;
     atomic_bool played_pcm;
     uint64_t retry_start_at;
     uint64_t running_check_at;
     int started, primed, failed, reported_pcm;
+    unsigned failures;
 } AppleAudio;
 
 static void completed(void *context, AudioQueueRef queue, AudioQueueBufferRef buffer) {
@@ -24,6 +26,7 @@ static void completed(void *context, AudioQueueRef queue, AudioQueueBufferRef bu
             if (atomic_fetch_and_explicit(&audio->audible, ~(1u << i), memory_order_relaxed) & (1u << i))
                 atomic_store_explicit(&audio->played_pcm, true, memory_order_release);
             atomic_fetch_or_explicit(&audio->available, 1u << i, memory_order_release);
+            atomic_fetch_add_explicit(&audio->returned, 1, memory_order_relaxed);
             return;
         }
     }
@@ -52,6 +55,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     if (audio->failed || frames > ORRE_AI_BLOCK) return;
     if (!audio->queue && !prepare(audio)) {
         audio->failed = 1;
+        ++audio->failures;
         orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
         return;
     }
@@ -81,6 +85,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
             break;
         }
         if (AudioQueueEnqueueBuffer(audio->queue, buffer, 0, NULL)) {
+            ++audio->failures;
             atomic_fetch_and_explicit(&audio->audible, ~bit, memory_order_relaxed);
             atomic_fetch_or_explicit(&audio->available, bit, memory_order_release);
             orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
@@ -93,6 +98,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     const unsigned queued = BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->available, memory_order_acquire));
     if (!audio->started && queued >= START_BUFFERS && now >= audio->retry_start_at) {
         if (AudioQueueStart(audio->queue, NULL)) {
+            ++audio->failures;
             audio->retry_start_at = now + UINT64_C(250000000);
             orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
         } else {
@@ -101,6 +107,16 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
             orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_STARTED);
         }
     }
+}
+
+static void metrics(void *context, OrreAudioMetrics *summary) {
+    AppleAudio *audio = context;
+    summary->queued = audio->queue ?
+        BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->available, memory_order_acquire)) : 0;
+    summary->returned = atomic_exchange_explicit(&audio->returned, 0, memory_order_relaxed);
+    summary->failures = audio->failures;
+    summary->running = audio->started;
+    audio->failures = 0;
 }
 
 static void stop(void *context) {
@@ -131,6 +147,7 @@ OrreAudioOutput orre_ai_apple_output(void) {
     }
     atomic_init(&audio->available, 0);
     atomic_init(&audio->audible, 0);
+    atomic_init(&audio->returned, 0);
     atomic_init(&audio->played_pcm, false);
-    return (OrreAudioOutput){audio, submit, stop, dispose};
+    return (OrreAudioOutput){audio, submit, stop, dispose, metrics};
 }

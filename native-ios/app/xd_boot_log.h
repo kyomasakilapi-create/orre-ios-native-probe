@@ -1,16 +1,28 @@
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
+#import <dispatch/dispatch.h>
 
 NS_ASSUME_NONNULL_BEGIN
+
+static const NSUInteger OrreBootReportSeconds[] = {0, 3, 8, 15, 30, 60, 90};
+
+FOUNDATION_EXPORT void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger));
+FOUNDATION_EXPORT BOOL OrrePrepareReportDirectory(NSURL *directory);
+FOUNDATION_EXPORT NSData * _Nullable OrreBootReportThumbnail(CGImageRef source);
 
 @interface OrreBootLog : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithURL:(NSURL *)url;
-- (void)beginWithVersion:(NSString *)version build:(NSString *)build;
+- (BOOL)beginWithVersion:(NSString *)version build:(NSString *)build;
+- (BOOL)beginWithVersion:(NSString *)version build:(NSString *)build pins:(NSString *)pins macCoverage:(NSString *)coverage;
+- (BOOL)hasUnfinishedRunForBuild:(NSString *)build;
+- (void)finishWithState:(NSString *)state;
 - (void)recordPhase:(NSString *)phase;
 - (void)recordVideoSummary:(NSString *)summary;
 - (void)recordStartupStage:(NSString *)stage;
 - (void)recordAudioStage:(NSString *)stage;
 - (void)recordProgressAt:(NSUInteger)seconds video:(NSString *)video;
+- (void)recordFrameAt:(NSUInteger)seconds summary:(NSString *)summary jpeg:(nullable NSData *)image;
 - (nullable NSString *)text;
 - (nullable NSString *)lastPhase;
 - (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error;

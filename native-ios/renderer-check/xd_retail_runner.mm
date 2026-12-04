@@ -163,6 +163,7 @@ int main(int argc, char **argv) {
             std::puts("ORRE_XD_START pixel-diagnostics-ready");
             if (!orre_xd_test_texture_objects(startRenderer, stopRenderer)) return 1;
             std::puts("ORRE_XD_START guest-texture-ready");
+            std::puts("ORRE_XD_START textured-2d-fifo-metal-vi-ready");
             if (!orre_xd_boot_perf_sync_selftest()) return 1;
             std::puts("ORRE_XD_START perf-sync-ready");
             if (!orre_xd_boot_material_selftest()) return 1;
