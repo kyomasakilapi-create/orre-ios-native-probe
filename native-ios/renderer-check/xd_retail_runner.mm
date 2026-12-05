@@ -142,7 +142,7 @@ int main(int argc, char **argv) {
             const int scenario = !std::strcmp(argv[1], "--host-reject-fifo") ? 1 :
                 (!std::strcmp(argv[1], "--host-reject-fifo-disabled") ? 2 : 3);
             const OrreXdBootHost fixture{&state, startRenderer, stopRenderer, nullptr, nullptr,
-                verifyFifoReport, scenario != 2, nullptr};
+                verifyFifoReport, scenario != 2, nullptr, 0, nullptr, nullptr};
             return orre_xd_boot_fifo_selftest(&fixture, scenario) ? 0 : 1;
         }
         if (argc == 2 && !std::strcmp(argv[1], "--host-check")) {
@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
             std::puts("ORRE_XD_START halt-copy-ready");
             DiagnosticsFixture videoHandoff;
             const OrreXdBootHost fixture{&videoHandoff, startRenderer, stopRenderer, verifyHandoff, nullptr,
-                verifyFifoReport, 1, nullptr};
+                verifyFifoReport, 1, nullptr, 0, nullptr, nullptr};
             if (!orre_xd_boot_fifo_selftest(&fixture, 0)) return 1;
             std::puts("ORRE_XD_START guest-fifo-ready");
             if (videoHandoff.scans != 5 || videoHandoff.damaged || videoHandoff.copied_samples < 2 ||
@@ -199,7 +199,7 @@ int main(int argc, char **argv) {
         char error[512] = {};
         OrreDiscReader *reader = orre_disc_reader_open(readAt, file, static_cast<uint64_t>(info.st_size), error, sizeof error);
         Observation state;
-        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone, nullptr, 0, nullptr};
+        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone, nullptr, 0, nullptr, 0, nullptr, nullptr};
         bool returned = reader && orre_xd_boot_retail(reader, &host, error, sizeof error);
         if (reader) orre_disc_reader_close(reader);
         std::fclose(file);

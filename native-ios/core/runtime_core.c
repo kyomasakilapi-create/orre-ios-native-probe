@@ -14,6 +14,10 @@ void orre_xd_startup_diagnostic(const char *message) {
     OrreRuntime *r = orre_runtime_current();
     if (r && r->xd_startup_diagnostic) r->xd_startup_diagnostic(r->xd_startup_context, message);
 }
+void orre_xd_startup_call_failure(const char *message) {
+    OrreRuntime *r = orre_runtime_current();
+    if (r && r->xd_startup_call_failure) r->xd_startup_call_failure(r->xd_startup_context, message);
+}
 int orre_xd_diagnostics_enabled(void) {
     const OrreRuntime *r = orre_runtime_current();
     return r && r->xd_diagnostic_mode;

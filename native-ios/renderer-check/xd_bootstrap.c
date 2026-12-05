@@ -61,6 +61,12 @@ static void startup_diagnostic(void *context, const char *message) {
     if (session->host->diagnostic) session->host->diagnostic(session->host->context, message);
 }
 
+static void startup_call_failure(void *context, const char *message) {
+    BootSession *session = context;
+    if (session->host->call_failure) session->host->call_failure(session->host->context, message);
+    else startup_diagnostic(context, message);
+}
+
 static int take_warning_a(void *context) {
     BootSession *session = context;
     return session->host->take_warning_a && session->host->take_warning_a(session->host->context);
@@ -74,6 +80,7 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     OSSetArenaHi(ceiling);
     session->runtime.xd_startup_checkpoint = startup_checkpoint;
     session->runtime.xd_startup_diagnostic = startup_diagnostic;
+    session->runtime.xd_startup_call_failure = startup_call_failure;
     session->runtime.xd_startup_context = session;
     session->runtime.xd_diagnostic_mode = session->host->diagnostic_mode;
     session->runtime.xd_take_warning_a = take_warning_a;

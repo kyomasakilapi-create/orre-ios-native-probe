@@ -44,6 +44,7 @@ typedef struct {
     int (*take_warning_a)(void *context);
     int trace_frames;
     const OrrePadBackend *pad_backend;
+    void (*call_failure)(void *context, const char *message);
 } OrreXdBootHost;
 
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */

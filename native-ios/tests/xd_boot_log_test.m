@@ -149,6 +149,17 @@ int main(void) {
         for (NSUInteger i = 24; i <= 26; ++i)
             CHECK([log beginWithVersion:@"0.1.2" build:[@(i) stringValue]]);
         CHECK([reopened.text containsString:@"前回 build 22"] && ![reopened.text containsString:@"前回 build 21"]);
+        for (unsigned i = 0; i < 70; ++i) [log recordPhase:sample];
+        NSString *filler = [sample substringToIndex:120];
+        for (unsigned i = 0; i < 15; ++i) [log recordPhase:filler];
+        NSString *failure = [@"原作呼出し失敗｜GS協調スレッド開始｜要求=80003110" stringByPaddingToLength:600
+                                                                          withString:@"0" startingAtIndex:0];
+        CHECK(reopened.text.length + failure.length + 32 > 120000);
+        [log recordCallFailure:failure];
+        [log recordPhase:@"失敗直後の計測"];
+        CHECK([reopened.lastPhase isEqualToString:failure] && [reopened.text containsString:failure]);
+        CHECK([log beginWithVersion:@"0.1.2" build:@"27"]);
+        CHECK([reopened.text containsString:[@"前回の最終記録 " stringByAppendingString:failure]]);
         CHECK([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
         printf("PASS: startup log %u checks (90-second schedule)\n", checks);
         return 0;

@@ -272,6 +272,10 @@ static void reportDiagnostic(void *, const char *message) {
     [bootLog() recordPhase:[NSString stringWithUTF8String:message]];
 }
 
+static void reportCallFailure(void *, const char *message) {
+    [bootLog() recordCallFailure:[NSString stringWithUTF8String:message]];
+}
+
 static int takeWarningTap(void *context) {
     return [(__bridge OrreRetailController *)context takeWarningTap];
 }
@@ -709,7 +713,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad};
+                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure};
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
                 controls.physical.dispose(controls.physical.context);

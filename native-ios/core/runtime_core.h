@@ -39,6 +39,7 @@ typedef struct {
     uint32_t heap_log_failures;
     void (*xd_startup_checkpoint)(void *context, uint32_t step);
     void (*xd_startup_diagnostic)(void *context, const char *message);
+    void (*xd_startup_call_failure)(void *context, const char *message);
     void *xd_startup_context;
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
@@ -93,6 +94,7 @@ int orre_runtime_clear_events(OrreRuntime *runtime);
 OrreRuntime *orre_runtime_current(void);
 void orre_xd_startup_checkpoint(uint32_t step);
 void orre_xd_startup_diagnostic(const char *message);
+void orre_xd_startup_call_failure(const char *message);
 int orre_xd_diagnostics_enabled(void);
 unsigned orre_xd_reserve_fault_log(void);
 uint32_t orre_xd_warning_buttons(uint32_t buttons);

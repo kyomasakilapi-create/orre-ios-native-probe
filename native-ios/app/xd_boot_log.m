@@ -2,7 +2,7 @@
 #import <ImageIO/ImageIO.h>
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
-       HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400,
+       HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
        CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
@@ -63,6 +63,18 @@ static NSString *LastPhase(NSString *text) {
     return nil;
 }
 
+static NSString *CallFailure(NSDictionary *run) {
+    id message = run[@"callFailure"];
+    return [message isKindOfClass:NSString.class] && [message length] <= CallFailureLimit ? message : nil;
+}
+
+static NSString *ReportText(NSDictionary *run) {
+    NSString *text = run[@"text"];
+    NSString *failure = CallFailure(run);
+    return failure && ![text containsString:failure] ?
+        [text stringByAppendingFormat:@"\n%@\n", failure] : text;
+}
+
 static NSString *EscapeHTML(NSString *value) {
     value = [value stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
     value = [value stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
@@ -116,11 +128,12 @@ static NSString *EscapeHTML(NSString *value) {
             @"Orre 原作起動報告\n版 %@ / build %@\n実行ID %@\n固定版 %@\nMac試験 %@\n",
             version, build, identifier, pins, coverage];
         if (previous) {
+            NSString *last = CallFailure(previous) ?: LastPhase(previous[@"text"]);
             NSString *summary = [NSString stringWithFormat:
                 @"前回 build %@ / 実行ID %@ / 状態 %@ / %.3f秒\n前回の起動段階 %@\n前回の音声段階 %@\n前回の最終記録 %@\n",
                 previous[@"build"], previous[@"id"], previous[@"state"], [previous[@"elapsed"] doubleValue],
                 previousPhase ?: @"初期化前", previous[@"audio"] ?: @"初期化前",
-                LastPhase(previous[@"text"]) ?: @"初期化前"];
+                last ?: @"初期化前"];
             if ([previous[@"continuouslyAdvancingAt90"] boolValue])
                 summary = [summary stringByAppendingString:@"前回の90秒判定　映像の更新を確認\n"];
             NSArray *gameplay = previous[@"gameplay"];
@@ -204,6 +217,14 @@ static NSString *EscapeHTML(NSString *value) {
 
 - (void)recordPhase:(NSString *)phase {
     @synchronized (self) { [self appendPhase:phase]; }
+}
+
+- (void)recordCallFailure:(NSString *)message {
+    @synchronized (self) {
+        if (!_run || _run[@"callFailure"] || !message.length || message.length > CallFailureLimit) return;
+        _run[@"callFailure"] = message;
+        [self appendPhase:message];
+    }
 }
 
 - (void)recordVideoSummary:(NSString *)summary {
@@ -297,10 +318,15 @@ static NSString *EscapeHTML(NSString *value) {
 }
 
 - (NSString *)text {
-    @synchronized (self) { return self.storedRun[@"text"]; }
+    @synchronized (self) { return ReportText(self.storedRun); }
 }
 
-- (NSString *)lastPhase { return LastPhase(self.text); }
+- (NSString *)lastPhase {
+    @synchronized (self) {
+        NSDictionary *run = self.storedRun;
+        return CallFailure(run) ?: LastPhase(run[@"text"]);
+    }
+}
 
 - (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error {
     @synchronized (self) {
@@ -329,7 +355,7 @@ static NSString *EscapeHTML(NSString *value) {
                 [image base64EncodedStringWithOptions:0]];
             [html appendString:@"</figure>"];
         }
-        [html appendFormat:@"<h2>起動段階と計測</h2><pre>%@</pre></html>", EscapeHTML(run[@"text"])];
+        [html appendFormat:@"<h2>起動段階と計測</h2><pre>%@</pre></html>", EscapeHTML(ReportText(run))];
         NSData *data = [html dataUsingEncoding:NSUTF8StringEncoding];
         return data.length && data.length <= ReportBytes && [data writeToURL:url options:NSDataWritingAtomic error:error];
     }

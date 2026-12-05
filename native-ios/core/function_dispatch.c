@@ -57,6 +57,9 @@ int orre_dispatch_set_current(OrreDispatchState *state) {
     if (claimed || (state && !active(state))) return 0;
     current = state; return 1;
 }
+const OrreDispatchState *orre_dispatch_current(void) {
+    return active(current) ? current : NULL;
+}
 int orre_dispatch_claim_current(OrreDispatchState *state) {
     if (current || !active(state)) return 0;
     current = state;
