@@ -23,9 +23,14 @@ typedef struct {
     // 時刻と処理時間は40.5 MHzのゲスト時計。PCMフレームは左右一組。
     uint64_t window_ticks, dma_frames, dma_max_late_ticks, dma_max_gap_ticks;
     uint64_t dma_submit_ticks, dma_callback_ticks;
+    uint64_t mix_peak, mix_overrange_samples, mix_clipped_samples, dma_rail_samples;
+    uint64_t output_samples, output_rail_positive, output_rail_negative;
     OrreWorkMetrics work;
     uint32_t peak, queued, returned, failures;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
+    uint32_t mix_blocks, mix_limited_blocks;
+    uint32_t device_rate, queue_rebuilds, session_generation;
+    int32_t queue_status;
     int running, dma_active;
 } OrreAudioMetrics;
 
@@ -40,6 +45,7 @@ typedef struct {
 int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output);
 OrreAudioOutput orre_ai_apple_output(void);
 int orre_ai_take_metrics(OrreAudioMetrics *summary);
+void orre_xd_musyx_output(void *destination, const void *left, const void *right);
 void AIInit(void *stack);
 void AIInitDMA(uint32_t address, uint32_t length);
 void AIStartDMA(void);

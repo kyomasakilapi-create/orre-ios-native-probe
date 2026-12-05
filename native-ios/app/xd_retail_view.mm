@@ -889,10 +889,17 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
         [summaries addObject:[NSString stringWithFormat:
             @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u"
-             " アプリ側バッファー全返却=%u 廃棄フレーム=%u DMA時刻の再設定=%u",
+             " アプリ側バッファー全返却=%u 廃棄フレーム=%u DMA時刻の再設定=%u"
+             "｜混合ピーク=%llu 範囲超過=%llu 制限=%u/%uブロック 最終クリップ=%llu DMA上限値=%llu"
+             "｜入力=%uHz キュー=%uHz 出力sample=%llu 上限値 +%llu/-%llu 再構築=%u セッション世代=%u OSStatus=%d",
             serial(audio.samples), rms, double(audio.peak) / 32768.0, nonzero,
             audio.running, audio.queued, audio.returned, audio.failures,
-            audio.drained, audio.dropped_frames, audio.dma_rebases]];
+            audio.drained, audio.dropped_frames, audio.dma_rebases,
+            serial(audio.mix_peak), serial(audio.mix_overrange_samples), audio.mix_limited_blocks, audio.mix_blocks,
+            serial(audio.mix_clipped_samples), serial(audio.dma_rail_samples),
+            static_cast<unsigned>(ORRE_AI_RATE), audio.device_rate, serial(audio.output_samples),
+            serial(audio.output_rail_positive), serial(audio.output_rail_negative),
+            audio.queue_rebuilds, audio.session_generation, audio.queue_status]];
         if (audio.window_ticks) {
             const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
             const double pcmCoverage = double(audio.dma_frames) * 40500000.0 / (ORRE_AI_RATE * double(audio.window_ticks));

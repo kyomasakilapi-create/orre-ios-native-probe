@@ -6,7 +6,7 @@
 typedef struct {
     OrreRuntime *runtime;
     OrreAudioOutput output;
-    uint64_t due, last_dma, window_start;
+    uint64_t due, last_dma, window_start, mix_gain;
     uint32_t address, length, callback;
     int running, heard_pcm;
     OrreAudioMetrics metrics;
@@ -17,6 +17,73 @@ int colo_volume_master(void);
 // 40 ms at the 40.5 MHz guest timer rate.
 enum { MAX_RECOVERY_DELAY_TICKS = 1620000 };
 
+// Keep 1 dB below full scale before sending PCM to the output sample-rate converter.
+enum { MUSYX_PEAK_LIMIT = 29204 };
+#define UNITY_GAIN (UINT64_C(1) << 32)
+
+static int64_t read_mix_sample(const unsigned char *bytes) {
+    const uint32_t high = orre_read_be32(bytes);
+    const int64_t signed_high = high <= INT32_MAX ? high : (int64_t)high - (INT64_C(1) << 32);
+    return signed_high * INT64_C(4294967296) + orre_read_be32(bytes + 4);
+}
+
+static uint64_t sample_magnitude(int64_t sample) {
+    return sample < 0 ? UINT64_C(0) - (uint64_t)sample : (uint64_t)sample;
+}
+
+static uint64_t limit_magnitude(uint64_t magnitude, uint64_t gain) {
+    // Split the fixed-point product so both halves fit even at the input type's limit.
+    return (magnitude >> 32) * gain + ((magnitude & UINT32_MAX) * gain >> 32);
+}
+
+void orre_xd_musyx_output(void *destination, const void *left, const void *right) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime) abort();
+    unsigned char *pcm = orre_guest_checked(runtime->window, destination, ORRE_AI_BLOCK * 4, NULL);
+    const unsigned char *left_bytes = orre_guest_checked(runtime->window, left, ORRE_AI_BLOCK * 8, NULL);
+    const unsigned char *right_bytes = orre_guest_checked(runtime->window, right, ORRE_AI_BLOCK * 8, NULL);
+    if (!pcm || !left_bytes || !right_bytes) abort();
+
+    AudioInterface *ai = runtime->audio.context;
+    int64_t samples[ORRE_AI_BLOCK * 2];
+    uint64_t peak = 0;
+    uint64_t overrange = 0;
+    for (size_t i = 0; i < ORRE_AI_BLOCK; ++i) {
+        samples[i * 2] = read_mix_sample(left_bytes + i * 8);
+        samples[i * 2 + 1] = read_mix_sample(right_bytes + i * 8);
+    }
+    for (size_t i = 0; i < ORRE_AI_BLOCK * 2; ++i) {
+        const uint64_t magnitude = sample_magnitude(samples[i]);
+        if (magnitude > peak) peak = magnitude;
+        overrange += samples[i] < INT16_MIN || samples[i] > INT16_MAX;
+    }
+    const uint64_t target = peak > MUSYX_PEAK_LIMIT ? (MUSYX_PEAK_LIMIT * UNITY_GAIN) / peak : UNITY_GAIN;
+    // Use the same gain for both channels. A 5 ms block can recover at most 1/20 of unity.
+    const uint64_t recovering = ai ? ai->mix_gain + UNITY_GAIN / 20 : UNITY_GAIN;
+    const uint64_t gain = recovering < target ? recovering : target;
+    uint64_t clipped = 0;
+    for (size_t i = 0; i < ORRE_AI_BLOCK * 2; ++i) {
+        const uint64_t scaled = limit_magnitude(sample_magnitude(samples[i]), gain);
+        int64_t sample = samples[i] < 0 ? -(int64_t)scaled : (int64_t)scaled;
+        if (sample < INT16_MIN || sample > INT16_MAX) {
+            ++clipped;
+            sample = sample < INT16_MIN ? INT16_MIN : INT16_MAX;
+        }
+        const uint16_t word = (uint16_t)sample;
+        pcm[i * 2] = (unsigned char)(word >> 8);
+        pcm[i * 2 + 1] = (unsigned char)word;
+    }
+    if (ai) {
+        ai->mix_gain = gain;
+        OrreAudioMetrics *metrics = &ai->metrics;
+        ++metrics->mix_blocks;
+        metrics->mix_limited_blocks += gain < UNITY_GAIN;
+        metrics->mix_overrange_samples += overrange;
+        metrics->mix_clipped_samples += clipped;
+        if (peak > metrics->mix_peak) metrics->mix_peak = peak;
+    }
+}
+
 static uint64_t next_dma(void *context) {
     const AudioInterface *ai = context;
     return ai->running ? ai->due : UINT64_MAX;
@@ -24,15 +91,19 @@ static uint64_t next_dma(void *context) {
 
 static void submit_pcm(AudioInterface *ai, const unsigned char *bytes, size_t frames) {
     if (!ai->output.submit) return;
-    const int volume = colo_volume_master();
+    const int configured_volume = colo_volume_master();
+    const int volume = configured_volume < 0 ? 0 : configured_volume > 256 ? 256 : configured_volume;
     int16_t host[ORRE_AI_BLOCK * 2];
     while (frames) {
         size_t n = frames < ORRE_AI_BLOCK ? frames : ORRE_AI_BLOCK;
         for (size_t i = 0; i < n * 2; ++i) {
-            int16_t pcm = bytes ? (int16_t)((uint16_t)bytes[i*2] << 8 | bytes[i*2+1]) : 0;
-            const int sample = (int16_t)((int)pcm * volume >> 8);
+            const unsigned word = bytes ? (unsigned)bytes[i*2] << 8 | bytes[i*2+1] : 0;
+            const int pcm = word < 32768 ? (int)word : (int)word - 65536;
+            const int product = pcm * volume;
+            const int sample = product / 256 - (product < 0 && product % 256);
             const unsigned magnitude = (unsigned)(sample < 0 ? -sample : sample);
             host[i] = (int16_t)sample;
+            ai->metrics.dma_rail_samples += pcm == INT16_MIN || pcm == INT16_MAX;
             ai->metrics.nonzero += sample != 0;
             ai->metrics.squares += (uint64_t)magnitude * magnitude;
             if (magnitude > ai->metrics.peak) ai->metrics.peak = magnitude;
@@ -103,6 +174,7 @@ int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output) {
     if (!ai) return 0;
     ai->runtime = runtime;
     ai->output = *output;
+    ai->mix_gain = UNITY_GAIN;
     if (runtime->xd_diagnostic_mode) ai->window_start = orre_runtime_ticks(runtime);
     runtime->audio = (OrreRuntimeSource){ai, next_dma, dma_completed};
     runtime->audio_dispose = dispose;
@@ -176,5 +248,6 @@ void AIStopDMA(void) {
     AudioInterface *ai = interface();
     if (!ai->running) return;
     ai->running = 0;
+    ai->mix_gain = UNITY_GAIN;
     if (ai->output.stop) ai->output.stop(ai->output.context);
 }

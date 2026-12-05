@@ -115,6 +115,8 @@ def build(root, zstd, renderer_source):
     warning_ready = 'ORRE_XD_START warning-timeout-ready' in milestones
     fade_ready = 'ORRE_XD_START logo-fade-ready' in milestones
     audio_ready = 'ORRE_XD_START audio-dma-ready' in milestones
+    audio_mix = next((line.removeprefix('ORRE_XD_AUDIO_MIX ') for line in milestones
+                      if line.startswith('ORRE_XD_AUDIO_MIX ')), None)
     texture_objects = 'ORRE_XD_START guest-texture-ready' in milestones
     texture_vi = 'ORRE_XD_START textured-2d-fifo-metal-vi-ready' in milestones
     tap_ready = 'ORRE_XD_START warning-tap-ready' in milestones
@@ -158,7 +160,8 @@ def build(root, zstd, renderer_source):
               '描画計測の同期通知': perf_sync_ready,
               '材質クラスの継承初期化': material_ready,
               '警告画面の時間切れ': warning_ready, 'ロゴのフェード進行': fade_ready,
-              '合成PCMの音声DMA': audio_ready, 'ADPCM予測値のバッファー読み取り': stream_ready,
+              '合成PCMの音声DMA': audio_ready, '合成MusyX混合の計測': audio_mix,
+              'ADPCM予測値のバッファー読み取り': stream_ready,
               'FIFO診断の安全な継続と停止': fifo_diagnostics,
               'EFB・XFB・VIの画素診断': pixel_ready,
               'TEV設定とテクスチャ変換の診断': texture_tev_ready,
@@ -190,8 +193,8 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('Macの描画計測の同期通知検査が失敗しました')
         if not material_ready:
             raise RuntimeError('Macの材質クラス初期化検査が失敗しました')
-        if not (warning_ready and fade_ready and audio_ready):
-            raise RuntimeError('Macの警告画面・フェード・音声DMA検査が失敗しました')
+        if not (warning_ready and fade_ready and audio_ready and audio_mix):
+            raise RuntimeError('Macの警告画面・フェード・音声DMA・混合クリップ検査が失敗しました')
         if not (fifo_diagnostics and pixel_ready and texture_tev_ready and texture_objects and texture_vi and tap_ready):
             for line in milestones:
                 if line.startswith('ORRE_XD_START '):

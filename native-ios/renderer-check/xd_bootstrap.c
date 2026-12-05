@@ -410,11 +410,58 @@ static void audio_test_milestone(void *context, OrreXdBootPhase step) {
 
 static void audio_test_submit(void *context, const int16_t *samples, size_t frames) {
     AudioFixture *fixture = context;
-    if (frames != 8) return;
+    if (frames != 8 && frames != ORRE_AI_BLOCK) return;
     ++fixture->submitted;
     fixture->left = samples[0];
     fixture->right = samples[1];
     fixture->ns += fixture->submit_ns;
+}
+
+static void audio_test_mix_word(unsigned char *destination, int64_t sample) {
+    const uint64_t bits = (uint64_t)sample;
+    orre_write_be32(destination, (uint32_t)(bits >> 32));
+    orre_write_be32(destination + 4, (uint32_t)bits);
+}
+
+static int audio_test_loud_mix(OrreRuntime *runtime, AudioFixture *fixture) {
+    const uint32_t address = 0x80501000;
+    unsigned char *pcm = orre_guest_mem1(runtime->window, address, ORRE_AI_BLOCK * 4);
+    unsigned char *left = orre_guest_mem1(runtime->window, address + 0x400, ORRE_AI_BLOCK * 8);
+    unsigned char *right = orre_guest_mem1(runtime->window, address + 0x1000, ORRE_AI_BLOCK * 8);
+    if (!pcm || !left || !right) return 0;
+    for (size_t i = 0; i < ORRE_AI_BLOCK; ++i) {
+        const int sign = i & 1 ? -1 : 1;
+        // Loud voices add in phase with a smaller effect return. The other channel retains headroom.
+        audio_test_mix_word(left + i * 8, sign * (30000 + 21000 + 9000));
+        audio_test_mix_word(right + i * 8, -sign * 30000);
+    }
+    orre_xd_musyx_output(pcm, left, right);
+    AIInitDMA(address, ORRE_AI_BLOCK * 4);
+    AIStartDMA();
+    OrreAudioMetrics metrics;
+    const int ok = orre_runtime_poll(runtime) == 1 &&
+        fixture->left == 29203 && fixture->right == -14601 &&
+        orre_ai_take_metrics(&metrics) && metrics.samples == ORRE_AI_BLOCK * 2 &&
+        metrics.mix_peak == 60000 && metrics.mix_overrange_samples == ORRE_AI_BLOCK &&
+        metrics.mix_blocks == 1 && metrics.mix_limited_blocks == 1 &&
+        !metrics.mix_clipped_samples && !metrics.dma_rail_samples && metrics.peak == 29203;
+    AIStopDMA();
+    if (!ok) return 0;
+    const OrreAudioMetrics levels = metrics;
+    // 16 full-range effect returns can exceed an entire signed 32-bit accumulator.
+    const int64_t wide = INT64_C(16) * INT32_MAX;
+    audio_test_mix_word(left, wide);
+    audio_test_mix_word(right, -wide);
+    orre_xd_musyx_output(pcm, left, right);
+    if (!orre_ai_take_metrics(&metrics) || metrics.mix_peak != (uint64_t)wide ||
+        metrics.mix_overrange_samples != ORRE_AI_BLOCK + 1 || metrics.mix_clipped_samples ||
+        orre_read_be32(pcm) != UINT32_C(0x720f8df1)) return 0;
+    printf("ORRE_XD_AUDIO_MIX samples=%llu mix_peak=%llu overrange=%llu limited=%u/%u "
+           "pcm_peak=%u clips=%llu dma_rail=%llu\n",
+           (unsigned long long)levels.samples, (unsigned long long)levels.mix_peak,
+           (unsigned long long)levels.mix_overrange_samples, levels.mix_limited_blocks, levels.mix_blocks,
+           levels.peak, (unsigned long long)levels.mix_clipped_samples, (unsigned long long)levels.dma_rail_samples);
+    return 1;
 }
 
 int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t width, uint16_t height,
@@ -503,7 +550,7 @@ int orre_xd_boot_audio_selftest(void) {
             level.dma_frames == 32 && level.dma_max_late_ticks > 1620000;
         AIStopDMA();
         fixture.ns += 1000000;
-        ok = ok && orre_runtime_poll(&session.runtime) == 0;
+        ok = ok && orre_runtime_poll(&session.runtime) == 0 && audio_test_loud_mix(&session.runtime, &fixture);
     }
     release(&session);
     return ok;

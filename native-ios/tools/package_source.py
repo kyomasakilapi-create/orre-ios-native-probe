@@ -18,7 +18,7 @@ FILES += ["tools/disc_reference.py", "tests/test_disc_reference.py", "ci/check-d
 FILES += ["core/disc_reader.h", "core/disc_reader.c", "tools/fetch_zstd.py", "tools/zstd-pins.json",
           "tools/build_disc_library.py", "tests/test_native_disc.py"]
 FILES += ["tests/disc_reader_runner.c"]
-FILES += ["tools/audit_xd_static.py", "tools/xd_static_tools.py"]
+FILES += ["tools/audit_xd_static.py", "tools/xd_static_tools.py", "tools/xd_pcm_source.py"]
 FILES += ["tests/test_ir_adaptation.py"]
 FILES += ["tools/extra_data.py", "tools/build_extra_pool.py", "tools/check_extra_image.py",
           "core/extra_image.c", "core/extra_image.h", "probes/extra_probe.c", "tests/extra_image_runner.c", "tests/test_extra_data.py"]
