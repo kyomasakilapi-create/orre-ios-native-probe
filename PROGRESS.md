@@ -747,3 +747,13 @@
 - Apple ARM64のスタックフレームを境界検査し、`OSGetStackPointer` の固定版の呼び出しに、原作の診断が読める最大32件のレコードを返す。戻り先はネイティブ実行ファイル内のオフセットで記録する。GPU計測の `fn_800BD91C` は、GX初期化後のクロック選択を既存のFIFOへ送る。固定版の呼び出し1箇所をABI照合し、合成FIFOで再選択の順序まで確認した。GPUクロックの実測値は未検証。 [接続ソース](https://github.com/kyomasakilapi-create/orre-ios-native-probe/tree/ff54255bb9c6b9559615b1bb39dd4f9988dadebf)
 - Apple ldとiPhoneOS SDK 18.5で1,633単位を再診断した。原作入口からの未解決は10件から4件、3件を経て1件。REL入口を含む診断でも1件で、新規の未解決と重複は0件。ゲスト関数表を含む起動セッションは1,851件、全体は1,918件。標準Macでは66件中65件が通過し、固定ソースを別途指定する1件をスキップした。合成ディスクの起動セッションの接続・解除とiPhone向けMetalのビルドも通過した。実ディスクの起動は未確認。 [Macの検査とApple ldの診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47449968426)
 - 原作入口に残るのは `OSSetErrorHandler`。固定版の浮動小数点例外はスレッドごとの設定と可変引数のコールバックを使い、処理後にゲストの実行状態を復帰する。次はこの例外処理に必要なコールバックのABIとコンテキスト復帰を接続する。
+
+## 2026年12月5日（日本時間） — XD build 24の終了解析
+
+- 本人は名前を決めて約10秒後、ゲーム本編に入る前の3D表示中に終了したと報告した。共有ログの最後は77.572秒の音声計測で、追加の解析データではプロセス起動から約78.714秒後に前面で終了した。実行ファイルのUUIDと命令列を配布済みbuild 24に照合した。終了は `EXC_BAD_ACCESS / SIGSEGV` で、`emitCorner` がパーティクルの頂点バッファーへ最初の座標を書き込んだ際、書き込み先が未割り当てだった。この終了の分類はJetsamではない。別のJetsamEventや終了直前の物理メモリー使用量は共有資料から未確認。
+- 固定版は、粒子・軌跡・歪み表現で共有するバッファーにGameCubeの非キャッシュ別名を設定する。移植側では同じRAMをCPUと描画処理で共有するため、単一・二重バッファーの両方で元のMEM1アドレスを保持し、解放前の逆変換も対で取り除く。
+- 3D移行時の約2.49秒間は画面コピーが26フレームに減り、PCMの生成は約0.44秒分、DMA時刻の再設定は8回だった。映像進行と音声の供給が同じ時間帯に落ち込んだ記録はある。各処理の所要時間と、聴取した音への影響はbuild 24では計測できていない。
+- build 25では、アプリの物理フットプリント・プロセス最大値・取得可能な割当余裕を起動前、3D移行前、移動入力到達時と診断中の定期採取に記録する。iOSのメモリー警告、移行前後のメモリー計測と、「はじめから」または「つづきから」後の30秒間にPCMの供給率が最も低かった区間も再起動後の報告に残す。描画前更新（パーティクル更新を含む）、GP FIFO再生、DVD読込、VI提示、音声DMAの遅延と処理時間を同じ計測区間で照合する。 [build 25のソース](https://github.com/kyomasakilapi-create/orre-ios-native-probe/tree/83d6b5440ac55b29b5d87502337f66314aad17e7)
+- Cloudでは、固定版の変換コードを使い、単一・二重バッファーで頂点の書込みと解放までを自作データで確認した。IR回帰18件と素材不要の共通検査18件が通過した。端末上の実際のメモリー使用量、聴感、初回に歩ける地点までの到達は実機未確認。
+- PC側の原作先行試験では固定上流portの `build.cmd` と `tools/regress/regress.py` が参照先。XDのWindowsビルドは `COLO_GAME=xd` と固定版decompを指定して `build/xd.exe` を使う。上流はWindows x64の別の実行経路を使い、Macの `OrreRetailStart` はApple ARM64のゲストスタックとMetalに依存する。PC先行確認の後、iPhoneでは初回移動、セーブ、再起動して「つづきから」、機内モードでの再起動・復帰を同じ試験にまとめる。
+- **0.1.2 / build 25** を本人専用リポジトリのコミット `b57bbec252ad8fd575ca83f2eab48dc1e0dbb78c` に保存した。標準Macでは固定版552単位のiPhone向け厳格リンクが未解決0件、無ディスクの合成試験が90.004秒まで継続し、合成カードの保存・再読込と起動報告54項目が通過した。配布済みIPAは4,612,012バイト、SHA-256 `d46f02860949c04fb70e9bdb09d6dbec2080881aa455da56b34f8183250f39f0`。IPA本体を取得し、同梱物、ZIP CRC、版、実機arm64と実行ファイルのハッシュを照合した。 [Mac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47464118812) · [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/b57bbec252ad8fd575ca83f2eab48dc1e0dbb78c/builds/expanded-retail/0.1.2-b25-83d6b5440ac5-d46f02860949/OrreAssetFreeProbe-0.1.2-b25-unsigned.ipa)
