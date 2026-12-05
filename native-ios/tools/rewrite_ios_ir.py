@@ -12,48 +12,6 @@ IOS_TRIPLE = "arm64-apple-ios17.4.0"
 IOS_LAYOUT = "e-m:o-i64:64-i128:128-n32:64-S128-Fn32"
 
 
-def rewrite_musyx_stream_alias(text):
-    # この読み取りでは既にゲストメモリーを指している。ホスト上のARAM転送は同じ領域を同期して扱い、
-    # GameCubeの非キャッシュ別名を加えるとCPUのデータ窓を外れてしまう。
-    alias = re.compile(r'^(  (?P<pointer>%[-.\w]+) = getelementptr i8, ptr %[-.\w]+, i32 )1073741824'
-                       r'(?=\n  %[-.\w]+ = load i32, ptr (?P=pointer), align 4$)', re.M)
-    for name in ('streamHandle', 'sndStreamARAMUpdate'):
-        function = re.compile(r'(^define [^\n]*@' + name + r'\([^\n]*\) [^\n]*\{\n)(.*?)(^\})',
-                              re.M | re.S)
-        matches = list(function.finditer(text))
-        if len(matches) != 1:
-            raise ValueError('固定版のMusyXストリーム関数が一致しません: ' + name)
-        match = matches[0]
-        body, count = alias.subn(r'\g<1>0', match[2])
-        if count != 1:
-            raise ValueError('固定版のMusyX予測値の読み取りが一致しません: ' + name)
-        text = text[:match.start(2)] + body + text[match.end(2):]
-    return text
-
-
-def rewrite_particle_buffer_alias(text):
-    # iOSでは頂点の書き込みと描画参照が同じMEM1領域を共有する。
-    # 単一・二重バッファーの生成と、解放前の逆変換を一緒に変更する。
-    value = r'%[-.\w]+'
-    add_alias = rf'^(  {value} = getelementptr i8, ptr {value}, i32 )1073741824$'
-    remove_alias = rf'^(  {value} = sub i32 {value}, )1073741824$'
-    for name, conversion, expected in (
-        ('_ZN17peRenderContainerC2EP13peEmitterNodemtP7GSgfxVF13GSgfxPrimTypehhb', add_alias, 2),
-        ('_ZN17peRenderContainerD2Ev', remove_alias, 1),
-    ):
-        function = re.compile(r'(^define [^\n]*@' + name + r'\([^\n]*\) [^\n]*\{\n)(.*?)(^\})',
-                              re.M | re.S)
-        matches = list(function.finditer(text))
-        if len(matches) != 1:
-            raise ValueError('固定版のパーティクル用バッファー関数が一致しません: ' + name)
-        match = matches[0]
-        body, count = re.subn(conversion, r'\g<1>0', match[2], flags=re.M)
-        if count != expected:
-            raise ValueError('パーティクル用バッファーの別名変換が一致しません: ' + name)
-        text = text[:match.start(2)] + body + text[match.end(2):]
-    return text
-
-
 def bind_render_pre_update_timing(text):
     begin = '@orre_xd_render_pre_update_begin'
     end = '@orre_xd_render_pre_update_end'

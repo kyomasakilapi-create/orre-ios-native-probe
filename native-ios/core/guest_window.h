@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #define ORRE_MEM1_BASE UINT32_C(0x80000000)
+#define ORRE_MEM1_UNCACHED_BASE UINT32_C(0xc0000000)
 #define ORRE_MEM1_SIZE UINT32_C(0x01800000)
 #define ORRE_MAIN_SIZE UINT32_C(0x02000000)
 #define ORRE_EXTRA_BASE UINT32_C(0x10000000)
@@ -24,6 +25,7 @@ typedef struct {
     void *reservation;
     size_t reservation_size;
     unsigned char *mem1;
+    unsigned char *mem1_uncached;
     unsigned char *extra;
     uint64_t generation;
     unsigned char *stack;
@@ -42,7 +44,7 @@ int orre_guest_window_open(OrreGuestWindow *window);
 const char *orre_guest_window_error(void);
 void orre_guest_window_close(OrreGuestWindow *window);
 void *orre_guest_mem1(OrreGuestWindow *window, uint32_t address, size_t length);
-/* 移植版用の32MiB窓。ディスク配置のMEM1検査は引き続き24MiBに限定する。 */
+/* 32MiBのMEM1共有ビューをゲストの番地どおり返す。ディスク配置は個別に24MiBを検査する。 */
 void *orre_guest_main(OrreGuestWindow *window, uint32_t address, size_t length);
 void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length);
 uint32_t orre_guest_low_alloc(OrreGuestWindow *window, uint32_t length);

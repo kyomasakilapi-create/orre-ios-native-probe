@@ -1,3 +1,6 @@
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "guest_window.h"
 #include <stdio.h>
 #include <string.h>
@@ -11,6 +14,7 @@
 _Static_assert(sizeof(vm_address_t) == 8, "64bitのDarwin VM APIが必要です");
 #else
 #include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 uint64_t orre_guest_base;
@@ -20,6 +24,39 @@ static uint64_t next_generation;
 
 const char *orre_guest_window_error(void) { return window_error; }
 
+#ifdef _WIN32
+static const uint32_t reserve_starts[] = {
+    0, ORRE_MEM1_BASE + ORRE_MAIN_SIZE, ORRE_MEM1_UNCACHED_BASE + ORRE_MAIN_SIZE,
+};
+static const uint64_t reserve_ends[] = {ORRE_MEM1_BASE, ORRE_MEM1_UNCACHED_BASE, WINDOW_SIZE};
+
+static int map_windows_memory(OrreGuestWindow *window, uintptr_t base, HANDLE backing) {
+    size_t reserved = 0;
+    for (; reserved < sizeof(reserve_starts) / sizeof(reserve_starts[0]); ++reserved) {
+        void *start = (void *)(base + reserve_starts[reserved]);
+        SIZE_T size = (SIZE_T)(reserve_ends[reserved] - reserve_starts[reserved]);
+        if (!VirtualAlloc(start, size, MEM_RESERVE, PAGE_NOACCESS)) break;
+    }
+    void *cached = NULL, *uncached = NULL;
+    if (reserved == sizeof(reserve_starts) / sizeof(reserve_starts[0]))
+        cached = MapViewOfFileEx(backing, FILE_MAP_WRITE, 0, 0, ORRE_MAIN_SIZE, (void *)(base + ORRE_MEM1_BASE));
+    if (cached)
+        uncached = MapViewOfFileEx(backing, FILE_MAP_WRITE, 0, 0, ORRE_MAIN_SIZE, (void *)(base + ORRE_MEM1_UNCACHED_BASE));
+    if (uncached) {
+        window->reservation = (void *)base;
+        window->reservation_size = (size_t)WINDOW_SIZE;
+        window->mem1 = cached;
+        window->mem1_uncached = uncached;
+        return 1;
+    }
+    DWORD error = GetLastError();
+    if (cached) UnmapViewOfFile(cached);
+    while (reserved) VirtualFree((void *)(base + reserve_starts[--reserved]), 0, MEM_RELEASE);
+    SetLastError(error);
+    return 0;
+}
+#endif
+
 int orre_guest_window_open(OrreGuestWindow *window) {
     window_error[0] = 0;
     if (!window || orre_guest_base) {
@@ -28,26 +65,23 @@ int orre_guest_window_open(OrreGuestWindow *window) {
     }
     memset(window, 0, sizeof(*window));
 #ifdef _WIN32
-    /* Windows上の実行試験専用。候補アドレスを一度取得し、空きのままなら再予約する。 */
-    for (int attempt = 0; attempt < 8; ++attempt) {
-        void *candidate = VirtualAlloc(NULL, (SIZE_T)(2 * WINDOW_SIZE), MEM_RESERVE, PAGE_NOACCESS);
-        if (!candidate) {
-            snprintf(window_error, sizeof(window_error), "VirtualAlloc候補領域: error=%lu", GetLastError());
-            return 0;
-        }
-        uintptr_t aligned = ((uintptr_t)candidate + WINDOW_SIZE - 1) & ~(uintptr_t)(WINDOW_SIZE - 1);
-        VirtualFree(candidate, 0, MEM_RELEASE);
-        window->reservation = VirtualAlloc((void *)aligned, (SIZE_T)WINDOW_SIZE, MEM_RESERVE, PAGE_NOACCESS);
-        if (window->reservation) break;
-    }
-    if (!window->reservation) {
-        snprintf(window_error, sizeof(window_error), "VirtualAlloc境界指定: error=%lu", GetLastError());
+    HANDLE backing = CreateFileMappingW(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, ORRE_MAIN_SIZE, NULL);
+    if (!backing) {
+        snprintf(window_error, sizeof(window_error), "CreateFileMapping MEM1: error=%lu", GetLastError());
         return 0;
     }
-    window->reservation_size = (size_t)WINDOW_SIZE;
-    window->mem1 = VirtualAlloc((unsigned char *)window->reservation + ORRE_MEM1_BASE,
-                               ORRE_MAIN_SIZE, MEM_COMMIT, PAGE_READWRITE);
-    if (!window->mem1) snprintf(window_error, sizeof(window_error), "VirtualAlloc MEM1: error=%lu", GetLastError());
+    /* 2つの共有ビューの間は予約し、スタック等のページだけを後からコミットする。 */
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        void *candidate = VirtualAlloc(NULL, (SIZE_T)(2 * WINDOW_SIZE), MEM_RESERVE, PAGE_NOACCESS);
+        if (!candidate) break;
+        uintptr_t aligned = ((uintptr_t)candidate + WINDOW_SIZE - 1) & ~(uintptr_t)(WINDOW_SIZE - 1);
+        if (!VirtualFree(candidate, 0, MEM_RELEASE)) break;
+        if (map_windows_memory(window, aligned, backing)) break;
+    }
+    if (!window->reservation)
+        snprintf(window_error, sizeof(window_error), "Windows MEM1共有ビュー: error=%lu", GetLastError());
+    CloseHandle(backing);
+    if (!window->reservation) return 0;
 #elif defined(__APPLE__)
     /* 8GiBの仮予約で位置合わせしない。カーネルへ境界を直接指定する。
      * 移植版の32MiB窓の末尾まで（2GiB+32MiB）を予約する。
@@ -67,11 +101,25 @@ int orre_guest_window_open(OrreGuestWindow *window) {
                              FALSE, VM_PROT_READ | VM_PROT_WRITE);
     if (result == KERN_SUCCESS) {
         window->mem1 = (unsigned char *)(uintptr_t)(address + ORRE_MEM1_BASE);
+        vm_address_t alias = address + ORRE_MEM1_UNCACHED_BASE;
+        vm_prot_t current = VM_PROT_NONE, maximum = VM_PROT_NONE;
+        result = vm_remap(mach_task_self(), &alias, ORRE_MAIN_SIZE, 0, VM_FLAGS_FIXED,
+                          mach_task_self(), address + ORRE_MEM1_BASE, FALSE,
+                          &current, &maximum, VM_INHERIT_NONE);
+        if (result != KERN_SUCCESS) {
+            snprintf(window_error, sizeof(window_error), "vm_remap MEM1: %s (%d)", mach_error_string(result), result);
+        } else if (alias != address + ORRE_MEM1_UNCACHED_BASE ||
+                   current != (VM_PROT_READ | VM_PROT_WRITE) || (maximum & VM_PROT_EXECUTE)) {
+            vm_deallocate(mach_task_self(), alias, ORRE_MAIN_SIZE);
+            snprintf(window_error, sizeof(window_error), "vm_remap MEM1の番地または保護属性が不正です。");
+        } else {
+            window->mem1_uncached = (unsigned char *)(uintptr_t)alias;
+        }
     } else {
         snprintf(window_error, sizeof(window_error), "vm_protect MEM1: %s (%d)", mach_error_string(result), result);
     }
 #else
-    /* 実行権限は付与しない。32MiBの移植版データ窓を読み書き可能にする。 */
+    /* 共有マッピングで、同じMEM1の内容を両方のゲストアドレスから参照する。 */
     size_t reserve = (size_t)(2 * WINDOW_SIZE);
     void *candidate = mmap(NULL, reserve, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (candidate == MAP_FAILED) {
@@ -86,11 +134,24 @@ int orre_guest_window_open(OrreGuestWindow *window) {
     if (after) munmap((void *)(aligned + WINDOW_SIZE), after);
     window->reservation = (void *)aligned;
     window->reservation_size = (size_t)WINDOW_SIZE;
-    unsigned char *mem1 = (unsigned char *)window->reservation + ORRE_MEM1_BASE;
-    if (mprotect(mem1, ORRE_MAIN_SIZE, PROT_READ | PROT_WRITE) == 0) window->mem1 = mem1;
-    else snprintf(window_error, sizeof(window_error), "mprotect MEM1: %s (%d)", strerror(errno), errno);
+    int backing = memfd_create("orre-mem1", MFD_CLOEXEC);
+    if (backing >= 0 && ftruncate(backing, ORRE_MAIN_SIZE) == 0) {
+        void *cached = mmap((void *)(aligned + ORRE_MEM1_BASE), ORRE_MAIN_SIZE,
+                            PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, backing, 0);
+        if (cached != MAP_FAILED) {
+            window->mem1 = cached;
+            void *uncached = mmap((void *)(aligned + ORRE_MEM1_UNCACHED_BASE), ORRE_MAIN_SIZE,
+                                  PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, backing, 0);
+            if (uncached != MAP_FAILED) window->mem1_uncached = uncached;
+        }
+    }
+    if (!window->mem1_uncached) {
+        int error = errno;
+        snprintf(window_error, sizeof(window_error), "Linux MEM1共有マッピング: %s (%d)", strerror(error), error);
+    }
+    if (backing >= 0) close(backing);
 #endif
-    if (window->mem1) {
+    if (window->mem1_uncached) {
 #ifdef _WIN32
         window->extra = VirtualAlloc((unsigned char *)window->reservation + ORRE_EXTRA_BASE,
                                     ORRE_EXTRA_SIZE, MEM_COMMIT, PAGE_READWRITE);
@@ -121,7 +182,7 @@ int orre_guest_window_open(OrreGuestWindow *window) {
         else snprintf(window_error, sizeof(window_error), "mprotectスタック: %s (%d)", strerror(errno), errno);
 #endif
     }
-    if (!window->mem1 || !window->extra || !window->stack) {
+    if (!window->mem1 || !window->mem1_uncached || !window->extra || !window->stack) {
         orre_guest_window_close(window);
         return 0;
     }
@@ -138,10 +199,15 @@ void orre_guest_window_close(OrreGuestWindow *window) {
     }
     if (orre_guest_base == (uint64_t)(uintptr_t)window->reservation) orre_guest_base = 0;
 #ifdef _WIN32
-    VirtualFree(window->reservation, 0, MEM_RELEASE);
+    UnmapViewOfFile(window->mem1_uncached);
+    UnmapViewOfFile(window->mem1);
+    for (size_t i = 0; i < sizeof(reserve_starts) / sizeof(reserve_starts[0]); ++i)
+        VirtualFree((void *)((uintptr_t)window->reservation + reserve_starts[i]), 0, MEM_RELEASE);
 #elif defined(__APPLE__)
     if (window->locked_cache)
         vm_deallocate(mach_task_self(), (vm_address_t)(uintptr_t)window->locked_cache, ORRE_LOCKED_CACHE_SIZE);
+    if (window->mem1_uncached)
+        vm_deallocate(mach_task_self(), (vm_address_t)(uintptr_t)window->mem1_uncached, ORRE_MAIN_SIZE);
     vm_deallocate(mach_task_self(), (vm_address_t)(uintptr_t)window->reservation, window->reservation_size);
 #else
     munmap(window->reservation, window->reservation_size);
@@ -227,10 +293,12 @@ void *orre_guest_data(OrreGuestWindow *window, uint32_t address, size_t length) 
     return window->extra + offset;
 }
 void *orre_guest_main(OrreGuestWindow *window,uint32_t address,size_t length) {
-    if(!window || !window->mem1 || address<ORRE_MEM1_BASE) return NULL;
-    uint32_t offset=address-ORRE_MEM1_BASE;
-    if(offset>ORRE_MAIN_SIZE || length>ORRE_MAIN_SIZE-offset) return NULL;
-    return window->mem1+offset;
+    if (!window || address < ORRE_MEM1_BASE) return NULL;
+    int uncached = address >= ORRE_MEM1_UNCACHED_BASE;
+    uint32_t offset = address - (uncached ? ORRE_MEM1_UNCACHED_BASE : ORRE_MEM1_BASE);
+    unsigned char *memory = uncached ? window->mem1_uncached : window->mem1;
+    if (!memory || offset > ORRE_MAIN_SIZE || length > ORRE_MAIN_SIZE - offset) return NULL;
+    return memory + offset;
 }
 
 #ifndef ORRE_RUNTIME_BUILD
