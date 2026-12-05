@@ -317,7 +317,9 @@ jobs:
       - name: 固定版のコンパイラーを取得
         run: bash scripts/setup_mac_static_compiler.sh
       - name: 合成RELとApple ldの診断書式を確認
-        run: python3 -m unittest discover -s native-ios/tests -p 'test_colosseum_*.py'
+        run: |
+          python3 -m unittest discover -s native-ios/tests -p 'test_colosseum_*.py'
+          python3 -m unittest discover -s native-ios/tests -p 'test_ir_adaptation.py'
       - name: MEM1共有マッピングと範囲を検査
         shell: bash
         run: |

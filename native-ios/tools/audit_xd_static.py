@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 from colosseum_symbol_refs import data_references as colosseum_data, rel_ranges
-from rewrite_ios_ir import original_data_address, rewrite, rewrite_musyx_stream_alias
+from rewrite_ios_ir import original_data_address, rewrite, rewrite_musyx_interpolation
 from extra_data import NATIVE_DESTRUCTOR
 from static_source_plan import source_plan
 from xd_symbol_refs import data_references
@@ -136,8 +136,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             if issues:
                 result['状態'] = 'iOS適応の追加実装が必要'; return result
             try:
-                if xd and unit == 'musyx_runtime_stream':
-                    text = rewrite_musyx_stream_alias(text)
+                if unit == 'port_musyx_dsp':
+                    text = rewrite_musyx_interpolation(text)
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
                                        allow_variadic=allow_variadic, rel_ranges=regions), encoding='utf-8', newline='\n')
             except ValueError as error:

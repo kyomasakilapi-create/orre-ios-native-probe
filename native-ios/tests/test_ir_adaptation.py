@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from rewrite_ios_ir import rewrite, rewrite_musyx_stream_alias
+from rewrite_ios_ir import rewrite, rewrite_musyx_interpolation
 
 
 class AdaptationTests(unittest.TestCase):
@@ -99,25 +99,21 @@ entry:
 ''')
         self.assertIn('%value = or i64 %flag, 1099511627776', text)
 
-    def test_stream_predictor_reuses_mapped_buffer(self):
-        fixture = '''define i32 @{name}(ptr %buffer) {{
+    def test_uncached_address_arithmetic_survives_adaptation(self):
+        text = self.compile_ir('''define i32 @read_alias(ptr %cached) {
 entry:
-  %address = getelementptr i8, ptr %buffer, i32 1073741824
-  %value = load i32, ptr %address, align 4
-  %sample = lshr i32 %value, 24
-  %result = or i32 %sample, 1073741824
-  ret i32 %result
-}}
-'''
-        unit = ''.join(fixture.format(name=name) for name in ('streamHandle', 'sndStreamARAMUpdate', 'other'))
-        changed = rewrite_musyx_stream_alias(unit)
-        self.assertEqual(changed.count('getelementptr i8, ptr %buffer, i32 0'), 2)
-        self.assertIn(fixture.format(name='other'), changed)
-        self.assertEqual(changed.count('or i32 %sample, 1073741824'), 3)
-        self.compile_ir(changed)
-        malformed = fixture.format(name='streamHandle') + fixture.format(name='sndStreamARAMUpdate').replace('align 4', 'align 1')
-        with self.assertRaisesRegex(ValueError, 'sndStreamARAMUpdate'):
-            rewrite_musyx_stream_alias(malformed)
+  %uncached = getelementptr i8, ptr %cached, i32 1073741824
+  %value = load i32, ptr %uncached, align 4
+  ret i32 %value
+}
+define i32 @restore_cached_word(i32 %uncached) {
+entry:
+  %cached = sub i32 %uncached, 1073741824
+  ret i32 %cached
+}
+''')
+        self.assertIn('getelementptr i8, ptr %cached, i32 1073741824', text)
+        self.assertIn('sub i32 %uncached, 1073741824', text)
 
     def test_function_alias(self):
         self.compile_ir('''@alias_f = alias i32 (), ptr @f
@@ -159,6 +155,27 @@ entry:
         self.assertRegex(text, r'call ptr @memcpy\(ptr %orre\.ios\.\d+, ptr %orre\.ios\.\d+, i32 4\)')
         self.assertRegex(text, r'call void @llvm\.memmove\.p0\.p0\.i32\(ptr %orre\.ios\.\d+, ptr %orre\.ios\.\d+,')
         self.assertIn('call void @register_callback(ptr inttoptr (i32 2147496192 to ptr))', text)
+
+    def test_musyx_linear_interpolation_widens_before_shift(self):
+        fixture = '''define i32 @mix_voice(i32 %left, i32 %right, i32 %phase) nounwind {
+entry:
+  %sub = sub i32 %right, %left
+  %product = mul i32 %sub, %phase
+  %scaled = ashr i32 %product, 16
+  %sample = add i32 %left, %scaled
+  ret i32 %sample
+}
+'''
+        changed = rewrite_musyx_interpolation(fixture + fixture.replace('@mix_voice', '@other'))
+        self.assertIn('%orre.musyx.difference = sext i32 %sub to i64', changed)
+        self.assertIn('%orre.musyx.fraction = zext i32 %phase to i64', changed)
+        self.assertIn('%orre.musyx.term = ashr i64 %orre.musyx.product, 16', changed)
+        self.assertIn('%scaled = trunc i64 %orre.musyx.term to i32', changed)
+        self.assertIn(fixture.replace('@mix_voice', '@other'), changed)
+        self.compile_ir(changed)
+        with self.assertRaisesRegex(ValueError, '線形補間'):
+            rewrite_musyx_interpolation(fixture.replace('%product, 16', '%product, 15'))
+
 
 
 if __name__ == '__main__':
