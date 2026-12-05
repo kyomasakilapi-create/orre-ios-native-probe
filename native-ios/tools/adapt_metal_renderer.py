@@ -27,10 +27,10 @@ def adapt(source,pins,bridge=False,fifo=False):
     if bridge:
         if fifo:
             patch('ext/sms_gx/CMakeLists.txt', 'else()\n    message(STATUS "sms_gx: SDL2 not found - no window support")',
-                  'else()\n    if(APPLE)\n        target_sources(sms_gx PRIVATE src/gx_game_panel.cpp)\n    endif()\n'
+                  'else()\n    if(APPLE OR WIN32)\n        target_sources(sms_gx PRIVATE src/gx_game_panel.cpp)\n    endif()\n'
                   '    message(STATUS "sms_gx: SDL2 not found - no window support")')
             patch('ext/sms_gx/src/gx_game_panel.h', '#ifdef SMS_GX_HAVE_SDL2',
-                  '#if defined(SMS_GX_HAVE_SDL2) || defined(__APPLE__)')
+                  '#if defined(SMS_GX_HAVE_SDL2) || defined(__APPLE__) || defined(_WIN32)')
             patch('ext/sms_gx/src/gx_render.cpp', '#include "gx_internal.h"',
                   '#include "gx_internal.h"\n#include "gx_game_panel.h"')
             patch('ext/sms_gx/src/gx_render.cpp',

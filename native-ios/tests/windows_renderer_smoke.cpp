@@ -45,7 +45,14 @@ int main() {
         CHECK(GXPC_ReadXFB(xfb, pixels.data(), &width, &height) && width == 64 && height == 64);
         CHECK(std::abs(int(pixels[0]) - 0x8a) < 4 && std::abs(int(pixels[1]) - 0x65) < 4 &&
               std::abs(int(pixels[2]) - 0x21) < 4);
+        const uint8_t panel[] = {0xff, 0, 0, 0xff};
+        GXPC_GamePanel(panel, 1, 1, 0);
+        GXPC_GamePanelTop(0);
         CHECK(orre_xd_gl_sdl_present(renderer, xfb, error, sizeof error) == ORRE_XD_GL_SDL_PRESENTED);
+        GXPC_GamePanelSize(&width, &height);
+        CHECK(width > 0 && height > 0);
+        GXPC_GamePanel(nullptr, 0, 0, 0);
+        GXPC_GamePanelTop(-1);
     });
     guest.join();
     CHECK(orre_renderer_memory_set_execution_check(nullptr, nullptr));
