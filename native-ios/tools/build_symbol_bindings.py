@@ -388,7 +388,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         path = original / row['単位'] / 'ios.ll'
         if hashlib.sha256(path.read_bytes()).hexdigest() != row['元IRのSHA256']: raise ValueError('元IRのハッシュが一致しません')
         raw_inputs[row['単位']] = path.read_text(encoding='utf-8')
-    expected, _ = resolve(raw_inputs.items())
+    expected, _ = resolve(raw_inputs.items(), coff=target == WIN64_TARGET)
     texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}
     local_entries = defaultdict(set)
     replacement_units = {'game_floorRead', *RETAIN}

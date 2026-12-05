@@ -27,7 +27,7 @@ def prepare(root, clang=None, target=IOS_TRIPLE):
              if line.startswith('  unit = ')]
     if len(order) != 552: raise ValueError('固定版の552単位と一致しません')
     texts = {unit: (original / unit / 'ios.ll').read_text(encoding='utf-8') for unit in order}
-    prepared, providers = resolve(texts.items())
+    prepared, providers = resolve(texts.items(), coff=target == WIN64_TARGET)
     clang = compiler(root, clang)
 
     def one(unit):

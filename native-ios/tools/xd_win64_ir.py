@@ -32,6 +32,11 @@ def prepare_wide_converter(source):
     prelude = '        if not sysv and not (name and name in defined):\n'
     after = '        types = [type_str(parse_type(a)[0])'
     windows = windows[:windows.index(prelude)] + windows[windows.index(after):]
+    # An imported function with an exact i8/i16 declaration (such as GX FIFO writers) uses that
+    # prototype. Only the known local definition can justify adjusting an argument's class or width.
+    fallback = windows.index('            if params is None:\n')
+    confirmed = windows.index('            if params is not None:\n', fallback)
+    windows = windows[:fallback] + windows[confirmed:]
     anchor = 'if args.arm64:\n    text = arm64(text)\n'
     if source.count(anchor) != 1:
         raise ValueError('固定版のゲストポインター拡張の入口が一致しません')

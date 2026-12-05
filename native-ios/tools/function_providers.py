@@ -4,6 +4,7 @@
 ここでは既知の提供元と定義数を照合し、残りを宣言へ置換する。未知の重複は拒否する。
 本文の等価性を仮定したODR化や、未解決関数の代用品を生成する処理はない。
 """
+from collections import defaultdict
 from dataclasses import dataclass
 import hashlib
 import re
@@ -21,6 +22,16 @@ PINNED = {
     'sinf': ('game_maximum_GSAPI_particle_psdisp', 4),
     'sqrtf': ('game_maximum_GSAPI_particle_psdisp', 7),
     'tanf': ('game_maximum_GSAPI_particle_psdisp', 3),
+}
+
+# COFF treats an ODR group and a strong definition of the same name as duplicates.
+# These are the fixed source units that overlap after the strong-definition pass.
+COFF_ODR = {
+    '_ZN5GSvecC2Ev': ('game_menuField', 10),
+    '_ZN8GSscript11tigaVariant10setIntegerEl': ('game_pxdvs_app_floor_floorModule', 9),
+    '__fpclassifyf': ('game_maximum_GSAPI_particle_psdisp', 4),
+    'fabs': ('game_maximum_GSAPI_particle_generator', 2),
+    'sqrtf': ('game_maximum_GSAPI_particle_psdisp', 4),
 }
 
 FUNCTION = re.compile(r'^define [^\n]*\n.*?^}', re.M | re.S)
@@ -46,7 +57,7 @@ def definitions(unit, text):
             yield Definition(unit, name[1].strip('"'), match.start(), match.end(), header, match[0])
 
 
-def resolve(units, pinned=PINNED):
+def resolve(units, pinned=PINNED, *, coff=False):
     """unitsは上流リンク順の(unit, IR)列。結果と提供元の記録を返す。"""
     units = list(units)
     if len({name for name, _ in units}) != len(units): raise ValueError('単位名が重複しています')
@@ -79,4 +90,51 @@ def resolve(units, pinned=PINNED):
     for unit, text in units:
         for start, end, declaration in sorted(edits.get(unit, []), reverse=True): text = text[:start] + declaration + text[end:]
         output[unit] = text
+    if coff:
+        output, overlaps = resolve_coff_odr(output)
+        providers.extend(overlaps)
+    return output, providers
+
+
+def resolve_coff_odr(units):
+    from symbol_bindings import parse_signature
+
+    strong, weak = defaultdict(list), defaultdict(list)
+    for unit, text in units.items():
+        for match in FUNCTION.finditer(text):
+            header = match[0].splitlines()[0]
+            name = NAME.search(header)
+            if not name:
+                continue
+            prefix = header[:name.start()]
+            if not NON_STRONG.search(prefix):
+                destination = strong
+            elif re.search(r'\b(?:linkonce_odr|weak_odr)\b', prefix):
+                destination = weak
+            else:
+                continue
+            symbol = name[1].strip('"')
+            destination[symbol].append(Definition(unit, symbol, match.start(), match.end(), header, match[0]))
+    if strong.keys() & weak.keys() != COFF_ODR.keys():
+        raise ValueError('固定版のCOFFで強い定義とODRの重複が一致しません')
+    edits = defaultdict(list)
+    providers = []
+    for symbol, (unit, count) in COFF_ODR.items():
+        (provider,) = strong[symbol]
+        if provider.unit != unit or len(weak[symbol]) != count:
+            raise ValueError('固定版のCOFFでODRの提供元が一致しません: ' + symbol)
+        _, signature = parse_signature(provider.header)
+        for definition in weak[symbol]:
+            if (parse_signature(definition.header) != (symbol, signature) or
+                    not re.search(r'\bcomdat\b', definition.header) or
+                    re.search(r'^@[^\n]*\balias\b[^\n]*@' + re.escape(symbol) + r'(?![-\w.$])',
+                              units[definition.unit], re.M)):
+                raise ValueError('固定版のCOFFでODR呼出ABIまたは別名が一致しません: ' + symbol)
+            edits[definition.unit].append((definition.start, definition.end, signature.declaration(symbol)))
+        providers.append({'関数名': symbol, '選択した単位': unit, 'ODR定義数': count,
+                          '宣言へ置換する単位': [definition.unit for definition in weak[symbol]]})
+    output = dict(units)
+    for unit, changes in edits.items():
+        for start, end, declaration in sorted(changes, reverse=True):
+            output[unit] = output[unit][:start] + declaration + output[unit][end:]
     return output, providers
