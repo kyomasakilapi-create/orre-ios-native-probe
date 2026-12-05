@@ -8,7 +8,10 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <AVFoundation/AVFoundation.h>
 #import "disc_import.h"
+#import "xd_disc_open.h"
 #import "xd_retail_view.h"
+#import "xd_text_pack.h"
+#import "xd_text_pack_store.h"
 #import <simd/simd.h>
 #endif
 #include <math.h>
@@ -175,6 +178,10 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) UILabel *lastRetailStatus;
 @property(nonatomic,strong) OrreDiscStore *discStore;
 @property(nonatomic,strong) NSProgress *discProgress;
+@property(nonatomic,strong) UILabel *xdTextPackStatus;
+@property(nonatomic,strong) UIButton *xdTextPackButton;
+@property(nonatomic,strong) UIDocumentPickerViewController *xdTextPackPicker;
+@property(nonatomic,strong) NSProgress *xdTextPackProgress;
 @property(nonatomic,strong) UIButton *runtimeButton;
 @property(nonatomic,strong) UIButton *saveButton;
 @property(nonatomic,strong) UIButton *packButton;
@@ -250,6 +257,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     self.discControls=discControls;
     self.languageSourceStatus = [self label:@"日本語パックの入力：未選択" stack:stack];
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
+    self.xdTextPackButton = [self button:@"XD独自訳のJSONを取り込む" action:@selector(selectXdTextPack) stack:stack];
+    self.xdTextPackStatus = [self label:@"北米版XDを取り込んでから、ファイルAppに保存した訳文JSONを選択してください。" stack:stack];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"OrreDiagnostics": @YES}];
     UISwitch *diagnostics = [UISwitch new];
     diagnostics.on = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"];
@@ -275,7 +284,11 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self button:@"ライセンスを表示" action:@selector(showLicense) stack:stack];
     [self loadSave]; [self runRuntime];
 }
-- (void)backgroundDisc:(NSNotification *)notification { (void)notification; [self.discProgress cancel]; }
+- (void)backgroundDisc:(NSNotification *)notification {
+    (void)notification;
+    [self.discProgress cancel];
+    [self.xdTextPackProgress cancel];
+}
 - (void)cancelDiscImport { [self.discProgress cancel]; }
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
@@ -297,7 +310,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 }
 
 - (void)startRetailAutomaticallyIfReady {
-    if (self.autoBootEvaluated || self.discProgress || !self.runtimeButton.enabled || !self.view.window ||
+    if (self.autoBootEvaluated || self.discProgress || self.xdTextPackProgress || self.xdTextPackPicker ||
+        !self.runtimeButton.enabled || !self.view.window ||
         self.navigationController.topViewController != self || self.presentedViewController) return;
     self.autoBootEvaluated = YES;
     if (orre_xd_has_unfinished_boot()) {
@@ -309,7 +323,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 }
 
 - (void)startRetail {
-    if (self.discProgress || !self.runtimeButton.enabled) return;
+    if (self.discProgress || self.xdTextPackProgress || self.xdTextPackPicker || !self.runtimeButton.enabled) return;
     NSDictionary *selection=[self.discStore selectedRuntime:NULL];
     if ([selection[@"game_id"] isEqual:@"GC6E01"]) {
         self.discStatus.text=@"北米版コロシアムを選択済み。エンジンの接続を検証中です。";
@@ -334,7 +348,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
             comparison[@"game_id"] ?: @"未選択",language[@"game_id"] ?: @"未選択"];
 }
 - (void)selectRuntime:(UIButton *)sender {
-    if (self.discProgress) return;
+    if (self.discProgress || self.xdTextPackProgress) return;
     UIAlertController *chooser=[UIAlertController alertControllerWithTitle:@"起動するタイトル"
         message:nil preferredStyle:UIAlertControllerStyleActionSheet];
     NSArray *gameIDs=@[@"GXXE01",@"GC6E01"];
@@ -356,7 +370,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self presentViewController:chooser animated:YES completion:nil];
 }
 - (void)selectDisc:(UIButton *)sender {
-    if (self.discProgress) return;
+    if (self.discProgress || self.xdTextPackProgress) return;
     OrreDiscRole role=(OrreDiscRole)sender.tag;
     UILabel *status=role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ? self.discStatus : self.languageSourceStatus;
     NSError *error = nil;
@@ -387,10 +401,9 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self presentViewController:chooser animated:YES completion:nil];
 }
 - (void)importDisc:(NSURL *)url role:(OrreDiscRole)role {
-    if (self.discProgress) return;
-    for (UIButton *button in self.discControls) button.enabled=NO;
-    self.retailButton.enabled=NO;
+    if (self.discProgress || self.xdTextPackProgress) return;
     self.discProgress=[NSProgress progressWithTotalUnitCount:1];
+    [self refreshMediaActions];
     UILabel *status=role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ? self.discStatus : self.languageSourceStatus;
     status.text=@"ディスクを端末内でコピー・検査中… 中断時は旧ディスクを維持します。";
     NSProgress *progress=self.discProgress;
@@ -402,13 +415,18 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         NSDictionary *receipt=[self.discStore importURL:url role:role progress:progress error:&error];
         dispatch_async(dispatch_get_main_queue(), ^{
             [timer invalidate];
-            for (UIButton *button in self.discControls) button.enabled=YES;
             self.discProgress=nil;
-            self.retailButton.enabled=self.runtimeButton.enabled;
+            [self refreshMediaActions];
             if (!receipt) status.text=error.localizedDescription ?: @"取り込み失敗。旧ディスクを維持しました。";
             else [self refreshDiscSelection];
         });
     });
+}
+- (void)refreshMediaActions {
+    BOOL busy = self.discProgress || self.xdTextPackProgress;
+    for (UIButton *button in self.discControls) button.enabled = !busy;
+    self.xdTextPackButton.enabled = !busy;
+    self.retailButton.enabled = !busy && self.runtimeButton.enabled;
 }
 - (void)configureMetal:(id<MTLDevice>)device {
     if (!device) { self.status.text = @"FAIL：Metal deviceを作成できません。"; return; }
@@ -449,7 +467,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self.runtimeStatus.text = result;
             self.runtimeButton.enabled = YES;
-            self.retailButton.enabled = !self.discProgress;
+            [self refreshMediaActions];
             [self startRetailAutomaticallyIfReady];
         });
     });
@@ -486,11 +504,58 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self refreshLabels];
 }
 - (void)selectPack {
+    if (self.xdTextPackProgress) return;
     // Some download/provider routes label valid JSON as text or generic data.
     // Selection is broad; ReadSmallJSON/ValidatePack remain the acceptance gate.
     UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES]; picker.delegate = self;
     self.packFeedback.text = @"保存済みの自作JSONを選択してください。クラウドのファイルは先に端末へダウンロードしてください。";
     [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)selectXdTextPack {
+    if (self.discProgress || self.xdTextPackProgress || self.xdTextPackPicker || self.presentedViewController) return;
+    // ファイルAppで一般データと表示されるJSONも選択できる。内容はストアで検査する。
+    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.delegate = self;
+    self.xdTextPackPicker = picker;
+    self.xdTextPackStatus.text = @"ファイルAppに保存したXD独自訳のJSONを選択してください。";
+    [self presentViewController:picker animated:YES completion:nil];
+}
+- (void)importXdTextPack:(NSURL *)url {
+    if (self.discProgress || self.xdTextPackProgress) return;
+    NSProgress *progress = [NSProgress progressWithTotalUnitCount:1];
+    self.xdTextPackProgress = progress;
+    self.xdTextPackStatus.text = @"北米版XDと訳文JSONを検査しています。";
+    [self refreshMediaActions];
+    OrreDiscStore *discStore = self.discStore;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        OrreRetailDisc *disc = progress.cancelled ? nil :
+            [[OrreRetailDisc alloc] initWithStore:discStore gameID:@"GXXE01" error:NULL];
+        OrreXdTextPack *pack = nil;
+        if (disc && !progress.cancelled) {
+            const OrreDiscRevision revision = disc.revision;
+            OrreXdTextPackStore *store = [[OrreXdTextPackStore alloc] initWithRoot:discStore.root];
+            pack = [store importFromURL:url revision:&revision beforeActivation:^BOOL{
+                return !progress.cancelled;
+            } error:NULL];
+        }
+        NSString *status;
+        if (pack) {
+            status = [NSString stringWithFormat:@"XD独自訳を保存しました。%@ ／ 版 %@ ／ %lu件",
+                pack.packID, pack.version, (unsigned long)pack.entryCount];
+        } else if (progress.cancelled) {
+            status = @"取り込みを中断しました。以前のパックを保持しました。";
+        } else if (!disc) {
+            status = @"北米版XD（GXXE01 rev0）の取り込みを確認してください。以前のパックを保持しました。";
+        } else {
+            status = @"取り込めませんでした。訳文JSONの形式と対象版、端末の空き容量を確認してください。以前のパックを保持しました。";
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.xdTextPackProgress = nil;
+            self.xdTextPackStatus.text = status;
+            [self refreshMediaActions];
+        });
+    });
 }
 - (void)playTone {
     const uint32_t frames = 8820, payload = frames * 2;
@@ -508,7 +573,13 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     self.status.text = played ? @"自作確認音を再生しました。消音設定・音量と、実際に聞こえることを確認してください。" : [NSString stringWithFormat:@"FAIL：音声 %@",error.localizedDescription ?: @"再生開始失敗"];
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    (void)controller; if (urls.count != 1) return;
+    if (controller == self.xdTextPackPicker) {
+        self.xdTextPackPicker = nil;
+        if (urls.count == 1) [self importXdTextPack:urls.firstObject];
+        else self.xdTextPackStatus.text = @"JSONを1件選択してください。以前のパックを保持しました。";
+        return;
+    }
+    if (urls.count != 1) return;
     NSURL *url = urls.firstObject; BOOL scoped = [url startAccessingSecurityScopedResource];
     NSError *error = nil; NSDictionary *candidate = ReadSmallJSON(url,&error);
     BOOL valid = candidate && ValidatePack(candidate,&error);
@@ -523,7 +594,12 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [controller dismissViewControllerAnimated:YES completion:^{ [self presentViewController:alert animated:YES completion:nil]; }];
 }
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)controller {
-    (void)controller; self.packFeedback.text = @"選択をキャンセルしました。導入済みパックは維持しています。";
+    if (controller == self.xdTextPackPicker) {
+        self.xdTextPackPicker = nil;
+        self.xdTextPackStatus.text = @"選択をキャンセルしました。以前のパックを保持しました。";
+        return;
+    }
+    self.packFeedback.text = @"選択をキャンセルしました。導入済みパックは維持しています。";
 }
 - (void)showLicense {
     NSString *notice = [NSBundle.mainBundle objectForInfoDictionaryKey:@"OrreThirdPartyLicense"] ?: @"ライセンス文がありません。ビルドを確認してください。";

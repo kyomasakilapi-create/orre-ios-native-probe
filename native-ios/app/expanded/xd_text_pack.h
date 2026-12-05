@@ -1,0 +1,29 @@
+#import <Foundation/Foundation.h>
+#include <stdint.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+extern const NSUInteger OrreXdTextPackMaxBytes;
+
+@interface OrreXdTextPack : NSObject
+
+@property(nonatomic, copy, readonly) NSString *packID;
+@property(nonatomic, copy, readonly) NSString *version;
+@property(nonatomic, readonly) NSUInteger entryCount;
+@property(nonatomic, copy, readonly) NSDictionary<NSNumber *, NSArray<NSNumber *> *> *codepointsByFont;
+
++ (nullable instancetype)packWithData:(NSData *)data error:(NSError * _Nullable * _Nullable)error;
++ (nullable instancetype)packWithData:(NSData *)data
+                      normalizedData:(NSData * _Nullable * _Nullable)normalizedData
+                               error:(NSError * _Nullable * _Nullable)error;
+
+// 原文バンクのバイト列を渡す。末尾の 00 00 は呼び出し側で一つ除く。
+- (nullable NSString *)translationForContext:(NSString *)context
+                                       group:(uint32_t)group
+                                        font:(uint32_t)font
+                                         key:(uint32_t)key
+                               originalBytes:(NSData *)originalBytes;
+
+@end
+
+NS_ASSUME_NONNULL_END

@@ -29,6 +29,7 @@ LICENSES = {
     'SPIRV_CROSS_LICENSE.txt', 'KHRONOS_GL_NOTICE.txt',
 }
 BUNDLE_FILES = {'Info.plist', EXECUTABLE, 'probe.metallib'} | LICENSES
+XD_TEXT_PACK_SOURCES = [EXPANDED / name for name in ('xd_text_pack.m', 'xd_text_pack_store.m')]
 
 
 def run(*command):
@@ -80,6 +81,22 @@ def test_mac_disc(work, zstd):
         raise RuntimeError('Macでの既存の保存形式・選択パックの検査が失敗しました')
     records['既存の保存形式と選択パック'] = result
     print(result, flush=True)
+    xd_pack = work / 'host-xd-text-pack'
+    run(*clang, EXPANDED / 'xd_text_pack_test.m', *XD_TEXT_PACK_SOURCES,
+        library, '-framework', 'Foundation', '-o', xd_pack)
+    result = run(xd_pack)
+    if not result.startswith('PASS: XD text pack '):
+        raise RuntimeError('MacでのXD独自訳パック検査が結果を返しませんでした')
+    records['XD独自訳パックの照合と保存'] = result
+    print(result, flush=True)
+    xd_font = work / 'host-xd-font-bank'
+    run('xcrun', '--sdk', 'macosx', 'clang', '-std=c11', '-Wall', '-Wextra', '-Werror',
+        '-I', NATIVE / 'core', NATIVE / 'tests/xd_font_bank_test.c', NATIVE / 'core/xd_font_bank.c', '-o', xd_font)
+    result = run(xd_font)
+    if not result.startswith('PASS: XD font bank '):
+        raise RuntimeError('MacでのXD字形バンク生成試験が結果を返しませんでした')
+    records['XD独自訳向けの合成字形バンク'] = result
+    print(result, flush=True)
     return records
 
 
@@ -105,6 +122,7 @@ def compile_app(app, work, root, renderer_source):
         flags.extend(('-I', include))
     objects = []
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
+    sources += XD_TEXT_PACK_SOURCES
     sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:
         obj = work / f'{source.stem}.o'
@@ -218,7 +236,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
     required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_xd_startup_checkpoint', '_orre_disc_reader_open',
                 '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc',
-                '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view'}
+                '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view',
+                '_OBJC_CLASS_$_OrreXdTextPack', '_OBJC_CLASS_$_OrreXdTextPackStore'}
     if not required <= symbols:
         raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')
     ipa = output / f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
@@ -251,7 +270,7 @@ if __name__ == '__main__':
         test_mac_disc(args['output'], args['zstd'])
         run('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-miphoneos-version-min=17.4',
             '-fobjc-arc', '-fsyntax-only', '-I', APP, '-I', EXPANDED, '-I', NATIVE / 'core',
-            EXPANDED / 'disc_import.m', EXPANDED / 'main.m')
+            EXPANDED / 'disc_import.m', EXPANDED / 'main.m', APP / 'xd_disc_open.m', *XD_TEXT_PACK_SOURCES)
         print('ディスク取り込みと画面のiPhone SDKコンパイル検査に合格しました。', flush=True)
     else:
         if any(value is None for value in args.values()):
