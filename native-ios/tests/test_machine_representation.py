@@ -4,6 +4,7 @@ import unittest
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS))
+from audit_guest_addresses import ir_rows, source_rows
 from audit_machine_representation import Findings, SOURCE_IGNORED, SOURCE_RULES, scan_ir
 
 
@@ -91,6 +92,38 @@ class MachineRepresentationAudit(unittest.TestCase):
             size_t width = 4; void *raw = OSCachedToUncached(memory);''')
         self.assertEqual(len(SOURCE_RULES['キャッシュ別名候補'].findall(code)), 1)
         self.assertEqual(len(SOURCE_RULES['ホストABIで幅が変わり得る型名'].findall(code)), 1)
+
+
+class AddressAudit(unittest.TestCase):
+    def test_direct_access_and_helper_widths(self):
+        register = 0xcc003014 - (1 << 32)
+        body = f'''define void @io(i32 %port) {{
+  %read = load volatile i32, ptr inttoptr (i32 {register} to ptr), align 4
+  %fixed = call i32 @orre_xd_mmio_read32(i32 noundef {register})
+  %dynamic = call i16 @colo_mmio_read16(i32 %port)
+  call void @orre_xd_wgpipe_i8(i8 64)
+  ret void
+}}
+'''
+        rows = list(ir_rows('synthetic', body))
+        self.assertEqual([(row['扱い'], row.get('値'), row.get('幅')) for row in rows], [
+            ('固定ロード・ストア', '0xCC003014', None),
+            ('固定MMIOヘルパー', '0xCC003014', 32),
+            ('動的MMIOヘルパー', None, 16),
+            ('GX書込ヘルパー', '0xCC008000', 8),
+        ])
+
+    def test_source_preserves_alias_and_register_locations(self):
+        body = '''/* 0xcc003014 */
+void *memory = (char *)0xc0000100;
+unsigned flags = 0x40000000;
+void *reg = (volatile unsigned *)0xcc003014;'''
+        rows = list(source_rows('xd', 'fixture.c', body, None))
+        self.assertEqual([(row['行'], row['分類'], row['扱い']) for row in rows], [
+            (2, '非キャッシュMEM1候補', '明示的なアドレス式'),
+            (3, 'セグメント演算候補', '用途未確定'),
+            (4, 'MMIOレジスター候補', '明示的なアドレス式'),
+        ])
 
 
 if __name__ == '__main__':
