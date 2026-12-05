@@ -58,6 +58,21 @@ def references_summary(addresses, entries):
             '未登録': [f'0x{address:08X}' for address in sorted(addresses - entries)]}
 
 
+def literal_arguments(report, game, units, native_entries, synthetic_entries):
+    title = 'XD' if game == 'xd' else 'コロシアム'
+    ios = report['IR'][title]['段階別']['ios']
+    total = ios['集計'].get('literal_ptr_argument', 0)
+    rows = ios['詳細または例'].get('literal_ptr_argument', [])
+    if ios['ファイル数'] != len(units) or len(rows) != total or any(row['単位'] not in units for row in rows):
+        raise ValueError('32ビット定数ポインターの集計と固定版の単位一覧が一致しません')
+    addresses = [int(row['論理値'], 16) for row in rows]
+    entries = native_entries | synthetic_entries
+    return {'対象箇所': total, '原作の関数ID': sum(address in native_entries for address in addresses),
+            '独自ID': sum(address in synthetic_entries for address in addresses),
+            '未登録箇所': sum(address not in entries for address in addresses),
+            '未登録値': [f'0x{address:08X}' for address in sorted(set(addresses) - entries)]}
+
+
 def inspect_registry(root, game, base):
     prepared = root / 'build' / (base + '-link-prepared') / 'manifest.json'
     prepared_hash = digest(prepared.read_bytes())
@@ -169,7 +184,7 @@ def colosseum_aliases(root, prepared, report_path, commit):
         for key, (phase, candidates) in scopes.items()}}
 
 
-def audit(root, game, apple_report, source):
+def audit(root, game, apple_report, source, machine_report=None):
     base = 'native-ios-' + game
     sys.path.insert(0, str(source / 'native-ios/tools'))
     commit = subprocess.check_output(['git', '-C', source, 'rev-parse', 'HEAD'], text=True).strip()
@@ -194,6 +209,9 @@ def audit(root, game, apple_report, source):
               '変換時に生成した関数ポインター命令': references_summary(instructions, entries)}
     if apple_report:
         result['Apple厳格リンク'] = colosseum_aliases(root, prepared, apple_report, commit)
+    if machine_report:
+        result['定数ポインターの呼出し引数'] = literal_arguments(
+            read_json(machine_report), game, planned, native_entries, extra)
     return result
 
 
@@ -204,8 +222,10 @@ if __name__ == '__main__':
     parser.add_argument('--source', type=Path, default=Path(__file__).resolve().parents[1],
                         help='同じ固定版を生成したエンジンのソース')
     parser.add_argument('--apple-report', type=Path, help='同じGC6E01コミットのAppleリンク診断ZIP')
+    parser.add_argument('--machine-report', type=Path,
+                        help='固定版の32ビット定数引数を照合する機械表現監査JSON')
     args = parser.parse_args()
     if args.apple_report and args.game != 'colosseum':
         parser.error('--apple-report は GC6E01 を指定してください')
-    print(json.dumps(audit(args.root.resolve(), args.game, args.apple_report, args.source.resolve()),
+    print(json.dumps(audit(args.root.resolve(), args.game, args.apple_report, args.source.resolve(), args.machine_report),
                      ensure_ascii=False, indent=2))

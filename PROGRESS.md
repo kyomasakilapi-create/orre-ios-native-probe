@@ -679,3 +679,10 @@
 - 報告の範囲は30.347秒までで、共有時点の状態は実行中。60秒・90秒までの継続、通常のゲーム操作、セーブと再起動後の復帰、オフライン動作は実機未確認。ソース `8f5e98e37ce4b456b085819df7a2dee12cbc123d` の厳格リンクは552単位、全14分類で未解決0件。 [同じソースのMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47268392681)
 - D-017の実験ブランチをbuild 21のソースと照合した。現行の生成処理は実行用の参照がGC6E01であることを要求し、XDの起動はGXXE01を参照する。実行用の参照を共有したまま切り替えるとXDの自動起動に影響する。
 - **次にやること**。build 21を原作起動の比較基準とし、XDの実行用参照を維持しながらコロシアム用の2枚をパック生成で明示的に指定する経路を、既存のD-017実装と合成データで検証する。次の実機試験は検証項目が揃った時点で一回にまとめる。
+
+## 2026年12月5日（日本時間） — MEM1共有マッピングと両作品の互換性点検
+
+- build 24の名前確定後の終了は、`emitCorner` のMEM1非キャッシュ側への無効アドレス書込みによる `SIGSEGV`。同じ実メモリーを参照する32 MiBの2ビューをApple、Linux、Windowsで使う。Linuxの変換済みXDパーティクルの書込みと解放、コロシアムのADPCMヘッダーの読み取り、Windows x64のWine上でのMEM1検査と独立5試験が合格。MacのMEM1共有とXD既存起動検証も合格した。 [共有マッピングのMac診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47467529501)
+- 固定版のXD 552単位とコロシアム1,633単位を対象に、アドレス別名・MMIO、バイト順、語幅と算術、関数登録の再実行手順を追加した。コロシアムには合成セッション用の間接呼出し診断と、PCM補間の積を64ビットに広げる修正を適用した。 [点検の結果一覧](cloud/実機前の互換性点検_日本語.md)
+- 比較基準はXD `83d6b54` のApple厳格リンクで未解決0件、コロシアム `ff54255` で起動入口から1件、登録とセッションを含む範囲1,851件、全オブジェクト1,918件。残る入口の `OSSetErrorHandler` と可変引数の例外コールバックは同じ処理系。コロシアムの合成起動セッションと描画完了の通知経路を既存検証で確認した。 [XDの比較基準](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47464118812) [コロシアムの比較基準](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47449968426)
+- **次にやること**。GXの別名照合を含む最終Mac検査の結果を記録する。用途未確定のバイト順・算術、変数から計算するアドレス、コロシアムの例外ABIを起動範囲と照合し、実機向け候補を確定する。本人の試験は最初の歩行、保存、再起動、保存の読込み、機内モードを1回にまとめる。 [XDの候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47468393749) [コロシアムの候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47468394457) [実機の順序](cloud/実機再試験_日本語.md)
