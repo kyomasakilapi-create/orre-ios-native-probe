@@ -122,7 +122,7 @@ uint64_t orre_runtime_ticks(OrreRuntime *r) {
 }
 
 int orre_runtime_work_begin(OrreRuntime *r, OrreWorkKind kind) {
-    if (!r->xd_diagnostic_mode || !r->audio.context || r->work_started[kind]) return 0;
+    if (!r || !r->xd_diagnostic_mode || !r->audio.context || r->work_started[kind]) return 0;
     r->work_started[kind] = orre_runtime_ticks(r);
     return 1;
 }
@@ -142,6 +142,15 @@ void orre_runtime_work_take(OrreRuntime *r, uint64_t now, OrreWorkMetrics *metri
         metrics->ticks[kind] += now - r->work_started[kind];
         r->work_started[kind] = now;
     }
+}
+
+int orre_xd_render_pre_update_begin(void) {
+    return orre_runtime_work_begin(orre_runtime_current(), ORRE_WORK_RENDER_PRE_UPDATE);
+}
+
+void orre_xd_render_pre_update_end(int started) {
+    if (started)
+        orre_runtime_work_end(orre_runtime_current(), ORRE_WORK_RENDER_PRE_UPDATE, started);
 }
 
 int64_t OSGetTime(void) { return (int64_t)orre_runtime_ticks(required()); }

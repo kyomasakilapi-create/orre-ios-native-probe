@@ -10,6 +10,14 @@ FOUNDATION_EXPORT void OrreScheduleBootProgress(dispatch_queue_t queue, void (^c
 FOUNDATION_EXPORT BOOL OrrePrepareReportDirectory(NSURL *directory);
 FOUNDATION_EXPORT NSData * _Nullable OrreBootReportThumbnail(CGImageRef source);
 
+typedef NS_ENUM(NSUInteger, OrreBootMemorySampleKind) {
+    OrreBootMemoryPeriodic,
+    OrreBootMemoryLaunch,
+    OrreBootMemoryTransition,
+    OrreBootMemoryGameplay,
+    OrreBootMemoryWarning,
+};
+
 @interface OrreBootLog : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithURL:(NSURL *)url;
@@ -19,6 +27,9 @@ FOUNDATION_EXPORT NSData * _Nullable OrreBootReportThumbnail(CGImageRef source);
 - (void)finishWithState:(NSString *)state;
 - (void)recordPhase:(NSString *)phase;
 - (void)recordVideoSummary:(NSString *)summary;
+- (void)recordVideoSummaries:(NSArray<NSString *> *)summaries;
+- (void)recordMemorySummary:(NSString *)summary kind:(OrreBootMemorySampleKind)kind;
+- (void)recordTimingSummary:(NSString *)summary;
 - (void)recordStartupStage:(NSString *)stage;
 - (void)recordGameplayCheckpoint:(NSString *)stage;
 - (void)recordAudioStage:(NSString *)stage;

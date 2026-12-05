@@ -23,7 +23,7 @@ typedef struct {
     int fast_forward_held, fast_forward_latched;
 } OrreXdFrameTiming;
 typedef enum {
-    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_COUNT
+    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_COUNT
 } OrreWorkKind;
 typedef struct {
     uint64_t ticks[ORRE_WORK_COUNT];
@@ -104,6 +104,8 @@ uint64_t orre_runtime_ticks(OrreRuntime *runtime);
 int orre_runtime_work_begin(OrreRuntime *runtime, OrreWorkKind kind);
 void orre_runtime_work_end(OrreRuntime *runtime, OrreWorkKind kind, int started);
 void orre_runtime_work_take(OrreRuntime *runtime, uint64_t now, OrreWorkMetrics *metrics);
+int orre_xd_render_pre_update_begin(void);
+void orre_xd_render_pre_update_end(int started);
 int orre_runtime_add_source(OrreRuntime *runtime,const OrreRuntimeSource *source);
 int orre_runtime_remove_source(OrreRuntime *runtime,void *context);
 int orre_runtime_set_wait(OrreRuntime *runtime,OrreWaitNanoseconds wait,void *context);

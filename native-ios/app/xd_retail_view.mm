@@ -5,6 +5,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Network/Network.h>
 #import <QuartzCore/QuartzCore.h>
+#include <mach/mach.h>
 #include "xd_bootstrap.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
@@ -309,6 +310,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const void *_lastReadXfb;
     NSTimeInterval _nextVideoSummary;
     NSTimeInterval _startTime;
+    NSTimeInterval _transitionDiagnosticsUntil;
+    double _lowestTransitionPcmCoverage;
     NSUInteger _captureIndex;
 }
 
@@ -400,6 +403,28 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 - (void)inputResumed:(NSNotification *)notification {
     (void)notification;
     [self updateInputActivity];
+}
+
+- (void)recordMemoryAt:(NSString *)moment kind:(OrreBootMemorySampleKind)kind {
+    task_vm_info_data_t memory{};
+    mach_msg_type_number_t count = TASK_VM_INFO_REV4_COUNT;
+    const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&memory), &count);
+    NSString *usage = @"物理フットプリントを取得できません";
+    if (result == KERN_SUCCESS && count >= TASK_VM_INFO_REV1_COUNT) {
+        const auto mib = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024 * 1024); };
+        NSString *peak = count >= TASK_VM_INFO_REV3_COUNT && memory.ledger_phys_footprint_peak > 0
+            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.ledger_phys_footprint_peak)] : @"未取得";
+        NSString *remaining = count >= TASK_VM_INFO_REV4_COUNT && memory.limit_bytes_remaining > 0
+            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.limit_bytes_remaining)] : @"0 または未取得";
+        usage = [NSString stringWithFormat:@"物理フットプリント %.1f MiB プロセス最大 %@ アプリ割当余裕 %@",
+            mib(memory.phys_footprint), peak, remaining];
+    }
+    [bootLog() recordMemorySummary:[NSString stringWithFormat:@"メモリー計測｜%@｜%@", moment, usage] kind:kind];
+}
+
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    if (_started && !_finished) [self recordMemoryAt:@"iOSメモリー警告" kind:OrreBootMemoryWarning];
 }
 
 - (void)viewDidLoad {
@@ -540,6 +565,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     }
     if (oldPhase) [bootLog() recordPhase:[@"旧版の最終記録　" stringByAppendingString:oldPhase]];
     [bootLog() recordStartupStage:_status.text];
+    [self recordMemoryAt:@"原作起動前" kind:OrreBootMemoryLaunch];
     [bootLog() recordPhase:@"映像経路 GX→FIFO→Metal→EFB→XFB→VI→UIKit。原作画面の提示はUIImageViewを使用します。"];
     [bootLog() recordPhase:@"GXBeginはAPI呼出数、primitiveはFIFO命令数、頂点・indexは要素数、GX描画はバッチ数、Metal描画はエンコーダー呼出数です。"];
     if (_diagnostics) [bootLog() recordPhase:@"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
@@ -681,6 +707,24 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     }
     if (step >= ORRE_XD_TITLE) {
         [bootLog() recordGameplayCheckpoint:message];
+        if (step == ORRE_XD_NEW_GAME || step == ORRE_XD_CONTINUE) {
+            [self recordMemoryAt:message kind:OrreBootMemoryTransition];
+            if (_diagnostics) {
+                const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+                _transitionDiagnosticsUntil = now + 30.0;
+                _lowestTransitionPcmCoverage = 1.0;
+                if (now > _nextVideoSummary + 1.0) {
+                    // タイトルで長く待った場合は、移行前の集計区間をここで区切る。
+                    OrreAudioMetrics previous{};
+                    orre_ai_take_metrics(&previous);
+                    OrreXdRenderSummary priorVideo{};
+                    orre_sms_gx_diagnostics_take(nullptr, &priorVideo);
+                    _nextVideoSummary = now + 1.0;
+                }
+            }
+        }
+        if (step == ORRE_XD_PLAYER_UPDATE)
+            [self recordMemoryAt:message kind:OrreBootMemoryGameplay];
         return;
     }
     [bootLog() recordStartupStage:message];
@@ -689,15 +733,18 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)recordVideoSummary:(const OrreVideoFrame *)frame {
     const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (now < _nextVideoSummary || now - _startTime > 92.0) return;
+    if (now < _nextVideoSummary || (now - _startTime > 92.0 && now >= _transitionDiagnosticsUntil)) return;
     _nextVideoSummary = now + 1.0;
     OrreXdRenderSummary s{};
     if (!orre_sms_gx_diagnostics_take(frame->yuyv, &s)) return;
+    [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
+    NSMutableArray<NSString *> *summaries = [NSMutableArray arrayWithCapacity:4];
+    NSString *lowestTiming = nil;
     const auto v = [&](OrreXdRenderEvent event) { return static_cast<unsigned long long>(s.events[event]); };
     const auto serial = [](uint64_t value) { return static_cast<unsigned long long>(value); };
     const double batches = s.events[ORRE_PRIMITIVE] ? double(s.draws) / s.events[ORRE_PRIMITIVE] : 0;
     const double encodes = s.draws ? double(s.events[ORRE_METAL_DRAW]) / s.draws : 0;
-    [bootLog() recordVideoSummary:[NSString stringWithFormat:
+    [summaries addObject:[NSString stringWithFormat:
         @"映像診断｜コピーF%llu–%llu 採取F%llu VI=F%llu retrace=%u UIKit=F%llu/%u回｜"
          "GXBegin=%llu FIFO記録=%lluB 再生=%lluB リスト API=%llu FIFO=%llu 拒否=%llu キャッシュ=%llu "
          "未知opcode=%llu 途中終了=%llu｜primitive=%llu 頂点=%llu/%llu index=%llu 空=%llu 座標なし=%llu｜"
@@ -726,7 +773,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         s.copies_without_destination, frame->xfb_guest, frame->width, frame->height, frame->stride,
         frame->black, s.displayed_xfb_exists, s.displayed_xfb.nonblack, s.displayed_xfb.total]];
     if (s.events[ORRE_DRAW_TEXTURED]) {
-        [bootLog() recordVideoSummary:[NSString stringWithFormat:
+        [summaries addObject:[NSString stringWithFormat:
             @"描画入力｜テクスチャ使用バッチ %llu 色書込無効 %llu｜テクスチャ参照 %llu 標本α全0 %llu 標本RGB全0 %llu "
              "EFB由来 %llu 代替 %llu｜直近 %ux%u format=%u 標本 %u RGB非0 %u α非0 %u｜"
              "blend=%06x z=%06x alpha=%06x scissor=%06x/%06x TEV順=%06x",
@@ -740,13 +787,34 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     if (orre_ai_take_metrics(&audio)) {
         const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
-        [bootLog() recordVideoSummary:[NSString stringWithFormat:
+        [summaries addObject:[NSString stringWithFormat:
             @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u"
-             " 空になった回数=%u 廃棄フレーム=%u DMA時刻の再設定=%u",
+             " アプリ側バッファー全返却=%u 廃棄フレーム=%u DMA時刻の再設定=%u",
             serial(audio.samples), rms, double(audio.peak) / 32768.0, nonzero,
             audio.running, audio.queued, audio.returned, audio.failures,
             audio.drained, audio.dropped_frames, audio.dma_rebases]];
+        if (audio.window_ticks) {
+            const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
+            const double pcmCoverage = double(audio.dma_frames) * 40500000.0 / (ORRE_AI_RATE * double(audio.window_ticks));
+            NSString *timing = [NSString stringWithFormat:
+                @"負荷計測｜区間 %.1fms DMA %u回/%lluフレーム 供給 %.1f%% 時刻再設定 %u"
+                 "｜最大遅れ %.2fms 最大間隔 %.2fms｜PCM送信 %.2fms 原作DMA通知 %.2fms"
+                 " 描画前更新 %.2fms GP FIFO再生 %.2fms DVD読込 %.2fms VI提示 %.2fms",
+                ms(audio.window_ticks), audio.dma_dispatches, serial(audio.dma_frames), 100.0 * pcmCoverage, audio.dma_rebases,
+                ms(audio.dma_max_late_ticks), ms(audio.dma_max_gap_ticks), ms(audio.dma_submit_ticks), ms(audio.dma_callback_ticks),
+                ms(audio.work.ticks[ORRE_WORK_RENDER_PRE_UPDATE]), ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]),
+                ms(audio.work.ticks[ORRE_WORK_DVD_READ]),
+                ms(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT])];
+            if (now < _transitionDiagnosticsUntil && audio.dma_active && pcmCoverage < _lowestTransitionPcmCoverage) {
+                _lowestTransitionPcmCoverage = pcmCoverage;
+                lowestTiming = timing;
+            } else {
+                [summaries addObject:timing];
+            }
+        }
     }
+    [bootLog() recordVideoSummaries:summaries];
+    if (lowestTiming) [bootLog() recordTimingSummary:lowestTiming];
 }
 
 - (void)captureFrame:(const OrreVideoFrame *)frame image:(CGImageRef)image reason:(NSString *)reason {

@@ -2,7 +2,8 @@
 #import <ImageIO/ImageIO.h>
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
-       HistoryLimit = 4, GameplayLimit = 12, CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
+       HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400,
+       CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
     const dispatch_time_t start = dispatch_time(DISPATCH_TIME_NOW, 0);
@@ -128,11 +129,23 @@ static NSString *EscapeHTML(NSString *value) {
                     if ([checkpoint isKindOfClass:NSString.class] && [checkpoint length] <= 120)
                         summary = [summary stringByAppendingFormat:@"前回の確認　%@\n", checkpoint];
             }
+            NSString *const samples[][2] = {
+                {@"memoryTransition", @"前回の3D移行前のメモリー"},
+                {@"memoryGameplay", @"前回の移動入力到達時のメモリー"},
+                {@"memoryLatest", @"前回の最終メモリー計測"},
+                {@"memoryWarning", @"前回のiOSメモリー警告"},
+                {@"timingSample", @"前回の動作時間計測"},
+            };
+            for (NSUInteger i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
+                id sample = previous[samples[i][0]];
+                if ([sample isKindOfClass:NSString.class] && [sample length] <= SampleLimit + 32)
+                    summary = [summary stringByAppendingFormat:@"%@　%@\n", samples[i][1], sample];
+            }
             [history addObject:summary];
             if ([previous[@"history"] isKindOfClass:NSArray.class]) {
                 for (id item in previous[@"history"]) {
                     if (history.count == HistoryLimit) break;
-                    if ([item isKindOfClass:NSString.class] && [item length] <= 4000) [history addObject:item];
+                    if ([item isKindOfClass:NSString.class] && [item length] <= 6400) [history addObject:item];
                 }
             }
             [attempt appendString:[history componentsJoinedByString:@"\n"]];
@@ -175,14 +188,18 @@ static NSString *EscapeHTML(NSString *value) {
     }
 }
 
-- (void)appendPhase:(NSString *)phase {
+- (void)appendPhase:(NSString *)phase persist:(BOOL)persist {
     if (!_attempt || !phase.length) return;
     if (phase.length > 1800) phase = [phase substringWithRange:[phase rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 1799)]];
     NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
     if (_attempt.length + phase.length + 32 <= TextLimit)
         [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
     // 空き容量が足りない場合も前回の完全なチェックポイントが残る。
-    [self checkpoint];
+    if (persist) [self checkpoint];
+}
+
+- (void)appendPhase:(NSString *)phase {
+    [self appendPhase:phase persist:YES];
 }
 
 - (void)recordPhase:(NSString *)phase {
@@ -192,6 +209,38 @@ static NSString *EscapeHTML(NSString *value) {
 - (void)recordVideoSummary:(NSString *)summary {
     @synchronized (self) {
         if (_attempt.length + summary.length < VideoTextLimit) [self appendPhase:summary];
+    }
+}
+
+- (void)recordVideoSummaries:(NSArray<NSString *> *)summaries {
+    @synchronized (self) {
+        if (!_run || !summaries.count) return;
+        for (NSString *summary in summaries)
+            if (_attempt.length + summary.length + 32 < VideoTextLimit)
+                [self appendPhase:summary persist:NO];
+        [self checkpoint];
+    }
+}
+
+- (void)recordMemorySummary:(NSString *)summary kind:(OrreBootMemorySampleKind)kind {
+    @synchronized (self) {
+        if (!_run || !summary.length || summary.length > SampleLimit) return;
+        NSString *sample = [NSString stringWithFormat:@"%.3f秒　%@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
+        _run[@"memoryLatest"] = sample;
+        if (kind == OrreBootMemoryTransition) _run[@"memoryTransition"] = sample;
+        if (kind == OrreBootMemoryGameplay) _run[@"memoryGameplay"] = sample;
+        if (kind == OrreBootMemoryWarning) _run[@"memoryWarning"] = sample;
+        // 定期計測は直後の映像診断と同じ書き込みにまとめる。
+        if (kind != OrreBootMemoryPeriodic || _attempt.length + summary.length + 32 < VideoTextLimit)
+            [self appendPhase:summary persist:kind != OrreBootMemoryPeriodic];
+    }
+}
+
+- (void)recordTimingSummary:(NSString *)summary {
+    @synchronized (self) {
+        if (!_run || !summary.length || summary.length > SampleLimit) return;
+        _run[@"timingSample"] = [NSString stringWithFormat:@"%.3f秒　%@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
+        [self appendPhase:summary];
     }
 }
 

@@ -113,6 +113,18 @@ int main(void) {
         [log finishWithState:@"正常終了"];
         CHECK(![reopened hasUnfinishedRunForBuild:@"20"]);
 
+        [log recordMemorySummary:@"合成開始時 警告なし" kind:OrreBootMemoryLaunch];
+        [log recordMemorySummary:@"合成3D移行前 100.0 MiB" kind:OrreBootMemoryTransition];
+        [log recordMemorySummary:@"合成移動入力時 180.0 MiB" kind:OrreBootMemoryGameplay];
+        [log recordMemorySummary:@"合成iOSメモリー警告 190.0 MiB" kind:OrreBootMemoryWarning];
+        [log recordMemorySummary:@"合成定期 185.0 MiB 最大 200.0 MiB" kind:OrreBootMemoryPeriodic];
+        CHECK(![reopened.text containsString:@"合成定期"]);
+        [log recordVideoSummaries:@[@"合成映像診断", @"合成負荷計測"]];
+        CHECK([reopened.text containsString:@"合成定期 185.0 MiB 最大 200.0 MiB"]);
+        CHECK([reopened.text containsString:@"合成負荷計測"]);
+        [log recordTimingSummary:@"合成動作時間 40ms"];
+        [log recordTimingSummary:@"合成動作時間 90ms"];
+
         NSString *sample = [@"映像診断" stringByPaddingToLength:1800 withString:@"0" startingAtIndex:0];
         for (unsigned i = 0; i < 72; ++i) [log recordVideoSummary:sample];
         CHECK(reopened.text.length < 112000);
@@ -126,7 +138,15 @@ int main(void) {
         CHECK([reopened.text containsString:@"前回の90秒判定　映像の更新を確認"] &&
               [reopened.text containsString:@"前回の確認　合成タイトルメニュー"] &&
               [reopened.text containsString:@"前回 build 19"]);
-        for (NSUInteger i = 22; i <= 26; ++i)
+        for (NSUInteger i = 22; i <= 23; ++i)
+            CHECK([log beginWithVersion:@"0.1.2" build:[@(i) stringValue]]);
+        CHECK([reopened writeSnapshotToURL:exported error:NULL]);
+        html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
+        CHECK([html containsString:@"合成3D移行前 100.0 MiB"] && [html containsString:@"合成移動入力時 180.0 MiB"]);
+        CHECK([html containsString:@"合成iOSメモリー警告 190.0 MiB"] &&
+              [html containsString:@"合成定期 185.0 MiB 最大 200.0 MiB"]);
+        CHECK([html containsString:@"合成動作時間 90ms"] && ![html containsString:@"合成動作時間 40ms"]);
+        for (NSUInteger i = 24; i <= 26; ++i)
             CHECK([log beginWithVersion:@"0.1.2" build:[@(i) stringValue]]);
         CHECK([reopened.text containsString:@"前回 build 22"] && ![reopened.text containsString:@"前回 build 21"]);
         CHECK([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
