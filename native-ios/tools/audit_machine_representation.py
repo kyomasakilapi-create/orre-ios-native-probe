@@ -7,8 +7,9 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 
-from rewrite_ios_ir import rewrite_musyx_interpolation, rewrite_musyx_stream_alias, rewrite_particle_buffer_alias
+from rewrite_ios_ir import rewrite_musyx_interpolation
 
 PINS = Path(__file__).with_name('game-matrix-pins.json')
 SOURCE_TYPES = {'.c', '.h', '.cpp', '.cc', '.cxx', '.hpp', '.inc', '.inl', '.s', '.S', '.asm', '.m', '.mm'}
@@ -50,8 +51,6 @@ LIMITED_COUNT = re.compile(r'^(and|urem) i\d+ (.*), (\d+)\b')
 EXTENDED_COUNT = re.compile(r'^zext i(\d+) .* to i\d+\b')
 STAGES = ('raw', 'arm', 'ios')
 REPLAYS = {
-    'game_pxdvs_GSAPI_GSparticle_peContainer': rewrite_particle_buffer_alias,
-    'musyx_runtime_stream': rewrite_musyx_stream_alias,
     'port_musyx_dsp': rewrite_musyx_interpolation,
 }
 
@@ -88,12 +87,12 @@ def git(directory, *args):
     return subprocess.check_output(['git', '-C', str(directory), *args])
 
 
-def source_inventory(directory, commit, roots):
+def source_inventory(directory, commit):
     if git(directory, 'rev-parse', '--verify', f'{commit}^{{commit}}').decode().strip() != commit:
         raise ValueError(f'固定コミットを確認できません: {commit}')
     files = []
     gitlinks = []
-    for item in git(directory, 'ls-tree', '-r', '-z', commit, '--', *roots).split(b'\0'):
+    for item in git(directory, 'ls-tree', '-r', '-z', commit).split(b'\0'):
         if not item:
             continue
         header, name = item.split(b'\t', 1)
@@ -121,7 +120,8 @@ def source_inventory(directory, commit, roots):
         proc.stdin.close()
         if proc.wait():
             raise RuntimeError('git cat-file --batchに失敗しました')
-    return {'コミット': commit, '対象ディレクトリー': roots, 'ファイル数': len(files), 'バイト数': byte_count,
+    return {'コミット': commit, '対象': '固定ツリー全体', '拡張子': sorted(SOURCE_TYPES),
+            'ファイル数': len(files), 'バイト数': byte_count,
             '集計': dict(sum(units.values(), Counter())), 'ディレクトリー別': units, '未走査Gitリンク': gitlinks}
 
 
@@ -139,6 +139,8 @@ def is_shift_in_range(amount, width, defs):
 
 
 def rebased_words(defs, word_conversions):
+    if not word_conversions:
+        return set()
     bases = {'1099511627776'}
     widened = {}
     added = {}
@@ -236,6 +238,8 @@ def scan_function(lines, function, unit, results):
             add('wide_word', number, 元幅=int(operation.split()[1][1:]))
         if 'inttoptr (' in code:
             round_trips = Counter(POINTER_ROUND_TRIP.findall(code))
+            call = operation.startswith(('call ', 'invoke ', 'tail call ', 'musttail call ', 'notail call '))
+            address_start = len(code) - len(memory.groups()[-1]) if memory else len(code)
             for literal in INT_LITERAL_POINTER.finditer(code):
                 bit_count, address = map(int, literal.groups())
                 if bit_count == 64 and (1 << 40) <= address < (1 << 40) + (1 << 32):
@@ -246,9 +250,8 @@ def scan_function(lines, function, unit, results):
                     round_trips[literal[0]] -= 1
                     add('literal_roundtrip', number)
                     continue
-                pointer_operand = memory and literal.start() >= len(code) - len(memory.groups()[-1])
-                category = ('literal_ptr_memory' if pointer_operand else 'literal_ptr_argument'
-                            if re.search(r'\b(?:call|invoke)\b', operation) else 'literal_ptr_other')
+                pointer_operand = literal.start() >= address_start
+                category = 'literal_ptr_memory' if pointer_operand else 'literal_ptr_argument' if call else 'literal_ptr_other'
                 add(category, number, 論理値=f'{address & 0xffffffff:08x}')
         if '1073741824' in operation and (ALIAS_GEP.match(operation) or
                 ((alias := ALIAS_DISPLACEMENT.match(operation)) and alias[1] in word_conversions)):
@@ -314,6 +317,7 @@ def ir_inventory(directory, stages, game):
         extra = paths.keys() - expected.keys()
         if extra:
             raise ValueError(f'静的検査の一覧に存在しない単位: {game}/{stage}: {", ".join(sorted(extra))}')
+        print(f'{game} {stage}: {len(paths)}/{len(expected)} 単位を走査中', file=sys.stderr, flush=True)
         checksum = hashlib.sha256()
         results = Findings()
         byte_count = 0
@@ -349,7 +353,7 @@ def ir_inventory(directory, stages, game):
                 replay[unit] = {'再適用': '一致', '再適用前': dict(before.counts), '再適用後': dict(after.counts)}
             else:
                 replay[unit] = {'再適用': 'IRなし'}
-        report['build25の対象変換をARM IRへ再適用'] = replay
+        report['XDのDSP補間変換をARM IRへ再適用'] = replay
     return report
 
 
@@ -375,11 +379,10 @@ def main():
                            '詳細': '優先候補は全件。ほかは区分ごとに最大4例と単位別件数。',
                            '証明範囲': '同一関数のSSAに限定する。外部呼出し・別名・値域・到達性は未解決。'},
               '区分': DESCRIPTIONS, 'ソース': {}, 'IR': {}}
-    for title, directory, revision, sections in (
-            ('XD', args.xd_source, xd, ('src', 'include', 'extern')),
-            ('コロシアム', args.colosseum_source, colosseum, ('src', 'include')),
-            ('共通移植', args.port_source, port, ('host', 'port_src', 'port_include', 'ext'))):
-        output['ソース'][title] = source_inventory(directory, revision, sections)
+    for title, directory, revision in (
+            ('XD', args.xd_source, xd), ('コロシアム', args.colosseum_source, colosseum),
+            ('共通移植', args.port_source, port)):
+        output['ソース'][title] = source_inventory(directory, revision)
     for title, directory in (('XD', args.xd_ir), ('コロシアム', args.colosseum_ir)):
         output['IR'][title] = ir_inventory(directory.resolve(), tuple(dict.fromkeys(args.stages)), title)
     args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
