@@ -47,7 +47,7 @@ def prelink(root, objects, linker):
     output = root / 'build/native-ios-xd-link-prepared'
     response = output / 'prelink.rsp'
     write_response(response, ['/nologo', '/machine:x64', '/nodefaultlib', '/entry:colo_game_main',
-                              '/subsystem:console', '/opt:noref,noicf', '/errorlimit:0',
+                              '/subsystem:console', '/opt:noref,noicf', '/errorlimit:0', '/demangle:no',
                               '/out:' + (output / 'prelink.exe').as_posix(), *objects.values()])
     result = subprocess.run([*linker, '@' + str(response)], capture_output=True, text=True, errors='replace')
     log = result.stdout + result.stderr
