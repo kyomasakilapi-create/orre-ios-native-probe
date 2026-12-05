@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 from extra_data import ExtraPool
-from rewrite_ios_ir import rewrite
+from rewrite_ios_ir import IOS_TRIPLE, rewrite
+from xd_win64_ir import WIN64_TARGET, prepare_wide_converter
 
 
 def build_probe(clang, port, output, target, native, source=None, unit='extra_probe', allow_variadic=False, registry_name='orre_compiled_extra'):
@@ -18,13 +19,18 @@ def build_probe(clang, port, output, target, native, source=None, unit='extra_pr
     syms = output / 'syms.json'; syms.write_text(json.dumps({'data': {}, 'funcs': {}, 'locals': {}}), encoding='utf-8')
     run([clang, '--no-default-config', '--target=x86_64-linux-gnux32', '-ffreestanding', '-fno-builtin', '-fno-pic',
          '-O0', '-Xclang', '-disable-O0-optnone', '-S', '-emit-llvm', source or native / 'probes/extra_probe.c', '-o', raw])
-    run([sys.executable, '-X', 'utf8', '-I', port / 'tools/befix.py', raw, arm, '--unit', unit, '--syms', syms, '--arm64'])
+    converter = port / 'tools/befix.py'
+    if target == WIN64_TARGET:
+        converter_text = prepare_wide_converter(converter.read_text(encoding='utf-8'))
+        converter = output / 'befix-win64.py'
+        converter.write_text(converter_text, encoding='utf-8')
+    run([sys.executable, '-X', 'utf8', '-I', converter, raw, arm, '--unit', unit, '--syms', syms, '--arm64'])
     pool = ExtraPool(); pool.collect(unit, arm.read_text(encoding='utf-8'), {}); pool.finalize()
     text, addresses, aliases = pool.prepare(unit)
     # 自作試験専用の関数表で検証し、既存ゲーム実装のcolo_fnと混在させない。
     text = text.replace('@colo_fn(', '@orre_extra_probe_fn(')
     ios.write_text(rewrite(text, addresses, allow_dispatch=True, allow_extra=True, function_aliases=aliases,
-                           allow_variadic=allow_variadic), encoding='utf-8', newline='\n')
+                           allow_variadic=allow_variadic, target=WIN64_TARGET if target == WIN64_TARGET else IOS_TRIPLE), encoding='utf-8', newline='\n')
     run([clang, '--no-default-config', '--target=' + target, '-O2', '-Wno-override-module', '-c', ios, '-o', obj])
     registry_text = pool.registry_c()
     if registry_name != 'orre_compiled_extra':

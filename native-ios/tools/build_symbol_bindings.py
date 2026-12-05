@@ -14,6 +14,8 @@ from symbol_bindings import (CAMERA_ENTRY_POINTS, PERF_SYNC_SETTER, PERF_SYNC_SI
                              restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
+from rewrite_ios_ir import IOS_TRIPLE
+from xd_win64_ir import WIN64_TARGET
 from extra_data import replace_symbols
 from prepare_fifo_sdk import SIGNATURES as FIFO_SIGNATURES
 
@@ -322,11 +324,13 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
 
 
 def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=False, xd_player=False, xd_text=False,
-          xd_deck=False):
+          xd_deck=False, target=IOS_TRIPLE):
     root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
     prepared = root / 'build/native-ios-xd-link-prepared'
     output = root / 'build/native-ios-xd-bindings'; output.mkdir(parents=True, exist_ok=True)
     plan = json.loads((prepared / 'manifest.json').read_text(encoding='utf-8'))
+    if plan.get('ターゲット', IOS_TRIPLE) != target:
+        raise ValueError('型付き接続のターゲットが一致しません')
     syms = json.loads((root / 'build/native-port-xd-pin/build/xd-game/syms_main.json').read_text(encoding='utf-8'))
     audit = json.loads((root / 'reports/native-ios-xd-static-audit.json').read_text(encoding='utf-8'))
     sources = {row['単位']: row['ソース'] for row in audit['単位別']}
@@ -489,7 +493,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
             replacement_units.add(unit)
     clang = compiler(root, clang)
     def compile(source, obj):
-        result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+        result = subprocess.run([*clang, '--no-default-config', '--target=' + target, '-O2',
                                  '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module', '-c', str(source), '-o', str(obj)], capture_output=True)
         obj.with_suffix('.log').write_bytes(result.stdout + result.stderr)
         if result.returncode: raise RuntimeError(result.stderr.decode('utf-8', errors='replace')[-2000:])
@@ -542,7 +546,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         ]
     registry = output / 'function_registry.c'
     registry.write_text('\n'.join(table) + '\n', encoding='utf-8', newline='\n')
-    command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
+    command = [*clang, '--no-default-config', '--target=' + target, '-ffreestanding', '-nostdinc',
                '-isystem', str(compiler_include(clang)), '-I' + str(native / 'core'),
                '-I' + str(native / 'renderer-check'), '-O2', '-c']
     for source in [registry, native / 'core/function_dispatch.c']:
@@ -553,7 +557,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     texture_aliases = {name: aliases[name] for name in RENDERER_TEXTURE_ARGUMENTS if name in aliases}
     matrix_aliases = {name: aliases[name] for name in RENDERER_MATRIX_ARGUMENTS if name in aliases}
     fifo_aliases = {name: target for name, target in aliases.items() if name not in texture_aliases and name not in matrix_aliases}
-    result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': fifo_aliases,
+    result = {'ターゲット': target, '接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': fifo_aliases,
               'テクスチャ接続': texture_aliases, 'GX行列接続': matrix_aliases,
               'RELフック接続': 2 if xd_rel else 0,
               'メニュー周期接続': xd_menu,
@@ -586,6 +590,7 @@ if __name__ == '__main__':
     parser.add_argument('--xd-player', action='store_true', help='XDの主人公と初期ポケモンの選択・保存を接続する')
     parser.add_argument('--xd-text', action='store_true', help='XDのフォント帳を接続する')
     parser.add_argument('--xd-deck', action='store_true', help='XDのデッキ登録を接続する')
+    parser.add_argument('--target', choices=(IOS_TRIPLE, WIN64_TARGET), default=IOS_TRIPLE)
     args = parser.parse_args()
     build(args.root, args.clang, args.fifo_sdk, args.matrix_abi, args.xd_rel, args.xd_menu, args.xd_player,
-          args.xd_text, args.xd_deck)
+          args.xd_text, args.xd_deck, args.target)

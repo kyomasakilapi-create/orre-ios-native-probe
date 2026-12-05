@@ -2,7 +2,7 @@
 #include "extra_image.h"
 #include <stdio.h>
 #include <string.h>
-#if defined(__APPLE__) && defined(__aarch64__)
+#if (defined(__APPLE__) && defined(__aarch64__)) || defined(ORRE_TEST_WIN64_VARIADIC)
 extern const OrreExtraImage orre_variadic_extra;
 extern uint32_t orre_variadic_probe_case(uint32_t), orre_variadic_probe_stack_address(void);
 typedef struct {
@@ -42,7 +42,7 @@ int orre_guest_stack_self_test(char *message, size_t capacity) {
     CHECK(orre_guest_low_alloc(&window, ORRE_LOW_PAGE + 1) == second_page);
     CHECK(orre_guest_data(&window, second_page, 2 * ORRE_LOW_PAGE) && low_page[ORRE_LOW_PAGE - 1] == 0x5a);
     CHECK(!orre_guest_data(&window, second_page + 2 * ORRE_LOW_PAGE, 1));
-#if defined(__APPLE__) && defined(__aarch64__)
+#if (defined(__APPLE__) && defined(__aarch64__)) || defined(ORRE_TEST_WIN64_VARIADIC)
     OrreExtraState state = {0};
     CHECK(orre_extra_load(&window, &orre_variadic_extra, &state, error, sizeof(error)));
     Result result = {0}; result.window = &window;
@@ -58,7 +58,7 @@ int orre_guest_stack_self_test(char *message, size_t capacity) {
     CHECK(result.reentry_rejected && result.close_rejected);
     CHECK(orre_guest_stack_call(&window, body, &result, &returned, error, sizeof(error)));
     CHECK(returned == &result && !window.stack_in_use);
-    snprintf(message, capacity, "Apple ARM64のゲストページ・実スタック切替・可変引数：%d項目成功。", count);
+    snprintf(message, capacity, "ゲストページ・実スタック切替・可変引数：%d項目成功。", count);
 #else
     CHECK(!orre_guest_stack_call(&window, NULL, NULL, &returned, error, sizeof(error)));
     snprintf(message, capacity, "ゲストページとスタック状態：%d項目成功。Apple ARM64の実行はこの環境では未検証。", count);

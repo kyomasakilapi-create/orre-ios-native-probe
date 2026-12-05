@@ -7,6 +7,8 @@ CPUの実行コードは生成・コピーせず、ビルド時にMach-Oへコ�
 """
 import re
 
+from xd_win64_ir import WIN64_LAYOUT, WIN64_TARGET
+
 FIXED_BASE = 1 << 40
 IOS_TRIPLE = "arm64-apple-ios17.4.0"
 IOS_LAYOUT = "e-m:o-i64:64-i128:128-n32:64-S128-Fn32"
@@ -47,7 +49,11 @@ def rewrite_musyx_interpolation(text):
     return text[:mixer.start(2)] + body + text[mixer.end(2):]
 
 
-def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False):
+def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False,
+            target=IOS_TRIPLE):
+    layouts = {IOS_TRIPLE: IOS_LAYOUT, WIN64_TARGET: WIN64_LAYOUT}
+    if target not in layouts:
+        raise ValueError('未対応のネイティブターゲットです')
     data_symbols = data_symbols or {}
     for name, address in data_symbols.items():
         if not isinstance(address, int) or not (0x80000000 <= address < 0x81800000 or
@@ -102,10 +108,10 @@ def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, fu
             if alias and alias[1].strip('"') in function_aliases: out.append(line)
             continue  # 上で検証した宣言のみ。実体はMEM1の原作配置を参照する。
         if line.startswith("target triple"):
-            out.append('target triple = "' + IOS_TRIPLE + '"')
+            out.append('target triple = "' + target + '"')
             continue
         if line.startswith("target datalayout"):
-            out.append('target datalayout = "' + IOS_LAYOUT + '"')
+            out.append('target datalayout = "' + layouts[target] + '"')
             continue
         if line.startswith("define "):
             inside = True

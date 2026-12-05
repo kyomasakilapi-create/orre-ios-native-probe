@@ -7,14 +7,19 @@ from pathlib import Path
 import subprocess
 from function_providers import resolve
 from xd_static_tools import compiler
+from rewrite_ios_ir import IOS_TRIPLE
+from xd_win64_ir import WIN64_TARGET
 
 
 def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(root, clang=None):
+def prepare(root, clang=None, target=IOS_TRIPLE):
     root = Path(root).resolve()
     original = root / 'build/native-ios-xd-audit'
+    stamp = original / 'target.txt'
+    if (stamp.read_text(encoding='utf-8').strip() if stamp.is_file() else IOS_TRIPLE) != target:
+        raise ValueError('リンク準備のターゲットが一致しません')
     output = root / 'build/native-ios-xd-link-prepared'
     output.mkdir(parents=True, exist_ok=True)
     order = [line.split(' = ', 1)[1] for line in
@@ -32,7 +37,7 @@ def prepare(root, clang=None):
             work = output / unit; work.mkdir(exist_ok=True)
             source = work / 'ios.ll'; obj = work / 'ios.o'
             source.write_text(prepared[unit], encoding='utf-8', newline='\n')
-            result = subprocess.run([*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0',
+            result = subprocess.run([*clang, '--no-default-config', '--target=' + target,
                                      '-O2', '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module',
                                      '-c', str(source), '-o', str(obj)], capture_output=True)
             (work / 'compile.log').write_bytes(result.stdout + result.stderr)
@@ -43,7 +48,7 @@ def prepare(root, clang=None):
 
     with ThreadPoolExecutor(max_workers=4) as pool: objects = list(pool.map(one, order))
     result = {'方針': '固定版の上流リンクと同じ最初の強い定義を12関数だけ明示的に選択。未解決は隠さない',
-              '単位数': len(objects), '再生成単位数': sum(row['変更あり'] for row in objects),
+              'ターゲット': target, '単位数': len(objects), '再生成単位数': sum(row['変更あり'] for row in objects),
               '提供元': providers, '単位別': objects, 'ゲーム起動': '未実装'}
     (output / 'manifest.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(json.dumps({key: value for key, value in result.items() if key not in ('単位別', '提供元')}, ensure_ascii=False, indent=2))
@@ -52,5 +57,6 @@ def prepare(root, clang=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--root', required=True)
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
+    parser.add_argument('--target', choices=(IOS_TRIPLE, WIN64_TARGET), default=IOS_TRIPLE)
     args = parser.parse_args()
-    prepare(args.root, args.clang)
+    prepare(args.root, args.clang, args.target)

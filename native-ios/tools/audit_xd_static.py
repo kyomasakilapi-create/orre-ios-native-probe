@@ -11,13 +11,14 @@ import shlex
 import subprocess
 import sys
 
-from rewrite_ios_ir import bind_render_pre_update_timing, rewrite, rewrite_musyx_interpolation
+from rewrite_ios_ir import IOS_TRIPLE, bind_render_pre_update_timing, rewrite, rewrite_musyx_interpolation
+from xd_win64_ir import WIN64_TARGET, add_stop_check, prepare_wide_converter
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
 
 
-def prepare_converter(port, path):
+def prepare_converter(port, path, target=IOS_TRIPLE):
     tools = port / 'tools'
     source = (tools / 'befix.py').read_text(encoding='utf-8')
     address = '''def fn_addr(n):
@@ -31,17 +32,25 @@ def prepare_converter(port, path):
     if source.count(search) != 1:
         raise ValueError('固定版変換器のシンボル読込みが一致しません')
     source = source.replace(search, f'    sys.path.insert(0, {str(tools)!r})\n' + search)
+    if target == WIN64_TARGET:
+        source = prepare_wide_converter(source)
     path.write_text(source, encoding='utf-8')
     return path
 
 
-def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False, clang=None):
+def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False, clang=None, target=IOS_TRIPLE):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'):
         raise ValueError('原本ではなく、開発環境のbuild内の作業用コピーを指定してください')
     output = root / 'build/native-ios-xd-audit'
     output.mkdir(parents=True, exist_ok=True)
-    converter = prepare_converter(port, output / 'befix-ios.py') if not reuse_ir else None
+    target_stamp = output / 'target.txt'
+    if target_stamp.exists() and target_stamp.read_text(encoding='utf-8').strip() != target:
+        raise ValueError('異なるターゲットの出力は別の作業先を指定してください')
+    if reuse_ir and target == WIN64_TARGET and not target_stamp.exists():
+        raise ValueError('Windowsの変換済み入力がありません')
+    converter = prepare_converter(port, output / 'befix-adapted.py', target) if not reuse_ir else None
+    target_stamp.write_text(target + '\n', encoding='utf-8')
     build = port / 'build/xd-game'
     mirror = build / 'mirror'
     extra_directory = Path(extra_plan).resolve() if extra_plan else None
@@ -138,11 +147,13 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     text = rewrite_musyx_interpolation(text)
                 if unit == 'game_pxdvs_GSAPI_GSgfxM_render':
                     text = bind_render_pre_update_timing(text)
+                if unit == 'game_pokecolo' and target == WIN64_TARGET:
+                    text = add_stop_check(text)
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
-                                       allow_variadic=allow_variadic), encoding='utf-8', newline='\n')
+                                       allow_variadic=allow_variadic, target=target), encoding='utf-8', newline='\n')
             except ValueError as error:
                 result.update(状態='iOS適応失敗', 詳細=str(error)); return result
-            backend = run(CLANG + ['--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+            backend = run(CLANG + ['--no-default-config', '--target=' + target, '-O2',
                                   '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module', '-c', ios, '-o', obj])
             (work / 'backend.log').write_text(backend.stdout + backend.stderr, encoding='utf-8')
             if backend.returncode:
@@ -159,7 +170,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             results.append(future.result())
             if len(results) % 50 == 0:
                 print(f'{len(results)}/{len(rows)}単位を検査済み', flush=True)
-    report = {'段階': 'iOSの単位ごとの静的コンパイル検査。最終リンク・実行は未実施',
+    report = {'段階': '単位ごとの静的コンパイル検査。最終リンク・実行は未実施', 'ターゲット': target,
               '対象': '固定版XD・既存Orreパッチを適用した作業用コピー', '単位数': len(rows),
               '集計': dict(Counter(r['状態'] for r in results)),
               '追加実装の課題件数（重複あり）': dict(Counter(x for r in results for x in r.get('課題', []))),
@@ -171,6 +182,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
     destination = root / 'reports/native-ios-xd-static-audit.json'
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({k: v for k, v in report.items() if k != '単位別'}, ensure_ascii=False, indent=2))
+    return report
 
 
 if __name__ == '__main__':
@@ -182,5 +194,6 @@ if __name__ == '__main__':
     parser.add_argument('--reuse-ir', action='store_true', help='同じ固定版ソース・設定の検査済みIRからiOS適応とバックエンドのみ再検査する')
     parser.add_argument('--extra-plan', help='build_extra_pool.pyが生成した計画フォルダー')
     parser.add_argument('--allow-variadic', action='store_true', help='Apple ARM64の専用スタック上で実行する場合の可変引数変換を許可する')
+    parser.add_argument('--target', choices=(IOS_TRIPLE, WIN64_TARGET), default=IOS_TRIPLE)
     args = parser.parse_args()
-    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan, args.allow_variadic, args.clang)
+    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan, args.allow_variadic, args.clang, args.target)

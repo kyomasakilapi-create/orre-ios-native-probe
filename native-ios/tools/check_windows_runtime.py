@@ -38,6 +38,9 @@ def build_checks(clang, cc, port, output):
     video, video_registry, _ = build_probe(clang, port, output / "video-probe", TARGET, NATIVE,
                                            PROBES / "video_probe.c", "video_probe",
                                            registry_name="orre_video_extra")
+    variadic, variadic_registry, _ = build_probe(clang, port, output / "variadic-probe", TARGET, NATIVE,
+                                               PROBES / "variadic_probe.c", "variadic_probe", allow_variadic=True,
+                                               registry_name="orre_variadic_extra")
 
     def core_sources(*names):
         return [CORE / (name + ".c") for name in names]
@@ -57,6 +60,8 @@ def build_checks(clang, cc, port, output):
         ("vi-retrace", ("ORRE_VIDEO_TEST_STANDALONE", "ORRE_CONVERTED_VIDEO_PROBE"),
          [*memory, *stack, *worker_core, *runtime, *os, *core_sources("video", "xfb"),
           video, video_registry, TESTS / "video_runner.c"]),
+        ("wide-variadic", ("ORRE_STACK_TEST_STANDALONE", "ORRE_TEST_WIN64_VARIADIC"),
+         [*memory, *stack, *core_sources("extra_image"), variadic, variadic_registry, TESTS / "guest_stack_runner.c"]),
         ("gs-coroutine", (), [*memory, *stack, *runtime, *core_sources("xd_gs_threads"), CORE / "xd_gs_context_win64.S",
                              TESTS / "gs_threads_runner.c"]),
     )
