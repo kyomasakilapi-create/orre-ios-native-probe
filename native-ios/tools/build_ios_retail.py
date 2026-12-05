@@ -210,7 +210,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
             f"port {commits['repos/pokemon-colosseum']} / GX {read_json(NATIVE / 'tools/metal-renderer-pins.json')['固定コミット']}")
     info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2],
                  'OrreRuntimePins': pins,
-                 'OrreMacCoverage': '自作2Dで90秒のMetal→EFB→XFB→VI・音声DMA・PAD・ADPCM、起動報告と合成ディスク・保存。実ディスクの起動とiPhoneの操作は別途検証。'})
+                 'OrreMacCoverage': '自作2Dで90秒のMetal→EFB→XFB→VI・音声DMA・合成ミックスのクリップ検査・PAD・ADPCM、起動報告と合成ディスク・保存。実ディスクの起動とiPhoneの操作は別途検証。'})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
