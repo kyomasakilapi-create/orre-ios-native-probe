@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,11 +26,23 @@ def check(library):
     ]
     with tempfile.TemporaryDirectory(prefix='orre-colosseum-session-') as directory:
         executable = Path(directory) / ('check' + extension)
+        dynamic_loader = ['-ldl'] if sys.platform.startswith('linux') else []
         subprocess.run([cc, *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD',
                         '-I', core, '-I', renderer, NATIVE / 'tests/colosseum_boot_session_test.c',
-                        *(core / (name + '.c') for name in sources), library, '-o', executable],
+                        *(core / (name + '.c') for name in sources), library, *dynamic_loader, '-o', executable],
                        env=env, check=True)
         subprocess.run([executable], env=env, check=True, timeout=30)
+        reported = subprocess.run([executable, '--missing-indirect'], env=env, capture_output=True,
+                                  encoding='utf-8', timeout=30)
+        message = re.fullmatch(r'GC6E01 関数表が間接呼出しを拒否しました。要求=81c00040 呼出し元=\+0x([0-9a-f]+)\n',
+                               reported.stderr)
+        if reported.returncode != 73 or not message:
+            raise RuntimeError(f'GC6E01の間接呼出しの診断が一致しません。\n{reported.stderr}')
+        if (sys.platform == 'darwin' or sys.platform.startswith('linux')) and not int(message[1], 16):
+            raise RuntimeError('GC6E01の間接呼出し元の相対位置を取得できません。')
+        quiet = subprocess.run([executable, '--missing-indirect-quiet'], env=env, capture_output=True, timeout=30)
+        if quiet.returncode != 73 or quiet.stderr:
+            raise RuntimeError('診断モード無効時のGC6E01の間接呼出しが一致しません。')
 
 
 if __name__ == '__main__':

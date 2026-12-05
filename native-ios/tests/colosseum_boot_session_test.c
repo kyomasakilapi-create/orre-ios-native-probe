@@ -1,6 +1,8 @@
 /* ディスク版照合で合成ISOを拒否したあと、照合後の同じ処理を直接検査する。 */
 #include "../renderer-check/colosseum_boot_session.c"
+#include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(condition) do { \
@@ -31,7 +33,7 @@ struct OrreXdFifo { OrreGuestWindow *window; };
 static OrreDispatchState sdk;
 static void *init_fifo;
 static OrreRuntime *draw_runtime;
-static int reject_draw_bind;
+static int reject_draw_bind, reject_sdk_unbind;
 OrreGuestWindow *orre_xd_fifo_window(OrreXdFifo *fifo) { return fifo ? fifo->window : NULL; }
 OrreDispatchState *orre_xd_fifo_sdk_game_dispatch(void) { return init_fifo ? &sdk : NULL; }
 int orre_xd_fifo_sdk_bind_game(OrreXdFifo *fifo, void *object, const OrreFunctionEntry *functions,
@@ -42,7 +44,8 @@ int orre_xd_fifo_sdk_bind_game(OrreXdFifo *fifo, void *object, const OrreFunctio
     return 1;
 }
 int orre_xd_fifo_sdk_unbind(void) {
-    if (!init_fifo || draw_runtime || sdk.linked_context || !orre_dispatch_release_current(&sdk)) return 0;
+    if (reject_sdk_unbind || !init_fifo || draw_runtime || sdk.linked_context ||
+        !orre_dispatch_release_current(&sdk)) return 0;
     init_fifo = NULL;
     return 1;
 }
@@ -62,6 +65,14 @@ uint32_t ARGetBaseAddress(void) { return 0; }
 void ARInit(void *allocation_stack, uint32_t stack_count) { (void)allocation_stack; (void)stack_count; }
 void orre_host_wait_ns(void *context, uint64_t ns) { (void)context; (void)ns; }
 static uint64_t clock_ns(void *context) { (void)context; return 0; }
+static unsigned diagnostics;
+static void report(void *context, const char *message) {
+    if (context != &diagnostics) _Exit(74);
+    ++diagnostics;
+    fprintf(stderr, "%s\n", message);
+    fflush(stderr);
+}
+static void expect_abort(int signal_number) { _Exit(signal_number == SIGABRT ? 73 : 74); }
 
 static unsigned char iso[0x10000];
 static int read_at(void *context, uint64_t offset, void *target, size_t size) {
@@ -89,7 +100,10 @@ static void make_disc(void) {
     memcpy(iso + 0x4000, "test", 4);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    const int missing = argc == 2 && !strcmp(argv[1], "--missing-indirect");
+    const int quiet = argc == 2 && !strcmp(argv[1], "--missing-indirect-quiet");
+    CHECK(argc == 1 || missing || quiet);
     make_disc();
     char error[256];
     OrreDiscReader *reader = orre_disc_reader_open(read_at, iso, sizeof(iso), error, sizeof(error));
@@ -105,6 +119,9 @@ int main(void) {
     CHECK(reader && orre_guest_window_open(&window));
     CHECK(orre_disc_reader_load_mem1_with_map(reader, window.mem1, ORRE_MEM1_SIZE, &boot, &dol));
     CHECK(orre_runtime_bind(&runtime, &window, &boot, clock_ns, NULL));
+    runtime.xd_diagnostic_mode = !quiet;
+    runtime.xd_startup_diagnostic = report;
+    runtime.xd_startup_context = &diagnostics;
     CHECK(orre_extra_load(&window, &extra_image, &extra, error, sizeof(error)));
     void *draw_context = orre_guest_mem1(&window, 0x80010500, ORRE_CONTEXT_SIZE);
     CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
@@ -120,7 +137,7 @@ int main(void) {
     reject_draw_bind = 1;
     CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
     reject_draw_bind = 0;
-    CHECK(!session.runtime && !orre_dispatch_current() && !orre_gc6e01_rel_runtime_current());
+    CHECK(!session.runtime && !orre_dispatch_current() && !orre_gc6e01_rel_runtime_current() && !sdk.failed_lookup);
     CHECK(!DVDGetCurrentDiskID());
 
     CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
@@ -130,6 +147,12 @@ int main(void) {
           session.draw_done_bound && draw_runtime == &runtime);
     CHECK(!session.dvd.initialized && !orre_dispatch_lookup(session.dispatch, 0x81c00040) &&
           orre_dispatch_lookup(session.dispatch, 0x80003100) == completed && !calls);
+    CHECK(!!sdk.failed_lookup == !quiet && !diagnostics);
+    if (missing || quiet) {
+        CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
+        (void)colo_fn((void *)(orre_guest_base + UINT32_C(0x81c00040)));
+        return 1;
+    }
     CHECK(!orre_runtime_unbind(&runtime));
     CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
     DVDInit();
@@ -139,11 +162,16 @@ int main(void) {
     memcpy(path, "abc", 4);
     CHECK(DVDOpen(path, info) && DVDReadAsyncPrio(info, bytes, 4, 0, NULL, 2));
     CHECK(runtime.pending == 1 && !memcmp(bytes, "test", 4));
+    reject_sdk_unbind = 1;
+    CHECK(!orre_gc6e01_boot_session_unbind(&session) && sdk.failed_lookup && orre_dispatch_current() == &sdk);
+    reject_sdk_unbind = 0;
     CHECK(orre_gc6e01_boot_session_unbind(&session) && orre_gc6e01_boot_session_unbind(&session));
-    CHECK(!runtime.pending && !session.runtime && !orre_dispatch_current() && !DVDGetCurrentDiskID() && !draw_runtime);
+    CHECK(!runtime.pending && !session.runtime && !orre_dispatch_current() && !DVDGetCurrentDiskID() &&
+          !draw_runtime && !sdk.failed_lookup && !diagnostics);
     CHECK(orre_read_be32((unsigned char *)info + 0xc) == 10);
+    runtime.xd_diagnostic_mode = 0;
     CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
-    CHECK(orre_gc6e01_boot_session_unbind(&session) && orre_runtime_unbind(&runtime));
+    CHECK(!sdk.failed_lookup && orre_gc6e01_boot_session_unbind(&session) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
     CHECK(!window.mem1);
     orre_disc_reader_close(reader);

@@ -1,8 +1,17 @@
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
+#elif defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
 #include "colosseum_boot_session.h"
 #include "colosseum_boot_abi.h"
 #include "colosseum_draw_done.h"
 #include "os_context.h"
 #include "xd_fifo_sdk.h"
+#include <stdio.h>
+#if defined(__APPLE__) || defined(__linux__)
+#include <dlfcn.h>
+#endif
 
 extern const OrreFunctionEntry orre_colosseum_functions[];
 extern const size_t orre_colosseum_function_count;
@@ -10,6 +19,22 @@ extern const size_t orre_colosseum_function_count;
 /* 固定版のGXData内にあるGXInit用FIFO記述子。 */
 #define GC6E01_GX_INIT_FIFO UINT32_C(0x803fcd58)
 enum { GC6E01_GX_FIFO_SIZE = 0x80 };
+
+static void report_missing_function(uint32_t address, const void *caller) {
+    unsigned long long offset = 0;
+#if defined(__APPLE__) || defined(__linux__)
+    Dl_info image = {0};
+    if (caller && dladdr(caller, &image) && image.dli_fbase &&
+        (uintptr_t)caller >= (uintptr_t)image.dli_fbase)
+        offset = (uintptr_t)caller - (uintptr_t)image.dli_fbase;
+#else
+    (void)caller;
+#endif
+    char message[160];
+    snprintf(message, sizeof message, "GC6E01 関数表が間接呼出しを拒否しました。要求=%08x 呼出し元=+0x%llx",
+             address, offset);
+    orre_xd_startup_diagnostic(message);
+}
 
 int orre_gc6e01_boot_session_unbind(OrreGc6e01BootSession *session) {
     if (!session) return 0;
@@ -26,7 +51,12 @@ int orre_gc6e01_boot_session_unbind(OrreGc6e01BootSession *session) {
         session->draw_done_bound = 0;
     }
     if (session->rel.dispatch && !orre_gc6e01_rel_runtime_unbind(&session->rel)) return 0;
-    if (!orre_xd_fifo_sdk_unbind()) return 0;
+    const int reports_failures = dispatch && dispatch->failed_lookup == report_missing_function;
+    if (reports_failures) dispatch->failed_lookup = NULL;
+    if (!orre_xd_fifo_sdk_unbind()) {
+        if (reports_failures) dispatch->failed_lookup = report_missing_function;
+        return 0;
+    }
     *session = (OrreGc6e01BootSession){0};
     return 1;
 }
@@ -57,6 +87,8 @@ static int bind_prepared(OrreGc6e01BootSession *session, OrreRuntime *runtime, O
         orre_dvd_bind(&session->dvd, runtime, session->dispatch, reader) &&
         orre_gc6e01_draw_done_bind(runtime, session->dispatch, draw_interrupt_context)) {
         session->draw_done_bound = 1;
+        if (runtime->xd_diagnostic_mode && runtime->xd_startup_diagnostic)
+            session->dispatch->failed_lookup = report_missing_function;
         return 1;
     }
 
