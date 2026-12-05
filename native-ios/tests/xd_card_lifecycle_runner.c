@@ -5,6 +5,9 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 void CARDInit(void);
 int32_t CARDMountAsync(int32_t, void *, void *, void *);
@@ -130,7 +133,11 @@ static void write_and_stop(const char *temporary_path) {
     CHECK(CARDSetAttributesAsync(0, 0, 0x14, NULL) == READY);
 
     // 一時ファイルを作れない場合は旧データを維持し、呼出しと通知にエラーを返す。
+#ifdef _WIN32
+    CHECK(_mkdir(temporary_path) == 0);
+#else
     CHECK(mkdir(temporary_path, 0700) == 0);
+#endif
     fixture.data[0] = 0xff;
     CHECK(CARDWriteAsync(fixture.info, fixture.data, 1, 0, callback()) == IOERROR);
     CHECK(callbacks == 1 && orre_runtime_poll(&fixture.runtime) == 1 && callbacks == 2);
@@ -186,7 +193,11 @@ int main(int argc, char **argv) {
         CHECK(argc == 4);
         write_and_stop(argv[2]);
         read_and_stop(1);
+#ifdef _WIN32
+        CHECK(_putenv_s("APPDATA", argv[3]) == 0);
+#else
         CHECK(setenv("XDG_DATA_HOME", argv[3], 1) == 0);
+#endif
         read_and_stop(0);
     } else {
         CHECK(argc == 2 && strcmp(argv[1], "read") == 0);

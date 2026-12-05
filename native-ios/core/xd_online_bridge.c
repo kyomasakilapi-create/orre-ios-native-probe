@@ -2,7 +2,14 @@
 #define _DARWIN_C_SOURCE
 #endif
 #include "runtime_core.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <inttypes.h>
+#include <string.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -77,6 +84,41 @@ uint32_t orre_rules_coop_current_thread(void) {
     return guest_address(GSthreadGetCurrentThread(), 1);
 }
 
+#ifdef _WIN32
+static void *online_code_image(uint64_t address) {
+    MEMORY_BASIC_INFORMATION page;
+    if (!VirtualQuery((const void *)(uintptr_t)address, &page, sizeof page) ||
+        page.State != MEM_COMMIT || page.Type != MEM_IMAGE ||
+        (page.Protect & PAGE_GUARD)) return NULL;
+    switch (page.Protect & 0xff) {
+    case PAGE_EXECUTE:
+    case PAGE_EXECUTE_READ:
+    case PAGE_EXECUTE_READWRITE:
+    case PAGE_EXECUTE_WRITECOPY:
+        return page.AllocationBase;
+    default:
+        return NULL;
+    }
+}
+
+int orre_rules_online_is_code(uint64_t address) {
+    return online_code_image(address) != NULL;
+}
+
+void orre_rules_online_describe_code(uint64_t address, char *output, size_t capacity) {
+    void *image = online_code_image(address);
+    if (!image) {
+        snprintf(output, capacity, "?");
+        return;
+    }
+    char path[MAX_PATH];
+    const DWORD length = GetModuleFileNameA(image, path, sizeof path);
+    const char *name = length && length < sizeof path ? path : "?";
+    const char *basename = strrchr(name, '\\');
+    snprintf(output, capacity, "%s+0x%" PRIx64, basename ? basename + 1 : name,
+             address - (uint64_t)(uintptr_t)image);
+}
+#else
 static const char *online_code_symbol(uint64_t address) {
     Dl_info info;
     return dladdr((const void *)(uintptr_t)address, &info) && info.dli_saddr ? info.dli_sname : NULL;
@@ -90,6 +132,7 @@ void orre_rules_online_describe_code(uint64_t address, char *output, size_t capa
     const char *name = online_code_symbol(address);
     snprintf(output, capacity, "%s", name ? name : "?");
 }
+#endif
 
 uint32_t orre_rules_online_rule(void);
 int32_t orre_rules_online_hp_numbers(uint32_t battler);

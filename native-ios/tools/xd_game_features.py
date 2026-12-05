@@ -120,12 +120,14 @@ def exp_panel_provider(source, output):
     return output
 
 
-def inter_font_provider(font, output):
+def inter_font_provider(font, output, *, coff=False):
     # 固定版に同梱された公式Inter 4.1（OFL）を、CIで読み取り専用に埋め込む。
     if hashlib.sha256(font.read_bytes()).hexdigest() != '78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3':
         raise ValueError('Inter SemiBoldの固定SHA-256が一致しません')
+    section = '.section .rdata,"dr"' if coff else '.section __TEXT,__const'
+    symbol = 'colo_inter_ttf' if coff else '_colo_inter_ttf'
     output.write_text('\n'.join((
-        '.section __TEXT,__const', '.p2align 4', '.globl _colo_inter_ttf', '_colo_inter_ttf:',
+        section, '.p2align 4', '.globl ' + symbol, symbol + ':',
         '.incbin ' + json.dumps(str(font), ensure_ascii=False), '',
     )), encoding='utf-8')
     return output

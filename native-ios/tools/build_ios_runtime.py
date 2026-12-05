@@ -135,10 +135,10 @@ def check_report_abi(inputs, implementations):
             if re.match(r'^declare .*\bvoid @OSReport\(ptr[^,]*, \.\.\.\)', line):
                 continue
             if not re.search(r'\bcall void \(ptr, \.\.\.\) @OSReport\(ptr\b', line):
-                raise ValueError(f'{path.parent.name}: OSReportのApple可変引数ABIが一致しません')
+                raise ValueError(f'{path.parent.name}: OSReportの可変引数ABIが一致しません')
             calls += 1
     if definitions != 1 or not calls:
-        raise ValueError('OSReportのApple可変引数ABIを確認できません')
+        raise ValueError('OSReportの可変引数ABIを確認できません')
 
 
 def check_provider_abi(implementations):
@@ -181,17 +181,50 @@ def matrix_provider(source, quaternion_source, output):
     return output
 
 
-def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,rules=False,sdk_name='iphoneos'):
-    if sys.platform!='darwin': raise RuntimeError('iPhone SDKがあるMacで実行してください')
+WINDOWS_RENDERER_SOURCES = frozenset(('xd_fifo', 'xd_fifo_sdk', 'guest_bridge', 'xd_gx_matrices',
+                                      'host_compat', 'xd_perf', 'extension_overlay'))
+WINDOWS_RENDERER_IR = frozenset(('xd_fifo_sdk', 'host_compat', 'xd_perf'))
+WINDOWS_SELECTED_IMPORTS = {
+    'online.c': {'WSAGetLastError', 'WSAStartup', 'htonl', 'htons', 'ioctlsocket'},
+    'netcoop.c': {'_putenv'},
+    'player.c': {'_stricmp'},
+    'xd_coop_player.c': {'_stricmp'},
+    'language.c': {'_stat64'},
+    'xd_card_provider.c': {'MoveFileExA', '_commit', '_errno', '_localtime64', '_stat64', '_time64'},
+}
+
+
+def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,rules=False,sdk_name='iphoneos',
+          *, windows_tools=None, renderer_ir=()):
+    windows = windows_tools is not None
+    if windows:
+        if not fifo_headers or not matrix or not rules:
+            raise ValueError('Windowsホストには固定版ポートと全SDK提供元が必要です')
+        renderer_ir = {Path(path).stem: Path(path) for path in renderer_ir}
+        if renderer_ir and (len(renderer_ir) != 3 or renderer_ir.keys() != WINDOWS_RENDERER_IR):
+            raise ValueError('Windowsの描画ABI照合にはFIFO SDK、描画計測、ホスト互換のIRが必要です')
+        if gameplay_audit and not renderer_ir:
+            raise ValueError('Windowsの原作ABI照合には描画IRが必要です')
+    elif sys.platform != 'darwin':
+        raise RuntimeError('Apple SDKがあるMacで実行してください')
     native,zstd,output=map(lambda p:Path(p).resolve(),(native,zstd,output)); output.mkdir(parents=True,exist_ok=True)
     objects=output/'objects'; objects.mkdir(exist_ok=True)
-    platform, minimum, deployment = {
-        'iphoneos': ('iOS', '17.4', '-miphoneos-version-min=17.4'),
-        'macosx': ('macOS', '14.0', '-mmacosx-version-min=14.0'),
-    }[sdk_name]
-    sdk=subprocess.check_output(['xcrun','--sdk',sdk_name,'--show-sdk-path'],text=True).strip()
-    clang=subprocess.check_output(['xcrun','--sdk',sdk_name,'--find','clang'],text=True).strip()
-    target = [clang, '-arch', 'arm64', '-isysroot', sdk, deployment]
+    if windows:
+        platform, minimum, cpu = 'Windows', '10', 'x86_64'
+        target, target_cxx, archiver = windows_tools
+        platform_flags = ['-g0', '-DORRE_WINDOWS_RUNTIME', '-U_WIN32_WINNT', '-D_WIN32_WINNT=0x0A00']
+        archive_command = [*archiver, 'rcsD']
+    else:
+        platform, minimum, deployment = {
+            'iphoneos': ('iOS', '17.4', '-miphoneos-version-min=17.4'),
+            'macosx': ('macOS', '14.0', '-mmacosx-version-min=14.0'),
+        }[sdk_name]
+        sdk=subprocess.check_output(['xcrun','--sdk',sdk_name,'--show-sdk-path'],text=True).strip()
+        clang=subprocess.check_output(['xcrun','--sdk',sdk_name,'--find','clang'],text=True).strip()
+        cpu = 'arm64'
+        target = target_cxx = [clang, '-arch', 'arm64', '-isysroot', sdk, deployment]
+        platform_flags = []
+        archive_command = ['xcrun', 'libtool', '-static', '-o']
     sources=[native/'core'/f'{n}.c' for n in ['guest_window','guest_access','runtime_core','host_clock','dvd_services','function_dispatch','extra_image','disc_reader','thread_stack','native_thread','os_threads','os_context','os_alarm','video','xfb','gx_copy','gx_geometry']]
     sources += sorted((zstd/'lib/common').glob('*.c'))+sorted((zstd/'lib/decompress').glob('*.c'))
     extra_includes=[]
@@ -203,8 +236,8 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         for path in ('port_headers/port_include','sms_gx/port_include','sms_gx/include','dolphin_sdk/include'):
             extra_includes+=['-isystem',ext/path]
         sources += [native/'renderer-check'/f'{name}.cpp' for name in ('xd_fifo','xd_fifo_sdk','guest_bridge','xd_gx_matrices')]
-        sources += [native/'core'/name for name in ('guest_stack.c','guest_stack_arm64.S')]
-    if gameplay_audit:
+        sources += [native/'core'/name for name in ('guest_stack.c', 'guest_stack_win64.S' if windows else 'guest_stack_arm64.S')]
+    if gameplay_audit or windows:
         if not fifo_headers:
             raise ValueError('戦闘拡張には固定版のポート作業コピーが必要です')
         port = Path(fifo_headers).resolve()
@@ -232,7 +265,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_symbols.update(MATRIX_FUNCTIONS)
         if rules:
             audit_sources[upstream] += [f'-D{name}={alias}' for name, alias in EXP_PANEL_RENAMES.items()]
-            sources.append(inter_font_provider(port/'ext/inter/Inter-SemiBold.ttf', output/'xd_inter_font.S'))
+            sources.append(inter_font_provider(port/'ext/inter/Inter-SemiBold.ttf', output/'xd_inter_font.S', coff=windows))
             gen4 = port/'host/gen4.c'
             mechanics = port/'host/mechanics.c'
             audit_sources[gen4] = ['-std=gnu11', '-DCOLO_XD=1', '-I'+str(port/'host'),
@@ -335,13 +368,14 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_locked_cache.c'] = []
             audit_symbols.update(LOCKED_CACHE_FUNCTIONS)
             audit_sources[native/'core/xd_gs_threads.c'] = []
-            sources.append(native/'core/xd_gs_context_arm64.S')
+            sources.append(native/'core'/('xd_gs_context_win64.S' if windows else 'xd_gs_context_arm64.S'))
             audit_symbols.update(GS_THREAD_FUNCTIONS)
             audit_sources[native/'core/xd_cxx_compat.c'] = []
             audit_symbols.add('__copy')
             audit_sources[native/'core/xd_pad.c'] = ['-DORRE_XD_BATTLE_SPEED']
             audit_sources[native/'core/xd_serial.c'] = []
-            audit_sources[native/'core/xd_pad_apple.m'] = []
+            if not windows:
+                audit_sources[native/'core/xd_pad_apple.m'] = []
             audit_symbols.update(PAD_FUNCTIONS)
             audit_sources[native/'core/xd_dsp.c'] = []
             audit_symbols.update(DSP_FUNCTIONS | {'colo_volume_group'})
@@ -349,7 +383,10 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[settings] = online_flags
             rule_units[settings] = ({'colo_volume_master', 'colo_volume_group'}, {'getenv', 'atoi', 'strtol', 'colo_log'})
             audit_sources[native/'core/xd_ai.c'] = []
-            audit_sources[native/'core/xd_ai_apple.c'] = []
+            if windows:
+                sources.append(native/'core/xd_win64_format.c')
+            else:
+                audit_sources[native/'core/xd_ai_apple.c'] = []
             audit_symbols.update(AI_FUNCTIONS)
             audit_sources[native/'core/xd_hsd_class.c'] = []
             audit_symbols.update(HSD_FUNCTIONS)
@@ -380,32 +417,46 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
         audit_sources[native/'core/runtime_core.c'] = []
         audit_symbols.update(HOST_COMPAT_FUNCTIONS)
         # 同じ固定版の描画部が任意のリソースを探す入口。既存の描画検査でもこの提供元を使う。
-        audit_sources[port/'host/bundle.c'] = ['-std=gnu11']
+        if not windows:
+            audit_sources[port/'host/bundle.c'] = ['-std=gnu11']
         sources += [source for source in audit_sources if source not in sources]
     elif matrix or rules:
         raise ValueError('追加の接続には原作のABI照合が必要です')
+    if windows:
+        renderer = native/'renderer-check'
+        sources = [source for source in sources if not (source.parent == renderer and source.stem in WINDOWS_RENDERER_SOURCES)]
     rows=[]; files=[]
     def run(command):
         r=subprocess.run(list(map(str,command)),capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=90)
         if r.returncode: raise RuntimeError(r.stdout+r.stderr)
         return r.stdout
+    def emit_ir(command, source, output):
+        if windows:
+            # Zig handles a bare output dash as a filename.
+            run([*command, '-S', '-emit-llvm', source, '-o', output])
+            return output.read_text(encoding='utf-8')
+        return run([*command, '-S', '-emit-llvm', source, '-o', '-'])
+
     audit_ir = []
     for source in sources:
         name=source.parent.name+'_'+source.stem+'.o'; obj=objects/name
         flags=['-Wall','-Wextra','-Werror'] if source.parent.name=='core' else []
         flags += {'.cpp':['-std=c++17',*extra_includes],'.c':['-std=c11'],'.S':[],'.m':['-std=c11','-fobjc-arc']}[source.suffix]
-        command = [*target,'-O2',
+        compiler = target_cxx if source.suffix == '.cpp' else target
+        command = [*compiler, '-O2', *platform_flags,
              '-DORRE_RUNTIME_BUILD','-DZSTD_DISABLE_ASM','-DZSTD_LEGACY_SUPPORT=0','-Wno-deprecated-declarations',
              *flags,*audit_sources.get(source,[]),'-I'+str(native/'core'),'-I'+str(zstd/'lib')]
         if source in rule_units:
             exports, imports = rule_units[source]
-            llvm = run([*command,'-S','-emit-llvm',source,'-o','-'])
+            if windows:
+                imports = imports | WINDOWS_SELECTED_IMPORTS.get(source.name, set())
+            llvm = emit_ir(command, source, obj.with_suffix('.ll'))
             if source.name == 'gen4.c':
                 llvm = add_memory_reset(llvm)
             selected = objects/(source.stem+'-selected.ll')
             selected.write_text(select_rules(llvm, exports), encoding='utf-8')
-            ir_command = [*target,'-O2','-x','ir']
-            optimized = run([*ir_command,'-S','-emit-llvm',selected,'-o','-'])
+            ir_command = [*target, '-O2', *(['-g0'] if windows else ['-x', 'ir'])]
+            optimized = emit_ir(ir_command, selected, obj.with_suffix('.optimized.ll'))
             try:
                 check_selected_rules(optimized, exports, imports)
             except ValueError as error:
@@ -415,7 +466,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             run([*ir_command,'-c',selected,'-o',obj])
         else:
             if source in audit_sources:
-                audit_ir.append(run([*command,'-S','-emit-llvm',source,'-o','-']))
+                audit_ir.append(emit_ir(command, source, obj.with_suffix('.ll')))
             run([*command,'-c',source,'-o',obj])
         files.append(obj)
         rows.append({'名前':name,'SHA256':hashlib.sha256(obj.read_bytes()).hexdigest(),
@@ -430,24 +481,45 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                                else 'port/host/hdfont.c' if source.name == 'xd_font_provider.c'
                                else 'port/host/randomizer.c' if source.name == 'xd_deck_provider.c'
                                else 'port/host/starters.c' if source.name == 'xd_starters_provider.c'
-                               else source.relative_to(port).as_posix() if gameplay_audit and source.is_relative_to(port)
+                               else source.relative_to(port).as_posix() if (gameplay_audit or windows) and source.is_relative_to(port)
                                else 'zstd/lib/'+source.parent.name+'/'+source.name),
                      'ソースSHA256':hashlib.sha256(source.read_bytes()).hexdigest()})
     if gameplay_audit:
-        inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
+        if windows:
+            for path in renderer_ir.values():
+                ir = path.read_text(encoding='utf-8')
+                check_windows_ir(ir, path)
+                audit_ir.append(ir)
+            inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
+            for path in inputs:
+                check_windows_ir(path.read_text(encoding='utf-8'), path)
+        else:
+            inputs = sorted(Path(gameplay_audit).glob('*/ios.ll'))
         check_abi(inputs, audit_ir, audit_symbols,
                   GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | PLAYER_CALLBACKS |
                   DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS | DECK_ADAPTERS.keys() | STARTERS_CALLBACKS |
                   {'hsdIsDescendantOf', '_Z27GSgfxGPUSetDrawSyncCallbackPFvtE'} if rules else (),
                   indirect={PERF_SYNC_SETTER: PERF_SYNC_SIGNATURE} if rules else None)
         check_report_abi(inputs, audit_ir)
+    if gameplay_audit or windows:
         check_provider_abi(audit_ir)
-    library=output/'libOrreRuntime.a'
-    run(['xcrun','libtool','-static','-o',library,*files])
-    symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
+    library = output/('libOrreWindowsRuntime.a' if windows else 'libOrreRuntime.a')
+    if windows:
+        # Archive updates otherwise keep objects removed from the current source selection.
+        temporary = library.with_suffix('.tmp.a')
+        temporary.unlink(missing_ok=True)
+        for path in files:
+            if path.read_bytes()[:2] != b'\x64\x86':
+                raise ValueError(f'Windows x64 COFFオブジェクトではありません: {path.name}')
+        run([*archive_command, temporary, *files])
+        temporary.replace(library)
+        symbols = []
+    else:
+        run([*archive_command, library, *files])
+        symbols=sorted({line for line in run(['xcrun','nm','-gUj',library]).splitlines() if re.fullmatch(r'_[\w.$]+',line)})
     report={'対象':'自作の協調OSスレッド・アラーム・文脈情報・VI通知・XFB色変換・EFBコピー・頂点列読取と固定版Zstandard。ゲーム処理の実行権は常に一つ。ゲーム本体とROMは含まない',
-            'CPU':'arm64','プラットフォーム':platform,'最低OS':minimum,'SHA256':hashlib.sha256(library.read_bytes()).hexdigest(),
-            'バイト数':library.stat().st_size,'オブジェクト':rows,'定義シンボル':symbols,'XD FIFOアダプター':bool(fifo_headers),
+            'CPU':cpu,'プラットフォーム':platform,'最低OS':minimum,'SHA256':hashlib.sha256(library.read_bytes()).hexdigest(),
+            'バイト数':library.stat().st_size,'オブジェクト':rows,'定義シンボル':symbols,'XD FIFOアダプター':bool(fifo_headers) and not windows,
             '戦闘拡張の型照合済み関数':sorted(BATTLE_GAMEPLAY) if gameplay_audit else [],
             '行列・ベクトルの型照合済み関数':sorted(MATRIX_FUNCTIONS) if matrix else [],
             '戦闘ルールの型照合済み関数':sorted(RULE_FUNCTIONS) if rules else [],
@@ -472,11 +544,24 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             '音声DMAの型照合済み関数':sorted(AI_FUNCTIONS) if rules else [],
             'ホスト互換の型照合済み関数':sorted(HOST_COMPAT_FUNCTIONS) if gameplay_audit else [],
             '制限':'頂点列は位置と色、NOPと基本プリミティブのみ。CP/BP/XF、原作の行列/TEV/テクスチャーは未対応。EFBコピーは等倍・非AA・ガンマ1.0・プログレッシブに限定。BT.601色変換はソフトウェア方針。実機の全画素形式・丸めは未再現。VIは公称周期の通知と基本バッファー切替まで。物理走査線、3D/GX描画、非協調の割り込み、PowerPC機械レジスター再現、OSCancelThread、優先度継承、音声・入力・保存・ゲーム起動は未実装。標準SDK/libC参照は最終アプリのリンクで解決する'}
+    if windows:
+        report = {'対象': 'Windows用の共通SDK提供元、メモリーカード、固定版Zstandard',
+                  'CPU': cpu, 'プラットフォーム': platform, '最低OS': minimum,
+                  'SHA256': hashlib.sha256(library.read_bytes()).hexdigest(),
+                  'バイト数': library.stat().st_size, 'オブジェクト': rows,
+                  'ABI照合済み関数': sorted(audit_symbols) if gameplay_audit else [],
+                  '固定版の公開関数と参照を照合した単位': sorted(path.name for path in rule_units),
+                  '描画・入出力': 'Windows用SDL/OpenGLの提供元を最終リンクで使用する'}
     (output/'runtime-manifest.json').write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
     shutil.copyfile(native/'LICENSE',output/'LICENSE'); shutil.copyfile(zstd/'ZSTD_LICENSE.txt',output/'ZSTD_LICENSE.txt')
     if rules:
         shutil.copyfile(port/'ext/inter/LICENSE.txt', output/'Inter-LICENSE.txt')
     print(json.dumps({k:v for k,v in report.items() if k not in ('オブジェクト','定義シンボル')},ensure_ascii=False,indent=2))
+
+
+def check_windows_ir(ir, path):
+    if not re.search(r'^target triple = "x86_64-[^"]*windows-gnu"\s*$', ir, re.M):
+        raise ValueError(f'Windows x64 GNUのIRではありません: {path.name}')
 
 
 if __name__=='__main__':

@@ -7,6 +7,9 @@
 #include <sys/sysctl.h>
 #include <sys/proc.h>
 #include <unistd.h>
+#elif defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #endif
 
 enum { RESET_CALLBACK=0, RESET_PRIORITY=4, RESET_NEXT=8, RESET_PREVIOUS=12, RESET_INFO_SIZE=16 };
@@ -25,6 +28,8 @@ int32_t DBIsDebuggerPresent(void) {
     int selector[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()};
     return sysctl(selector, 4, &process, &size, NULL, 0) == 0 && size == sizeof process &&
            (process.kp_proc.p_flag & P_TRACED) != 0;
+#elif defined(_WIN32)
+    return IsDebuggerPresent() != 0;
 #elif defined(__linux__)
     FILE *status = fopen("/proc/self/status", "r");
     if (!status) return 0;
