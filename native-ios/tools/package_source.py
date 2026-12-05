@@ -64,7 +64,8 @@ FILES += ["tools/game-matrix-pins.json", "tools/prepare_game_gx.py", "probes/gam
 FILES += ["app/Info-game-gx.plist.in"]
 FILES += ["renderer-check/game_gx_core.cpp"]
 FILES += ["renderer-check/renderer_cleanup.inc", "renderer-check/xd_render_diagnostics.h",
-          "renderer-check/xd_render_diagnostics.inc", "renderer-check/xd_texture_objects.inc"]
+          "renderer-check/xd_render_diagnostics.inc", "renderer-check/xd_texture_objects.inc",
+          "renderer-check/xd_color_abi.inc"]
 FILES += ["renderer-check/xd_fifo.h", "renderer-check/xd_fifo.cpp", "renderer-check/fifo_runner.mm", "renderer-check/fifo_test.cpp", "probes/fifo_callback_probe.c"]
 FILES += ["tools/audit_fifo_calls.py"]
 FILES += ["renderer-check/xd_fifo_sdk.h", "renderer-check/xd_fifo_sdk.cpp", "renderer-check/fifo_sdk_test.cpp",

@@ -215,7 +215,7 @@ extern "C" void orre_sms_cancel_display_list(void) {
 void GXAbortFrame(void) {}''')
             api_path = source / 'ext/sms_gx/src/gx_api.cpp'
             with api_path.open('a', encoding='utf-8', newline='\n') as file:
-                file.write('\n#include "xd_texture_objects.inc"\n')
+                file.write('\n#include "xd_texture_objects.inc"\n#include "xd_color_abi.inc"\n')
             next(row for row in patches if row['ファイル'] == 'ext/sms_gx/src/gx_api.cpp')['変更後SHA256'] = hashlib.sha256(api_path.read_bytes()).hexdigest()
             texture = 'ext/sms_gx/src/gx_texture.cpp'
             patch(texture, '#include "gx_internal.h"', '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')

@@ -73,6 +73,15 @@ RENDERER_MATRIX_ARGUMENTS = {
     'GXGetViewportv': ('ptr',),
     'GXProject': ('float', 'float', 'float', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr'),
 }
+RENDERER_COLOR_ARGUMENTS = {
+    'GXInitLightColor': ('ptr', 'i32'),
+    'GXSetChanAmbColor': ('i32', 'i32'),
+    'GXSetChanMatColor': ('i32', 'i32'),
+    'GXSetTevColor': ('i32', 'i32'),
+    'GXSetTevKColor': ('i32', 'i32'),
+    'GXSetTevColorS10': ('i32', 'i64'),
+    'GXSetFog': ('i32', 'float', 'float', 'float', 'float', 'i32'),
+}
 STARTUP_CHECKPOINTS = {
     'game_main': {'colo_game_main': {
         'pokecoloInitRomVersion': 100, 'sysvarsReadSettings': 101, 'GSmemInit': 102,
@@ -270,10 +279,12 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     sdk = {name: shape for name, shape in FIFO_SIGNATURES.items() if '_' + name in undefined}
     textures = {name: ('void', args) for name, args in RENDERER_TEXTURE_ARGUMENTS.items()}
     matrices = {name: ('void', args) for name, args in RENDERER_MATRIX_ARGUMENTS.items()}
-    shapes = {**sdk, **RENDERER_VERTEX_SIGNATURES, **textures, **matrices, 'colo_mmio_read32': ('i32', ('i32',))}
+    colors = {name: ('void', args) for name, args in RENDERER_COLOR_ARGUMENTS.items()}
+    shapes = {**sdk, **RENDERER_VERTEX_SIGNATURES, **textures, **matrices, **colors,
+              'colo_mmio_read32': ('i32', ('i32',))}
     aliases = {name: 'orre_xd_' + name for name in sdk}
     aliases.update({name: 'orre_sms_' + name for name in RENDERER_VERTEX_SIGNATURES})
-    aliases.update({name: 'orre_xd_' + name for name in textures.keys() | matrices.keys()})
+    aliases.update({name: 'orre_xd_' + name for name in textures.keys() | matrices.keys() | colors.keys()})
     aliases['colo_mmio_read32'] = 'orre_xd_mmio_read32'
     for width in (8, 16, 32):
         name = f'colo_wgpipe_i{width}'
@@ -311,7 +322,7 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
         texts[unit] = re.sub(r'(@orre_xd_wgpipe_i(8|16)\(i\2)(?=[ )])', r'\1 zeroext', texts[unit])
     if seen.keys() != aliases.keys():
         raise ValueError('未確認のFIFO接続先があります: ' + str(sorted(aliases.keys() - seen.keys())))
-    for name in sdk.keys() | RENDERER_VERTEX_SIGNATURES.keys() | textures.keys() | matrices.keys():
+    for name in sdk.keys() | RENDERER_VERTEX_SIGNATURES.keys() | textures.keys() | matrices.keys() | colors.keys():
         address = addresses.get(name, 0)
         if not 0x80003100 <= address < 0x81800000 or address & 3 or byaddr.get(address):
             raise ValueError(f'FIFO関数の原作アドレスが欠落または重複しています: {name}')
@@ -552,9 +563,11 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', errors='replace')[-2000:])
     texture_aliases = {name: aliases[name] for name in RENDERER_TEXTURE_ARGUMENTS if name in aliases}
     matrix_aliases = {name: aliases[name] for name in RENDERER_MATRIX_ARGUMENTS if name in aliases}
-    fifo_aliases = {name: target for name, target in aliases.items() if name not in texture_aliases and name not in matrix_aliases}
+    color_aliases = {name: aliases[name] for name in RENDERER_COLOR_ARGUMENTS if name in aliases}
+    fifo_aliases = {name: target for name, target in aliases.items()
+                    if name not in texture_aliases.keys() | matrix_aliases.keys() | color_aliases.keys()}
     result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': fifo_aliases,
-              'テクスチャ接続': texture_aliases, 'GX行列接続': matrix_aliases,
+              'テクスチャ接続': texture_aliases, 'GX行列接続': matrix_aliases, 'GX色接続': color_aliases,
               'RELフック接続': 2 if xd_rel else 0,
               'メニュー周期接続': xd_menu,
               '主人公選択フックの接続': 2 if xd_player else 0,

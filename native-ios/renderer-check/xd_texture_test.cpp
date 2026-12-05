@@ -11,6 +11,7 @@ extern "C" {
 #endif
 #include "sms_gx/gx_pc.h"
 #include <dolphin/gx.h>
+#include "gx_internal.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -18,12 +19,20 @@ extern "C" {
 
 extern "C" {
 void orre_xd_GXLoadPosMtxImm(const void *, u32);
+void orre_xd_GXLoadNrmMtxImm(const void *, u32);
 void orre_xd_GXInitTexObj(GXTexObj *, void *, u16, u16, GXTexFmt, GXTexWrapMode, GXTexWrapMode, u8);
 void orre_xd_GXInitTexObjCI(GXTexObj *, void *, u16, u16, GXCITexFmt, GXTexWrapMode, GXTexWrapMode, u8, u32);
 void orre_xd_GXInitTexObjLOD(GXTexObj *, GXTexFilter, GXTexFilter, f32, f32, f32, GXBool, GXBool, GXAnisotropy);
 void orre_xd_GXInitTexObjWrapMode(GXTexObj *, GXTexWrapMode, GXTexWrapMode);
 void orre_xd_GXInitTexObjTlut(GXTexObj *, u32);
 void orre_xd_GXInitTlutObj(GXTlutObj *, void *, GXTlutFmt, u16);
+void orre_xd_GXInitLightColor(GXLightObj *, u32);
+void orre_xd_GXSetChanAmbColor(GXChannelID, u32);
+void orre_xd_GXSetChanMatColor(GXChannelID, u32);
+void orre_xd_GXSetTevColor(GXTevRegID, u32);
+void orre_xd_GXSetTevKColor(GXTevKColorID, u32);
+void orre_xd_GXSetTevColorS10(GXTevRegID, u64);
+void orre_xd_GXSetFog(GXFogType, f32, f32, f32, f32, u32);
 }
 
 static bool warningPattern(const uint8_t *pixels, int width) {
@@ -343,10 +352,102 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
     return result;
 }
 
+static bool testColorWords(OrreGuestWindow &window) {
+    using namespace gx;
+    orre_xd_GXSetTevColor(GX_TEVREG0, 0x12345678);
+    orre_xd_GXSetTevKColor(GX_KCOLOR2, 0x21436587);
+    // 負の赤・青と正の緑・アルファを含む、元の16ビット成分を検査する。
+    orre_xd_GXSetTevColorS10(GX_TEVREG1, UINT64_C(0xfff80060fe800117));
+    orre_xd_GXSetFog(GX_FOG_NONE, 0, 1, 0, 1, 0x2468ace1);
+    const bool bp = g.bp[BP_TEV_REG + 2 * GX_TEVREG0] == 0x078012 &&
+        g.bp[BP_TEV_REG + 2 * GX_TEVREG0 + 1] == 0x034056 &&
+        g.kreg[2 * GX_KCOLOR2] == 0x887021 && g.kreg[2 * GX_KCOLOR2 + 1] == 0x843065 &&
+        g.bp[BP_TEV_REG + 2 * GX_TEVREG1] == 0x1177f8 &&
+        g.bp[BP_TEV_REG + 2 * GX_TEVREG1 + 1] == 0x060680 && g.bp[BP_FOG_COLOR] == 0x2468ac;
+
+    constexpr u32 ambient = 0x11223344;
+    constexpr u32 material = 0xd2965afa;
+    constexpr u32 diffuse = 0x174183cc;
+    GXLightObj light{};
+    orre_xd_GXInitLightColor(&light, diffuse);
+    GXInitLightPos(&light, 0, 0, 10000);
+    GXLoadLightObjImm(&light, GX_LIGHT0);
+    orre_xd_GXSetChanAmbColor(GX_COLOR0A0, ambient);
+    orre_xd_GXSetChanMatColor(GX_COLOR0A0, material);
+    GXSetNumChans(1);
+    GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT0, GX_DF_CLAMP, GX_AF_NONE);
+    GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_REG, 0, GX_DF_NONE, GX_AF_NONE);
+    const bool xf = g.xfReg[XFR_AMB0] == ambient && g.xfReg[XFR_MAT0] == material && g.xfMem[0x603] == diffuse;
+
+    GXSetViewport(0, 0, 64, 64, 0, 1);
+    GXSetScissor(0, 0, 64, 64);
+    GXSetCullMode(GX_CULL_NONE);
+    GXSetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
+    GXSetColorUpdate(GX_TRUE);
+    GXSetAlphaUpdate(GX_TRUE);
+    GXSetBlendMode(GX_BM_NONE, GX_BL_ONE, GX_BL_ZERO, GX_LO_NOOP);
+    GXSetNumTexGens(0);
+    GXSetNumTevStages(1);
+    GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, GX_COLOR0A0);
+    GXSetTevOp(GX_TEVSTAGE0, GX_PASSCLR);
+    GXSetAlphaCompare(GX_ALWAYS, 0, GX_AOP_AND, GX_ALWAYS, 0);
+    float projection[4][4] = {{1,0,0,0},{0,1,0,0},{0,0,1,0},{0,0,0,1}};
+    if (!writeWarningProjection(projection)) return false;
+    auto *matrix = window.mem1 + 0x20000;
+    for (unsigned i = 0; i < 12; ++i) orre_write_be32(matrix + 4 * i, i % 5 == 0 ? 0x3f800000 : 0);
+    orre_xd_GXLoadPosMtxImm(matrix, GX_PNMTX0);
+    orre_xd_GXLoadNrmMtxImm(matrix, GX_PNMTX0);
+    GXSetCurrentMtx(GX_PNMTX0);
+    GXClearVtxDesc();
+    GXSetVtxDesc(GX_VA_POS, GX_DIRECT);
+    GXSetVtxDesc(GX_VA_NRM, GX_DIRECT);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_NRM, GX_NRM_XYZ, GX_F32, 0);
+    GXBegin(GX_QUADS, GX_VTXFMT0, 8);
+    for (int face = 0; face < 2; ++face) {
+        const float left = float(face - 1), right = float(face), normal = face ? -1.0f : 1.0f;
+        GXPosition3f32(left, 1, -0.5f); GXNormal3f32(0, 0, normal);
+        GXPosition3f32(right, 1, -0.5f); GXNormal3f32(0, 0, normal);
+        GXPosition3f32(right, -1, -0.5f); GXNormal3f32(0, 0, normal);
+        GXPosition3f32(left, -1, -0.5f); GXNormal3f32(0, 0, normal);
+    }
+    GXEnd();
+    GXSetDispCopySrc(0, 0, 64, 64);
+    GXSetDispCopyDst(64, 64);
+    GXSetDispCopyYScale(1);
+    void *xfb = window.mem1 + 0x10000;
+    GXCopyDisp(xfb, GX_FALSE);
+    int width = 0, height = 0;
+    std::vector<uint8_t> pixels(64 * 64 * 4);
+    if (!GXPC_ReadXFB(xfb, nullptr, &width, &height) || width != 64 || height != 64 ||
+        !GXPC_ReadXFB(xfb, pixels.data(), &width, &height)) return false;
+    const uint8_t *front = &pixels[4 * (32 * width + 16)];
+    const uint8_t *back = &pixels[4 * (32 * width + 48)];
+    // 前面は拡散光と環境光、背面は環境光だけを材質色に重ねる。
+    const bool colors = std::abs(int(front[0]) - 33) < 4 && std::abs(int(front[1]) - 58) < 4 &&
+        std::abs(int(front[2]) - 64) < 4 && std::abs(int(back[0]) - 14) < 4 &&
+        std::abs(int(back[1]) - 20) < 4 && std::abs(int(back[2]) - 18) < 4;
+    std::fprintf(bp && xf && colors ? stdout : stderr, "GX guest color words: BP=%d XF=%d lit=%u,%u,%u ambient=%u,%u,%u\n",
+                 bp, xf, front[0], front[1], front[2], back[0], back[1], back[2]);
+    return bp && xf && colors;
+}
+
+static bool testColorLighting(int (*start)(void *), void (*stop)(void *)) {
+    OrreGuestWindow window{};
+    if (!orre_guest_window_open(&window)) return false;
+    const bool bound = orre_renderer_memory_acquire(&window);
+    const bool renderer = bound && start(nullptr);
+    bool result = renderer && GXInit(window.mem1 + 0x40000, 0x10000) && testColorWords(window);
+    if (renderer) stop(nullptr);
+    if (bound) result = orre_renderer_memory_release() && result;
+    orre_guest_window_close(&window);
+    return result;
+}
+
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *)) {
     return testTexture(start, stop, TextureFixture::Opaque) &&
         testTexture(start, stop, TextureFixture::ColorWritesDisabled) &&
         testTexture(start, stop, TextureFixture::Transparent) &&
         testTexture(start, stop, TextureFixture::WarningIntensity) &&
-        testTexture(start, stop, TextureFixture::Uncached);
+        testTexture(start, stop, TextureFixture::Uncached) && testColorLighting(start, stop);
 }
