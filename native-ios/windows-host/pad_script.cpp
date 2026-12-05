@@ -28,6 +28,7 @@ bool number(std::string_view text, T &value, int base = 10) {
 }
 
 bool OrrePadScript::load(std::string_view contents, size_t &error_entry) {
+    if (contents.substr(0, 3) == "\xef\xbb\xbf") contents.remove_prefix(3);
     std::vector<Entry> entries;
     error_entry = 0;
     while (!contents.empty()) {

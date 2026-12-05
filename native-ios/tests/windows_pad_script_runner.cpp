@@ -21,6 +21,7 @@ int main() {
     CHECK(!script.load("1:4000", entry) && entry == 1);
     CHECK(!script.load("1:100:0:-129", entry) && entry == 1);
     CHECK(!script.load("18446744073709551614:100", entry) && entry == 1);
+    CHECK(script.load("\xef\xbb\xbf" "1:0100\r\n", entry) && script.sample(1).buttons == ORRE_PAD_A);
     CHECK(script.load("", entry) && script.sample(30).connected && !script.sample(30).buttons);
     std::puts("PAD入力の押下・解放、重複時の優先、スティック、範囲外の拒否を確認しました。");
 #undef CHECK

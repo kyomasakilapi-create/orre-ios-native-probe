@@ -19,7 +19,7 @@ def checkout(source, destination, commit):
     if head != commit:
         raise ValueError(f'取得済みの固定版が一致しません: {source}')
     run('git', 'clone', '--quiet', '--no-hardlinks', '--no-checkout', source, destination)
-    run('git', '-C', destination, 'checkout', '--quiet', '--detach', commit)
+    run('git', '-C', destination, '-c', 'core.autocrlf=false', 'checkout', '--quiet', '--detach', commit)
 
 
 def prepare(root, cache):
