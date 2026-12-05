@@ -14,6 +14,8 @@ int orre_threads_has_execution(const void *ctx);
 /* ホスト側終了専用。SDK待機中の子を停止してjoinする。実行中の子を外から止めるAPIではない。 */
 int orre_threads_shutdown(OrreThreads *threads,char *error,size_t capacity);
 int32_t OSCreateThread(void *thread,void *entry,void *parameter,void *stack,uint32_t size,int32_t priority,uint16_t attribute);
+int32_t OSDisableScheduler(void);
+int32_t OSEnableScheduler(void);
 int32_t OSResumeThread(void *thread);
 int32_t OSSuspendThread(void *thread);
 void *OSGetCurrentThread(void);

@@ -15,6 +15,10 @@ void orre_gc6e01_OSResumeThread_void(void *thread) {
     (void)OSResumeThread(thread);
 }
 
+void orre_gc6e01_OSEnableScheduler_void(void) {
+    (void)OSEnableScheduler();
+}
+
 void orre_gc6e01_OSSetThreadPriority_void(void *thread, int32_t priority) {
     (void)OSSetThreadPriority(thread, priority);
 }

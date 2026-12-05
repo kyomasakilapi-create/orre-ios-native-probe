@@ -26,11 +26,11 @@ int orre_os_threads_self_test(char *message,size_t capacity) {
     CHECK(orre_guest_stack_call(&window,body,&result,&returned,error,sizeof(error)));
     if(result) snprintf(error,sizeof(error),"変換済み試験の行%u、確認数%u",result,orre_os_threads_checks());
     CHECK(result==0 && returned==&result);
-    unsigned converted=orre_os_threads_checks(); CHECK(converted>=40);
+    unsigned converted=orre_os_threads_checks(); CHECK(converted>=47);
     CHECK(orre_threads_shutdown(threads,error,sizeof(error))); threads=NULL;
     CHECK(window.thread_stack_leases==0 && runtime.dependents==0 && runtime.safepoint==NULL);
     CHECK(OSGetCurrentThread()==NULL); CHECK(orre_read_be32(window.mem1+0xe4)==0); CHECK(orre_runtime_unbind(&runtime));
-    ok=1; snprintf(message,capacity,"OSスレッド作成・優先度・待機/起床・割り込み後の切替・終了待ち：%u項目成功。",(unsigned)count+converted);
+    ok=1; snprintf(message,capacity,"OSスレッド作成・優先度・待機/起床・切替とその抑止・終了待ち：%u項目成功。",(unsigned)count+converted);
     size_t used=0; while(used<capacity && message[used]) ++used;
     if(used<capacity) snprintf(message+used,capacity-used,"\n4KiBの要求スタックを受け取り、保護付きの別スタック上で変換コードを実行。ゲーム全体の起動は未実装です。");
 done:

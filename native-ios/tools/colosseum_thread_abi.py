@@ -11,6 +11,7 @@ H = Scalar('i16', 'zeroext')
 V = Scalar('void')
 CREATE = 'OSCreateThread'
 RESUME = 'OSResumeThread'
+ENABLE = 'OSEnableScheduler'
 PRIORITY = 'OSSetThreadPriority'
 CURRENT = 'OSGetCurrentThread'
 IDLE = 'OSSetIdleFunction'
@@ -19,13 +20,14 @@ ADAPTERS = {
     (CREATE, 'void'): Signature(V, (*CREATE_ARGS, H)),
     (CREATE, 'void_word'): Signature(V, (*CREATE_ARGS, I)),
     (RESUME, 'void'): Signature(V, (P,)),
+    (ENABLE, 'void'): Signature(V, ()),
     (PRIORITY, 'void'): Signature(V, (P, I)),
     (CURRENT, 'word'): Signature(I, ()),
     (IDLE, 'clear'): Signature(V, (I, I, I, I)),
 }
 CALLERS = {
     'game_main': {IDLE: ('clear', 1)},
-    'game_main_tail': {CREATE: ('void_word', 1), RESUME: ('void', 1)},
+    'game_main_tail': {CREATE: ('void_word', 1), RESUME: ('void', 1), ENABLE: ('void', 1)},
     'game_menu_menu_exact_8007B350': {CREATE: ('void_word', 1), RESUME: ('void', 1)},
     'game_gbaCommunication_candidate_80091DA4': {CREATE: ('void', 2), RESUME: ('void', 2), PRIORITY: ('void', 2)},
     'game_gbaCommunication_exact_80092FC8': {CREATE: ('void', 3), RESUME: ('void', 3), PRIORITY: ('void', 8)},

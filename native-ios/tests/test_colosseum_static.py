@@ -24,6 +24,24 @@ from symbol_bindings import Scalar, Signature
 
 
 class ColosseumStaticTests(unittest.TestCase):
+    def test_thread_abi_routes_the_void_scheduler_enable(self):
+        source = '''declare dso_local void @OSEnableScheduler() #1
+declare dso_local void @OSCreateThread(ptr, ptr, ptr, ptr, i32, i32, i32) #1
+declare dso_local void @OSResumeThread(ptr) #1
+define void @fn_80006378() {
+  call void @OSEnableScheduler() #2
+  call void @OSCreateThread(ptr null, ptr null, ptr null, ptr null, i32 8192, i32 1, i32 0) #2
+  call void @OSResumeThread(ptr null) #2
+  ret void
+}
+'''
+        normalized = normalize_thread_abi('game_main_tail', source)
+        self.assertEqual(normalized.count('@orre_gc6e01_OSEnableScheduler_void()'), 2)
+        for modified in (source.replace('call void @OSEnableScheduler()', 'call i32 @OSEnableScheduler()'),
+                         source.replace('call void @OSEnableScheduler()', 'call void @OSEnableScheduler(i32 0)')):
+            with self.subTest(modified=modified), self.assertRaisesRegex(ValueError, 'スレッドのABI'):
+                normalize_thread_abi('game_main_tail', modified)
+
     def test_thread_abi_keeps_the_idle_clear_and_rejects_changed_calls(self):
         source = '''declare dso_local void @OSSetIdleFunction(i32 noundef, i32 noundef, i32 noundef, i32 noundef) #1
   call void @OSSetIdleFunction(i32 noundef 0, i32 noundef 0, i32 noundef 0, i32 noundef 0) #2
