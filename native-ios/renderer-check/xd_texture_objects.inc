@@ -1,4 +1,6 @@
 // The game's GX state writer reads the guest object as big-endian hardware words.
+namespace gx { const void *canonicalMemoryPointer(const void *pointer); }
+
 namespace {
 uint32_t textureWord(const void *object, unsigned offset) {
     uint32_t word;
@@ -12,7 +14,7 @@ void setTextureWord(void *object, unsigned offset, uint32_t value) {
 }
 
 uint32_t texturePhysical(const void *data) {
-    data = canonicalMemoryPointer(data);
+    data = gx::canonicalMemoryPointer(data);
     const uint32_t physical = ptrToPhys(data);
     return physical && physToPtr(physical) == data ? physical : 0;
 }
