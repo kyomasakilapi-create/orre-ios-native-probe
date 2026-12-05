@@ -12,7 +12,12 @@ void colo_log(const char *format, ...);
 }
 #include <cstdio>
 #include <cstdlib>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 namespace {
 OrreXdFifo *current;
 OrreGuestWindow *window;
@@ -44,10 +49,19 @@ void report(const Site& site, const char *message, const char *result, const cha
         return;
     }
 
-    Dl_info location{};
+    const char *caller_name = "アプリ";
     uintptr_t offset = 0;
-    if (site.caller && dladdr(site.caller, &location) && location.dli_fbase)
+#ifdef _WIN32
+    MEMORY_BASIC_INFORMATION location{};
+    if (site.caller && VirtualQuery(site.caller, &location, sizeof location) && location.Type == MEM_IMAGE)
+        offset = uintptr_t(site.caller) - uintptr_t(location.AllocationBase);
+#else
+    Dl_info location{};
+    if (site.caller && dladdr(site.caller, &location) && location.dli_fbase) {
         offset = uintptr_t(site.caller) - uintptr_t(location.dli_fbase);
+        if (location.dli_sname) caller_name = location.dli_sname;
+    }
+#endif
     char descriptor[250] = "記述子なし、または読取不可";
     const uint32_t address = guestAddress(site.object, 34);
     if (address && !(address & 3)) {
@@ -60,7 +74,7 @@ void report(const Site& site, const char *message, const char *result, const cha
     }
     char line[768];
     std::snprintf(line, sizeof line, "GX診断 %u/10｜%s｜呼出し元 %.95s (+0x%llx)｜%s｜%s｜%s%s",
-        number, site.operation, location.dli_sname ? location.dli_sname : "アプリ",
+        number, site.operation, caller_name,
         static_cast<unsigned long long>(offset), result, message, descriptor, arguments);
     orre_xd_startup_diagnostic(line);
 }

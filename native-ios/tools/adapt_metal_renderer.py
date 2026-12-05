@@ -339,7 +339,7 @@ const void* canonicalMemoryPointer(const void* pointer) {
         patch(api, '    ST.arrayBase[slot] = static_cast<const uint8_t*>(base);',
               '    base = canonicalMemoryPointer(base);\n    ST.arrayBase[slot] = static_cast<const uint8_t*>(base);')
         patch(api, '    if (!s_recording) ST.copyDest = dest;  // keep the full host pointer (64-bit hosts)',
-              '    if (!s_recording) ST.copyDest = canonicalMemoryPointer(dest); // keep the full host pointer')
+              '    if (!s_recording) ST.copyDest = const_cast<void*>(canonicalMemoryPointer(dest));')
         patch(api, '    if (!s_recording) ST.texImage[map] = static_cast<const uint8_t*>(static_cast<const void*>(t->image));',
               '    if (!s_recording) ST.texImage[map] = static_cast<const uint8_t*>(canonicalMemoryPointer(t->image));')
         copy = 'ext/sms_gx/src/gx_render.cpp'

@@ -2,13 +2,25 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 #include "sms_gx/gx_pc.h"
+#include "gl_funcs.h"
+#include "gx_glcache.h"
+#include "gx_glthread.h"
+#include "gx_internal.h"
+#ifdef ORRE_WINDOWS_RUNTIME
+#include "guest_bridge.h"
+#endif
 #include <cstdio>
+#include <cstdlib>
 #include <new>
 
 struct OrreXdGlSdl {
     SDL_Window *window = nullptr;
     SDL_GLContext context = nullptr;
     SDL_threadID owner = 0;
+#ifdef ORRE_WINDOWS_RUNTIME
+    bool attached = false;
+    char attachError[256] = {};
+#endif
 };
 
 namespace {
@@ -28,14 +40,71 @@ void destroy(OrreXdGlSdl *renderer) {
     SDL_AtomicSet(&claimed, 0);
 }
 
-bool current(const OrreXdGlSdl *renderer, char *error, size_t capacity) {
-    if (!renderer || renderer->owner != SDL_ThreadID()) {
-        report(error, capacity, "OpenGLの呼び出しには映像を開いたスレッドが必要です。");
+bool current(const OrreXdGlSdl *renderer, bool present, char *error, size_t capacity) {
+    const bool owner = renderer && renderer->owner == SDL_ThreadID();
+#ifdef ORRE_WINDOWS_RUNTIME
+    const bool guest = present && renderer && orre_renderer_memory_window();
+    if (owner || guest) {
+        if (renderer->attached && gx::glt::active()) return true;
+        report(error, capacity, "OpenGLの描画スレッドが起動していません。");
         return false;
     }
-    if (SDL_GL_GetCurrentContext() == renderer->context && SDL_GL_GetCurrentWindow() == renderer->window) return true;
-    report(error, capacity, "所有しているOpenGLコンテキストが現在の描画先ではありません。");
+#else
+    (void)present;
+    if (owner) {
+        if (SDL_GL_GetCurrentContext() == renderer->context && SDL_GL_GetCurrentWindow() == renderer->window) return true;
+        report(error, capacity, "所有しているOpenGLコンテキストが現在の描画先ではありません。");
+        return false;
+    }
+#endif
+    report(error, capacity, "OpenGLの呼び出しには映像を開いたスレッドが必要です。");
     return false;
+}
+
+#ifdef ORRE_WINDOWS_RUNTIME
+void bindContext(void *context) {
+    auto *renderer = static_cast<OrreXdGlSdl *>(context);
+    renderer->attached = SDL_GL_MakeCurrent(renderer->window, renderer->context) == 0;
+    if (!renderer->attached)
+        std::snprintf(renderer->attachError, sizeof renderer->attachError, "%s", SDL_GetError());
+}
+#endif
+
+OrreXdGlSdlPresent presentFrame(OrreXdGlSdl *renderer, const void *xfb, char *error, size_t capacity) {
+    if (!current(renderer, true, error, capacity)) return ORRE_XD_GL_SDL_ERROR;
+    OrreXdGlSdlPresent result = ORRE_XD_GL_SDL_SKIPPED;
+    gx::glt::sync([&] {
+        if (SDL_GetWindowFlags(renderer->window) & SDL_WINDOW_MINIMIZED) return;
+        int width = 0, height = 0;
+        SDL_GL_GetDrawableSize(renderer->window, &width, &height);
+        if (width <= 0 || height <= 0) return;
+        if (xfb) {
+            if (!GXPC_PresentXFB(xfb, width, height)) {
+#ifndef ORRE_WINDOWS_RUNTIME
+                report(error, capacity, "表示するXFBが描画側に登録されていません。");
+                result = ORRE_XD_GL_SDL_ERROR;
+#endif
+                return;
+            }
+        } else {
+            gx::flushBatch();
+            gx::glcInvalidate();
+            glBindFramebuffer(GL_FRAMEBUFFER, gx::g_presentFbo);
+            glViewport(0, 0, width, height);
+            glDisable(GL_SCISSOR_TEST);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        // SDL2の公開APIは戻り値なし。WindowsのSwapBuffers失敗はSDLエラーに入る。
+        SDL_ClearError();
+        SDL_GL_SwapWindow(renderer->window);
+        const char *swapError = SDL_GetError();
+        result = *swapError ? ORRE_XD_GL_SDL_ERROR : ORRE_XD_GL_SDL_PRESENTED;
+        if (*swapError) report(error, capacity, "OpenGLの画面を更新できませんでした。", swapError);
+        GXPC_EndPresent();
+    });
+    return result;
 }
 }
 
@@ -90,6 +159,23 @@ int orre_xd_gl_sdl_open(OrreXdGlSdl **output, const char *title, int width, int 
         return 0;
     }
     GXPC_SetAutoPresent(0);
+#ifdef ORRE_WINDOWS_RUNTIME
+    if (SDL_GL_MakeCurrent(renderer->window, nullptr) != 0) {
+        report(error, capacity, "OpenGLを映像スレッドから切り離せませんでした。", SDL_GetError());
+        GXPC_Shutdown();
+        destroy(renderer);
+        return 0;
+    }
+    if (!gx::glt::start(bindContext, renderer) || !renderer->attached) {
+        report(error, capacity, "OpenGLを描画スレッドに接続できませんでした。", renderer->attachError);
+        gx::glt::stop();
+        if (SDL_GL_MakeCurrent(renderer->window, renderer->context) != 0) std::abort();
+        GXPC_Shutdown();
+        destroy(renderer);
+        return 0;
+    }
+    gx::glt::installProxies();
+#endif
     renderer->owner = SDL_ThreadID();
     *output = renderer;
     return 1;
@@ -97,32 +183,29 @@ int orre_xd_gl_sdl_open(OrreXdGlSdl **output, const char *title, int width, int 
 
 OrreXdGlSdlPresent orre_xd_gl_sdl_present(OrreXdGlSdl *renderer, const void *xfb,
                                          char *error, size_t capacity) {
-    if (!current(renderer, error, capacity)) return ORRE_XD_GL_SDL_ERROR;
     if (!xfb) {
         report(error, capacity, "表示するXFBが指定されていません。");
         return ORRE_XD_GL_SDL_ERROR;
     }
-    if (SDL_GetWindowFlags(renderer->window) & SDL_WINDOW_MINIMIZED) return ORRE_XD_GL_SDL_SKIPPED;
-    int width = 0, height = 0;
-    SDL_GL_GetDrawableSize(renderer->window, &width, &height);
-    if (width <= 0 || height <= 0) return ORRE_XD_GL_SDL_SKIPPED;
-    if (!GXPC_PresentXFB(xfb, width, height)) {
-        report(error, capacity, "表示するXFBが描画側に登録されていません。");
-        return ORRE_XD_GL_SDL_ERROR;
-    }
-    // SDL2の公開APIは戻り値なし。WindowsのSwapBuffers失敗はSDLエラーに入る。
-    SDL_ClearError();
-    SDL_GL_SwapWindow(renderer->window);
-    const char *swapError = SDL_GetError();
-    const bool swapped = !*swapError;
-    if (!swapped) report(error, capacity, "OpenGLの画面を更新できませんでした。", swapError);
-    GXPC_EndPresent();
-    return swapped ? ORRE_XD_GL_SDL_PRESENTED : ORRE_XD_GL_SDL_ERROR;
+    return presentFrame(renderer, xfb, error, capacity);
+}
+
+OrreXdGlSdlPresent orre_xd_gl_sdl_present_black(OrreXdGlSdl *renderer, char *error, size_t capacity) {
+    return presentFrame(renderer, nullptr, error, capacity);
 }
 
 int orre_xd_gl_sdl_close(OrreXdGlSdl **renderer, char *error, size_t capacity) {
-    if (!current(renderer ? *renderer : nullptr, error, capacity)) return 0;
+    if (!current(renderer ? *renderer : nullptr, false, error, capacity)) return 0;
+#ifdef ORRE_WINDOWS_RUNTIME
+    auto *ready = *renderer;
+    gx::glt::sync([&] {
+        GXPC_Shutdown();
+        if (SDL_GL_MakeCurrent(ready->window, nullptr) != 0) std::abort();
+    });
+    gx::glt::stop();
+#else
     GXPC_Shutdown();
+#endif
     destroy(*renderer);
     *renderer = nullptr;
     return 1;
