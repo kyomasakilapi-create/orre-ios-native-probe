@@ -130,9 +130,13 @@ static AudioInterface *interface(void) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) abort();
     if (!runtime->audio.context) {
+#if defined(ORRE_WINDOWS_RUNTIME) && defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
+        const OrreAudioOutput output = {0};
+#else
         const char *audio = getenv("COLO_AUDIO");
         int muted = (audio && !strcmp(audio, "0")) || getenv("SMS_HEADLESS") != NULL;
         const OrreAudioOutput output = muted ? (OrreAudioOutput){0} : orre_ai_apple_output();
+#endif
         if (!orre_ai_bind(runtime, &output)) abort();
     }
     return runtime->audio.context;

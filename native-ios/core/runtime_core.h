@@ -84,6 +84,8 @@ typedef struct {
 int orre_runtime_bind(OrreRuntime *runtime, OrreGuestWindow *window, const OrreDiscBoot *boot,
                       OrreClockNanoseconds clock, void *context);
 int orre_runtime_active(const OrreRuntime *runtime);
+/* 全てのSDKサービス終了後、描画ホストを閉じる前に入力・音声の所有権を解放できる。 */
+int orre_runtime_release_host_io(OrreRuntime *runtime);
 int orre_runtime_unbind(OrreRuntime *runtime);
 int orre_runtime_enqueue(OrreRuntime *runtime, OrreEventFunction function, void *context, int32_t result, uint32_t token);
 int orre_runtime_enqueue_first(OrreRuntime *runtime, OrreEventFunction function, void *context, int32_t result, uint32_t token);

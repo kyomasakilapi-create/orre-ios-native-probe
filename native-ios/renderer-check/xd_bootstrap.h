@@ -14,6 +14,7 @@ typedef enum {
     ORRE_XD_CONSTRUCTORS_DONE,
     ORRE_XD_ORIGINAL_ENTERED,
     ORRE_XD_ORIGINAL_RETURNED,
+    ORRE_XD_HOST_STOPPED,
     ORRE_XD_STARTUP_FIRST = 100,
     ORRE_XD_FIRST_DRAW = 149,
     ORRE_XD_AUDIO_DRIVER_INIT = 169,
@@ -44,10 +45,18 @@ typedef struct {
     int (*take_warning_a)(void *context);
     int trace_frames;
     const OrrePadBackend *pad_backend;
+    /* ホスト所有スレッドの原作入口・メインループ境界でだけ呼ぶ。非0で通常の復帰を要求する。 */
+    int (*should_stop)(void *context);
+    /* 描画開始後に開く。成功時に各出力を移譲する。失敗時はファクトリー側が後始末する。 */
+    int (*open_pad)(void *context, OrrePadBackend *backend, char *error, size_t capacity);
+    int (*open_audio)(void *context, OrreAudioOutput *output, char *error, size_t capacity);
 } OrreXdBootHost;
 
+enum { ORRE_XD_BOOT_FAILED = 0, ORRE_XD_BOOT_RETURNED = 1, ORRE_XD_BOOT_STOPPED = 2 };
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */
 int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char *error, size_t capacity);
+/* 変換された原作の最上位ループにだけ接続する。戻り値を条件に通常のreturnで復帰する。 */
+int32_t orre_xd_should_stop(void);
 #ifdef ORRE_XD_BOOT_SELFTEST
 int orre_xd_boot_memory_selftest(void);
 int orre_xd_boot_pad_selftest(void);

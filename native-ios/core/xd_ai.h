@@ -2,6 +2,10 @@
 #define ORRE_XD_AI_H
 #include "runtime_core.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 enum { ORRE_AI_RATE = 32000, ORRE_AI_BLOCK = 160 };
 enum {
     ORRE_XD_AUDIO_AI_INIT = 181,
@@ -44,4 +48,7 @@ void AIInit(void *stack);
 void AIInitDMA(uint32_t address, uint32_t length);
 void AIStartDMA(void);
 void AIStopDMA(void);
+#ifdef __cplusplus
+}
+#endif
 #endif

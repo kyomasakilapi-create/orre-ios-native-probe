@@ -20,6 +20,8 @@ void *OSGetCurrentThread(void);
 void OSYieldThread(void);
 void OSInitThreadQueue(void *queue);
 void OSSleepThread(void *queue);
+/* 待機中に終了するときだけ、スケジューラーのロックを解放してから後始末を呼ぶ。 */
+void orre_threads_sleep_scoped(void *queue, void (*cancel)(void *), void *context);
 void OSWakeupThread(void *queue);
 int32_t OSSetThreadPriority(void *thread,int32_t priority);
 int32_t OSGetThreadPriority(void *thread);

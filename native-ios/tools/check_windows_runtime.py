@@ -35,6 +35,9 @@ def build_checks(clang, cc, port, output):
     scheduler, registry, _ = build_probe(clang, port, output / "scheduler-probe", TARGET, NATIVE,
                                          PROBES / "os_threads_probe.c", "os_threads_probe",
                                          registry_name="orre_threads_extra")
+    video, video_registry, _ = build_probe(clang, port, output / "video-probe", TARGET, NATIVE,
+                                           PROBES / "video_probe.c", "video_probe",
+                                           registry_name="orre_video_extra")
 
     def core_sources(*names):
         return [CORE / (name + ".c") for name in names]
@@ -43,14 +46,17 @@ def build_checks(clang, cc, port, output):
     stack = [*core_sources("guest_stack"), CORE / "guest_stack_win64.S"]
     worker_core = core_sources("thread_stack", "native_thread")
     runtime = core_sources("runtime_core", "function_dispatch", "extra_image")
+    os = core_sources("host_clock", "os_context", "os_threads")
     checks = (
         ("guest-stack", (), [*memory, *stack, basic, TESTS / "windows_guest_stack_runner.c"]),
         ("stack-abi", (), [*memory, *stack, *worker_core, TESTS / "win64_stack_runner.c"]),
         ("native-worker", ("ORRE_THREAD_TEST_STANDALONE", "ORRE_CONVERTED_THREAD_PROBE"),
          [*memory, *stack, *worker_core, worker, TESTS / "thread_stacks_runner.c"]),
         ("os-scheduler", ("ORRE_OS_THREADS_TEST_STANDALONE", "ORRE_CONVERTED_OS_THREADS_PROBE"),
-         [*memory, *stack, *worker_core, *runtime, *core_sources("host_clock", "os_context", "os_threads"),
-          scheduler, registry, TESTS / "os_threads_runner.c"]),
+         [*memory, *stack, *worker_core, *runtime, *os, scheduler, registry, TESTS / "os_threads_runner.c"]),
+        ("vi-retrace", ("ORRE_VIDEO_TEST_STANDALONE", "ORRE_CONVERTED_VIDEO_PROBE"),
+         [*memory, *stack, *worker_core, *runtime, *os, *core_sources("video", "xfb"),
+          video, video_registry, TESTS / "video_runner.c"]),
         ("gs-coroutine", (), [*memory, *stack, *runtime, *core_sources("xd_gs_threads"), CORE / "xd_gs_context_win64.S",
                              TESTS / "gs_threads_runner.c"]),
     )

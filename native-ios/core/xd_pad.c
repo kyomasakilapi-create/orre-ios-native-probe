@@ -1,6 +1,22 @@
 #include "xd_pad.h"
 #include "function_dispatch.h"
+#if defined(ORRE_WINDOWS_RUNTIME) && defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64))
+#define ORRE_PAD_WIN64 1
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+typedef SRWLOCK TouchMutex;
+static int touch_mutex_init(TouchMutex *mutex) { InitializeSRWLock(mutex); return 1; }
+static void touch_mutex_destroy(TouchMutex *mutex) { (void)mutex; }
+static void touch_mutex_lock(TouchMutex *mutex) { AcquireSRWLockExclusive(mutex); }
+static void touch_mutex_unlock(TouchMutex *mutex) { ReleaseSRWLockExclusive(mutex); }
+#else
 #include <pthread.h>
+typedef pthread_mutex_t TouchMutex;
+static int touch_mutex_init(TouchMutex *mutex) { return pthread_mutex_init(mutex, NULL) == 0; }
+static void touch_mutex_destroy(TouchMutex *mutex) { pthread_mutex_destroy(mutex); }
+static void touch_mutex_lock(TouchMutex *mutex) { pthread_mutex_lock(mutex); }
+static void touch_mutex_unlock(TouchMutex *mutex) { pthread_mutex_unlock(mutex); }
+#endif
 #include <stdlib.h>
 #include <string.h>
 #ifdef ORRE_XD_BATTLE_SPEED
@@ -16,7 +32,7 @@ typedef struct {
 } PadState;
 
 struct OrreTouchPad {
-    pthread_mutex_t mutex;
+    TouchMutex mutex;
     uint16_t held, pending, sampled;
     int8_t x, y;
     int active, wait_for_neutral;
@@ -24,7 +40,7 @@ struct OrreTouchPad {
 
 OrreTouchPad *orre_touch_pad_open(void) {
     OrreTouchPad *pad = calloc(1, sizeof *pad);
-    if (pad && pthread_mutex_init(&pad->mutex, NULL) != 0) {
+    if (pad && !touch_mutex_init(&pad->mutex)) {
         free(pad);
         return NULL;
     }
@@ -33,23 +49,23 @@ OrreTouchPad *orre_touch_pad_open(void) {
 
 void orre_touch_pad_close(OrreTouchPad *pad) {
     if (!pad) return;
-    pthread_mutex_destroy(&pad->mutex);
+    touch_mutex_destroy(&pad->mutex);
     free(pad);
 }
 
 void orre_touch_pad_set_active(OrreTouchPad *pad, int active) {
-    pthread_mutex_lock(&pad->mutex);
+    touch_mutex_lock(&pad->mutex);
     pad->active = active;
     if (!active) {
         pad->held = pad->pending = pad->sampled = 0;
         pad->x = pad->y = 0;
         pad->wait_for_neutral = 1;
     }
-    pthread_mutex_unlock(&pad->mutex);
+    touch_mutex_unlock(&pad->mutex);
 }
 
 void orre_touch_pad_button(OrreTouchPad *pad, uint16_t buttons, int pressed) {
-    pthread_mutex_lock(&pad->mutex);
+    touch_mutex_lock(&pad->mutex);
     if (pad->active) {
         if (pressed) {
             const uint16_t newly_pressed = (uint16_t)(buttons & ~pad->held);
@@ -60,16 +76,16 @@ void orre_touch_pad_button(OrreTouchPad *pad, uint16_t buttons, int pressed) {
             pad->held &= (uint16_t)~buttons;
         }
     }
-    pthread_mutex_unlock(&pad->mutex);
+    touch_mutex_unlock(&pad->mutex);
 }
 
 void orre_touch_pad_stick(OrreTouchPad *pad, int8_t x, int8_t y) {
-    pthread_mutex_lock(&pad->mutex);
+    touch_mutex_lock(&pad->mutex);
     if (pad->active) {
         pad->x = x;
         pad->y = y;
     }
-    pthread_mutex_unlock(&pad->mutex);
+    touch_mutex_unlock(&pad->mutex);
 }
 
 static int controller_neutral(const OrrePadSample *controller) {
@@ -83,7 +99,7 @@ static int controller_neutral(const OrrePadSample *controller) {
 OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *controller, int polling) {
     OrrePadSample sample = {.connected = 1};
     if (controller && !controller->connected) controller = NULL;
-    pthread_mutex_lock(&pad->mutex);
+    touch_mutex_lock(&pad->mutex);
     if (pad->active) {
         if (!controller || controller_neutral(controller)) pad->wait_for_neutral = 0;
         if (controller && !pad->wait_for_neutral) sample = *controller;
@@ -101,16 +117,16 @@ OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *cont
             if (touch & ORRE_PAD_B) sample.analog_b = 255;
         }
     }
-    pthread_mutex_unlock(&pad->mutex);
+    touch_mutex_unlock(&pad->mutex);
     return sample;
 }
 
 // PADReadは一描画中に複数回来る。原作が最後のサンプルを取り込んだ時点で短いタッチを解除する。
 void orre_touch_pad_latched(OrreTouchPad *pad) {
-    pthread_mutex_lock(&pad->mutex);
+    touch_mutex_lock(&pad->mutex);
     pad->pending &= (uint16_t)~pad->sampled;
     pad->sampled = 0;
-    pthread_mutex_unlock(&pad->mutex);
+    touch_mutex_unlock(&pad->mutex);
 }
 
 static void sample_callback(void *context) {
@@ -143,11 +159,23 @@ int orre_pad_bind(OrreRuntime *runtime, const OrrePadBackend *backend) {
     return 1;
 }
 
+#if defined(ORRE_PAD_WIN64)
+static void read_disconnected(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
+    (void)context;
+    (void)polling;
+    memset(samples, 0, ORRE_PAD_PORTS * sizeof(*samples));
+}
+#endif
+
 static PadState *pad(void) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) abort();
     if (!runtime->pad_context) {
+#if defined(ORRE_PAD_WIN64)
+        const OrrePadBackend backend = {.read = read_disconnected};
+#else
         const OrrePadBackend backend = orre_apple_pad_backend();
+#endif
         if (!orre_pad_bind(runtime, &backend)) abort();
     }
     return runtime->pad_context;

@@ -51,6 +51,8 @@ struct Thread {
     int state,suspend,priority,attribute,interrupts,cancelled,idle_signature;
     uint64_t sequence;
     uint64_t identity;
+    void (*cancel_wait)(void *);
+    void *cancel_wait_context;
 };
 struct OrreThreads {
     OrreRuntime *runtime;
@@ -131,7 +133,15 @@ static Thread *best(OrreThreads *m) {
 }
 static void wait_turn(OrreThreads *m,Thread *t) {
     while(!m->stopping && !t->cancelled && m->running!=t) condition_wait(&t->condition,&m->lock);
-    if(m->stopping || t->cancelled) { lock_release(&m->lock); orre_native_thread_exit(); }
+    if(m->stopping || t->cancelled) {
+        void (*cancel)(void *) = t->cancel_wait;
+        void *context = t->cancel_wait_context;
+        t->cancel_wait = NULL;
+        t->cancel_wait_context = NULL;
+        lock_release(&m->lock);
+        if(cancel) cancel(context);
+        orre_native_thread_exit();
+    }
 }
 /* 呼出側はlockを保持。明示的な待機以外は、高優先度の実行可能な子へだけ切り替える。 */
 static void select_thread(OrreThreads *m,int rotate) {
@@ -314,12 +324,18 @@ void OSInitThreadQueue(void *pointer) {
     for(unsigned i=0;i<THREADS;++i) if(m->threads[i].queue==address && m->threads[i].state==WAITING) abort();
     memset(memory(m,address,8),0,8); lock_release(&m->lock);
 }
-void OSSleepThread(void *pointer) {
+void orre_threads_sleep_scoped(void *pointer, void (*cancel)(void *), void *context) {
     OrreThreads *m=required(); lock_acquire(&m->lock);
-    if(m->runtime->polling) abort();
+    if(m->runtime->polling || self->cancel_wait) abort();
+    self->cancel_wait = cancel;
+    self->cancel_wait_context = context;
     self->queue=logical(m,pointer); self->state=WAITING; self->sequence=++m->sequence;
-    update(self); queue_rebuild(m,self->queue); select_thread(m,1); lock_release(&m->lock);
+    update(self); queue_rebuild(m,self->queue); select_thread(m,1);
+    self->cancel_wait = NULL;
+    self->cancel_wait_context = NULL;
+    lock_release(&m->lock);
 }
+void OSSleepThread(void *pointer) { orre_threads_sleep_scoped(pointer, NULL, NULL); }
 void OSWakeupThread(void *pointer) {
     OrreThreads *m=required(); lock_acquire(&m->lock); wake(m,logical(m,pointer));
     select_thread(m,0); lock_release(&m->lock);

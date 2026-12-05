@@ -8,6 +8,10 @@
 #if defined(__APPLE__) && defined(__aarch64__)
 #include <pthread.h>
 #endif
+#if (defined(__APPLE__) && defined(__aarch64__)) || \
+    (defined(ORRE_WINDOWS_RUNTIME) && defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64)))
+#define ORRE_VI_THREAD_WAIT 1
+#endif
 typedef struct {
     uint32_t tvmode,fb;
     uint16_t width,height,efb_height,y_origin;
@@ -108,7 +112,7 @@ static size_t dispatch(void *context,uint64_t now) {
             v->runtime->pad_sample(v->runtime->pad_context);
         v->runtime->interrupts=0;
     }
-#if defined(__APPLE__) && defined(__aarch64__)
+#if defined(ORRE_VI_THREAD_WAIT)
     if(!v->half_callback && atomic_load(&v->waiters)) OSWakeupThread(memory(v,v->queue,8));
 #else
     if(atomic_load(&v->waiters)) abort();
@@ -172,19 +176,23 @@ static void *callback(uint32_t *slot,void *pointer) {
 }
 void *VISetPreRetraceCallback(void *pointer) { return callback(&required()->pre,pointer); }
 void *VISetPostRetraceCallback(void *pointer) { return callback(&required()->post,pointer); }
-#if defined(__APPLE__) && defined(__aarch64__)
+#if defined(ORRE_VI_THREAD_WAIT)
 static void abandon(void *context) { OrreVideo *v=context; atomic_fetch_sub(&v->waiters,1); }
 #endif
 void VIWaitForRetrace(void) {
-#if defined(__APPLE__) && defined(__aarch64__)
+#if defined(ORRE_VI_THREAD_WAIT)
     OrreVideo *v=required();
     if(!v->initialized || v->runtime->polling || !OSGetCurrentThread()) abort();
     int32_t saved=OSDisableInterrupts(); uint32_t observed=v->count; atomic_fetch_add(&v->waiters,1);
+#if defined(__APPLE__) && defined(__aarch64__)
     pthread_cleanup_push(abandon,v);
     while(v->count==observed) OSSleepThread(memory(v,v->queue,8));
     pthread_cleanup_pop(0);
+#else
+    while(v->count==observed) orre_threads_sleep_scoped(memory(v,v->queue,8),abandon,v);
+#endif
     atomic_fetch_sub(&v->waiters,1); OSRestoreInterrupts(saved);
 #else
-    abort(); /* Apple ARM64以外でSDKスレッド待機を実行した成功扱いにはしない。 */
+    abort(); /* SDKスレッド待機を提供するホストが必要。 */
 #endif
 }

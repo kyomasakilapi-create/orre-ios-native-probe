@@ -35,7 +35,7 @@ void stopRenderer(void *) {
 
 void milestone(void *, OrreXdBootPhase phase) {
     static const char *const names[] = {"disc-verified", "services-ready", "constructors-done",
-                                       "original-entered", "original-returned"};
+                                       "original-entered", "original-returned", "host-stopped"};
     if (phase >= ORRE_XD_STARTUP_FIRST) std::printf("ORRE_XD_START checkpoint %u\n", static_cast<unsigned>(phase));
     else std::printf("ORRE_XD_START %s\n", names[phase]);
     std::fflush(stdout);

@@ -33,8 +33,10 @@ typedef struct {
     char *error;
     size_t error_size;
     uint64_t recorded_steps;
-    int owns_memory, renderer, sdk, dvd_bound;
+    int owns_memory, renderer, sdk, dvd_bound, host_io, stopped;
 } BootSession;
+
+static _Thread_local BootSession *original_owner;
 
 static int failed(BootSession *session, const char *message) {
     if (session->error && session->error_size) snprintf(session->error, session->error_size, "%s", message);
@@ -66,6 +68,14 @@ static int take_warning_a(void *context) {
     return session->host->take_warning_a && session->host->take_warning_a(session->host->context);
 }
 
+int32_t orre_xd_should_stop(void) {
+    BootSession *session = original_owner;
+    if (!session || session->runtime.polling || !orre_threads_has_execution(session->threads)) return 0;
+    if (!session->stopped && session->host->should_stop)
+        session->stopped = !!session->host->should_stop(session->host->context);
+    return session->stopped;
+}
+
 static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     /* 固定移植版の COLO_XD_ARENA_HI。DOLの配置範囲と物理メモリーの公称値は24MiBのまま。 */
     void *ceiling = orre_guest_main(&session->memory, UINT32_C(0x81c00000), 0);
@@ -86,9 +96,13 @@ static void *enter_original(void *context) {
     BootSession *session = context;
     if (!orre_extra_initialize(&session->extra, session->error, session->error_size)) return NULL;
     phase(session, ORRE_XD_CONSTRUCTORS_DONE);
-    phase(session, ORRE_XD_ORIGINAL_ENTERED);
-    colo_game_main(0, NULL);
-    phase(session, ORRE_XD_ORIGINAL_RETURNED);
+    original_owner = session;
+    if (!orre_xd_should_stop()) {
+        phase(session, ORRE_XD_ORIGINAL_ENTERED);
+        colo_game_main(0, NULL);
+    }
+    original_owner = NULL;
+    phase(session, session->stopped ? ORRE_XD_HOST_STOPPED : ORRE_XD_ORIGINAL_RETURNED);
     return session;
 }
 
@@ -105,15 +119,39 @@ static void missing_function(uint32_t address, const void *caller) {
     orre_xd_startup_diagnostic(message);
 }
 
+static int open_host_io(BootSession *session) {
+    const OrreXdBootHost *host = session->host;
+    if (host->open_pad) {
+        OrrePadBackend pad = {0};
+        if (!host->open_pad(host->context, &pad, session->error, session->error_size)) return 0;
+        if (!orre_pad_bind(&session->runtime, &pad)) {
+            if (pad.dispose) pad.dispose(pad.context);
+            return failed(session, "ホストのゲーム入力を登録できません。");
+        }
+        session->host_io = 1;
+    }
+    if (host->open_audio) {
+        OrreAudioOutput output = {0};
+        if (!host->open_audio(host->context, &output, session->error, session->error_size)) return 0;
+        if (!orre_ai_bind(&session->runtime, &output)) {
+            if (output.dispose) output.dispose(output.context);
+            return failed(session, "ホストの音声出力を登録できません。");
+        }
+        session->host_io = 1;
+    }
+    return 1;
+}
+
 static int initialize_services(BootSession *session, OrreDiscReader *reader, const OrreDiscRevision *revision) {
     OrreRuntime *runtime = &session->runtime;
     const uint32_t support = orre_guest_low_alloc(&session->memory, 0x1400);
     unsigned char *storage = orre_guest_pointer(&session->memory, support, 0x1400);
     if (!support || !storage) return failed(session, "OSの文脈・キュー領域を確保できません。");
     session->owns_memory = orre_renderer_memory_acquire(&session->memory);
-    if (!session->owns_memory) return failed(session, "Metalにゲストメモリーを登録できません。");
+    if (!session->owns_memory) return failed(session, "描画基盤にゲストメモリーを登録できません。");
     session->renderer = session->host->start_renderer(session->host->context);
-    if (!session->renderer) return failed(session, "Metalの初期化に失敗しました。");
+    if (!session->renderer) return failed(session, "描画基盤の初期化に失敗しました。");
+    if (!open_host_io(session)) return 0;
     orre_sms_gx_diagnostics_enable(session->host->trace_frames || session->host->diagnostic_mode);
     if (session->host->diagnostic_mode) orre_sms_gx_diagnostics_set_fatal(orre_xd_report_renderer_fatal);
     session->fifo = orre_xd_fifo_open(runtime);
@@ -156,8 +194,9 @@ static int run_original(BootSession *session, OrreDiscReader *reader) {
     if (!orre_extra_load(&session->memory, &orre_compiled_extra, &session->extra, session->error, session->error_size) ||
         !initialize_services(session, reader, &revision)) return 0;
     void *returned = NULL;
-    return orre_guest_stack_call(&session->memory, enter_original, session, &returned,
-                                  session->error, session->error_size) && returned == session;
+    if (!orre_guest_stack_call(&session->memory, enter_original, session, &returned,
+                              session->error, session->error_size) || returned != session) return ORRE_XD_BOOT_FAILED;
+    return session->stopped ? ORRE_XD_BOOT_STOPPED : ORRE_XD_BOOT_RETURNED;
 }
 
 static void shutdown_threads(BootSession *session) {
@@ -177,6 +216,7 @@ static void release(BootSession *session) {
     if (session->alarms && !orre_alarms_shutdown(session->alarms)) abort();
     if (session->sdk && !orre_xd_fifo_sdk_unbind()) abort();
     if (session->fifo && !orre_xd_fifo_close(session->fifo)) abort();
+    if (session->host_io && !orre_runtime_release_host_io(&session->runtime)) abort();
     if (session->renderer) {
         session->host->stop_renderer(session->host->context);
         orre_sms_gx_diagnostics_set_fatal(NULL);
@@ -189,8 +229,11 @@ static void release(BootSession *session) {
 
 int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char *error, size_t capacity) {
     BootSession session = {.host=host, .error=error, .error_size=error ? capacity : 0};
+    if (session.error_size) session.error[0] = '\0';
     if (!reader || !host || !host->start_renderer || !host->stop_renderer)
-        return failed(&session, "原作起動のディスクまたはMetalの設定がありません。");
+        return failed(&session, "原作起動のディスクまたは描画設定がありません。");
+    if (host->pad_backend && host->open_pad)
+        return failed(&session, "ゲーム入力の指定が重複しています。");
     int result = run_original(&session, reader);
     release(&session);
     return result;

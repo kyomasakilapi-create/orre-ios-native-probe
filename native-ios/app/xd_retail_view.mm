@@ -650,7 +650,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)reportPhase:(OrreXdBootPhase)phase {
     static NSString *const phases[] = {@"ディスク照合済み", @"OS・DVD・描画を初期化しました",
-        @"原作の初期化関数を実行しました", @"原作を実行中。初回画面を待っています", @"原作が終了しました"};
+        @"原作の初期化関数を実行しました", @"原作を実行中。初回画面を待っています", @"原作が終了しました",
+        @"ホストからの操作で原作の実行を終了しました"};
     static NSString *const steps[] = {@"原作の版を設定", @"起動設定を読み込み", @"原作のメモリーを初期化",
         @"副メモリー領域を準備", @"描画初期化へ移行", @"描画の初期状態を設定", @"映像出力を準備",
         @"映像出力モードを設定", @"GPUとFIFOを初期化", @"映像出力の初期コピー", @"初回画面を準備",

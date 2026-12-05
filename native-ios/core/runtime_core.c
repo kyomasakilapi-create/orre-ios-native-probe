@@ -58,12 +58,30 @@ int orre_runtime_bind(OrreRuntime *r, OrreGuestWindow *window, const OrreDiscBoo
     orre_write_be32(window->mem1+0x30,boot->arena_low); orre_write_be32(window->mem1+0x34,boot->arena_high);
     ++window->runtime_users; current=r; return 1;
 }
+static void release_pad(OrreRuntime *r) {
+    if (r->pad_dispose) r->pad_dispose(r->pad_context);
+    r->pad_context = NULL;
+    r->pad_sample = NULL;
+    r->pad_latched = NULL;
+    r->pad_dispose = NULL;
+}
+static void release_audio(OrreRuntime *r) {
+    if (r->audio_dispose) r->audio_dispose(r->audio.context);
+    r->audio = (OrreRuntimeSource){0};
+    r->audio_dispose = NULL;
+}
+int orre_runtime_release_host_io(OrreRuntime *r) {
+    if (!orre_runtime_active(r) || r!=current || r->polling || r->dependents) return 0;
+    release_pad(r);
+    release_audio(r);
+    return 1;
+}
 int orre_runtime_unbind(OrreRuntime *r) {
     if (!orre_runtime_active(r) || r!=current || r->pending || r->polling || r->dependents) return 0;
     free(r->xd_gs_threads);
-    if (r->pad_dispose) r->pad_dispose(r->pad_context);
+    release_pad(r);
     if (r->serial_dispose) r->serial_dispose(r->serial.context);
-    if (r->audio_dispose) r->audio_dispose(r->audio.context);
+    release_audio(r);
     --r->window->runtime_users; current=NULL; *r=(OrreRuntime){0}; return 1;
 }
 int orre_runtime_enqueue(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {
