@@ -7,8 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from rewrite_ios_ir import (bind_render_pre_update_timing, rewrite, rewrite_musyx_interpolation,
-                            rewrite_musyx_stream_alias, rewrite_particle_buffer_alias)
+from rewrite_ios_ir import bind_render_pre_update_timing, rewrite, rewrite_musyx_interpolation
 from build_symbol_bindings import bind_pad_latch
 
 
@@ -101,60 +100,21 @@ entry:
 ''')
         self.assertIn('%value = or i64 %flag, 1099511627776', text)
 
-    def test_stream_predictor_reuses_mapped_buffer(self):
-        fixture = '''define i32 @{name}(ptr %buffer) {{
+    def test_uncached_address_arithmetic_survives_adaptation(self):
+        text = self.compile_ir('''define i32 @read_alias(ptr %cached) {
 entry:
-  %address = getelementptr i8, ptr %buffer, i32 1073741824
-  %value = load i32, ptr %address, align 4
-  %sample = lshr i32 %value, 24
-  %result = or i32 %sample, 1073741824
-  ret i32 %result
-}}
-'''
-        unit = ''.join(fixture.format(name=name) for name in ('streamHandle', 'sndStreamARAMUpdate', 'other'))
-        changed = rewrite_musyx_stream_alias(unit)
-        self.assertEqual(changed.count('getelementptr i8, ptr %buffer, i32 0'), 2)
-        self.assertIn(fixture.format(name='other'), changed)
-        self.assertEqual(changed.count('or i32 %sample, 1073741824'), 3)
-        self.compile_ir(changed)
-        malformed = fixture.format(name='streamHandle') + fixture.format(name='sndStreamARAMUpdate').replace('align 4', 'align 1')
-        with self.assertRaisesRegex(ValueError, 'sndStreamARAMUpdate'):
-            rewrite_musyx_stream_alias(malformed)
-
-    def test_particle_buffers_keep_allocation_address_for_writes_and_free(self):
-        fixture = '''define ptr @_ZN17peRenderContainerC2EP13peEmitterNodemtP7GSgfxVF13GSgfxPrimTypehhb(ptr %mem, ptr %slots, i32 %stride, i1 %double) nounwind {
-entry:
-  br i1 %double, label %pair, label %single
-pair:
-  %first = getelementptr i8, ptr %mem, i32 1073741824
-  %second = getelementptr i8, ptr %first, i32 %stride
-  store ptr %second, ptr %slots
-  ret ptr %first
-single:
-  %only = getelementptr i8, ptr %mem, i32 1073741824
-  ret ptr %only
+  %uncached = getelementptr i8, ptr %cached, i32 1073741824
+  %value = load i32, ptr %uncached, align 4
+  ret i32 %value
 }
-define i32 @_ZN17peRenderContainerD2Ev(i32 %buffer) nounwind {
+define i32 @restore_cached_word(i32 %uncached) {
 entry:
-  %allocation = sub i32 %buffer, 1073741824
-  ret i32 %allocation
+  %cached = sub i32 %uncached, 1073741824
+  ret i32 %cached
 }
-define i32 @unrelated(i32 %word) nounwind {
-entry:
-  %flags = xor i32 %word, 1073741824
-  ret i32 %flags
-}
-'''
-        changed = rewrite_particle_buffer_alias(fixture)
-        self.assertIn('%first = getelementptr i8, ptr %mem, i32 0', changed)
-        self.assertIn('%only = getelementptr i8, ptr %mem, i32 0', changed)
-        self.assertIn('%second = getelementptr i8, ptr %first, i32 %stride', changed)
-        self.assertIn('%allocation = sub i32 %buffer, 0', changed)
-        self.assertIn('%flags = xor i32 %word, 1073741824', changed)
-        self.compile_ir(changed)
-        for instruction in ('%only = getelementptr i8, ptr %mem, i32 ', '%allocation = sub i32 %buffer, '):
-            with self.subTest(instruction=instruction), self.assertRaisesRegex(ValueError, '別名変換'):
-                rewrite_particle_buffer_alias(fixture.replace(instruction + '1073741824', instruction + '0'))
+''')
+        self.assertIn('getelementptr i8, ptr %cached, i32 1073741824', text)
+        self.assertIn('sub i32 %uncached, 1073741824', text)
 
     def test_render_pre_update_is_measured_around_the_original_call(self):
         fixture = '''declare void @_Z28GSgfxRenderModuleDoPreUpdatef(float noundef)

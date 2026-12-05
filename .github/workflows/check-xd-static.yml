@@ -57,6 +57,13 @@ jobs:
             ln -s "$(command -v gpatch)" "$RUNNER_TEMP/gnu-patch/patch"
             printf '%s\n' "$RUNNER_TEMP/gnu-patch" >> "$GITHUB_PATH"
           fi
+      - name: MEM1共有マッピングと範囲を検査
+        shell: bash
+        run: |
+          xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access}.c \
+            native-ios/tests/guest_memory_alias_runner.c -o "$RUNNER_TEMP/guest-memory-alias"
+          "$RUNNER_TEMP/guest-memory-alias"
       - name: 戦闘乱数の優先順と再初期化を検査
         shell: bash
         run: |

@@ -11,8 +11,7 @@ import shlex
 import subprocess
 import sys
 
-from rewrite_ios_ir import (bind_render_pre_update_timing, rewrite, rewrite_musyx_interpolation,
-                            rewrite_musyx_stream_alias, rewrite_particle_buffer_alias)
+from rewrite_ios_ir import bind_render_pre_update_timing, rewrite, rewrite_musyx_interpolation
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
@@ -135,12 +134,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             if issues:
                 result['状態'] = 'iOS適応の追加実装が必要'; return result
             try:
-                if unit == 'musyx_runtime_stream':
-                    text = rewrite_musyx_stream_alias(text)
                 if unit == 'port_musyx_dsp':
                     text = rewrite_musyx_interpolation(text)
-                if unit == 'game_pxdvs_GSAPI_GSparticle_peContainer':
-                    text = rewrite_particle_buffer_alias(text)
                 if unit == 'game_pxdvs_GSAPI_GSgfxM_render':
                     text = bind_render_pre_update_timing(text)
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
