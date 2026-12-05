@@ -1,5 +1,10 @@
 # Orre iPhone 移植の進捗
 
+## 2026年12月5日（日本時間） — XDのWindows x64起動経路
+
+- 固定版XDの原作552単位と接続用3オブジェクトをWindows x64に変換し、共通SDK・OpenGL描画・SDL2を含む実行ファイルを厳格リンクした。未解決と重複は各0件。原作の呼び出しと320件のSDK ABIを照合した。 [エンジン e9d86ae](https://github.com/kyomasakilapi-create/orre-ios-native-probe/commit/e9d86aea1f8bb94e08fc3b8f428bb41fad4238e2)
+- Wineで変換済みゲストコードの基盤7本、SDL2/OpenGLでのXFB表示とゲームパネル、PADとPCM、カード書込みと再起動に相当する別プロセスからの再読込みを確認した。カード試験は計109項目。本人のディスクを使うWindows実機での起動・操作・保存復帰は確認待ち。 [PC起動引き継ぎ](cloud/PC起動引き継ぎ_日本語.md)
+
 ## 2026年12月1日（日本時間）
 
 - コミット `985f4aa070a81b709cc9aadf58087cf9bcfb0163`

@@ -4,6 +4,8 @@
 
 別の作業環境では公開版 `c72ede68` のWindows x64向け基盤試験が5本合格しました。`c28ca24` でも5本が合格し、共有MEM1のキャッシュあり・なしの両番地で同じデータを読み書きできることと、領域を解放して再確保できることを合成試験で確認しました。今回の作業環境ではWindows向けPEをWineで実行し、協調スレッド、VI再走査待ち、可変引数の回帰試験と、SDL2/OpenGLを使った合成画面の表示、PADの接続・切断、PCMのキュー送出を確認しました。いずれも原作ディスクなしの試験です。
 
+エンジンコミット `e9d86ae` で、原作552単位と接続3オブジェクトをWin64 PEへ厳格リンクしました。未解決・重複は0件です。原作とホストSDKの320件の呼び出し型を照合し、Wine上の別プロセスでカード書込み、再読込み、プロファイル分離を確認しました。最終PEもWineで実行し、CLI、合成ISO/RVZを使った版照合の拒否、報告ファイルの上書き防止を確認しました。
+
 本人のディスクを使うWindows実機試験では、北米版XD `GXXE01 rev0` の起動、90秒以上の継続、タイトルから操作可能な場面への進行、保存と再起動後の復帰を確認します。この手順の対象はXDです。
 
 ## PowerShellでビルドする
@@ -24,8 +26,10 @@ $Probe = "$Work/probe"
 $env:Path = "$Llvm;$env:Path"
 
 py -3 scripts/cloud_bootstrap.py --cache $Cache --assets none
-py -3 scripts/prepare_xd_static.py --root $Aot --cache $Cache
 $Port = "$Cache/repos/pokemon-colosseum"
+py -3 native-ios/tools/check_windows_runtime.py --clang "$Llvm/clang.exe" --cc "$Llvm/clang.exe" `
+  --port $Port --output "$Work/runtime-checks"
+py -3 scripts/prepare_xd_static.py --root $Aot --cache $Cache
 py -3 native-ios/tools/build_windows_xd_objects.py `
   --root $Aot --clang "$Llvm/clang.exe" --linker "$Llvm/lld-link.exe" --jobs 4
 ```
