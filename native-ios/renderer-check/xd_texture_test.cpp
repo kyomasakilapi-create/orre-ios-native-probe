@@ -432,12 +432,128 @@ static bool testColorWords(OrreGuestWindow &window) {
     return bp && xf && colors;
 }
 
+static void drawLitPanels() {
+    constexpr GXColorSrc sources[] = {GX_SRC_REG, GX_SRC_VTX};
+    constexpr u32 lightMask = GX_LIGHT0 | GX_LIGHT1 | GX_LIGHT2;
+    for (unsigned material = 0; material < 2; ++material) {
+        GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, sources[material], lightMask, GX_DF_CLAMP, GX_AF_SPOT);
+        const float left = float(material) - 1, right = float(material);
+        GXBegin(GX_QUADS, GX_VTXFMT0, 8);
+        for (unsigned face = 0; face < 2; ++face) {
+            const float top = 1 - float(face), bottom = -float(face), normal = face ? -1.0f : 1.0f;
+            const float corners[][2] = {{left, top}, {right, top}, {right, bottom}, {left, bottom}};
+            for (const auto &corner : corners) {
+                GXPosition3f32(corner[0], corner[1], -0.5f);
+                GXNormal3f32(0, 0, normal);
+                GXColor4u8(72, 208, 172, 127);
+            }
+        }
+        GXEnd();
+    }
+}
+
+static bool checkLitPanels(const void *xfb, unsigned stages, unsigned raster) {
+    // 色0は環境光に約 (78,40,100)、色1は約 (64,46,96) を前面だけ加える。
+    // 色0は左がレジスター材質色、右が頂点材質色。色1は左右とも同じレジスター材質色。
+    constexpr int expected[2][2][2][3] = {
+        {{{79, 50, 57}, {18, 24, 19}}, {{29, 64, 102}, {6, 32, 34}}},
+        {{{40, 35, 105}, {12, 9, 27}}, {{40, 35, 105}, {12, 9, 27}}},
+    };
+    int width = 0, height = 0;
+    std::vector<uint8_t> pixels(64 * 64 * 4);
+    if (!GXPC_ReadXFB(xfb, nullptr, &width, &height) || width != 64 || height != 64 ||
+        !GXPC_ReadXFB(xfb, pixels.data(), &width, &height)) return false;
+    const int divisor = stages == 1 ? 1 : 2;
+    for (unsigned material = 0; material < 2; ++material) {
+        for (unsigned face = 0; face < 2; ++face) {
+            const auto *rgb = &pixels[4 * ((16 + 32 * face) * width + 16 + 32 * material)];
+            const int *want = expected[raster][material][face];
+            if (std::abs(int(rgb[0]) - want[0] / divisor) < 4 &&
+                std::abs(int(rgb[1]) - want[1] / divisor) < 4 &&
+                std::abs(int(rgb[2]) - want[2] / divisor) < 4) continue;
+            std::fprintf(stderr, "GX lighting: TEV=%u channel=%u material=%u face=%u RGB=%u,%u,%u expected=%d,%d,%d\n",
+                         stages, raster, material, face, rgb[0], rgb[1], rgb[2],
+                         want[0] / divisor, want[1] / divisor, want[2] / divisor);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool testRasterLighting(OrreGuestWindow &window) {
+    // 直前の試験の正射影、単位法線行列、64×64のコピーを使う。
+    // 別々の色・向き・減衰の3灯にして、各ライトが画素に寄与することを検査する。
+    constexpr struct {
+        GXLightID slot;
+        u32 rgba;
+        float positionZ, directionX, directionZ, angleLinear, angleQuadratic, distanceConstant;
+    } lights[] = {
+        {GX_LIGHT0, 0x9c000011, 16, 0, -1, 1, 0, 2},
+        {GX_LIGHT1, 0x00a00061, 24, 0, -1, 0, 1, 4},
+        {GX_LIGHT2, 0x00007d91, 20, 0.6f, -0.8f, 1, 0, 1},
+    };
+    for (const auto &parameters : lights) {
+        GXLightObj light{};
+        orre_xd_GXInitLightColor(&light, parameters.rgba);
+        GXInitLightPos(&light, 0, 0, parameters.positionZ);
+        GXInitLightDir(&light, parameters.directionX, 0, parameters.directionZ);
+        GXInitLightAttn(&light, 0, parameters.angleLinear, parameters.angleQuadratic, parameters.distanceConstant, 0, 0);
+        GXLoadLightObjImm(&light, parameters.slot);
+    }
+    orre_xd_GXSetChanAmbColor(GX_COLOR0A0, 0x172733a2);
+    orre_xd_GXSetChanMatColor(GX_COLOR0A0, 0xc8a060d4);
+    constexpr struct {
+        GXLightID slot;
+        u32 rgba;
+        float distanceConstant;
+    } specular[] = {
+        {GX_LIGHT3, 0x7f000037, 2}, {GX_LIGHT4, 0x008a0055, 3}, {GX_LIGHT5, 0x00006079, 1},
+    };
+    for (const auto &parameters : specular) {
+        GXLightObj light{};
+        orre_xd_GXInitLightColor(&light, parameters.rgba);
+        GXInitSpecularDirHA(&light, 0, 0, -1, 0, 0, 1);
+        GXInitLightAttn(&light, 0, 0, 1, parameters.distanceConstant, 0, 0);
+        GXLoadLightObjImm(&light, parameters.slot);
+    }
+    orre_xd_GXSetChanAmbColor(GX_COLOR1A1, 0x1b0f216a);
+    orre_xd_GXSetChanMatColor(GX_COLOR1A1, 0x7192cfed);
+    GXSetChanCtrl(GX_COLOR1, GX_TRUE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT3 | GX_LIGHT4 | GX_LIGHT5, GX_DF_NONE, GX_AF_SPEC);
+    GXSetChanCtrl(GX_ALPHA1, GX_FALSE, GX_SRC_REG, GX_SRC_REG, 0, GX_DF_NONE, GX_AF_NONE);
+    GXSetVtxDesc(GX_VA_CLR0, GX_DIRECT);
+    GXSetVtxAttrFmt(GX_VTXFMT0, GX_VA_CLR0, GX_CLR_RGBA, GX_RGBA8, 0);
+
+    void *xfb = window.mem1 + 0x10000;
+    for (unsigned stages = 1; stages <= 4; ++stages) {
+        const u8 channels = u8(1 + (stages - 1) % 2);
+        GXSetNumChans(channels);
+        GXSetNumTevStages(u8(stages));
+        for (unsigned i = 0; i < stages; ++i) {
+            const auto stage = GXTevStageID(i);
+            GXSetTevOrder(stage, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, i ? GX_COLOR_NULL : GX_COLOR0A0);
+            GXSetTevOp(stage, GX_PASSCLR);
+        }
+        // 追加した段を無視した場合も検出できるよう、最後の段で前段のRGBを半分にする。
+        if (stages > 1) GXSetTevColorOp(GXTevStageID(stages - 1), GX_TEV_ADD, GX_TB_ZERO,
+                                       GX_CS_DIVIDE_2, GX_TRUE, GX_TEVPREV);
+        for (unsigned raster = 0; raster < channels; ++raster) {
+            GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD_NULL, GX_TEXMAP_NULL, raster ? GX_COLOR1A1 : GX_COLOR0A0);
+            drawLitPanels();
+            GXCopyDisp(xfb, GX_FALSE);
+            if (!checkLitPanels(xfb, stages, raster)) return false;
+        }
+    }
+    std::puts("GX opening modes: XF channels 1-2, spot/CLAMP, specular/NONE, register/vertex material, raster TEV stages 1-4");
+    return true;
+}
+
 static bool testColorLighting(int (*start)(void *), void (*stop)(void *)) {
     OrreGuestWindow window{};
     if (!orre_guest_window_open(&window)) return false;
     const bool bound = orre_renderer_memory_acquire(&window);
     const bool renderer = bound && start(nullptr);
-    bool result = renderer && GXInit(window.mem1 + 0x40000, 0x10000) && testColorWords(window);
+    bool result = renderer && GXInit(window.mem1 + 0x40000, 0x10000) && testColorWords(window) &&
+        testRasterLighting(window);
     if (renderer) stop(nullptr);
     if (bound) result = orre_renderer_memory_release() && result;
     orre_guest_window_close(&window);
