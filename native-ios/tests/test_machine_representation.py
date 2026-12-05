@@ -23,6 +23,8 @@ class MachineRepresentationAudit(unittest.TestCase):
   %converted = call i32 @llvm.bswap.i32(i32 %bits)
   %back = bitcast i32 %converted to float
   store float %back, ptr %data, align 4
+  store i32 -1, ptr %data, align 4
+  %literalSwap = call i32 @llvm.bswap.i32(i32 12)
   %other = load i32, ptr %p, align 4
   %literal = load i32, ptr inttoptr (i32 16720 to ptr), align 4
   call void @consume(ptr inttoptr (i32 16720 to ptr))
@@ -37,9 +39,9 @@ class MachineRepresentationAudit(unittest.TestCase):
         self.assertEqual(scan_ir(body, 'synthetic', findings), 1)
         expected = {
             'dynamic_guest_base': 1, 'scalar_mem_host_base': 1, 'scalar_mem_swapped': 3,
-            'scalar_mem_unpaired': 2, 'under_aligned': 1, 'ptr_word_rebased': 1,
+            'scalar_mem_unpaired': 2, 'scalar_mem_byte_invariant': 1, 'under_aligned': 1, 'ptr_word_rebased': 1,
             'literal_ptr_memory': 1, 'literal_ptr_argument': 1, 'literal_roundtrip': 1,
-            'alias_address': 2, 'ptr_word_other': 2, 'bswap': 2,
+            'alias_address': 2, 'ptr_word_other': 2, 'bswap': 3,
         }
         self.assertEqual(dict(findings.counts), expected)
         self.assertEqual(findings.details['literal_ptr_memory'][0]['関数'], 'abi')
@@ -61,8 +63,27 @@ class MachineRepresentationAudit(unittest.TestCase):
         self.assertEqual(scan_ir(body, 'synthetic', findings), 1)
         self.assertEqual(dict(findings.counts), {
             'nsw': 1, 'nuw': 1, 'shift_proven_range': 2, 'shift_constant_outside': 1,
-            'shift_review': 1, 'multiply_then_shift32': 1, 'wide_word': 1,
+            'shift_review': 1, 'multiply_then_shift32': 1, 'multiply_range_unknown': 1, 'wide_word': 1,
         })
+
+    def test_signed_product_bounds(self):
+        body = '''define i32 @product(i16 %start, i16 %end, i32 %phase) {
+  %a = sext i16 %start to i32
+  %b = sext i16 %end to i32
+  %difference = sub i32 %b, %a
+  %fraction = and i32 %phase, 65535
+  %wide = mul i32 %difference, %fraction
+  %one = ashr i32 %wide, 16
+  %bounded = mul i32 %b, %fraction
+  %two = ashr i32 %bounded, 16
+  ret i32 %two
+}
+'''
+        findings = Findings()
+        scan_ir(body, 'synthetic', findings)
+        self.assertEqual(findings.counts['multiply_range_fits_word'], 1)
+        self.assertEqual(findings.counts['multiply_range_may_exceed_word'], 1)
+        self.assertEqual(findings.details['multiply_range_may_exceed_word'][0]['推定値域'], [-65535**2, 65535**2])
 
     def test_source_lexical_candidates(self):
         code = SOURCE_IGNORED.sub(' ', '''/* OSCachedToUncached */
