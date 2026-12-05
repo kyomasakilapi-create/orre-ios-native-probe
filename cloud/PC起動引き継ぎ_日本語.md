@@ -5,6 +5,7 @@
 公開ブランチ `codex/windows-x64-runtime` の最初の検証済みコミットは `c72ede68b64b142ea50ae8ce9462d6e25ebb4fea`。固定portは `8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316`。PowerShellでProbeのルートから実行する。CMake、Ninja、SDL2は次の描画・ウィンドウ接続で使用する。このコマンドにはPython 3とLLVM-MinGWのClangが必要。
 
 ```powershell
+git fetch origin codex/windows-x64-runtime
 git switch --detach c72ede68b64b142ea50ae8ce9462d6e25ebb4fea
 py -3 native-ios/tools/check_windows_runtime.py `
   --clang 'D:/tools/pc-autoplay/llvm-mingw/bin/clang.exe' `
@@ -13,6 +14,8 @@ py -3 native-ios/tools/check_windows_runtime.py `
 ```
 
 パスは展開先に合わせる。既存のLLVM-MinGW 19.1.6を使う。各PE実行ファイルの結果は `result.json` に記録される。Wine 10で `guest-stack`、`stack-abi`、`native-worker`、`os-scheduler`、`gs-coroutine` の5本が合格した。Windows実機の終了コードとシャドウスタック状態は別途確認が必要。リンクだけを行う場合は `--compile-only` を加える。WSLから同じWindows向け試験をクロスリンクする場合も `--compile-only` を使い、LinuxのClangドライバーに加え必要に応じて `--cc` にWindows GNU向けのライブラリーを探索できるドライバーを指定する。WSLネイティブのELF版Probeの原作起動は未実装。
+
+共有MEM1を取り入れた追試は `c28ca24`。Wine 10で上記5本が再度合格し、別途 `native-ios/tests/guest_memory_alias_runner.c` でキャッシュあり・なしの両番地からの読み書きと、2回の確保・解放を確認した。
 
 ## 原作を起動するまでに確認する項目
 
