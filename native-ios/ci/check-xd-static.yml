@@ -318,6 +318,13 @@ jobs:
         run: bash scripts/setup_mac_static_compiler.sh
       - name: 合成RELとApple ldの診断書式を確認
         run: python3 -m unittest discover -s native-ios/tests -p 'test_colosseum_*.py'
+      - name: MEM1共有マッピングと範囲を検査
+        shell: bash
+        run: |
+          xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access}.c \
+            native-ios/tests/guest_memory_alias_runner.c -o "$RUNNER_TEMP/guest-memory-alias"
+          "$RUNNER_TEMP/guest-memory-alias"
       - name: 合成ディスクでGC6E01起動セッションの接続と解除を検証
         run: |
           set -euo pipefail

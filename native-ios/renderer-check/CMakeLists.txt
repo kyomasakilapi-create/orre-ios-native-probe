@@ -123,6 +123,7 @@ if(ORRE_RENDERER_BRIDGE)
     target_compile_definitions(OrreRendererBridgeCheck PRIVATE ORRE_RUNTIME_BUILD=1)
     target_compile_options(OrreRendererBridgeCheck PRIVATE -include "${CMAKE_CURRENT_SOURCE_DIR}/renderer_namespace.h")
     target_include_directories(OrreRendererBridgeCheck PRIVATE "../core" "${CMAKE_CURRENT_SOURCE_DIR}"
+      "${ORRE_RENDERER_SOURCE}/ext/sms_gx/src" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/third_party"
       "${ORRE_RENDERER_SOURCE}/ext/port_headers/port_include" "${ORRE_RENDERER_SOURCE}/ext/sms_gx/port_include"
       "${ORRE_RENDERER_SOURCE}/ext/dolphin_sdk/include")
     target_link_libraries(OrreRendererBridgeCheck PRIVATE sms_gx "-framework CoreGraphics")

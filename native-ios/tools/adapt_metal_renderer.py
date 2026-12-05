@@ -333,10 +333,49 @@ void GXAbortFrame(void) {}''')
               '#include <stdint.h>\n#ifdef __cplusplus\nextern "C" {\n#endif\nextern uint64_t orre_guest_base;\n#ifdef __cplusplus\n}\n#endif\n#define PORT_GAME_LO orre_guest_base\n#define PORT_GAME_HI orre_guest_base')
         patch('ext/sms_gx/src/gx_fifo.cpp',
               'static uint8_t* s_memBase = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(PORT_GAME_HI + 0x80000000u));',
-              'static uint8_t* s_memBase = nullptr; // 初期化後に実際のiPhone用MEM1を接続する。')
-        patch('ext/sms_gx/src/gx_fifo.cpp','static uint32_t s_memSize = 0x02000000;', 'static uint32_t s_memSize = 0;')
+              'static uint8_t* s_memBase = nullptr; // 初期化後に実際のMEM1を接続する。')
+        patch('ext/sms_gx/src/gx_fifo.cpp','static uint32_t s_memSize = 0x02000000;', '''static uint32_t s_memSize = 0;
+static const void* s_memAlias = nullptr;
+
+const void* canonicalMemoryPointer(const void* pointer) {
+    if (s_memAlias) {
+        const uintptr_t offset = reinterpret_cast<uintptr_t>(pointer) - reinterpret_cast<uintptr_t>(s_memAlias);
+        if (offset < s_memSize) return s_memBase + offset;
+    }
+    return pointer;
+}''')
         patch('ext/sms_gx/src/gx_fifo.cpp','    if (!phys) return nullptr;\n    return s_memBase + phys;',
               '    if (!phys || !s_memBase || phys >= s_memSize) return nullptr;\n    return s_memBase + phys;')
+        patch('ext/sms_gx/src/gx_internal.h', 'uint32_t ptrToPhys(const void* p);',
+              'uint32_t ptrToPhys(const void* p);\nconst void* canonicalMemoryPointer(const void* pointer);')
+        patch('ext/sms_gx/src/gx_fifo.cpp', '    uintptr_t off = reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(s_memBase);',
+              '    uintptr_t off = reinterpret_cast<uintptr_t>(canonicalMemoryPointer(p)) - reinterpret_cast<uintptr_t>(s_memBase);')
+        for entry in ('void memoryWritten(const void* p, size_t n) {',
+                      'bool unwrittenSince(const void* p, size_t n, uint32_t since) {',
+                      'bool isBigEndianData(const void* p) {'):
+            patch('ext/sms_gx/src/gx_fifo.cpp', entry, entry + '\n    p = canonicalMemoryPointer(p);')
+        patch('ext/sms_gx/src/gx_fifo.cpp', '    s_memSize = size;\n}',
+              '    s_memSize = size;\n    s_memAlias = nullptr;\n}\n\n'
+              'void orre_sms_GXSetMemoryAlias(const void* alias) { s_memAlias = s_memBase ? alias : nullptr; }')
+        for entry in ('void GXPC_AddBigEndianRange(const void* p, uint32_t size) {',
+                      'void GXPC_RemoveBigEndianRange(const void* p) {'):
+            patch('ext/sms_gx/src/gx_fifo.cpp', entry, entry + '\n    p = canonicalMemoryPointer(p);')
+
+        api = 'ext/sms_gx/src/gx_api.cpp'
+        patch(api, '    callDisplayList(static_cast<const uint8_t*>(list), uint32_t(nbytes));',
+              '    callDisplayList(static_cast<const uint8_t*>(canonicalMemoryPointer(list)), uint32_t(nbytes));')
+        patch(api, '    ST.arrayBase[slot] = static_cast<const uint8_t*>(base);',
+              '    base = canonicalMemoryPointer(base);\n    ST.arrayBase[slot] = static_cast<const uint8_t*>(base);')
+        patch(api, '    if (!s_recording) ST.copyDest = dest;  // keep the full host pointer (64-bit hosts)',
+              '    if (!s_recording) ST.copyDest = canonicalMemoryPointer(dest); // keep the full host pointer')
+        patch(api, '    if (!s_recording) ST.texImage[map] = static_cast<const uint8_t*>(static_cast<const void*>(t->image));',
+              '    if (!s_recording) ST.texImage[map] = static_cast<const uint8_t*>(canonicalMemoryPointer(t->image));')
+        copy = 'ext/sms_gx/src/gx_render.cpp'
+        patch(copy, 'void GXPC_InvalidateRange(const void* p, uint32_t size) {',
+              'void GXPC_InvalidateRange(const void* p, uint32_t size) {\n    p = canonicalMemoryPointer(p);')
+        for entry in ('int GXPC_PresentXFB(const void* xfb, int winW, int winH) {',
+                      'int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {'):
+            patch(copy, entry, entry + '\n    xfb = canonicalMemoryPointer(xfb);')
         if gc6e01:
             fifo_source = 'ext/sms_gx/src/gx_fifo.cpp'
             patch(fifo_source, 'void (*drawSyncCallback)(uint16_t) = nullptr;',

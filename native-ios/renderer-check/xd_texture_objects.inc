@@ -12,6 +12,7 @@ void setTextureWord(void *object, unsigned offset, uint32_t value) {
 }
 
 uint32_t texturePhysical(const void *data) {
+    data = canonicalMemoryPointer(data);
     const uint32_t physical = ptrToPhys(data);
     return physical && physToPtr(physical) == data ? physical : 0;
 }
