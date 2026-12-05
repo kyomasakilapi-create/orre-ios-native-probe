@@ -19,6 +19,13 @@ BASE = re.compile(rf'\s+({SSA}) = load i64, ptr @orre_guest_base, align 8')
 ADDRESS = re.compile(rf'\s+({SSA}) = add i64 ({SSA}), {CALLBACK_ADDRESS}')
 POINTER = re.compile(rf'\s+({SSA}) = inttoptr i64 ({SSA}) to ptr')
 CALLBACK_TYPE = re.compile(rf'^define (?:dso_local )?void @{CALLBACK}\(i32 noundef {SSA}, ptr noundef {SSA}, \.\.\.\)')
+DECREMENTER_HANDLER = 'fn_800064A0'
+DECREMENTER_ADDRESS = 0x800064A0
+DECREMENTER_SETTER = '__OSSetExceptionHandler'
+DECREMENTER_ABI = Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr')))
+DECREMENTER_REFERENCE = re.compile(r'@"?__OSSetExceptionHandler"?(?![-\w.$])')
+DECREMENTER_CALL = re.compile(rf'\s+call void @{DECREMENTER_SETTER}\(i32 noundef 8, ptr noundef ({SSA})\) #\d+')
+DECREMENTER_POINTER_ADD = re.compile(rf'\s+({SSA}) = add i64 ({SSA}), {DECREMENTER_ADDRESS}')
 
 
 def verify_error_handler(unit, ir):
@@ -54,3 +61,37 @@ def verify_error_handler(unit, ir):
             raise ValueError(f'{unit}: 固定版の例外処理登録のABIまたは呼出元が一致しません')
     if declarations != 1 or callbacks != 1 or tuple(calls) != ERRORS:
         raise ValueError(f'{unit}: 固定版の例外処理登録と可変引数コールバックが一致しません')
+
+
+def verify_decrementer_handler(unit, ir):
+    if unit != UNIT:
+        if DECREMENTER_REFERENCE.search(ir):
+            raise ValueError(f'{unit}: 固定版のDecrementer例外登録が別の単位にあります')
+        return
+    declarations = callbacks = calls = 0
+    bases, addresses, pointers = set(), set(), set()
+    function = None
+    for line in ir.splitlines():
+        if definition := DEFINITION.match(line):
+            function = definition[1]
+            if function == DECREMENTER_HANDLER and parse_signature(line) == (DECREMENTER_HANDLER, DECREMENTER_ABI):
+                callbacks += 1
+        elif line == '}':
+            function = None
+        elif function == CALLBACK:
+            if match := BASE.fullmatch(line):
+                bases.add(match[1])
+            elif (match := DECREMENTER_POINTER_ADD.fullmatch(line)) and match[2] in bases:
+                addresses.add(match[1])
+            elif (match := POINTER.fullmatch(line)) and match[2] in addresses:
+                pointers.add(match[1])
+        if not DECREMENTER_REFERENCE.search(line):
+            continue
+        if line.startswith('declare ') and parse_signature(line) == (DECREMENTER_SETTER, DECREMENTER_ABI):
+            declarations += 1
+        elif function == CALLBACK and (match := DECREMENTER_CALL.fullmatch(line)) and match[1] in pointers:
+            calls += 1
+        else:
+            raise ValueError(f'{unit}: 固定版のDecrementer例外登録のABIまたは呼出元が一致しません')
+    if (declarations, callbacks, calls) != (1, 1, 1):
+        raise ValueError(f'{unit}: 固定版のDecrementer例外登録とコールバックが一致しません')

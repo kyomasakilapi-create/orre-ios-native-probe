@@ -76,6 +76,7 @@ typedef struct {
     void *wait_context;
     OrreGc6e01Mi gc6e01_mi;
     uint32_t gc6e01_stack_trace;
+    int gc6e01_decrementer_installed;
 } OrreRuntime;
 /* 同時実行は一つ。協調OSスレッドの実行権はos_threads側で制御する。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */

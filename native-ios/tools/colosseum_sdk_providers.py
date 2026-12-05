@@ -4,7 +4,8 @@ import re
 import subprocess
 
 from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
-from colosseum_error_abi import SETTER as ERROR_SETTER, SETTER_ABI as ERROR_SETTER_ABI, verify_error_handler
+from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_SETTER, SETTER as ERROR_SETTER,
+                                 SETTER_ABI as ERROR_SETTER_ABI, verify_decrementer_handler, verify_error_handler)
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
                                         normalize_projection_abi, projection_provider)
@@ -20,7 +21,7 @@ SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'os_threads',
                       'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection',
-                      'colosseum_stack_trace')
+                      'colosseum_stack_trace', 'colosseum_exception')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
@@ -191,6 +192,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('固定版のスタック診断の提供元または呼出元が一致しません')
     if os_utilities and exports.get(ERROR_SETTER) != ERROR_SETTER_ABI:
         raise ValueError('固定版の例外処理登録の提供元が一致しません')
+    if os_utilities and exports.get(DECREMENTER_SETTER) != DECREMENTER_ABI:
+        raise ValueError('固定版のDecrementer例外登録の提供元が一致しません')
     if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
         raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
     if matrix_host:
@@ -229,6 +232,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 verify_memory_protection_calls(unit, text)
                 verify_stack_pointer_calls(unit, text)
                 verify_error_handler(unit, text)
+                verify_decrementer_handler(unit, text)
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text

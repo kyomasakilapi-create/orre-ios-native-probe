@@ -8,7 +8,8 @@ import re
 import subprocess
 
 from audit_colosseum_link import prepared_objects
-from colosseum_error_abi import CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, UNIT as CALLBACK_UNIT
+from colosseum_error_abi import (CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, DECREMENTER_ABI,
+                                 DECREMENTER_ADDRESS, DECREMENTER_HANDLER, UNIT as CALLBACK_UNIT)
 from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
@@ -162,6 +163,8 @@ def build(root, clang=None, output=None):
         raise ValueError('固定版GC6E01のゲーム入口を登録できません')
     if dol.get(CALLBACK_ADDRESS) != (CALLBACK, None):
         raise ValueError('固定版GC6E01の例外処理入口を登録できません')
+    if dol.get(DECREMENTER_ADDRESS) != (DECREMENTER_HANDLER, DECREMENTER_ABI):
+        raise ValueError('固定版GC6E01のDecrementer例外処理入口を登録できません')
     # REL入口はDOL関数表から分け、実行時はロード済みのモジュールだけを検索する。
     for name, layout in modules.items():
         entries = {unique[address][0]: address for address in module_candidates[name] & unique.keys()
