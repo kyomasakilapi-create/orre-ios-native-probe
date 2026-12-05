@@ -49,10 +49,16 @@ static void handle_error(uint32_t error, void *context, ...) {
     error_number = error;
     error_context = context;
 }
+static void handle_decrementer(uint32_t exception, void *context) {
+    (void)exception;
+    (void)context;
+    abort();
+}
 
 const OrreFunctionEntry orre_colosseum_functions[] = {
     {0x80003100, completed, "synthetic", "", "v"},
     {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
+    {0x800064a0, (OrreNativeFunction)handle_decrementer, "synthetic decrementer handler", NULL, "vip"},
     {0x801bfd10, (OrreNativeFunction)post_retrace, "synthetic post retrace", NULL, "vi"},
     {0x801bff18, (OrreNativeFunction)pre_retrace, "synthetic pre retrace", NULL, "vi"},
 };
@@ -253,12 +259,17 @@ int main(int argc, char **argv) {
     memcpy(path, "abc", 4);
     CHECK(DVDOpen(path, info) && DVDReadAsyncPrio(info, bytes, 4, 0, NULL, 2));
     CHECK(runtime.pending == 1 && !memcmp(bytes, "test", 4));
+    unsigned char *exception_slot = orre_guest_mem1(&window, 0x80003020, 4);
+    CHECK(exception_slot && !orre_read_be32(exception_slot));
+    __OSSetExceptionHandler(8, orre_guest_mem1(&window, 0x800064a0, 4));
+    CHECK(orre_read_be32(exception_slot) == 0x800064a0);
     reject_sdk_unbind = 1;
     CHECK(!orre_gc6e01_boot_session_unbind(&session) && sdk.failed_lookup && orre_dispatch_current() == &sdk);
     reject_sdk_unbind = 0;
     CHECK(orre_gc6e01_boot_session_unbind(&session) && orre_gc6e01_boot_session_unbind(&session));
     CHECK(!runtime.pending && !session.runtime && !orre_dispatch_current() && !DVDGetCurrentDiskID() &&
           !draw_runtime && !sdk.failed_lookup && !diagnostics && !runtime.source_count);
+    CHECK(!orre_read_be32(exception_slot));
     CHECK(orre_read_be32((unsigned char *)info + 0xc) == 10);
     runtime.xd_diagnostic_mode = 0;
     now = 51000000;

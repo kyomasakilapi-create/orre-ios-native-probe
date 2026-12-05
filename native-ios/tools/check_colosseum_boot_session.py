@@ -24,7 +24,7 @@ def check(library):
         'colosseum_boot_abi', 'colosseum_rel_layout', 'colosseum_rel_fingerprint',
         'colosseum_rel_stage', 'colosseum_rel_runtime', 'colosseum_rel_entry', 'dvd_services',
         'function_dispatch', 'runtime_core', 'extra_image', 'guest_window', 'guest_access', 'xd_console_control',
-        'os_context', 'video',
+        'os_context', 'video', 'colosseum_exception',
     ]
     with tempfile.TemporaryDirectory(prefix='orre-colosseum-session-') as directory:
         output = Path(directory)

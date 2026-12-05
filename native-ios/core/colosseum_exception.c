@@ -1,6 +1,5 @@
 #include "colosseum_exception.h"
 #include "function_dispatch.h"
-#include "os_context.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,16 +33,7 @@ void __OSSetExceptionHandler(uint32_t exception, const void *handler) {
     runtime->gc6e01_decrementer_installed = address != 0;
 }
 
-int orre_gc6e01_dispatch_decrementer(OrreRuntime *runtime, const void *context) {
-    /* 同じMEM1を再利用しても、新しい実行中に登録されたハンドラーだけを使う。 */
-    if (!runtime || runtime != orre_runtime_current() || !runtime->gc6e01_decrementer_installed) return 0;
-    const unsigned char *slot = orre_guest_mem1(runtime->window, DECREMENTER_SLOT, 4);
-    if (!slot) return 0;
-    OrreNativeFunction handler = resolve_handler(exception_dispatch(runtime), orre_read_be32(slot));
-    if (!handler) return 0;
-    uint32_t address;
-    void *saved = orre_guest_checked(runtime->window, context, ORRE_CONTEXT_SIZE, &address);
-    if (!saved || (address & 7)) return 0;
-    ((void (*)(uint32_t, void *))handler)(DECREMENTER_EXCEPTION, saved);
-    return 1;
+void orre_gc6e01_clear_exception_handler(OrreRuntime *runtime) {
+    if (!runtime || runtime != orre_runtime_current()) abort();
+    if (runtime->gc6e01_decrementer_installed) __OSSetExceptionHandler(DECREMENTER_EXCEPTION, NULL);
 }

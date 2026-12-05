@@ -6,6 +6,7 @@
 #include "colosseum_boot_session.h"
 #include "colosseum_boot_abi.h"
 #include "colosseum_draw_done.h"
+#include "colosseum_exception.h"
 #include "os_context.h"
 #include "xd_fifo_sdk.h"
 #include <stdio.h>
@@ -66,6 +67,7 @@ int orre_gc6e01_boot_session_unbind(OrreGc6e01BootSession *session) {
         session->draw_done_bound = 0;
     }
     if (session->rel.dispatch && !orre_gc6e01_rel_runtime_unbind(&session->rel)) return 0;
+    orre_gc6e01_clear_exception_handler(runtime);
     const int reports_failures = dispatch && dispatch->failed_lookup == report_missing_function;
     if (reports_failures) dispatch->failed_lookup = NULL;
     if (!orre_xd_fifo_sdk_unbind()) {

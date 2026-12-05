@@ -4,6 +4,6 @@
 
 /* GC6E01で確認した、戻り値を使用しない登録呼出し。 */
 void __OSSetExceptionHandler(uint32_t exception, const void *handler);
-/* Decrementerを処理するゲスト実行スレッド上で、保存済みのゲストコンテキストを渡す。 */
-int orre_gc6e01_dispatch_decrementer(OrreRuntime *runtime, const void *context);
+/* DOL関数表を外す前に、この起動で登録したDecrementerハンドラーを解除する。 */
+void orre_gc6e01_clear_exception_handler(OrreRuntime *runtime);
 #endif
