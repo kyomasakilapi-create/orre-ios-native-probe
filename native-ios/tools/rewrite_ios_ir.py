@@ -101,7 +101,9 @@ def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, fu
     for line in text.splitlines():
         if re.match(r'^\$.* = comdat ', line):
             if not line.endswith('= comdat any'):
-                raise ValueError("Mach-Oへ同等に移せないCOMDAT選択です: " + line)
+                raise ValueError("対応していないCOMDAT選択です: " + line)
+            if target == WIN64_TARGET:
+                out.append(line)
             continue
         if line.startswith('@') and not line.startswith('@llvm.'):
             alias = re.match(r'^@(' + names + r') = .*?\balias .+\(.*\), ptr @' + names + r'$', line)
@@ -118,7 +120,7 @@ def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, fu
             function_start = len(out)
             function_prefix = []
             line = line.replace(' section ".text.startup"', '')  # 実行順は明示的な初期化登録表が保持する。
-            if re.search(r'\bcomdat\b', line):
+            if target == IOS_TRIPLE and re.search(r'\bcomdat\b', line):
                 if not re.search(r'\b(?:linkonce_odr|weak_odr)\b', line):
                     raise ValueError("ODR以外のCOMDAT関数は未対応です")
                 # Mach-Oは同じODRリンケージで重複定義を統合する。ELFのグループ属性だけ除く。
