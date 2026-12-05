@@ -323,6 +323,50 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     return aliases, dict(writes)
 
 
+
+def bind_win64_formatting(texts, original):
+    name = 'vsprintf'
+    target = 'orre_xd_win64_vsprintf'
+    buffers = {
+        'game_pxdvs_GSAPI_GSprim_text': (256, '@_ZZ14GSprimWriteStrE3buf',
+                                      r'^@_ZZ14GSprimWriteStrE3buf = internal global \[256 x i8\] '),
+        'game_pxdvs_GSAPI_GSstream_GSstream': (512, '%arraydecay2',
+                                            r'^  %arraydecay2 = getelementptr inbounds \[512 x i8\], ptr %buf, i32 0, i32 0$'),
+    }
+    imports = re.compile(r'@vsprintf(?![-\w.$])')
+    declaration = re.compile(r'^(declare [^\n]*?)@vsprintf\((ptr[^,]*), ')
+    call = re.compile(r'^(  %[-.\w]+ = call i32 )@vsprintf\((ptr[^,]*), ')
+    expected = Signature(Scalar('i32'), (Scalar('ptr'), Scalar('ptr'), Scalar('ptr')))
+    found = set()
+    for unit, text in texts.items():
+        references = [line for line in text.splitlines() if imports.search(line)]
+        if not references:
+            continue
+        if (unit not in buffers or len(references) != 2 or
+                any(parse_signature(line) != (name, expected) for line in references)):
+            raise ValueError('固定版のWindows書式処理の呼出ABIが一致しません: ' + unit)
+        size, address, allocation = buffers[unit]
+        source_ir = (original / unit / 'raw.ll').read_text(encoding='utf-8')
+        if (not re.search(allocation, source_ir, re.M) or
+                source_ir.count('@vsprintf(ptr noundef ' + address + ',') != 1):
+            raise ValueError('固定版のWindows書式処理の出力先が一致しません: ' + unit)
+        updated, declarations, calls = [], 0, 0
+        for line in text.split('\n'):
+            if imports.search(line):
+                line, declared = declaration.subn(r'\1@' + target + r'(\2, i32, ', line)
+                line, called = call.subn(r'\1@' + target + rf'(\2, i32 {size}, ', line)
+                declarations += declared
+                calls += called
+            updated.append(line)
+        if (declarations, calls) != (1, 1):
+            raise ValueError('固定版のWindows書式処理の呼出しが一致しません: ' + unit)
+        found.add(unit)
+        texts[unit] = '\n'.join(updated)
+    if found != buffers.keys():
+        raise ValueError('固定版のWindows書式処理の呼出しが不足しています')
+    return found
+
+
 def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=False, xd_player=False, xd_text=False,
           xd_deck=False, target=IOS_TRIPLE):
     root = Path(root).resolve(); original = root / 'build/native-ios-xd-audit'
@@ -383,6 +427,8 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
                 byaddr[addresses[name]].add(name)
             elif definitions[name] and (name, source_symbols.get(name)) in local_code:
                 local_entries[source_symbols[name]].add(name)
+    if target == WIN64_TARGET:
+        replacement_units.update(bind_win64_formatting(texts, original))
     bindings = []; declarations = {}; wrappers = []
     for symbol in undefined:
         name = symbol[1:]; address = syms['funcs'].get(name); candidates = byaddr.get(address, set())
