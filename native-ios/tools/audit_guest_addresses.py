@@ -12,7 +12,8 @@ PINS = {
     'colosseum': 'c2684d5dfc059603c7cb4c0063a9c383b5de8111',
     'port': '8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316',
 }
-EXTENSIONS = {'.c', '.cc', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.inc', '.s', '.asm', '.patch'}
+EXTENSIONS = {'.c', '.cc', '.cp', '.cpp', '.cxx', '.h', '.hh', '.hpp', '.m', '.mm', '.inc', '.s', '.asm',
+              '.lcf', '.ld', '.tpl', '.patch'}
 UNITS = {'xd': 552, 'colosseum': 1633}
 CONVERSION = r'(?:OS|orre_guest_)(?:PhysicalTo(?:Cached|Uncached)|(?:Un)?[Cc]achedToPhysical|CachedToUncached|UncachedToCached|physical|uncached|canonical)'
 REGISTER = r'(?:(?i:__(?:AI|CP|DI|DSP|EXI|MEM|MI|PE|PI|SI|VI)Regs?)|GXWGFifo|WGPIPE|OSHWREG|GXFIFO_ADDR|GX_FIFO_(?:U8|U16|U32|F32))'
