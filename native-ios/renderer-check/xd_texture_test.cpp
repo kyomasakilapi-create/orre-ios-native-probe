@@ -150,19 +150,24 @@ void verifyScan(void *context, const OrreVideoFrame *frame) {
 }
 #endif
 
-enum class TextureFixture { Opaque, ColorWritesDisabled, Transparent, WarningIntensity };
+enum class TextureFixture { Opaque, ColorWritesDisabled, Transparent, WarningIntensity, Uncached };
 
 static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixture fixture) {
     const bool masked = fixture == TextureFixture::ColorWritesDisabled;
     const bool transparent = fixture == TextureFixture::Transparent;
     const bool intensity = fixture == TextureFixture::WarningIntensity;
-    const unsigned expectedPixels = fixture == TextureFixture::Opaque ? 32 * 32 : 0;
+    const bool uncached = fixture == TextureFixture::Uncached;
+    const unsigned expectedPixels = fixture == TextureFixture::Opaque || uncached ? 32 * 32 : 0;
     const int frameWidth = intensity ? 640 : 64;
     const int frameHeight = intensity ? 480 : 64;
     const unsigned textureSize = intensity ? 8 : 4;
     const GXTexFmt format = intensity ? GX_TF_I4 : GX_TF_RGBA8;
     OrreGuestWindow window{};
     if (!orre_guest_window_open(&window)) return false;
+    if (uncached && !window.mem1_uncached) {
+        orre_guest_window_close(&window);
+        return false;
+    }
 #if defined(__APPLE__) || defined(ORRE_XD_BOOT_SELFTEST)
     OrreRuntime runtime{};
     OrreDiscBoot boot{};
@@ -186,8 +191,10 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
 #endif
     bool result = false;
     if (initialized) {
-        auto *tex = window.mem1 + 0x510000;
-        void *xfb = window.mem1 + (intensity ? 0x100000 : 0x10000);
+        unsigned char *memory = uncached ? window.mem1_uncached : window.mem1;
+        auto *tex = memory + 0x510000;
+        const uint32_t xfbOffset = intensity ? 0x100000 : 0x10000;
+        void *xfb = window.mem1 + xfbOffset;
         GXTexObj guest{};
         if (intensity) {
             // 自作のI4タイル。左半分は白、右半分は透明な黒。
@@ -279,15 +286,16 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
         GXEnd();
         const unsigned listBytes = GXEndDisplayList();
         unsigned char call[9] = {0x40};
-        orre_write_be32(call + 1, GXPC_PtrToPhys(list));
+        orre_write_be32(call + 1, GXPC_PtrToPhys(memory + 0x520000));
         orre_write_be32(call + 5, listBytes);
         const bool replayed = listBytes && GXPC_FifoRun(call, sizeof call) == sizeof call;
-        GXCopyDisp(xfb, GX_FALSE);
+        GXCopyDisp(memory + xfbOffset, GX_FALSE);
         OrreXdRenderSummary summary{};
         int width = 0, height = 0;
         unsigned matched = 0;
         bool patternReady = false;
-        if (orre_sms_gx_diagnostics_take(xfb, &summary) && GXPC_ReadXFB(xfb, nullptr, &width, &height) &&
+        if (orre_sms_gx_diagnostics_take(xfb, &summary) &&
+            GXPC_ReadXFB(memory + xfbOffset, nullptr, &width, &height) &&
             width == frameWidth && height == frameHeight) {
             std::vector<uint8_t> pixels(size_t(width) * height * 4);
             if (GXPC_ReadXFB(xfb, pixels.data(), &width, &height)) {
@@ -337,5 +345,6 @@ extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(
     return testTexture(start, stop, TextureFixture::Opaque) &&
         testTexture(start, stop, TextureFixture::ColorWritesDisabled) &&
         testTexture(start, stop, TextureFixture::Transparent) &&
-        testTexture(start, stop, TextureFixture::WarningIntensity);
+        testTexture(start, stop, TextureFixture::WarningIntensity) &&
+        testTexture(start, stop, TextureFixture::Uncached);
 }

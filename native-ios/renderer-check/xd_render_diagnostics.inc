@@ -78,6 +78,7 @@ extern "C" void orre_sms_gx_diagnostics_fatal(const char *format, va_list args, 
 }
 
 static uint32_t diagnosticGuestAddress(const void *pointer) {
+    pointer = canonicalMemoryPointer(pointer);
     const uint32_t physical = GXPC_PtrToPhys(pointer);
     return physical && GXPC_PhysToPtr(physical) == pointer ? 0x80000000u + physical : 0;
 }
@@ -161,7 +162,7 @@ extern "C" void orre_sms_gx_diagnostics_enable(int enable) {
 
 extern "C" uint64_t orre_sms_gx_displayed_frame(const void *displayed) {
     if (!s_diagnosticsEnabled || !displayed) return 0;
-    const auto xfb = s_xfbs.find(displayed);
+    const auto xfb = s_xfbs.find(canonicalMemoryPointer(displayed));
     return xfb == s_xfbs.end() ? 0 : xfb->second.diagnosticFrame;
 }
 
@@ -177,7 +178,7 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     for (unsigned reg = BP_TEV_KSEL; reg < BP_TEV_KSEL + 8; ++reg)
         hash = (hash ^ g.bp[reg]) * 16777619u;
     summary->tev_state_hash = hash;
-    const auto xfb = displayed ? s_xfbs.find(displayed) : s_xfbs.end();
+    const auto xfb = displayed ? s_xfbs.find(canonicalMemoryPointer(displayed)) : s_xfbs.end();
     if (xfb != s_xfbs.end()) {
         summary->displayed_xfb_exists = 1;
         summary->displayed_frame = xfb->second.diagnosticFrame;
