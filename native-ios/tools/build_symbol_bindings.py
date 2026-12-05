@@ -433,41 +433,41 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     for symbol in undefined:
         name = symbol[1:]; address = syms['funcs'].get(name); candidates = byaddr.get(address, set())
         if name in EXPLICIT_ABI_BINDINGS or name in SIZED_DELETES:
-            target = (EXPLICIT_ABI_BINDINGS | SIZED_DELETES)[name]
+            resolved_symbol = (EXPLICIT_ABI_BINDINGS | SIZED_DELETES)[name]
             public = GAME_ALLOCATORS.get(name, name)
-            if len(signatures[public]) != 1 or definitions.get(target) is None:
+            if len(signatures[public]) != 1 or definitions.get(resolved_symbol) is None:
                 raise ValueError('C++の呼出型または提供元を確認できません: ' + name)
-            source, destination = next(iter(signatures[public])), definitions[target]
+            source, destination = next(iter(signatures[public])), definitions[resolved_symbol]
             if name in SIZED_DELETES:
                 pointer = Scalar('ptr')
                 if (source != Signature(Scalar('void'), (pointer, Scalar('i32'))) or
                         destination != Signature(Scalar('void'), (pointer,))):
                     raise ValueError('サイズ付きdeleteのABIが一致しません: ' + name)
                 wrapper = (f'define void @{public}(ptr %pointer, i32 %size) {{\nentry:\n'
-                           f'  call void @{target}(ptr %pointer)\n  ret void\n}}\n')
-            elif target == 'isAnimBlend__13tagPeopleWorkCFv':
+                           f'  call void @{resolved_symbol}(ptr %pointer)\n  ret void\n}}\n')
+            elif resolved_symbol == 'isAnimBlend__13tagPeopleWorkCFv':
                 pointer = Scalar('ptr')
                 if (source != Signature(Scalar('i1', 'zeroext'), (pointer,)) or
                         destination != Signature(Scalar('i8', 'zeroext'), (pointer,))):
                     raise ValueError('アニメーション合成フラグのABIが一致しません')
                 wrapper = (f'define zeroext i1 @{public}(ptr %work) {{\nentry:\n'
-                           f'  %mode = call zeroext i8 @{target}(ptr %work)\n'
+                           f'  %mode = call zeroext i8 @{resolved_symbol}(ptr %work)\n'
                            '  %enabled = icmp ne i8 %mode, 0\n  ret i1 %enabled\n}\n')
             else:
-                wrapper = binding_ir(public, source, target, destination)
+                wrapper = binding_ir(public, source, resolved_symbol, destination)
             wrappers.append(wrapper)
-            declarations[target] = destination.declaration(target)
-            bindings.append({'元の名前': name, '接続先': target, '新しい名前': public, 'ABI照合': True})
+            declarations[resolved_symbol] = destination.declaration(resolved_symbol)
+            bindings.append({'元の名前': name, '接続先': resolved_symbol, '新しい名前': public, 'ABI照合': True})
             continue
         if not candidates: continue
         if len(candidates) != 1: raise ValueError('同じ原作アドレスの提供元を一意に決められません: ' + name)
-        target = next(iter(candidates)); destination = definitions[target]
-        if destination is None: raise ValueError('接続先に未対応の呼出型があります: ' + target)
+        resolved_symbol = next(iter(candidates)); destination = definitions[resolved_symbol]
+        if destination is None: raise ValueError('接続先に未対応の呼出型があります: ' + resolved_symbol)
         if len(signatures[name]) != 1: raise ValueError('呼出側の型が単位間で異なります: ' + name)
         source = next(iter(signatures[name]))
-        wrappers.append(binding_ir(name, source, target, destination, name in INTEGER_ADAPTATIONS))
-        declarations[target] = destination.declaration(target)
-        bindings.append({'元の名前': name, '接続先': target, '原作アドレス': f'{address:08X}', '整数の型適応': name in INTEGER_ADAPTATIONS})
+        wrappers.append(binding_ir(name, source, resolved_symbol, destination, name in INTEGER_ADAPTATIONS))
+        declarations[resolved_symbol] = destination.declaration(resolved_symbol)
+        bindings.append({'元の名前': name, '接続先': resolved_symbol, '原作アドレス': f'{address:08X}', '整数の型適応': name in INTEGER_ADAPTATIONS})
     aliases = {}
     fifo_writes = {}
     if fifo:

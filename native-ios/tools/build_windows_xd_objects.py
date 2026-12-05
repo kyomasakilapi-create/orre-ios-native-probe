@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from audit_xd_static import audit
+from audit_xd_static import WINDOWS_OBJECT_SUCCESS, audit
 from build_extra_pool import build as build_extra
 from build_symbol_bindings import build as build_bindings
 from prepare_static_link import prepare
@@ -66,22 +66,26 @@ def prelink(root, objects, linker):
 
 def build(root, clang, linker, jobs, reuse_ir):
     root = root.resolve()
-    native = Path(__file__).resolve().parents[1]
-    output = root / 'reports/windows-xd-objects.json'
-    output.unlink(missing_ok=True)
+    (root / 'reports/windows-xd-objects.json').unlink(missing_ok=True)
     port = root / 'build/native-port-xd-pin'
     extra = root / 'build/native-ios-xd-extra'
     if not reuse_ir:
         audit(root, port, jobs, clang=clang, target=WIN64_TARGET)
         build_extra(root, port)
     compiled = audit(root, port, jobs, reuse_ir=True, extra_plan=extra, allow_variadic=True, clang=clang, target=WIN64_TARGET)
-    failed = [row['単位'] for row in compiled['単位別'] if row['状態'] != 'iOSオブジェクト生成成功']
+    failed = [row['単位'] for row in compiled['単位別'] if row['状態'] != WINDOWS_OBJECT_SUCCESS]
     if failed:
         raise RuntimeError('Windows COFFの生成に失敗した単位: ' + ', '.join(failed))
     prepare(root, clang, target=WIN64_TARGET)
     prepared = root / 'build/native-ios-xd-link-prepared/manifest.json'
     objects = objects_for_prelink(root, prepared)
     prelink(root, objects, linker)
+    bind_prepared(root, clang, objects)
+
+
+def bind_prepared(root, clang, objects):
+    native = Path(__file__).resolve().parents[1]
+    extra = root / 'build/native-ios-xd-extra'
     build_bindings(root, clang, fifo=True, matrix_abi=True, xd_rel=True, xd_menu=True, xd_player=True,
                    xd_text=True, xd_deck=True, target=WIN64_TARGET)
     directory = root / 'build/native-ios-xd-bindings'
@@ -101,6 +105,7 @@ def build(root, clang, linker, jobs, reuse_ir):
         require_coff(path)
     report = {'target': WIN64_TARGET, 'compiled_units': len(objects), 'disc_input': False,
               'game_objects': [{'path': path.relative_to(root).as_posix(), 'sha256': sha(path)} for path in all_objects]}
+    output = root / 'reports/windows-xd-objects.json'
     output.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(f'Windows XDのリンク入力を生成しました。{len(all_objects)} COFF: {output}', flush=True)
 

@@ -1,4 +1,4 @@
-"""準備済み作業コピーのXD全単位を、iOS静的オブジェクトまで検査する。実行・配布はしない。"""
+"""準備済み作業コピーのXD全単位を、選択したターゲットの静的オブジェクトまで検査する。"""
 import argparse
 import hashlib
 from collections import Counter
@@ -16,6 +16,9 @@ from xd_win64_ir import WIN64_TARGET, add_stop_check, prepare_wide_converter
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
+
+
+WINDOWS_OBJECT_SUCCESS = "Windows x64 COFFオブジェクト生成成功"
 
 
 def prepare_converter(port, path, target=IOS_TRIPLE):
@@ -59,6 +62,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                       COLO_MIRROR=mirror.as_posix(), COLO_CLANG=shlex.join(compiler(root, clang)))
     sys.path.insert(0, str(port / 'tools'))
     from cflags import CLANG, GAME_CFLAGS
+    platform = "Windows x64 COFF" if target == WIN64_TARGET else "iOS"
     rows, row = [], None
     for line in (build / 'build.ninja').read_text(encoding='utf-8-sig').splitlines():
         match = re.match(r'^build (.*?): ir (.*?) \|', line)
@@ -141,7 +145,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                           追加データ数=len(definitions), 原作データ参照数=len(data),
                           関数定義数=len(re.findall(r'^define ', text, re.M)))
             if issues:
-                result['状態'] = 'iOS適応の追加実装が必要'; return result
+                result['状態'] = platform + '適応の追加実装が必要'; return result
             try:
                 if unit == 'port_musyx_dsp':
                     text = rewrite_musyx_interpolation(text)
@@ -152,13 +156,13 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
                                        allow_variadic=allow_variadic, target=target), encoding='utf-8', newline='\n')
             except ValueError as error:
-                result.update(状態='iOS適応失敗', 詳細=str(error)); return result
+                result.update(状態=platform + '適応失敗', 詳細=str(error)); return result
             backend = run(CLANG + ['--no-default-config', '--target=' + target, '-O2',
                                   '-ffp-contract=off', '-fno-stack-protector', '-Wno-override-module', '-c', ios, '-o', obj])
             (work / 'backend.log').write_text(backend.stdout + backend.stderr, encoding='utf-8')
             if backend.returncode:
-                result.update(状態='iOSオブジェクト生成失敗', 詳細=backend.stderr[-1200:]); return result
-            result.update(状態='iOSオブジェクト生成成功', バイト数=obj.stat().st_size)
+                result.update(状態=platform + 'オブジェクト生成失敗', 詳細=backend.stderr[-1200:]); return result
+            result.update(状態=WINDOWS_OBJECT_SUCCESS if target == WIN64_TARGET else 'iOSオブジェクト生成成功', バイト数=obj.stat().st_size)
         except subprocess.TimeoutExpired:
             result.update(状態='制限時間超過')
         return result
@@ -177,7 +181,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
               '注意': '550単位の原作リストに、上流の除外指定と追加単位を反映した対象。オブジェクト生成成功は実行成功を意味しない。',
               '既存IRの再利用': reuse_ir,
               '追加データ計画の適用': bool(plan),
-              '検証済みApple可変引数適応の許可': allow_variadic,
+              '検証済み可変引数適応の許可': allow_variadic,
               '単位別': sorted(results, key=lambda r: r['単位'])}
     destination = root / 'reports/native-ios-xd-static-audit.json'
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
