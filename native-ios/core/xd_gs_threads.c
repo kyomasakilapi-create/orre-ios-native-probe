@@ -75,6 +75,21 @@ static _Noreturn void word_call_failed(OrreRuntime *current, uint32_t entry, con
     abort();
 }
 
+static int integer_word(char type) {
+    return type && strchr("ibcCsS", type);
+}
+
+static uint32_t normalize_word(char type, uint32_t word) {
+    switch (type) {
+    case 'b': return word & 1;
+    case 'c': return word & UINT32_C(0xff);
+    case 'C': return ((word & UINT32_C(0xff)) ^ UINT32_C(0x80)) - UINT32_C(0x80);
+    case 's': return word & UINT32_C(0xffff);
+    case 'S': return ((word & UINT32_C(0xffff)) ^ UINT32_C(0x8000)) - UINT32_C(0x8000);
+    default: return word;
+    }
+}
+
 uint32_t orre_game_call_words(uint32_t entry, const uint32_t *words, const char *route,
                              const void *caller, int require_void) {
     OrreRuntime *current = orre_runtime_current();
@@ -89,34 +104,30 @@ uint32_t orre_game_call_words(uint32_t entry, const uint32_t *words, const char 
         word_call_failed(current, entry, route, caller, signature, "登録済みの関数にワード呼出しABIがありません");
     if (require_void && strcmp(signature, "v"))
         word_call_failed(current, entry, route, caller, signature, "引数なし・戻り値なしのABIが必要です");
-    if (*signature != 'v' && *signature != 'i' && *signature != 'p')
+    if (*signature != 'v' && *signature != 'p' && !integer_word(*signature))
         word_call_failed(current, entry, route, caller, signature, "ワード呼出しABIの戻り値の型が不正です");
     uintptr_t arguments[8] = {0};
     for (size_t i = 0; signature[i + 1]; ++i) {
         if (i >= 8) word_call_failed(current, entry, route, caller, signature, "ワード呼出しABIの引数が8個を超えています");
-        switch (signature[i + 1]) {
-        case 'i':
-            arguments[i] = words[i];
-            break;
-        case 'p':
+        char type = signature[i + 1];
+        if (type == 'p') {
             // 原作の引数はゲストアドレス。コードの論理IDも同じ規則で渡せる。
             if (words[i]) arguments[i] = (uintptr_t)current->window->reservation + words[i];
-            break;
-        default:
+        } else if (integer_word(type)) {
+            arguments[i] = normalize_word(type, words[i]);
+        } else {
             word_call_failed(current, entry, route, caller, signature, "ワード呼出しABIの引数の型が不正です");
         }
     }
     uintptr_t result = orre_gs_call_words(function, arguments);
-    switch (*signature) {
-    case 'v': return 0;
-    case 'i': return (uint32_t)result;
-    default: {
+    if (*signature == 'v') return 0;
+    if (*signature == 'p') {
         uint32_t address;
         if (!orre_guest_logical(current->window, (const void *)result, &address))
             word_call_failed(current, entry, route, caller, signature, "戻り値をゲストポインターへ変換できません");
         return address;
     }
-    }
+    return normalize_word(*signature, (uint32_t)result);
 }
 
 static void run_entry(XdGsThread *thread) {

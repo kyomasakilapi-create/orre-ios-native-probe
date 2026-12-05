@@ -23,6 +23,20 @@ static uint32_t stack_address;
 
 static void no_call(void) { assert(0); }
 
+/* ブリッジから渡された整数レジスターの32ビットすべてを調べる。 */
+static uint32_t inspect_narrow_words(uint32_t bit, uint32_t byte, uint32_t signed_byte,
+                                     uint32_t half, uint32_t signed_half) {
+    assert(bit == 1 && byte == 0xea && signed_byte == UINT32_C(0xffffffea));
+    assert(half == 0x80da && signed_half == UINT32_C(0xffff80da));
+    return UINT32_C(0x012380ea);
+}
+
+static _Bool return_bit(void) { return 1; }
+static uint8_t return_byte(void) { return 0xea; }
+static int8_t return_signed_byte(void) { return -22; }
+static uint16_t return_half(void) { return 0x80da; }
+static int16_t return_signed_half(void) { return -32550; }
+
 static void write_report(void *context, const char *message) {
     int fd = *(int *)context;
     size_t size = strlen(message);
@@ -101,6 +115,12 @@ int main(void) {
         {0x80003108, no_call, "untyped", NULL, NULL},
         {0x8000310c, no_call, "invalid", NULL, "v?"},
         {0x80003110, no_call, "invalid_result", NULL, "?"},
+        {0x80003114, (OrreNativeFunction)inspect_narrow_words, "inspect_narrow_words", NULL, "ibcCsS"},
+        {0x80003118, (OrreNativeFunction)return_bit, "return_bit", NULL, "b"},
+        {0x8000311c, (OrreNativeFunction)return_byte, "return_byte", NULL, "c"},
+        {0x80003120, (OrreNativeFunction)return_signed_byte, "return_signed_byte", NULL, "C"},
+        {0x80003124, (OrreNativeFunction)return_half, "return_half", NULL, "s"},
+        {0x80003128, (OrreNativeFunction)return_signed_half, "return_signed_half", NULL, "S"},
     };
     const OrreExtraFunction exits[] = {{0x12000000, (OrreNativeFunction)finish, "vi"}};
     const OrreExtraImage image = {.base=ORRE_EXTRA_BASE, .functions=exits, .function_count=1};
@@ -129,6 +149,11 @@ int main(void) {
             PortGSthread_Destroy(thread_object);
         }
     }
+
+    const uint32_t arguments[8] = {0xffffffff, 0x1234a5ea, 0x1234a5ea, 0x567880da, 0x567880da};
+    const uint32_t expected[] = {0x012380ea, 1, 0xea, 0xffffffea, 0x80da, 0xffff80da};
+    for (size_t i = 0; i < sizeof expected / sizeof *expected; ++i)
+        assert(orre_game_call_words(0x80003114 + 4 * (uint32_t)i, arguments, "合成REL呼出し", NULL, 0) == expected[i]);
 
     expect_failure(0x80003104, "要求=80003104", "関数表に要求先がありません", 1, 0);
     expect_failure(0x80003108, "要求=80003108 untyped", "登録済みの関数にワード呼出しABIがありません", 1, 0);

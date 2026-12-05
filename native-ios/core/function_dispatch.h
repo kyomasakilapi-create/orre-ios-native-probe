@@ -7,7 +7,9 @@ typedef struct {
     OrreNativeFunction native;
     const char *name;
     const char *floating_parameters; /* NULL、i/f/d列、または確認済みvoid(void)を示す空文字列。 */
-    const char *word_signature; /* GSスレッド用。戻り値v/i/p、続いて整数iとゲストポインターp。 */
+    /* ワードABI。vは戻り値のみ、pはゲストポインター、iは32ビット整数。
+     * bは真偽値、c/Cはゼロ/符号拡張する8ビット整数、s/Sは16ビット整数。 */
+    const char *word_signature;
 } OrreFunctionEntry;
 
 typedef struct {
