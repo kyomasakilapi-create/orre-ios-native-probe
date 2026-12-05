@@ -70,7 +70,7 @@ Buffer *find(OrreXdFifo *s,uint32_t address) {
 }
 bool address(OrreXdFifo *s,const void *p,size_t size,uint32_t& a) {
     if(!p || !orre_guest_checked(s->runtime->window,p,size,&a))return false;
-    // FIFO本体/バッファーをスタックや追加データへ置かない。
+    // FIFO記述子とリングはキャッシュ側MEM1で管理する。GXが消費する素材の別名とは別扱い。
     return a>=ORRE_MEM1_BASE && uint64_t(a)+size<=uint64_t(ORRE_MEM1_BASE)+ORRE_MAIN_SIZE;
 }
 bool overlaps(uint32_t a,uint32_t n,uint32_t b,uint32_t m) {return uint64_t(a)<uint64_t(b)+m && uint64_t(b)<uint64_t(a)+n;}

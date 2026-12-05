@@ -1,6 +1,7 @@
 // 実際の上流PTR32、GXTexObj、物理アドレス変換を動的MEM1へ接続して実行する。
 #include "renderer_namespace.h"
 #include "guest_bridge.h"
+#include "gx_internal.h"
 #include <dolphin/gx.h>
 #include "sms_gx/gx_pc.h"
 #include <cstdio>
@@ -47,6 +48,20 @@ static int run(bool invalid) {
     CHECK(GXPC_PtrToPhys(window.mem1+256)==256);
     CHECK(GXPC_PhysToPtr(256)==window.mem1+256);
     CHECK(GXPC_PhysToPtr(0x80000100u)==window.mem1+256);
+    if(window.mem1_uncached) {
+        auto *cached=window.mem1+256;
+        auto *uncached=window.mem1_uncached+256;
+        CHECK(uncached!=cached);
+        CHECK(GXPC_PtrToPhys(uncached)==256 && GXPC_PhysToPtr(0xc0000100u)==cached);
+        CHECK(!GXPC_PhysToPtr(0xc0000000u+ORRE_MAIN_SIZE));
+        pointer=uncached;
+        CHECK(pointer.raw==0xc0000100u && static_cast<u8*>(pointer)==uncached);
+        const auto before=gx::writeClock();
+        uncached[0]=0x5a;
+        CHECK(cached[0]==0x5a);
+        GXPC_InvalidateRange(uncached,32);
+        CHECK(!gx::unwrittenSince(cached,32,before) && !gx::unwrittenSince(uncached,32,before));
+    }
     CHECK(GXPC_PhysToPtr(ORRE_MAIN_SIZE-1)==window.mem1+ORRE_MAIN_SIZE-1);
     CHECK(!GXPC_PhysToPtr(ORRE_MAIN_SIZE));
     CHECK(!GXPC_PhysToPtr(0));
