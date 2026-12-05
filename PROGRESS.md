@@ -697,3 +697,9 @@
 - build 26候補 `5d695c8ea805ef38fe080ae7bee8a150b580ad46` は、Apple SDKで原作552単位と固定Metalの厳格リンク未解決0件。Macで合成カードの保存・再読込、90秒の無ディスク試験、iPhone用IPAの生成と検査まで合格した。大音量の合成ミックス320標本は混合後・PCM化前の16ビット範囲超過160、PCM化後のピーク29,203、最終クリップ0。AudioConverterの32→48 kHzでは2波形各57,600標本で正負の上限到達が各0だった。Metalの照明面RGB `33/58/64`、背面 `14/20/18` とBP・XFの値を確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47479430255)
 - XDとコロシアムの一括点検を再実行した。間接呼出しのDOL登録と実行時の候補、MMIOと共有別名、バイト順と幅の結果を点検表に記録した。 [点検表](cloud/実機前の互換性点検_日本語.md)
 - **次にやること**。実ディスクの起動環境があるPCで、固定上流の参考版と現象が出たカットを照合する。間接呼出しが拒否された際は、追加した診断で要求先番地と拒否理由を確認する。必要な確認がそろった後、音声経路切替、初回歩行、保存、再起動、つづきから、機内モードを一度の実機試験で確認する。build 26候補は実機に配布していない。 [実機とPCの照合手順](cloud/実機再試験_日本語.md)
+
+## 2026年12月5日（日本時間） — XDの船の場面の照明比較
+
+- 固定版Windows/OpenGLで、船のカットの表示補正前XFBと、そのコピーに対応する描画設定を照合した。比較資料の状態IDと描画数を結合し、色0の照明が有効な全バッチでTEVがその色を参照することを確認した。build 25相当のバイト順を同じ値に適用すると、環境色と少なくとも1灯のRGBが各バッチで変わる。対象の実際のiPhone画素と照明入力の記録は未取得。 [PCの比較資料](https://github.com/kyomasakilapi-create/orre-expanded-jp/blob/aef8636d43ac26b1e8f87f2e8fa5e092d8cf6e2d/docs/research/XD_OPENING_LIGHTING.md)
+- `4517641` は合成画面で、色0のスポット減衰・拡散、色1の鏡面反射、レジスターと頂点の材質、TEV 1〜4段の24画素を検査する。Mesa OpenGLとMac Metalで期待値と一致し、Mesaで色1を色0に誤接続した試験では差を検出した。Apple SDKの原作552単位と固定Metalの厳格リンクは未解決0件で、Macの無ディスク90秒試験も合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47481849177)
+- **次にやること**。既存の1回分のiPhone試験でPCと同じカットの明暗を確認する。 [比較と実機試験手順](cloud/実機再試験_日本語.md)
