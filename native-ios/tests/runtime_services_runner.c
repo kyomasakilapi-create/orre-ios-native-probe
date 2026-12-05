@@ -91,6 +91,11 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     CHECK(orre_dispatch_bind(&dispatch,&window,functions,1,NULL)); CHECK(orre_dispatch_set_current(&dispatch));
     CHECK(orre_dvd_bind(&dvd,&r,&dispatch,reader)); CHECK(!orre_runtime_unbind(&r));
     CHECK(!orre_dvd_bind(&dvd,&r,&dispatch,reader)); DVDInit(); CHECK(dvd.initialized);
+    unsigned char *command=orre_guest_pointer(&window,ORRE_EXTRA_BASE+ORRE_EXTRA_SIZE-0x30,0x30);
+    CHECK(command && DVDGetCommandBlockStatus(command)==0);
+    orre_write_be32(command+0xc,3);
+    CHECK(DVDGetCommandBlockStatus(command)==1 && orre_read_be32(command+0xc)==3);
+    CHECK(DVDGetCommandBlockStatus(command+1)==-1);
     char *path=orre_guest_pointer(&window,0x10000200,32); memcpy(path,"folder/sample.bin",18);
     unsigned char *info=orre_guest_pointer(&window,0x80008000,60),*buffer=orre_guest_pointer(&window,0x80009000,32);
     CHECK(!DVDOpen(buffer,info));
