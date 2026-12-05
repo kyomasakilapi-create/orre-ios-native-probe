@@ -76,9 +76,11 @@ bool address(OrreXdFifo *s,const void *p,size_t size,uint32_t& a) {
 bool overlaps(uint32_t a,uint32_t n,uint32_t b,uint32_t m) {return uint64_t(a)<uint64_t(b)+m && uint64_t(b)<uint64_t(a)+n;}
 int displayListGuard(const void *pointer,uint32_t size) {
     auto *s=owner;
-    uint32_t base=0;
-    if (!ready(s) || (size&31) || !address(s,pointer,size,base) || (base&31) ||
-        mem(s,base,size)!=pointer) return 0;
+    uint32_t logical=0;
+    if (!ready(s) || !pointer || (size&31) || !orre_guest_logical(s->runtime->window,pointer,&logical) ||
+        (logical&31) || orre_guest_main(s->runtime->window,logical,size)!=pointer) return 0;
+    const uint32_t base = logical >= ORRE_MEM1_UNCACHED_BASE
+        ? logical - (ORRE_MEM1_UNCACHED_BASE - ORRE_MEM1_BASE) : logical;
     for (const auto& [object,buffer] : s->buffers) {
         if (overlaps(base,size,object,128) || overlaps(base,size,buffer.base,span(buffer))) return 0;
     }

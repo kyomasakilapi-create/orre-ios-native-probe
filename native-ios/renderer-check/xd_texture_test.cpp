@@ -95,10 +95,12 @@ static bool testGuestDisplayLists(OrreRuntime &runtime, OrreGuestWindow &window)
     auto *cpu = window.mem1 + 0x4080;
     auto *ring = window.mem1 + 0x71000;
     auto *list = window.mem1 + 0x72000;
+    auto *listAlias = window.mem1_uncached + 0x72000;
     const bool sdk = orre_xd_fifo_sdk_bind(fifo);
     bool passed = sdk && orre_xd_fifo_init(fifo, gp, window.mem1 + 0x70000, 1024) &&
         orre_xd_fifo_init(fifo, cpu, ring, 1024) && orre_xd_fifo_gpu(fifo, gp) && orre_xd_fifo_cpu(fifo, gp) &&
-        captureList(fifo, list) && orre_xd_fifo_cpu(fifo, cpu);
+        captureList(fifo, list) && captureList(fifo, listAlias) &&
+        std::memcmp(list,listAlias,64)==0 && orre_xd_fifo_cpu(fifo, cpu);
     if (passed) {
         std::memset(ring, 0xa5, 1024);
         orre_xd_wgpipe_i8(0);  // Start a ring write without publishing it to the GPU.
