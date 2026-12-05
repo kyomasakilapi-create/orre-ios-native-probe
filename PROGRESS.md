@@ -703,3 +703,8 @@
 - 固定版Windows/OpenGLで、船のカットの表示補正前XFBと、そのコピーに対応する描画設定を照合した。比較資料の状態IDと描画数を結合し、色0の照明が有効な全バッチでTEVがその色を参照することを確認した。build 25相当のバイト順を同じ値に適用すると、環境色と少なくとも1灯のRGBが各バッチで変わる。対象の実際のiPhone画素と照明入力の記録は未取得。 [PCの比較資料](https://github.com/kyomasakilapi-create/orre-expanded-jp/blob/aef8636d43ac26b1e8f87f2e8fa5e092d8cf6e2d/docs/research/XD_OPENING_LIGHTING.md)
 - `4517641` は合成画面で、色0のスポット減衰・拡散、色1の鏡面反射、レジスターと頂点の材質、TEV 1〜4段の24画素を検査する。Mesa OpenGLとMac Metalで期待値と一致し、Mesaで色1を色0に誤接続した試験では差を検出した。Apple SDKの原作552単位と固定Metalの厳格リンクは未解決0件で、Macの無ディスク90秒試験も合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47481849177)
 - **次にやること**。既存の1回分のiPhone試験でPCと同じカットの明暗を確認する。 [比較と実機試験手順](cloud/実機再試験_日本語.md)
+
+## 2026年12月5日（日本時間） — D-023のXD独自訳取り込み
+
+- 専用ブランチ `codex/xd-d023-text-import` の `22ba7069d5f73d70c51a01fda2d134868d201cf4` を検証した。Macの自作JSON試験55項目、原作起動ディスクの選択27項目、合成ディスクの取り込み146項目、自作プレビューJSONと保存25項目が合格。自作字形バンク、iPhone SDKのコンパイル、無ディスク90秒の回帰試験も合格した。原作552単位と固定Metalの厳格リンクは全分類で未解決0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47495048473)
+- D-023の次工程では、PC側の形式を自作の契約サンプルで照合し、原作バンクの読み込み元と変換前のバイト列をネイティブ検索に渡す。GC6J01からの字形読込みとXD向けの組み込みを端末内で検証する。エンジン安定化と作業を分け、原稿・字体・画像の追加提出や新しいiPhone操作は依頼していない。 [D-023の接続と残り](cloud/XD言語パック引き継ぎ_日本語.md)
