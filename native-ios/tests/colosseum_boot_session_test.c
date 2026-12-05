@@ -13,6 +13,31 @@
 
 static unsigned calls;
 static void completed(void) { ++calls; }
+static struct {
+    unsigned pre, presented, post;
+    void *interrupt_context;
+    unsigned char *xfb;
+} retrace;
+static void pre_retrace(uint32_t count) {
+    if (OSGetCurrentContext() != retrace.interrupt_context || count != ++retrace.pre ||
+        retrace.presented + 1 != count || retrace.post + 1 != count) abort();
+    if (count == 2) {
+        VISetBlack(0);
+        VIFlush();
+    }
+}
+static void present_frame(void *context, const OrreVideoFrame *frame) {
+    unsigned count = ++retrace.presented;
+    if (context != &retrace || frame->retrace != count || retrace.pre != count ||
+        retrace.post + 1 != count || frame->width != 16 || frame->height != 2 || frame->stride != 32 ||
+        frame->xfb_guest != UINT32_C(0x80011100)) abort();
+    if (count == 1 ? !frame->black || frame->yuyv || frame->size :
+                     frame->black || frame->yuyv != retrace.xfb || frame->size != 64) abort();
+}
+static void post_retrace(uint32_t count) {
+    if (OSGetCurrentContext() != retrace.interrupt_context || count != ++retrace.post ||
+        retrace.presented != count) abort();
+}
 static void *error_context;
 static uint32_t error_number, error_status, error_address;
 static void handle_error(uint32_t error, void *context, ...) {
@@ -28,6 +53,8 @@ static void handle_error(uint32_t error, void *context, ...) {
 const OrreFunctionEntry orre_colosseum_functions[] = {
     {0x80003100, completed, "synthetic", "", "v"},
     {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
+    {0x801bfd10, (OrreNativeFunction)post_retrace, "synthetic post retrace", NULL, "vi"},
+    {0x801bff18, (OrreNativeFunction)pre_retrace, "synthetic pre retrace", NULL, "vi"},
 };
 const size_t orre_colosseum_function_count = sizeof(orre_colosseum_functions) / sizeof(orre_colosseum_functions[0]);
 void OSSetErrorHandler(uint32_t error, const void *handler);
@@ -81,7 +108,7 @@ int orre_gc6e01_draw_done_unbind(OrreRuntime *runtime) {
 uint32_t ARGetBaseAddress(void) { return 0; }
 void ARInit(void *allocation_stack, uint32_t stack_count) { (void)allocation_stack; (void)stack_count; }
 void orre_host_wait_ns(void *context, uint64_t ns) { (void)context; (void)ns; }
-static uint64_t clock_ns(void *context) { (void)context; return 0; }
+static uint64_t clock_ns(void *context) { return *(const uint64_t *)context; }
 static unsigned diagnostics;
 static void report(void *context, const char *message) {
     if (context != &diagnostics) _Exit(74);
@@ -134,35 +161,48 @@ int main(int argc, char **argv) {
     const unsigned char extra_byte = 0;
     const OrreExtraImage extra_image = {ORRE_EXTRA_BASE, &extra_byte, 1, NULL, 0, NULL, 0};
     OrreXdFifo fifo = {&window};
+    uint64_t now = 0;
     CHECK(reader && orre_guest_window_open(&window));
     CHECK(orre_disc_reader_load_mem1_with_map(reader, window.mem1, ORRE_MEM1_SIZE, &boot, &dol));
-    CHECK(orre_runtime_bind(&runtime, &window, &boot, clock_ns, NULL));
+    CHECK(orre_runtime_bind(&runtime, &window, &boot, clock_ns, &now));
+    runtime.xd_frame.fps = 60;
     runtime.xd_diagnostic_mode = !quiet;
     runtime.xd_startup_diagnostic = report;
     runtime.xd_startup_context = &diagnostics;
     CHECK(orre_extra_load(&window, &extra_image, &extra, error, sizeof(error)));
     void *draw_context = orre_guest_mem1(&window, 0x80010500, ORRE_CONTEXT_SIZE);
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
+    void *video_queue = orre_guest_mem1(&window, 0x80010800, 8);
+    retrace.interrupt_context = orre_guest_mem1(&window, 0x80010900, ORRE_CONTEXT_SIZE);
+    OrreGc6e01BootVideo video = {video_queue, retrace.interrupt_context, 0, present_frame, &retrace};
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
     OSSetArenaHi(orre_guest_main(&window, 0x81c00000, 0));
 
-    CHECK(!orre_gc6e01_boot_session_bind(&session, &runtime, &fifo, reader, &dol, &extra, draw_context));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0xf00, draw_context));
+    CHECK(!orre_gc6e01_boot_session_bind(&session, &runtime, &fifo, reader, &dol, &extra, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0xf00, &video, draw_context));
     OrreDiscDolMap outside_bss = dol;
     outside_bss.regions[dol.count - 1].address = 0x803fb000;
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &outside_bss, &extra, 0x1000, draw_context));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, NULL, &dol, &extra, 0x1000, draw_context));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, NULL));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &outside_bss, &extra, 0x1000, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, NULL, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, NULL));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, video_queue));
+    if (window.mem1_uncached) {
+        void *alias = window.mem1_uncached + 0x10900;
+        CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, alias));
+    }
     reject_draw_bind = 1;
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
     reject_draw_bind = 0;
+    video.dtv = 2;
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    video.dtv = 0;
     CHECK(!session.runtime && !orre_dispatch_current() && !orre_gc6e01_rel_runtime_current() && !sdk.failed_lookup);
-    CHECK(!DVDGetCurrentDiskID());
+    CHECK(!DVDGetCurrentDiskID() && !draw_runtime && !runtime.source_count);
 
-    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
+    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
     CHECK(init_fifo == orre_guest_mem1(&window, 0x803fcd58, 0x80));
     CHECK(session.dispatch == orre_dispatch_current() && session.dvd.dispatch == session.dispatch &&
           session.rel.dispatch == session.dispatch && orre_gc6e01_rel_runtime_current() == &session.rel &&
-          session.draw_done_bound && draw_runtime == &runtime);
+          session.draw_done_bound && draw_runtime == &runtime && session.video && runtime.source_count == 1);
     CHECK(!session.dvd.initialized && !orre_dispatch_lookup(session.dispatch, 0x81c00040) &&
           orre_dispatch_lookup(session.dispatch, 0x80003100) == completed && !calls);
     CHECK(!!sdk.failed_lookup == !quiet && !diagnostics);
@@ -177,7 +217,28 @@ int main(int argc, char **argv) {
         return 1;
     }
     CHECK(!orre_runtime_unbind(&runtime));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!orre_runtime_poll(&runtime) && !retrace.presented);
+    void *game_context = orre_guest_mem1(&window, 0x80010c00, ORRE_CONTEXT_SIZE);
+    OSSetCurrentContext(game_context);
+    const unsigned char configuration[] = {0, 0, 0, 0, 0, 16, 0, 2, 0, 2, 0, 0, 0, 0, 0, 16, 0, 2};
+    unsigned char *mode = orre_guest_mem1(&window, 0x80011000, 0x3c);
+    memcpy(mode, configuration, sizeof(configuration));
+    retrace.xfb = orre_guest_mem1(&window, 0x80011100, 64);
+    VIInit();
+    VIConfigure(mode);
+    VISetNextFrameBuffer(retrace.xfb);
+    VIFlush();
+    CHECK(!VISetPreRetraceCallback((void *)(orre_guest_base + UINT32_C(0x801bff18))));
+    CHECK(!VISetPostRetraceCallback((void *)(orre_guest_base + UINT32_C(0x801bfd10))));
+    now = 16000000;
+    CHECK(!orre_runtime_poll(&runtime) && !VIGetRetraceCount() && !VIGetCurrentFrameBuffer());
+    now = 17000000;
+    CHECK(orre_runtime_poll(&runtime) == 1 && VIGetRetraceCount() == 1 &&
+          VIGetCurrentFrameBuffer() == retrace.xfb && OSGetCurrentContext() == game_context);
+    now = 34000000;
+    CHECK(orre_runtime_poll(&runtime) == 1 && VIGetRetraceCount() == 2 && retrace.post == 2 &&
+          OSGetCurrentContext() == game_context);
     CHECK(!orre_console_dispatch_error(&runtime, 15, draw_context, 0, 0));
     OSSetErrorHandler(15, orre_guest_mem1(&window, 0x80006378, 1));
     CHECK(orre_console_dispatch_error(&runtime, 15, draw_context, 0x01020304, 0x89abcdef));
@@ -197,13 +258,17 @@ int main(int argc, char **argv) {
     reject_sdk_unbind = 0;
     CHECK(orre_gc6e01_boot_session_unbind(&session) && orre_gc6e01_boot_session_unbind(&session));
     CHECK(!runtime.pending && !session.runtime && !orre_dispatch_current() && !DVDGetCurrentDiskID() &&
-          !draw_runtime && !sdk.failed_lookup && !diagnostics);
+          !draw_runtime && !sdk.failed_lookup && !diagnostics && !runtime.source_count);
     CHECK(orre_read_be32((unsigned char *)info + 0xc) == 10);
     runtime.xd_diagnostic_mode = 0;
-    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
+    now = 51000000;
+    CHECK(!orre_runtime_poll(&runtime) && retrace.post == 2);
+    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!VIGetRetraceCount() && !VIGetCurrentFrameBuffer());
     CHECK(!sdk.failed_lookup && orre_gc6e01_boot_session_unbind(&session) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
     CHECK(!window.mem1);
     orre_disc_reader_close(reader);
+    puts("合成GC6E01起動セッションで再走査通知・黒表示・XFB切替・解除を確認しました。");
     return 0;
 }

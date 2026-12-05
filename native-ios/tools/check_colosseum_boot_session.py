@@ -2,6 +2,7 @@
 import argparse
 import os
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
@@ -23,13 +24,22 @@ def check(library):
         'colosseum_boot_abi', 'colosseum_rel_layout', 'colosseum_rel_fingerprint',
         'colosseum_rel_stage', 'colosseum_rel_runtime', 'colosseum_rel_entry', 'dvd_services',
         'function_dispatch', 'runtime_core', 'extra_image', 'guest_window', 'guest_access', 'xd_console_control',
+        'os_context', 'video',
     ]
     with tempfile.TemporaryDirectory(prefix='orre-colosseum-session-') as directory:
-        executable = Path(directory) / ('check' + extension)
+        output = Path(directory)
+        executable = output / ('check' + extension)
         dynamic_loader = ['-ldl'] if sys.platform.startswith('linux') else []
+        objects = []
+        if sys.platform == 'darwin' and platform.machine() == 'arm64':
+            sources += ['thread_stack', 'native_thread', 'os_threads', 'guest_stack']
+            stack = output / 'guest_stack_arm64.o'
+            subprocess.run([cc, *flags, '-c', core / 'guest_stack_arm64.S', '-o', stack], env=env, check=True)
+            objects.append(stack)
         subprocess.run([cc, *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD', '-DORRE_GC6E01_ERROR_ABI',
                         '-I', core, '-I', renderer, NATIVE / 'tests/colosseum_boot_session_test.c',
-                        *(core / (name + '.c') for name in sources), library, *dynamic_loader, '-o', executable],
+                        *(core / (name + '.c') for name in sources), *objects, library, *dynamic_loader,
+                        '-o', executable],
                        env=env, check=True)
         subprocess.run([executable], env=env, check=True, timeout=30)
         reported = subprocess.run([executable, '--missing-indirect'], env=env, capture_output=True,
