@@ -54,14 +54,22 @@ def parse_signature(line):
 
 
 def word_signature(signature):
-    """GSスレッドに渡る32ビット語から、Apple ABIで必要なポインターだけを戻す。"""
+    """GSスレッドの32ビット語を、コンパイル済みのスカラーABIに対応付ける。"""
     if not signature or len(signature.arguments) > 8:
         return None
-    result = {'void': 'v', 'i32': 'i', 'ptr': 'p'}.get(signature.result.kind)
-    kinds = {'i1': 'i', 'i8': 'i', 'i16': 'i', 'i32': 'i', 'ptr': 'p'}
-    if result is None or any(arg.kind not in kinds for arg in signature.arguments):
+
+    def scalar_word(scalar):
+        if scalar.kind == 'i32': return 'i'
+        if scalar == Scalar('ptr'): return 'p'
+        if scalar.kind == 'i1' and scalar.extension in ('', 'zeroext'): return 'b'
+        return {Scalar('i8', 'zeroext'): 'c', Scalar('i8', 'signext'): 'C',
+                Scalar('i16', 'zeroext'): 's', Scalar('i16', 'signext'): 'S'}.get(scalar)
+
+    result = 'v' if signature.result == Scalar('void') else scalar_word(signature.result)
+    arguments = tuple(map(scalar_word, signature.arguments))
+    if result is None or None in arguments:
         return None
-    return result + ''.join(kinds[arg.kind] for arg in signature.arguments)
+    return result + ''.join(arguments)
 
 
 def binding_ir(name, source, target, destination, integer_adaptation=False):

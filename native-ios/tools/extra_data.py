@@ -111,10 +111,12 @@ class ExtraPool:
         self.functions = {}  # (単位, 元の名前) -> (ゲストID, ネイティブの公開名)
         self.constructors = []
         self.relocations = []
+        self.function_references = {}
 
-    def collect(self, unit, text, known):
+    def collect(self, unit, text, known, *, known_functions=None):
         if unit in self.modules: raise ValueError('単位の重複です: ' + unit)
-        module = {'text': text, 'known': known, 'data': {}, 'removed': set(), 'aliases': set(), 'ctors': [], 'renames': {}}
+        module = {'text': text, 'known': known, 'known_functions': known_functions or {},
+                  'data': {}, 'removed': set(), 'aliases': set(), 'ctors': [], 'renames': {}}
         self.modules[unit] = module
         for line in text.splitlines():
             if not line.startswith('@') or line.startswith('@llvm.') or ' = external ' in line: continue
@@ -147,13 +149,16 @@ class ExtraPool:
                 entry = Entry(BASE + offset, data, align, unit); self.entries[key] = entry
             module['data'][name] = entry
 
-    def address(self, unit, raw_name):
+    def address(self, unit, raw_name, reference=None):
         name = symbol(raw_name); module = self.modules[unit]
         if name in module['data']: return module['data'][name].address
         if ('', name) in self.entries: return self.entries['', name].address
         # Itanium ABIのD0/D1/D2には別々の呼出し先がある。PPC側の単一アドレスでは区別できない。
         if name in module['known'] and not re.fullmatch(NATIVE_DESTRUCTOR, name):
-            return module['known'][name]
+            address = module['known'][name]
+            if reference and module['known_functions'].get(name) == address:
+                self.function_references.setdefault(reference, set()).add((address, unit, name))
+            return address
         key = (unit, name)
         if key not in self.functions:
             # 原作アドレスを持たない関数は、独自IDと明示的な関数表で扱う。数値0で穴埋めしない。
@@ -169,7 +174,10 @@ class ExtraPool:
                 # 未提供の外部関数も、登録Cのリンク時に未解決として残す。
                 native = name
             self.functions[key] = (identifier, native)
-        return self.functions[key][0]
+        address = self.functions[key][0]
+        if reference:
+            self.function_references.setdefault(reference, set()).add((address, unit, name))
+        return address
 
     def finalize(self):
         for unit, line in self.relocations:
@@ -178,7 +186,7 @@ class ExtraPool:
             slot, offset, target = match.groups(); entry = self.modules[unit]['data'].get(symbol(slot)); offset = int(offset)
             if entry is None or offset + 4 > len(entry.data): raise ValueError('再配置先が追加データの範囲外です')
             if entry.owner != unit: continue  # 共有ODR初期値もリンク順の最初の定義を選ぶ。
-            value = self.address(unit, target)
+            value = self.address(unit, target, '追加データ再配置')
             if not 0 <= value <= 0xffffffff: raise ValueError('32bitに収まらないポインター初期値です')
             at = entry.address - BASE + offset
             self.blob[at:at + 4] = struct.pack('>I', value)
@@ -199,7 +207,7 @@ class ExtraPool:
             for match in token.finditer(line):
                 name = match[1]
                 if name in function_names and not line[match.end():].startswith('('):
-                    function_values[name] = self.address(unit, name)
+                    function_values[name] = self.address(unit, name, 'IRのポインター値')
         inside = False
         for line in module['text'].splitlines():
             if line.startswith('define '): inside = True

@@ -14,6 +14,8 @@ from symbol_bindings import (CAMERA_ENTRY_POINTS, PERF_SYNC_SETTER, PERF_SYNC_SI
                              restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
+from xd_registry_audit import (generated_wrappers, registry_coverage, require_retail_coverage, retail_code,
+                              synthetic_entries, verified_entry)
 from extra_data import replace_symbols
 from prepare_fifo_sdk import SIGNATURES as FIFO_SIGNATURES
 
@@ -341,7 +343,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     syms = json.loads((root / 'build/native-port-xd-pin/build/xd-game/syms_main.json').read_text(encoding='utf-8'))
     audit = json.loads((root / 'reports/native-ios-xd-static-audit.json').read_text(encoding='utf-8'))
     sources = {row['単位']: row['ソース'] for row in audit['単位別']}
-    symbol_text = (root / 'build/decomp/config/GXXE01/symbols.txt').read_text(encoding='utf-8')
+    config = root / 'build/decomp/config/GXXE01'
+    symbol_text = (config / 'symbols.txt').read_text(encoding='utf-8')
+    retail = retail_code(symbol_text)
     local_code = {(name, int(address, 16)) for name, address in re.findall(
         r'^([^\s=]+) = \.text:0x([0-9a-fA-F]+); // (?=[^\n]*\btype:function\b)(?=[^\n]*\bscope:local\b)',
         symbol_text, re.M)}
@@ -354,6 +358,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     expected, _ = resolve(raw_inputs.items())
     texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}
     local_entries = defaultdict(set)
+    address_uses = set()
     replacement_units = {'game_floorRead', *RETAIN}
     for row in plan['単位別']:
         unit = row['単位']; obj = root / row['オブジェクト']
@@ -382,8 +387,13 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
             if line.startswith('define ') and not re.search(r'\b(internal|private|available_externally)\b', line[:line.index('@')]):
                 local.add(name); definitions.setdefault(name, signature)
         report = json.loads((original / unit / 'rewrite.json').read_text(encoding='utf-8'))
+        address_uses.update((address, unit, name) for name, address in report['funcaddr'].items())
         addresses = {**syms['funcs'], **report['funcaddr'], **report['localfn'], **report['cxxfn']}
         addresses.update({alias: addresses[name] for name, alias in GAME_ALLOCATORS.items() if name in addresses})
+        if 'colo_game_main' in local:
+            raw = (original / unit / 'raw.ll').read_text(encoding='utf-8')
+            address, name = verified_entry(raw, definitions['colo_game_main'], syms['funcs'].get('main'), retail)
+            addresses[name] = address
         source_symbols = syms['locals'].get(sources[unit], {})
         for name in local:
             if name in addresses:
@@ -518,11 +528,15 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     added_locals = {address: names for address, names in local_entries.items()
                     if address not in byaddr and len(names) == 1}
     byaddr.update(added_locals)
+    added_wrappers = generated_wrappers(bindings, wrappers, syms['funcs'], retail, byaddr)
+    for address, (name, signature) in added_wrappers.items():
+        byaddr[address].add(name)
+        definitions[name] = signature
     # 一意に決まる静的関数だけを登録する。デストラクター等の曖昧な36か所を推測で選ばない。
     native = Path(__file__).resolve().parents[1]
     table = ['#include "function_dispatch.h"', '#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n',
              '#else', '#define ORRE_LABEL(n) n', '#endif']
-    entries = []; ambiguous = []
+    entries = []; ambiguous = []; selected = {}
     for address, names in sorted(byaddr.items()):
         if not 0x80003100 <= address < 0x81800000 or address & 3: continue
         if len(names) != 1:
@@ -530,6 +544,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         name = next(iter(names)); identifier = 'f_' + hashlib.sha256(name.encode()).hexdigest()[:24]
         table.append('extern void ' + identifier + '(void) __asm__(ORRE_LABEL(' + json.dumps(name) + '));')
         signature = definitions[name]; floating = 'NULL'
+        selected[address] = (name, signature)
         if signature and signature.result.kind == 'void' and not signature.arguments:
             floating = '""'
         elif signature and any(arg.kind in ('float', 'double') for arg in signature.arguments):
@@ -553,6 +568,21 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         ]
     registry = output / 'function_registry.c'
     registry.write_text('\n'.join(table) + '\n', encoding='utf-8', newline='\n')
+    extra = root / 'build/native-ios-xd-extra'
+    refs = {'変換器の関数参照': address_uses}
+    additional = {}
+    if (extra / 'plan.json').is_file():
+        extra_plan = json.loads((extra / 'plan.json').read_text(encoding='utf-8'))
+        additional = synthetic_entries(extra / 'registry.c')
+        if len(additional) != extra_plan['synthetic_functions']:
+            raise ValueError('追加データの関数表と生成計画が一致しません')
+        refs.update(extra_plan.get('function_references', {}))
+    registry_report = registry_coverage(config, sources, texts, retail, selected,
+                                        {int(row['原作アドレス'], 16) for row in ambiguous}, additional, refs)
+    (output / 'registry-audit.json').write_text(json.dumps(registry_report, ensure_ascii=False, indent=2) + '\n',
+                                               encoding='utf-8', newline='\n')
+    if fifo:
+        require_retail_coverage(registry_report)
     command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
                '-isystem', str(compiler_include(clang)), '-I' + str(native / 'core'),
                '-I' + str(native / 'renderer-check'), '-O2', '-c']
@@ -579,7 +609,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
               '置換単位': replacements, '置換ハッシュ': replacement_hashes,
               'ODR保持関数': sum(len(names) for names in RETAIN.values()),
               '静的関数表': len(entries), '追加した原作ローカル関数': len(added_locals),
+              '型を照合して関数表に追加した接続': len(added_wrappers),
               '曖昧で登録しないアドレス': ambiguous,
+              '関数表監査SHA256': hashlib.sha256((output / 'registry-audit.json').read_bytes()).hexdigest(),
               '関数表SHA256': hashlib.sha256((output / 'function_registry.o').read_bytes()).hexdigest(),
               'ディスパッチャSHA256': hashlib.sha256((output / 'function_dispatch.o').read_bytes()).hexdigest(),
               'ディスパッチャの全体リンク': '厳格リンクと原作の起動処理から同じ静的関数表を利用可能',

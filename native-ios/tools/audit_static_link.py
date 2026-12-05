@@ -46,6 +46,7 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
             objects[unit] = obj
     binding_objects = []
     fifo = False
+    registry_summary = None
     if bindings:
         if not prepared: raise ValueError('接続コードには準備済みの入力が必要です')
         directory = Path(bindings).resolve()
@@ -54,6 +55,19 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
         fifo = bool(connections.get('FIFO接続'))
         if hashlib.sha256((Path(prepared) / 'manifest.json').read_bytes()).hexdigest() != connections['入力マニフェストSHA256']:
             raise ValueError('接続コードの入力が変わっています')
+        if '関数表監査SHA256' in connections:
+            registry_audit = (directory / 'registry-audit.json').read_bytes()
+            if hashlib.sha256(registry_audit).hexdigest() != connections['関数表監査SHA256']:
+                raise ValueError('関数表監査のハッシュが一致しません')
+            indirect = json.loads(registry_audit)
+            registry_summary = {
+                section: {name: len(value) if isinstance(value, list) else value for name, value in indirect[section].items()}
+                for section in ('DOL', '追加関数', 'REL')
+            }
+            registry_summary.update({
+                '関数ポインター参照': {name: group['内訳'] for name, group in indirect['関数ポインター参照'].items()},
+                'GSスレッド登録': indirect['GSスレッド登録']['内訳'],
+            })
         for filename, expected in [('bindings.o', connections['追加SHA256']),
                                    ('function_registry.o', connections['関数表SHA256'])]:
             if hashlib.sha256((directory / filename).read_bytes()).hexdigest() != expected: raise ValueError('接続コードのハッシュが一致しません')
@@ -150,6 +164,8 @@ def audit(root, prepared=None, bindings=None, runtime=None, clang=None, ld=None,
                '入力単位数': len(order), '追加登録オブジェクト': True, 'リンク終了コード': linked.returncode,
                '未解決シンボル数': len(undefined), '分類別未解決件数': count_link_categories(undefined), '未解決シンボル': undefined,
                'その他のエラー': dict(other), '制限': ('既知の重複は明示的に解決した。OS・描画等の接続が未完成。' if prepared else 'OS・描画等の接続と重複関数の選択が未完成。') + '未解決を隠すオプションやスタブは使わない。'}
+    if registry_summary is not None:
+        summary['間接呼出し'] = registry_summary
     (root / 'reports' / (label + '.json')).write_text(json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({k: v for k, v in summary.items() if k != '未解決シンボル'}, ensure_ascii=False, indent=2))
 

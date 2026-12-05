@@ -29,7 +29,8 @@ FILES += ["core/guest_stack.h", "core/guest_stack.c", "core/guest_stack_arm64.S"
 FILES += ["tools/xd_symbol_refs.py"]
 FILES += ["tests/test_xd_symbol_refs.py"]
 FILES += ["tools/function_providers.py", "tools/prepare_static_link.py", "tests/test_function_providers.py"]
-FILES += ["tools/symbol_bindings.py", "tools/build_symbol_bindings.py", "tests/native_test_support.py", "tests/test_symbol_bindings.py"]
+FILES += ["tools/symbol_bindings.py", "tools/build_symbol_bindings.py", "tools/xd_registry_audit.py",
+          "tests/native_test_support.py", "tests/test_symbol_bindings.py"]
 FILES += ["core/function_dispatch.c", "core/function_dispatch.h", "tests/function_dispatch_runner.c", "tools/check_function_dispatch.py"]
 FILES += ["core/guest_access.h", "core/guest_access.c", "core/runtime_core.h", "core/runtime_core.c",
           "core/host_clock.c", "core/dvd_services.h", "core/dvd_services.c", "probes/runtime_probe.c",
