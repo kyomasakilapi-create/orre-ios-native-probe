@@ -47,9 +47,9 @@ def prepare(root, clang=None, target=IOS_TRIPLE):
                 'オブジェクト': obj.relative_to(root).as_posix(), 'SHA256': sha(obj)}
 
     with ThreadPoolExecutor(max_workers=4) as pool: objects = list(pool.map(one, order))
-    result = {'方針': '固定版の上流リンクと同じ最初の強い定義を12関数だけ明示的に選択。未解決は隠さない',
+    result = {'方針': '固定版に照合した強い定義を明示的に選択する。', '提供元の選択件数': len(providers),
               'ターゲット': target, '単位数': len(objects), '再生成単位数': sum(row['変更あり'] for row in objects),
-              '提供元': providers, '単位別': objects, 'ゲーム起動': '未実装'}
+              '提供元': providers, '単位別': objects, 'ゲーム起動': 'この生成処理では未実施'}
     (output / 'manifest.json').write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf-8', newline='\n')
     print(json.dumps({key: value for key, value in result.items() if key not in ('単位別', '提供元')}, ensure_ascii=False, indent=2))
 
