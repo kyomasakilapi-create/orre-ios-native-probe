@@ -31,9 +31,10 @@ typedef struct {
     unsigned input_buffer;
     uint32_t device_rate, queue_frames, staged_frames;
     uint32_t queue_rebuilds, dropped_frames, failures, returned, drained;
+    uint64_t output_samples, output_rail_positive, output_rail_negative;
     int32_t queue_status;
     uint64_t route, retry_at, running_check_at;
-    int started, primed, reported_pcm, prepared_before;
+    int started, primed, reported_pcm, prepared_before, measure_output;
 } AppleAudio;
 
 uint32_t orre_ai_apple_session_changed(uint32_t rate, int playable) {
@@ -136,17 +137,21 @@ static AudioStreamBasicDescription pcm_format(uint32_t rate) {
     };
 }
 
+static OSStatus prepare_converter(AppleAudio *audio, const AudioStreamBasicDescription *output) {
+    if (audio->device_rate == ORRE_AI_RATE) return 0;
+    const AudioStreamBasicDescription input = pcm_format(ORRE_AI_RATE);
+    const OSStatus error = AudioConverterNew(&input, output, &audio->converter);
+    if (error) return error;
+    UInt32 prime = kConverterPrimeMethod_None;
+    // Some converters only support their default priming behavior.
+    AudioConverterSetProperty(audio->converter, kAudioConverterPrimeMethod, sizeof prime, &prime);
+    return 0;
+}
+
 static OSStatus prepare(AppleAudio *audio) {
     const AudioStreamBasicDescription output = pcm_format(audio->device_rate);
-    OSStatus error = 0;
-    if (audio->device_rate != ORRE_AI_RATE) {
-        const AudioStreamBasicDescription input = pcm_format(ORRE_AI_RATE);
-        error = AudioConverterNew(&input, &output, &audio->converter);
-        if (error) return error;
-        UInt32 prime = kConverterPrimeMethod_None;
-        // Some converters only support their default priming behavior.
-        AudioConverterSetProperty(audio->converter, kAudioConverterPrimeMethod, sizeof prime, &prime);
-    }
+    OSStatus error = prepare_converter(audio, &output);
+    if (error) return error;
     audio->queue_frames = (audio->device_rate + BUFFERS_PER_SECOND / 2) / BUFFERS_PER_SECOND;
     if (!audio->queue_frames) audio->queue_frames = 1;
     audio->staged = malloc(audio->queue_frames * FRAME_BYTES);
@@ -207,6 +212,18 @@ static void enqueue(AppleAudio *audio) {
 }
 
 static void stage(AppleAudio *audio, uint32_t frames) {
+    if (audio->measure_output) {
+        const int16_t *pcm = audio->staged + audio->staged_frames * CHANNELS;
+        const uint32_t samples = frames * CHANNELS;
+        uint32_t positive = 0, negative = 0;
+        for (uint32_t i = 0; i < samples; ++i) {
+            positive += pcm[i] == INT16_MAX;
+            negative += pcm[i] == INT16_MIN;
+        }
+        audio->output_samples += samples;
+        audio->output_rail_positive += positive;
+        audio->output_rail_negative += negative;
+    }
     audio->staged_frames += frames;
     if (audio->staged_frames == audio->queue_frames) {
         enqueue(audio);
@@ -331,6 +348,12 @@ static void metrics(void *context, OrreAudioMetrics *summary) {
     summary->queue_rebuilds = audio->queue_rebuilds;
     summary->session_generation = (uint32_t)(audio->route >> 32);
     summary->queue_status = audio->queue_status;
+    summary->output_path = !audio->queue ? ORRE_AUDIO_OUTPUT_UNAVAILABLE :
+        audio->converter ? ORRE_AUDIO_OUTPUT_CONVERTED : ORRE_AUDIO_OUTPUT_DIRECT;
+    summary->output_samples = audio->output_samples;
+    summary->output_rail_positive = audio->output_rail_positive;
+    summary->output_rail_negative = audio->output_rail_negative;
+    audio->output_samples = audio->output_rail_positive = audio->output_rail_negative = 0;
     audio->failures = 0;
     audio->dropped_frames = 0;
     audio->queue_rebuilds = 0;
@@ -349,5 +372,7 @@ OrreAudioOutput orre_ai_apple_output(void) {
         return (OrreAudioOutput){0};
     }
     audio->device_rate = ORRE_AI_RATE;
+    const OrreRuntime *runtime = orre_runtime_current();
+    audio->measure_output = runtime && runtime->xd_diagnostic_mode;
     return (OrreAudioOutput){audio, submit, stop, dispose, metrics};
 }

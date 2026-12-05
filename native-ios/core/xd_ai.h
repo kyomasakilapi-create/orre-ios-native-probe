@@ -3,6 +3,7 @@
 #include "runtime_core.h"
 
 enum { ORRE_AI_RATE = 32000, ORRE_AI_BLOCK = 160 };
+enum { ORRE_AUDIO_OUTPUT_UNAVAILABLE, ORRE_AUDIO_OUTPUT_DIRECT, ORRE_AUDIO_OUTPUT_CONVERTED };
 enum {
     ORRE_XD_AUDIO_AI_INIT = 181,
     ORRE_XD_AUDIO_DMA_START,
@@ -29,7 +30,7 @@ typedef struct {
     uint32_t peak, queued, returned, failures;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
     uint32_t mix_blocks, mix_limited_blocks;
-    uint32_t device_rate, queue_rebuilds, session_generation;
+    uint32_t device_rate, queue_rebuilds, session_generation, output_path;
     int32_t queue_status;
     int running, dma_active;
 } OrreAudioMetrics;

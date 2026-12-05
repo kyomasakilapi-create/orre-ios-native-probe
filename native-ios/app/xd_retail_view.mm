@@ -249,6 +249,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)startRetailAudioSession;
 - (void)stopRetailAudioSession;
 - (void)resumeRetailAudioSessionIfNeeded;
+- (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error;
 @end
 
 static int startRenderer(void *) {
@@ -296,6 +297,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     BOOL _audioSessionActive;
     BOOL _audioSessionInterrupted;
     BOOL _audioServicesUnavailable;
+    BOOL _audioNeedsConfiguration;
     std::atomic_bool _framePending;
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
@@ -511,6 +513,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 - (void)reportBackground:(NSNotification *)notification {
     (void)notification;
     _wasBackgrounded = YES;
+    if (_observingAudioSession && _audioSessionActive) {
+        NSError *error = nil;
+        _audioSessionActive = NO;
+        [AVAudioSession.sharedInstance setActive:NO
+            withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:&error];
+        [self publishRetailAudioSession:@"アプリがバックグラウンドへ移行" error:error];
+    }
     if (!_finished) [bootLog() finishWithState:@"中断"];
 }
 
@@ -558,14 +567,18 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 - (void)activateRetailAudioSession:(NSString *)reason configure:(BOOL)configure {
     AVAudioSession *session = AVAudioSession.sharedInstance;
     NSError *error = nil;
-    const BOOL configured = !configure || [session setCategory:AVAudioSessionCategoryPlayback
+    const BOOL configured = (!configure && !_audioNeedsConfiguration) || [session setCategory:AVAudioSessionCategoryPlayback
         mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error];
+    _audioNeedsConfiguration = !configured;
     _audioSessionActive = configured && [session setActive:YES error:&error];
+    if (_audioSessionActive) _audioSessionInterrupted = NO;
     [self publishRetailAudioSession:reason error:error];
 }
 
 - (void)resumeRetailAudioSessionIfNeeded {
-    if (_observingAudioSession && !_audioSessionActive && !_audioSessionInterrupted && !_audioServicesUnavailable)
+    // A foreground transition can arrive without a matching interruption-ended notification.
+    if (_observingAudioSession && !_audioSessionActive && !_audioServicesUnavailable &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
         [self activateRetailAudioSession:@"アプリ復帰" configure:NO];
 }
 
@@ -578,33 +591,41 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         if ([name isEqualToString:AVAudioSessionInterruptionNotification]) {
             NSNumber *type = values[AVAudioSessionInterruptionTypeKey];
             if (!type) return;
-            self->_audioSessionInterrupted = type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan;
+            const NSUInteger interruption = type.unsignedIntegerValue;
+            if (interruption != AVAudioSessionInterruptionTypeBegan &&
+                interruption != AVAudioSessionInterruptionTypeEnded) return;
+            self->_audioSessionInterrupted = interruption == AVAudioSessionInterruptionTypeBegan;
             self->_audioSessionActive = NO;
             if (self->_audioSessionInterrupted) {
                 [self publishRetailAudioSession:@"割り込み開始" error:nil];
                 return;
             }
-            const NSUInteger options = [values[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
-            if ((options & AVAudioSessionInterruptionOptionShouldResume) && !self->_audioServicesUnavailable)
+            // Game audio has no independent Play action. Resume while foregrounded after the interruption ends.
+            if (!self->_audioServicesUnavailable && UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
                 [self activateRetailAudioSession:@"割り込み終了・再開" configure:NO];
             else
-                [self publishRetailAudioSession:@"割り込み終了・再開通知なし" error:nil];
+                [self publishRetailAudioSession:@"割り込み終了・前面復帰まで待機" error:nil];
         } else if ([name isEqualToString:AVAudioSessionMediaServicesWereLostNotification]) {
             self->_audioServicesUnavailable = YES;
             self->_audioSessionActive = NO;
             [self publishRetailAudioSession:@"メディアサービス停止" error:nil];
         } else if ([name isEqualToString:AVAudioSessionMediaServicesWereResetNotification]) {
             self->_audioServicesUnavailable = NO;
-            if (self->_audioSessionInterrupted)
-                [self publishRetailAudioSession:@"割り込み中にメディアサービス復帰" error:nil];
-            else
+            if (!self->_audioSessionInterrupted && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
                 [self activateRetailAudioSession:@"メディアサービス復帰" configure:YES];
+            } else {
+                // A server reset drops category configuration even when activation is deferred.
+                self->_audioSessionActive = NO;
+                self->_audioNeedsConfiguration = YES;
+                [self publishRetailAudioSession:@"メディアサービス復帰・再開まで待機" error:nil];
+            }
         } else {
             const NSUInteger reason = [values[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
             NSString *description = [NSString stringWithFormat:@"出力先変更（理由%lu）", (unsigned long)reason];
             const BOOL deviceChanged = reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
                 reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable;
-            if (deviceChanged && !self->_audioSessionActive && !self->_audioSessionInterrupted && !self->_audioServicesUnavailable)
+            if (deviceChanged && !self->_audioSessionActive && !self->_audioSessionInterrupted &&
+                !self->_audioServicesUnavailable && UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
                 [self activateRetailAudioSession:description configure:NO];
             else
                 [self publishRetailAudioSession:description error:nil];
@@ -887,17 +908,19 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     if (orre_ai_take_metrics(&audio)) {
         const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
+        NSString *conversion = audio.output_path == ORRE_AUDIO_OUTPUT_CONVERTED ? @"稼働" :
+            audio.output_path == ORRE_AUDIO_OUTPUT_DIRECT ? @"32kHz直送" : @"未準備";
         [summaries addObject:[NSString stringWithFormat:
             @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u"
              " アプリ側バッファー全返却=%u 廃棄フレーム=%u DMA時刻の再設定=%u"
              "｜混合ピーク=%llu 範囲超過=%llu 制限=%u/%uブロック 最終クリップ=%llu DMA上限値=%llu"
-             "｜入力=%uHz キュー=%uHz 出力sample=%llu 上限値 +%llu/-%llu 再構築=%u セッション世代=%u OSStatus=%d",
+             "｜入力=%uHz キュー=%uHz 変換=%@ 出力sample=%llu 上限値 +%llu/-%llu 再構築=%u セッション世代=%u OSStatus=%d",
             serial(audio.samples), rms, double(audio.peak) / 32768.0, nonzero,
             audio.running, audio.queued, audio.returned, audio.failures,
             audio.drained, audio.dropped_frames, audio.dma_rebases,
             serial(audio.mix_peak), serial(audio.mix_overrange_samples), audio.mix_limited_blocks, audio.mix_blocks,
             serial(audio.mix_clipped_samples), serial(audio.dma_rail_samples),
-            static_cast<unsigned>(ORRE_AI_RATE), audio.device_rate, serial(audio.output_samples),
+            static_cast<unsigned>(ORRE_AI_RATE), audio.device_rate, conversion, serial(audio.output_samples),
             serial(audio.output_rail_positive), serial(audio.output_rail_negative),
             audio.queue_rebuilds, audio.session_generation, audio.queue_status]];
         if (audio.window_ticks) {

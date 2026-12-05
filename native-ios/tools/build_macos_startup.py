@@ -44,6 +44,10 @@ def build(root, zstd, renderer_source):
     clang = run(['xcrun', '--sdk', 'macosx', '--find', 'clang']).strip()
     clangpp = run(['xcrun', '--sdk', 'macosx', '--find', 'clang++']).strip()
     target = ['-arch', 'arm64', '-isysroot', sdk, '-mmacosx-version-min=14.0']
+    converter = mac / 'xd-audio-converter-check'
+    run([clang, *target, '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+         native / 'tests/xd_ai_apple_converter_runner.c', '-framework', 'AudioToolbox', '-o', converter])
+    audio_output = json.loads(run([converter], timeout=10))
     replacements = read_json(bindings / 'manifest.json')['置換単位']
     units = read_json(prepared / 'manifest.json')['単位別']
     if len(units) != 552 or len({row['単位'] for row in units}) != 552:
@@ -151,7 +155,7 @@ def build(root, zstd, renderer_source):
             print('Macの無ディスク90秒実行が待機上限に達しました。')
     report = {'macOS厳格リンク': True, '原作の静的生成単位数': len(units), 'Metal初期化': host_ready,
               '固定版の起動メモリー配置': memory_ready,
-              '合成PAD入力': pad_ready,
+              '合成PAD入力': pad_ready, 'AudioConverterの32kHzから48kHzへの合成PCM変換': audio_output,
               '描画の例外ベクターコピー': halt_copy_ready,
               'XFB用FIFOの原作接続': fifo_ready, '描画FIFOの連続転送': frame_fifo_ready,
               '描画レイヤーのFIFO解放と再利用': layer_reuse_ready,
