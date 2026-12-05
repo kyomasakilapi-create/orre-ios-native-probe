@@ -3,7 +3,7 @@
 #include "runtime_core.h"
 #include "function_dispatch.h"
 typedef struct OrreThreads OrreThreads;
-/* Apple ARM64用の協調スケジューラー。ゲームコードの実行権は常に一つ。
+/* Apple ARM64とWindows x64実行ビルド用の協調スケジューラー。ゲームコードの実行権は常に一つ。
  * main_threadは呼出側で確保した0x318バイトのゲストTCB。idle_contextは別の0x2c8バイト。
  * 両方をshutdownまで保持し、bind/shutdownは同じスレッドで行う。
  * タイマー通知は安全な地点で受ける。非協調の割り込み、OSCancelThread、優先度継承は未実装。 */
