@@ -22,6 +22,12 @@ typedef struct {
     int fps, between_retraces;
     int fast_forward_held, fast_forward_latched;
 } OrreXdFrameTiming;
+typedef enum {
+    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_COUNT
+} OrreWorkKind;
+typedef struct {
+    uint64_t ticks[ORRE_WORK_COUNT];
+} OrreWorkMetrics;
 typedef struct {
     OrreGuestWindow *window;
     uint64_t generation, start_ns, last_ns;
@@ -70,6 +76,8 @@ typedef struct {
     size_t source_count;
     OrreWaitNanoseconds wait;
     void *wait_context;
+    OrreWorkMetrics work_metrics;
+    uint64_t work_started[ORRE_WORK_COUNT];
 } OrreRuntime;
 /* 同時実行は一つ。協調OSスレッドの実行権はos_threads側で制御する。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */
@@ -92,6 +100,10 @@ void orre_xd_pad_latched(uint32_t pad);
 uint64_t orre_host_monotonic_ns(void *context);
 void orre_host_wait_ns(void *context,uint64_t nanoseconds);
 uint64_t orre_runtime_ticks(OrreRuntime *runtime);
+/* 稼働中の原作実行権を持つスレッドでだけ呼ぶ。各区分の経過時間は重複しうる。 */
+int orre_runtime_work_begin(OrreRuntime *runtime, OrreWorkKind kind);
+void orre_runtime_work_end(OrreRuntime *runtime, OrreWorkKind kind, int started);
+void orre_runtime_work_take(OrreRuntime *runtime, uint64_t now, OrreWorkMetrics *metrics);
 int orre_runtime_add_source(OrreRuntime *runtime,const OrreRuntimeSource *source);
 int orre_runtime_remove_source(OrreRuntime *runtime,void *context);
 int orre_runtime_set_wait(OrreRuntime *runtime,OrreWaitNanoseconds wait,void *context);

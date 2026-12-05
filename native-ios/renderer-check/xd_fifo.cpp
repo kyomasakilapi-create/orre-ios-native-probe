@@ -430,12 +430,17 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     if(!amount && (!s->armed || s->hit))return 1;
     if(s->armed && s->callback && (s->pending || s->runtime->pending==ORRE_EVENT_LIMIT))return fail(s,"完了通知キューに空きがありません");
     if(s->armed&&s->callback&&s->sequence==UINT32_MAX)return fail(s,"通知世代の上限に達しました");
+    const int measured = amount ? orre_runtime_work_begin(s->runtime, ORRE_WORK_FIFO_REPLAY) : 0;
     std::vector<unsigned char> bytes;
-    try {bytes.resize(static_cast<size_t>(amount));}catch(const std::bad_alloc&){return fail(s,"FIFO読取領域を確保できません");}
+    try {bytes.resize(static_cast<size_t>(amount));}catch(const std::bad_alloc&){
+        orre_runtime_work_end(s->runtime, ORRE_WORK_FIFO_REPLAY, measured);
+        return fail(s,"FIFO読取領域を確保できません");
+    }
     uint32_t r=position(*b,b->consumed);
     size_t first=std::min<size_t>(bytes.size(),b->base+span(*b)-r);
     if(first)std::memcpy(bytes.data(),mem(s,r,first),first);if(first<bytes.size())std::memcpy(bytes.data()+first,mem(s,b->base,bytes.size()-first),bytes.size()-first);
     s->running=true;uint32_t used=bytes.empty()?0:GXPC_FifoRun(bytes.data(),uint32_t(bytes.size()));s->running=false;
+    orre_runtime_work_end(s->runtime, ORRE_WORK_FIFO_REPLAY, measured);
     if(used>bytes.size())return fail(s,"FIFO解析長が要求範囲を超えました",true);
     b->consumed+=used;store(s,*b);
     if(used!=bytes.size())return fail(s,"FIFOが未完の命令で終了しました。再初期化が必要です",true);

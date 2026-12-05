@@ -6,7 +6,7 @@
 typedef struct {
     OrreRuntime *runtime;
     OrreAudioOutput output;
-    uint64_t due;
+    uint64_t due, last_dma, window_start;
     uint32_t address, length, callback;
     int running, heard_pcm;
     OrreAudioMetrics metrics;
@@ -56,22 +56,38 @@ static size_t dma_completed(void *context, uint64_t now) {
     AudioInterface *ai = context;
     if (!ai->running || now < ai->due) return 0;
     size_t frames = ai->length ? ai->length / 4 : ORRE_AI_BLOCK;
+    const uint64_t lateness = now - ai->due;
+    const int measure = ai->runtime->xd_diagnostic_mode;
+    if (measure) {
+        ++ai->metrics.dma_dispatches;
+        ai->metrics.dma_frames += frames;
+        if (lateness > ai->metrics.dma_max_late_ticks) ai->metrics.dma_max_late_ticks = lateness;
+        const uint64_t gap = ai->last_dma ? now - ai->last_dma : 0;
+        if (gap > ai->metrics.dma_max_gap_ticks) ai->metrics.dma_max_gap_ticks = gap;
+        ai->last_dma = now;
+    }
     const unsigned char *pcm = NULL;
     if (ai->address && ai->length) {
         pcm = orre_guest_pointer(ai->runtime->window, ai->address, ai->length);
         if (!pcm) abort();
     }
+    const uint64_t submit_start = measure ? orre_runtime_ticks(ai->runtime) : 0;
     submit_pcm(ai, pcm, frames);
+    if (measure) ai->metrics.dma_submit_ticks += orre_runtime_ticks(ai->runtime) - submit_start;
     const uint64_t period = (uint64_t)frames * 10125 / 8;
     // 後続のpollで原作の通知を挟みながら短い遅れを取り戻す。
     // 長い中断のあとには取り戻せない分を再生せず、現時刻から続ける。
-    if (now - ai->due > MAX_RECOVERY_DELAY_TICKS) {
+    if (lateness > MAX_RECOVERY_DELAY_TICKS) {
         ai->due = now + period;
         ++ai->metrics.dma_rebases;
     } else {
         ai->due += period;
     }
-    if (ai->callback) ((void (*)(void))colo_fn_host(ai->callback))();
+    if (ai->callback) {
+        const uint64_t callback_start = measure ? orre_runtime_ticks(ai->runtime) : 0;
+        ((void (*)(void))colo_fn_host(ai->callback))();
+        if (measure) ai->metrics.dma_callback_ticks += orre_runtime_ticks(ai->runtime) - callback_start;
+    }
     return 1;
 }
 
@@ -87,6 +103,7 @@ int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output) {
     if (!ai) return 0;
     ai->runtime = runtime;
     ai->output = *output;
+    if (runtime->xd_diagnostic_mode) ai->window_start = orre_runtime_ticks(runtime);
     runtime->audio = (OrreRuntimeSource){ai, next_dma, dma_completed};
     runtime->audio_dispose = dispose;
     return 1;
@@ -97,7 +114,14 @@ int orre_ai_take_metrics(OrreAudioMetrics *summary) {
     AudioInterface *ai = runtime ? runtime->audio.context : NULL;
     if (!summary || !ai) return 0;
     *summary = ai->metrics;
+    summary->dma_active = ai->running;
     ai->metrics = (OrreAudioMetrics){0};
+    if (runtime->xd_diagnostic_mode) {
+        const uint64_t now = orre_runtime_ticks(runtime);
+        if (ai->window_start) summary->window_ticks = now - ai->window_start;
+        ai->window_start = now;
+        orre_runtime_work_take(runtime, now, &summary->work);
+    }
     if (ai->output.metrics) ai->output.metrics(ai->output.context, summary);
     return 1;
 }
@@ -144,6 +168,7 @@ void AIStartDMA(void) {
     if (ai->running) return;
     ai->running = 1;
     ai->due = orre_runtime_ticks(ai->runtime);
+    ai->last_dma = 0;
     orre_xd_startup_checkpoint(ORRE_XD_AUDIO_DMA_START);
 }
 

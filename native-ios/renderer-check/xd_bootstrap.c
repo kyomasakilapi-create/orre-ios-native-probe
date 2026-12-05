@@ -387,7 +387,7 @@ int orre_xd_boot_warning_fade_selftest(void) {
 }
 
 typedef struct {
-    uint64_t ns;
+    uint64_t ns, submit_ns;
     unsigned milestones, submitted;
     int16_t left, right;
 } AudioFixture;
@@ -407,6 +407,7 @@ static void audio_test_submit(void *context, const int16_t *samples, size_t fram
     ++fixture->submitted;
     fixture->left = samples[0];
     fixture->right = samples[1];
+    fixture->ns += fixture->submit_ns;
 }
 
 int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t width, uint16_t height,
@@ -444,8 +445,8 @@ int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t wid
 }
 
 int orre_xd_boot_audio_selftest(void) {
-    AudioFixture fixture = {0};
-    const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone};
+    AudioFixture fixture = {.submit_ns = 2000};
+    const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone, .diagnostic_mode = 1};
     const OrreAudioOutput output = {.context = &fixture, .submit = audio_test_submit};
     BootSession session = {.host = &host};
     const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
@@ -467,10 +468,22 @@ int orre_xd_boot_audio_selftest(void) {
         fixture.ns = 1000000;
         ok = orre_runtime_poll(&session.runtime) == 1 && ok && fixture.submitted == 2 &&
             fixture.milestones == 7 && fixture.left == 256 && fixture.right == -256;
+        const int presenting = orre_runtime_work_begin(&session.runtime, ORRE_WORK_VIDEO_PRESENT);
+        const int reading = orre_runtime_work_begin(&session.runtime, ORRE_WORK_DVD_READ);
+        fixture.ns += 10000;
+        orre_runtime_work_end(&session.runtime, ORRE_WORK_DVD_READ, reading);
         OrreAudioMetrics level, reset;
         ok = ok && orre_ai_take_metrics(&level) && level.samples == 32 && level.nonzero == 2 &&
             level.peak == 256 && level.squares == 2 * 256 * 256 &&
-            orre_ai_take_metrics(&reset) && !reset.samples;
+            level.window_ticks == 40986 && level.dma_dispatches == 2 && level.dma_frames == 16 &&
+            level.dma_max_late_ticks == 30375 && level.dma_max_gap_ticks == 40500 &&
+            level.dma_submit_ticks == 162 && level.dma_callback_ticks == 0 &&
+            level.work.ticks[ORRE_WORK_VIDEO_PRESENT] == 405 && level.work.ticks[ORRE_WORK_DVD_READ] == 405;
+        fixture.ns += 20000;
+        orre_runtime_work_end(&session.runtime, ORRE_WORK_VIDEO_PRESENT, presenting);
+        ok = ok && orre_ai_take_metrics(&reset) && !reset.samples && !reset.dma_dispatches &&
+            !reset.dma_frames && !reset.dma_max_late_ticks && reset.window_ticks == 810 &&
+            reset.work.ticks[ORRE_WORK_VIDEO_PRESENT] == 810 && !reset.work.ticks[ORRE_WORK_DVD_READ];
         // 1 msまでに到来した残りの3ブロックを、ホスト時計を進めずに再生できる。
         for (size_t count = 0; count < 3; ++count)
             ok = orre_runtime_poll(&session.runtime) == 1 && ok;
@@ -479,7 +492,8 @@ int orre_xd_boot_audio_selftest(void) {
         fixture.ns = 100000000;
         ok = ok && orre_runtime_poll(&session.runtime) == 1 && fixture.submitted == 6 &&
             orre_runtime_poll(&session.runtime) == 0 && orre_ai_take_metrics(&level) &&
-            level.samples == 64 && level.dma_rebases == 1;
+            level.samples == 64 && level.dma_rebases == 1 && level.dma_dispatches == 4 &&
+            level.dma_frames == 32 && level.dma_max_late_ticks > 1620000;
         AIStopDMA();
         fixture.ns += 1000000;
         ok = ok && orre_runtime_poll(&session.runtime) == 0;

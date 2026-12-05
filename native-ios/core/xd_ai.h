@@ -20,9 +20,13 @@ enum {
 };
 typedef struct {
     uint64_t samples, nonzero, squares;
+    // 時刻と処理時間は40.5 MHzのゲスト時計。PCMフレームは左右一組。
+    uint64_t window_ticks, dma_frames, dma_max_late_ticks, dma_max_gap_ticks;
+    uint64_t dma_submit_ticks, dma_callback_ticks;
+    OrreWorkMetrics work;
     uint32_t peak, queued, returned, failures;
-    uint32_t dma_rebases, drained, dropped_frames;
-    int running;
+    uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
+    int running, dma_active;
 } OrreAudioMetrics;
 
 typedef struct {

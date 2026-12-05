@@ -113,7 +113,10 @@ static size_t within(uint64_t length, size_t request) { return length < request 
 static size_t read_span(OrreDvd *dvd, unsigned char *out, uint64_t offset, size_t length) {
     if (offset < dvd->disc_size) {
         size_t n = within(dvd->disc_size - offset, length);
-        return orre_disc_reader_read(dvd->reader, offset, out, n) ? n : 0;
+        int measured = orre_runtime_work_begin(dvd->runtime, ORRE_WORK_DVD_READ);
+        const int result = orre_disc_reader_read(dvd->reader, offset, out, n);
+        orre_runtime_work_end(dvd->runtime, ORRE_WORK_DVD_READ, measured);
+        return result ? n : 0;
     }
     for (const OrreDvdOverlay *file = dvd->overlays; file; file = file->older) {
         if (offset < file->offset || offset - file->offset >= file->capacity) continue;

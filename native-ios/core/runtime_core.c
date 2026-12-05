@@ -120,6 +120,30 @@ uint64_t orre_runtime_ticks(OrreRuntime *r) {
     uint64_t ns=now-r->start_ns;
     return UINT64_C(0x100000)+(ns/1000000000)*40500000+(ns%1000000000)*40500000/1000000000;
 }
+
+int orre_runtime_work_begin(OrreRuntime *r, OrreWorkKind kind) {
+    if (!r->xd_diagnostic_mode || !r->audio.context || r->work_started[kind]) return 0;
+    r->work_started[kind] = orre_runtime_ticks(r);
+    return 1;
+}
+
+void orre_runtime_work_end(OrreRuntime *r, OrreWorkKind kind, int started) {
+    if (!started) return;
+    r->work_metrics.ticks[kind] += orre_runtime_ticks(r) - r->work_started[kind];
+    r->work_started[kind] = 0;
+}
+
+void orre_runtime_work_take(OrreRuntime *r, uint64_t now, OrreWorkMetrics *metrics) {
+    *metrics = r->work_metrics;
+    r->work_metrics = (OrreWorkMetrics){0};
+    // VIの表示処理の途中で採取しても、次の時間窓へ二重に加算しない。
+    for (size_t kind = 0; kind < ORRE_WORK_COUNT; ++kind) {
+        if (!r->work_started[kind]) continue;
+        metrics->ticks[kind] += now - r->work_started[kind];
+        r->work_started[kind] = now;
+    }
+}
+
 int64_t OSGetTime(void) { return (int64_t)orre_runtime_ticks(required()); }
 int orre_runtime_add_source(OrreRuntime *r,const OrreRuntimeSource *source) {
     if(!orre_runtime_active(r) || r->polling || !source || !source->context || !source->deadline ||
