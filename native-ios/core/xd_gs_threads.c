@@ -3,11 +3,26 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { GS_THREADS = 20, GS_STACK_SIZE = 512 * 1024, GS_CONTEXT_WORDS = 20 };
+#if defined(_WIN32)
+#if !defined(ORRE_WINDOWS_RUNTIME) || !defined(__x86_64__)
+#error "The Windows GS scheduler requires ORRE_WINDOWS_RUNTIME and x86-64"
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <stdio.h>
+#endif
+
+enum { GS_THREADS = 20, GS_STACK_SIZE = 512 * 1024 };
 
 typedef struct {
     void *stack_pointer;
-    void *scheduler_stack_pointer;
+#if defined(_WIN32)
+    void *stack_base, *stack_limit;
+#endif
+} XdGsContext;
+
+typedef struct {
+    XdGsContext context, scheduler;
     uint32_t guest, stack, entry, exit;
     uint32_t arguments[8];
     int ended, executing;
@@ -19,8 +34,15 @@ typedef struct {
     XdGsThread *running;
 } XdGsThreads;
 
-void orre_gs_swap(void **from, void *const *to);
+void orre_gs_swap(XdGsContext *from, const XdGsContext *to);
+#if defined(_WIN32)
+_Static_assert(offsetof(XdGsContext, stack_base) == 8 && offsetof(XdGsContext, stack_limit) == 16,
+               "Win64 GS context");
+void orre_gs_context_init(XdGsContext *context, void *base, void *top,
+                          void (*entry)(XdGsThread *), XdGsThread *thread);
+#else
 void orre_gs_context_start(void);
+#endif
 uintptr_t orre_gs_call_words(OrreNativeFunction function, const uintptr_t *arguments);
 static _Thread_local int native_thread_identity;
 
@@ -78,8 +100,39 @@ static void run_entry(XdGsThread *thread) {
         const uint32_t args[8] = {result};
         (void)orre_game_call_words(thread->exit, args);
     }
-    orre_gs_swap(&thread->stack_pointer, &thread->scheduler_stack_pointer);
+    orre_gs_swap(&thread->context, &thread->scheduler);
     abort();
+}
+
+static void prepare_context(OrreRuntime *current, XdGsThread *thread) {
+#if defined(_WIN32)
+    // ソフトウェアでのスタック切替は、CETのシャドウスタックを切り替えられない。
+    PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY policy = {0};
+    const char *reason = NULL;
+    if (!GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy,
+                                    &policy, sizeof policy))
+        reason = "Windows GS: CETシャドウスタックの設定を取得できません。";
+    else if (policy.EnableUserShadowStack)
+        reason = "Windows GS: CETシャドウスタック有効時のスタック切替は未対応です。";
+    if (reason) {
+        orre_xd_startup_diagnostic(reason);
+        fprintf(stderr, "%s\n", reason);
+        abort();
+    }
+    unsigned char *base = orre_guest_pointer(current->window, thread->stack, GS_STACK_SIZE);
+    if (!base || ((uintptr_t)base & 15)) abort();
+    orre_gs_context_init(&thread->context, base, base + GS_STACK_SIZE, run_entry, thread);
+#else
+    enum { GS_CONTEXT_WORDS = 20 };
+    uintptr_t *registers = orre_guest_pointer(current->window,
+        thread->stack + GS_STACK_SIZE - GS_CONTEXT_WORDS * sizeof(uintptr_t), GS_CONTEXT_WORDS * sizeof(uintptr_t));
+    if (!registers) abort();
+    memset(registers, 0, GS_CONTEXT_WORDS * sizeof *registers);
+    registers[0] = (uintptr_t)run_entry;  // x19
+    registers[1] = (uintptr_t)thread;     // x20
+    registers[11] = (uintptr_t)orre_gs_context_start; // x30
+    thread->context.stack_pointer = registers;
+#endif
 }
 
 void PortGSthread_Create(void *object, void *entry, void *exit, uint32_t stack_size) {
@@ -120,15 +173,8 @@ void PortGSthread_Run(void *object) {
     XdGsThread *thread = find(threads, guest_word(current, object));
     if (!thread || thread->executing) abort();
     if (thread->ended) return;
-    if (!thread->stack_pointer) {
-        uintptr_t *registers = orre_guest_pointer(current->window,
-            thread->stack + GS_STACK_SIZE - GS_CONTEXT_WORDS * sizeof(uintptr_t), GS_CONTEXT_WORDS * sizeof(uintptr_t));
-        if (!registers) abort();
-        memset(registers, 0, GS_CONTEXT_WORDS * sizeof *registers);
-        registers[0] = (uintptr_t)run_entry;  // x19
-        registers[1] = (uintptr_t)thread;     // x20
-        registers[11] = (uintptr_t)orre_gs_context_start; // x30
-        thread->stack_pointer = registers;
+    if (!thread->context.stack_pointer) {
+        prepare_context(current, thread);
         thread->native_owner = &native_thread_identity;
     } else if (thread->native_owner != &native_thread_identity) {
         abort();
@@ -137,7 +183,7 @@ void PortGSthread_Run(void *object) {
     threads->running = thread;
     thread->executing = 1;
     ++current->dependents;
-    orre_gs_swap(&thread->scheduler_stack_pointer, &thread->stack_pointer);
+    orre_gs_swap(&thread->scheduler, &thread->context);
     --current->dependents;
     thread->executing = 0;
     threads->running = previous;
@@ -147,7 +193,7 @@ void PortGSthread_SwitchToScheduler(void) {
     XdGsThreads *threads = runtime()->xd_gs_threads;
     if (threads && threads->running) {
         XdGsThread *thread = threads->running;
-        orre_gs_swap(&thread->stack_pointer, &thread->scheduler_stack_pointer);
+        orre_gs_swap(&thread->context, &thread->scheduler);
     }
 }
 
@@ -166,7 +212,7 @@ int orre_gs_entry_active(uint32_t entry) {
     if (!threads) return 0;
     for (size_t i = 0; i < GS_THREADS; ++i) {
         const XdGsThread *thread = &threads->slots[i];
-        if (thread->guest && thread->stack_pointer && !thread->ended && thread->entry == entry) return 1;
+        if (thread->guest && thread->context.stack_pointer && !thread->ended && thread->entry == entry) return 1;
     }
     return 0;
 }
