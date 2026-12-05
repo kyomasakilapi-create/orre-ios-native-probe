@@ -114,8 +114,8 @@ def inspect_extra(root, game, base, units, plan):
             self.known_functions = {}
             self.targets = set()
 
-        def address(self, unit, raw_name):
-            address = super().address(unit, raw_name)
+        def address(self, unit, raw_name, *reference):
+            address = super().address(unit, raw_name, *reference)
             name = symbol(raw_name)
             registered = self.functions.get((unit, name))
             if (registered and registered[0] == address) or self.known_functions[unit].get(name) == address:
