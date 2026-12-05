@@ -16,7 +16,6 @@
 #include <cstdlib>
 #include <cwchar>
 #include <filesystem>
-#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -230,6 +229,7 @@ void milestone(void *context, OrreXdBootPhase phase) {
     case ORRE_XD_CONSTRUCTORS_DONE: name = "constructors-done"; break;
     case ORRE_XD_ORIGINAL_ENTERED: name = "original-entered"; break;
     case ORRE_XD_ORIGINAL_RETURNED: name = "original-returned"; break;
+    case ORRE_XD_HOST_STOPPED: name = "host-stop-requested"; break;
     case ORRE_XD_TITLE: name = "title-processing"; break;
     case ORRE_XD_TITLE_MENU: name = "title-menu"; break;
     case ORRE_XD_NEW_GAME: name = "new-game-initializing"; break;
@@ -377,7 +377,7 @@ int wmain(int argc, wchar_t **argv) {
     event(state, "boot-start");
     const int result = orre_xd_boot_retail(reader, &host, error, sizeof error);
     orre_disc_reader_close(reader);
-    if (!result) {
+    if (result == ORRE_XD_BOOT_FAILED) {
         event(state, "boot-error");
         std::fprintf(stderr, "%s\n", error);
         return 1;

@@ -87,7 +87,7 @@ def link(args):
     include = [NATIVE / name for name in ("core", "renderer-check", "windows-host")]
     include.append((args.sdl / "include/SDL2").resolve())
     options = ["--target=" + TARGET, "-O2", "-Wall", "-Wextra", "-DORRE_RUNTIME_BUILD",
-               "-DORRE_WINDOWS_RUNTIME", "-D_WIN32_WINNT=0x0A00",
+               "-DORRE_WINDOWS_RUNTIME", "-U_WIN32_WINNT", "-D_WIN32_WINNT=0x0A00",
                *(flag for path in include for flag in ("-I", path))]
     sources = (NATIVE / "windows-host/pad_script.cpp", NATIVE / "windows-host/xd_main.cpp",
                NATIVE / "renderer-check/xd_bootstrap.c", NATIVE / "renderer-check/xd_io_sdl.c")
