@@ -341,7 +341,10 @@ int32_t DVDSeekAsyncPrio(void *pointer,int32_t offset,void *callback,int32_t pri
 int32_t DVDGetCommandBlockStatus(void *pointer) {
     if(!active(current)) return -1;
     orre_runtime_poll(current->runtime);
-    const unsigned char *info=information(pointer,NULL); return info ? (int32_t)orre_read_be32(info+0xc) : -1;
+    const unsigned char *block=orre_guest_checked(current->runtime->window,pointer,0x30,NULL);
+    if(!block) return -1;
+    int32_t state=(int32_t)orre_read_be32(block+0xc);
+    return state==3 ? 1 : state;
 }
 int32_t DVDGetDriveStatus(void) {
     if(!active(current)) return 4;
