@@ -361,6 +361,10 @@ jobs:
           python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
             --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/gc6e01-metal-build" \
             --rel-zstd-headers "$RUNNER_TEMP/gc6e01-zstd"
+      - name: 合成ゲストでスケジューラーの抑止と再開を検証
+        run: |
+          python3 native-ios/tools/check_os_threads.py \
+            --port "$RUNNER_TEMP/gc6e01-audit/build/native-port-colosseum-pin"
       - name: 診断JSONを保存
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
