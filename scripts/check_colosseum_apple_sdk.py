@@ -3,11 +3,27 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
 
 REPO = Path(__file__).resolve().parents[1]
+
+
+def report_failure_location(output):
+    # 固定ソースや生成IRの断片を含む行は公開ログへ転記しない。
+    compiler = re.compile(r'^(.+?):(\d+):(\d+): (?:fatal )?error: (.+)$')
+    python = re.compile(r'^\s+File "([^"]+)", line (\d+), in (\w+)$')
+    for line in output.decode('utf-8', errors='replace').splitlines():
+        if location := compiler.match(line):
+            path = Path(location[1])
+            if path.is_relative_to(REPO / 'native-ios'):
+                print(f'{path.relative_to(REPO)}:{location[2]}:{location[3]}: {location[4]}', flush=True)
+        elif location := python.match(line):
+            path = Path(location[1])
+            if path.is_relative_to(REPO):
+                print(f'{path.relative_to(REPO)}:{location[2]} {location[3]}', flush=True)
 
 
 def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
@@ -51,6 +67,7 @@ def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
         if root.is_dir():
             (root / 'last-stage.log').write_bytes(process.stdout)
         if process.returncode:
+            report_failure_location(process.stdout)
             raise RuntimeError(f'{label}が終了コード {process.returncode} で停止しました。')
 
     suffix = ('-metal' if renderer_build else '') + ('-rel' if rel_zstd_headers else '')
