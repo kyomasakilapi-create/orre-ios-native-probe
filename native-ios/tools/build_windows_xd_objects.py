@@ -66,6 +66,7 @@ def prelink(root, objects, linker):
 
 def build(root, clang, linker, jobs, reuse_ir):
     root = root.resolve()
+    compiler_include(compiler(root, clang))
     (root / 'reports/windows-xd-objects.json').unlink(missing_ok=True)
     port = root / 'build/native-port-xd-pin'
     extra = root / 'build/native-ios-xd-extra'

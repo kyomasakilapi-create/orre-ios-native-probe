@@ -61,6 +61,8 @@ py -3 native-ios/tools/link_windows_xd.py `
 
 最終リンクの終了コードが `0` で、`$Probe/result.json` の `strict_link` が `passed` なら、`$Probe/OrreProbeXD.exe` と同じ場所の `SDL2.dll` を使います。合成画面の動作確認だけを行う場合は、`SDL2.dll` を `$Renderer/OrreWindowsRendererSmoke.exe` と同じ場所にコピーして、その実行ファイルを開きます。
 
+Linux側でZig 0.14.1のClangを使って原作オブジェクトを生成するときは、`COLO_CLANG_INC` にZigの展開先の `lib/include` を指定し、`--clang 'zig clang' --linker 'zig lld-link'` を渡します。PowerShellの手順ではLLVM-MinGWの組み込みヘッダーを使います。
+
 ## 原作の起動・保存・復帰を通す
 
 手元の北米版XDのISOまたはRVZを指定します。ディスクは読み取り専用で開きます。`--profile` には試験専用の新しいフォルダーを指定します。`--report-dir` は実行ごとに変えます。各実行が新しい `events.jsonl` を作るためです。

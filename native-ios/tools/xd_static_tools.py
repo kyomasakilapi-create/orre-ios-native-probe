@@ -21,11 +21,15 @@ def compiler(root, override=None):
 
 
 def compiler_include(clang):
-    include = os.environ.get('COLO_CLANG_INC')
-    if include:
-        return Path(include)
-    resource = subprocess.check_output([*clang, '--no-default-config', '-print-resource-dir'], text=True)
-    return Path(resource.strip()) / 'include'
+    override = os.environ.get('COLO_CLANG_INC')
+    if override:
+        include = Path(override)
+    else:
+        resource = subprocess.check_output([*clang, '--no-default-config', '-print-resource-dir'], text=True)
+        include = Path(resource.strip()) / 'include'
+    if not (include / 'stddef.h').is_file():
+        raise ValueError('Clangの組み込みヘッダーが見つかりません。正しいincludeをCOLO_CLANG_INCで指定してください。')
+    return include
 
 
 def linker(root, override=None):
