@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cwchar>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,6 +27,7 @@ using Clock = std::chrono::steady_clock;
 
 struct WinFile {
     HANDLE handle = INVALID_HANDLE_VALUE;
+    std::mutex read_mutex;
 
     WinFile() = default;
     WinFile(const WinFile &) = delete;
@@ -49,6 +51,7 @@ int readAt(void *context, uint64_t offset, void *destination, size_t count) {
     auto &file = *static_cast<WinFile *>(context);
     if (offset > INT64_MAX || count > static_cast<uint64_t>(INT64_MAX) - offset) return 0;
     if (!count) return 1;
+    const std::lock_guard<std::mutex> lock(file.read_mutex);
     LARGE_INTEGER position;
     position.QuadPart = static_cast<int64_t>(offset);
     if (!SetFilePointerEx(file.handle, position, nullptr, FILE_BEGIN)) return 0;
@@ -159,8 +162,9 @@ struct State {
     unsigned seconds = 0;
     std::atomic<uint64_t> pad_reads{0}, presented{0};
     std::atomic<uint32_t> retrace{0};
+    std::atomic<bool> had_render_error{false}, file_error{false};
     const char *stop_reason = nullptr;
-    bool had_render_error = false, renderer_close_error = false, file_error = false;
+    bool renderer_close_error = false;
 };
 
 void event(State &state, const char *name, unsigned checkpoint = 0) {
@@ -202,18 +206,19 @@ void stopRenderer(void *context) {
 void present(void *context, const OrreVideoFrame *frame) {
     auto &state = *static_cast<State *>(context);
     state.retrace.store(frame->retrace);
-    if (frame->black || !frame->yuyv) return;
+    if (!frame->black && !frame->yuyv) return;
     char error[256];
-    switch (orre_xd_gl_sdl_present(state.renderer, frame->yuyv, error, sizeof error)) {
+    const auto status = frame->black ? orre_xd_gl_sdl_present_black(state.renderer, error, sizeof error)
+                                    : orre_xd_gl_sdl_present(state.renderer, frame->yuyv, error, sizeof error);
+    switch (status) {
     case ORRE_XD_GL_SDL_PRESENTED:
-        if (state.presented.fetch_add(1) == 0) event(state, "first-presented");
+        if (!frame->black && state.presented.fetch_add(1) == 0) event(state, "first-presented");
         break;
     case ORRE_XD_GL_SDL_ERROR:
-        if (!state.had_render_error) {
+        if (!state.had_render_error.exchange(true)) {
             std::fprintf(stderr, "%s\n", error);
             event(state, "presentation-error");
         }
-        state.had_render_error = true;
         break;
     default:
         break;

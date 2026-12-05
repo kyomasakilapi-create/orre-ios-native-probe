@@ -9,10 +9,14 @@ def legacy_llvm(root):
     return root / 'tools/windows/msys64/llvm-mingw/bin'
 
 
+def command_words(command):
+    return [command] if Path(command).is_file() else shlex.split(command)
+
+
 def compiler(root, override=None):
     command = override or os.environ.get('COLO_CLANG')
     if command:
-        return shlex.split(command)
+        return command_words(command)
     return [str(legacy_llvm(root) / 'clang-19.exe') if os.name == 'nt' else 'clang']
 
 
@@ -26,7 +30,7 @@ def compiler_include(clang):
 
 def linker(root, override=None):
     if override:
-        return shlex.split(override)
+        return command_words(override)
     if os.name == 'nt':
         return [str(legacy_llvm(root) / 'ld.lld.exe'), '-flavor', 'darwin']
     return ['ld64.lld']

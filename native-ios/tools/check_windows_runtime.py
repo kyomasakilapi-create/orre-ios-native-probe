@@ -91,7 +91,7 @@ def main():
     if not (args.compile_only or args.runner or sys.platform == "win32"):
         parser.error("this host requires --compile-only or --runner")
     output = args.output.resolve()
-    cc = [args.cc] if args.cc else [args.clang, "--no-default-config", f"--target={TARGET}"]
+    cc = [args.cc] if args.cc else [args.clang, f"--target={TARGET}"]
     checks = build_checks(args.clang, cc, args.port.resolve(), output)
     results = []
     successful = True

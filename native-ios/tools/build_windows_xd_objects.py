@@ -4,14 +4,13 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import shlex
 import subprocess
 
 from audit_xd_static import audit
 from build_extra_pool import build as build_extra
 from build_symbol_bindings import build as build_bindings
 from prepare_static_link import prepare
-from xd_static_tools import compiler, compiler_include
+from xd_static_tools import command_words, compiler, compiler_include
 from xd_win64_ir import WIN64_TARGET
 
 
@@ -114,4 +113,4 @@ if __name__ == '__main__':
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--reuse-ir', action='store_true', help='同じWindows変換器による事前生成IRと追加データを再検査する')
     args = parser.parse_args()
-    build(args.root, args.clang, shlex.split(args.linker), args.jobs, args.reuse_ir)
+    build(args.root, args.clang, command_words(args.linker), args.jobs, args.reuse_ir)
