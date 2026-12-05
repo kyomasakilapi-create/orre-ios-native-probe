@@ -123,6 +123,8 @@ def build(root, zstd, renderer_source):
                       if line.startswith('ORRE_XD_AUDIO_MIX ')), None)
     color_lighting = next((line.removeprefix('GX guest color words: ') for line in milestones
                            if line.startswith('GX guest color words: BP=1 XF=1 ')), None)
+    opening_lighting = next((line.removeprefix('GX opening modes: ') for line in milestones
+                             if line.startswith('GX opening modes: ')), None)
     texture_objects = 'ORRE_XD_START guest-texture-ready' in milestones
     texture_vi = 'ORRE_XD_START textured-2d-fifo-metal-vi-ready' in milestones
     tap_ready = 'ORRE_XD_START warning-tap-ready' in milestones
@@ -174,6 +176,7 @@ def build(root, zstd, renderer_source):
               '警告画面のA入力': tap_ready,
               '原作形式のテクスチャ記述子と描画': texture_objects,
               '合成照明のBP・XFとMetalの画素': color_lighting,
+              '船の場面に対応する合成照明モードの検査': opening_lighting,
               '警告画面相当の自作2DリストとMetal完了・VI': texture_vi,
               '無ディスク90秒連続検証': soak_ready, '無ディスク90秒の15秒ごとの観測': soak_windows,
               'Metal検査終了コード': result.returncode, '原作起動試験': '未実施（入力ディスクなし）'}
@@ -202,13 +205,14 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('Macの材質クラス初期化検査が失敗しました')
         if not (warning_ready and fade_ready and audio_ready and audio_mix):
             raise RuntimeError('Macの警告画面・フェード・音声DMA・混合クリップ検査が失敗しました')
-        if not (fifo_diagnostics and pixel_ready and texture_tev_ready and texture_objects and color_lighting and texture_vi and tap_ready):
+        if not (fifo_diagnostics and pixel_ready and texture_tev_ready and texture_objects and
+                color_lighting and opening_lighting and texture_vi and tap_ready):
             for line in milestones:
                 if line.startswith('ORRE_XD_START '):
                     print(line)
             if result.stderr:
                 print(result.stderr[-2400:].strip())
-            raise RuntimeError('MacのFIFO・映像・警告入力の診断試験が失敗しました')
+            raise RuntimeError('MacのFIFO・映像・照明・警告入力の診断試験が失敗しました')
         if not host_ready:
             raise RuntimeError('MacのMetal初期化検査が失敗しました')
     if not soak_ready:
