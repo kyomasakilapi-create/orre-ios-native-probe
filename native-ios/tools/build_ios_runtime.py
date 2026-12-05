@@ -9,7 +9,7 @@ import subprocess
 import sys
 from symbol_bindings import (MATRIX_ABI_VARIANTS, PERF_SYNC_SETTER, PERF_SYNC_SIGNATURE,
                              normalize_idle_registration, normalize_matrix_abi,
-                             normalize_ppc_sync, parse_signature)
+                             normalize_ppc_sync, parse_signature, Scalar, Signature)
 from xd_battle_rules import (GAME_CALLBACKS, GEN4_ADAPTERS, GEN4_CALLBACKS, GEN4_FUNCTIONS,
                              MECHANICS_CALLBACKS, RULE_FUNCTIONS, add_memory_reset,
                              check_selected_rules, select_rules)
@@ -71,7 +71,21 @@ HOST_COMPAT_FUNCTIONS = frozenset(('DCFlushRangeNoSync', 'DCInvalidateRange', 'D
                                    'colo_xd_alloc_failed', 'stricmp'))
 
 
-def check_abi(inputs, implementations, names, imports=(), indirect=None):
+def windows_scalar_abi(signature):
+    # Win64 right-justifies narrow integer values. The receiver reads the declared low bits.
+    # Legacy annotations in the translated IR do not widen or change those values.
+    def narrow(scalar):
+        if scalar.kind in ('i8', 'i16'):
+            return Scalar(scalar.kind)
+        return scalar
+    return Signature(narrow(signature.result), tuple(narrow(arg) for arg in signature.arguments))
+
+
+def check_abi(inputs, implementations, names, imports=(), indirect=None, *, windows=False):
+    def parse(line):
+        name, signature = parse_signature(line)
+        return name, windows_scalar_abi(signature) if windows else signature
+
     indirect = indirect or {}
     signatures = {}
     prefix = re.compile(r'@(' + '|'.join(sorted(names)) + r')\(')
@@ -79,14 +93,14 @@ def check_abi(inputs, implementations, names, imports=(), indirect=None):
     for text in implementations:
         for line in text.splitlines():
             if line.startswith('define ') and prefix.search(line):
-                name, signature = parse_signature(line)
+                name, signature = parse(line)
                 if name in signatures:
                     raise ValueError(f'実装が重複しています: {name}')
                 signatures[name] = signature
             elif line.startswith('declare ') and imports:
                 name = re.search(r'@([\w.]+)\(', line)
                 if name and name[1] in imports:
-                    callbacks[name[1]] = parse_signature(line)[1]
+                    callbacks[name[1]] = parse(line)[1]
     if signatures.keys() != names:
         raise ValueError(f'提供元が不足しています: {sorted(names - signatures.keys())}')
     for name, signature in indirect.items():
@@ -108,14 +122,14 @@ def check_abi(inputs, implementations, names, imports=(), indirect=None):
             text = normalize_matrix_abi(text)
         for line in text.splitlines():
             if prefix.search(line):
-                name, signature = parse_signature(line)
+                name, signature = parse(line)
                 if line.startswith('define ') or name not in signatures or signature != signatures[name]:
                     raise ValueError(f'{path.parent.name}: ABIと提供元が一致しません: {name}')
                 seen.add(name)
             elif callbacks and line.startswith('define '):
                 name = re.search(r'@([\w.]+)\(', line)
                 if name and name[1] in callbacks:
-                    if name[1] in callback_definitions or parse_signature(line)[1] != callbacks[name[1]]:
+                    if name[1] in callback_definitions or parse(line)[1] != callbacks[name[1]]:
                         raise ValueError(f'{path.parent.name}: 原作コールバックのABIが一致しません: {name[1]}')
                     callback_definitions.add(name[1])
     if seen | indirect.keys() != names:
@@ -499,7 +513,7 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
                   GAME_CALLBACKS | ONLINE_CALLBACKS | FEATURE_CALLBACKS | PACK_CALLBACKS | PLAYER_CALLBACKS |
                   DSP_CALLBACKS | BATTLE_CLOCK_CALLBACKS | DECK_ADAPTERS.keys() | STARTERS_CALLBACKS |
                   {'hsdIsDescendantOf', '_Z27GSgfxGPUSetDrawSyncCallbackPFvtE'} if rules else (),
-                  indirect={PERF_SYNC_SETTER: PERF_SYNC_SIGNATURE} if rules else None)
+                  indirect={PERF_SYNC_SETTER: PERF_SYNC_SIGNATURE} if rules else None, windows=windows)
         check_report_abi(inputs, audit_ir)
     if gameplay_audit or windows:
         check_provider_abi(audit_ir)
