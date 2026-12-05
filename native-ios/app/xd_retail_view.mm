@@ -7,6 +7,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <mach/mach.h>
 #include "xd_bootstrap.h"
+#include "xd_ai_apple.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
 #include <atomic>
@@ -245,6 +246,9 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)reportPhase:(OrreXdBootPhase)phase;
 - (BOOL)takeWarningTap;
 - (void)presentFrame:(const OrreVideoFrame *)frame;
+- (void)startRetailAudioSession;
+- (void)stopRetailAudioSession;
+- (void)resumeRetailAudioSessionIfNeeded;
 @end
 
 static int startRenderer(void *) {
@@ -284,6 +288,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     OrreStickView *_stick;
     BOOL _inputVisible;
     BOOL _sharingReport;
+    BOOL _observingAudioSession;
+    BOOL _audioSessionActive;
+    BOOL _audioSessionInterrupted;
+    BOOL _audioServicesUnavailable;
     std::atomic_bool _framePending;
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
@@ -403,6 +411,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 - (void)inputResumed:(NSNotification *)notification {
     (void)notification;
     [self updateInputActivity];
+    [self resumeRetailAudioSessionIfNeeded];
 }
 
 - (void)recordMemoryAt:(NSString *)moment kind:(OrreBootMemorySampleKind)kind {
@@ -527,6 +536,101 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     }
 }
 
+- (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSMutableArray<NSString *> *types = [NSMutableArray array];
+    for (AVAudioSessionPortDescription *port in session.currentRoute.outputs)
+        [types addObject:port.portType];
+    const double rate = session.sampleRate;
+    const uint32_t sampleRate = rate >= 1 && rate <= UINT32_MAX ? (uint32_t)std::lround(rate) : 0;
+    const BOOL playable = _audioSessionActive && !_audioSessionInterrupted && !_audioServicesUnavailable && types.count != 0;
+    const uint32_t generation = orre_ai_apple_session_changed(sampleRate, playable);
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld",
+        reason, types.count ? [types componentsJoinedByString:@"＋"] : @"なし",
+        sampleRate, playable != NO, generation, (long)error.code]];
+}
+
+- (void)activateRetailAudioSession:(NSString *)reason configure:(BOOL)configure {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSError *error = nil;
+    const BOOL configured = !configure || [session setCategory:AVAudioSessionCategoryPlayback
+        mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error];
+    _audioSessionActive = configured && [session setActive:YES error:&error];
+    [self publishRetailAudioSession:reason error:error];
+}
+
+- (void)resumeRetailAudioSessionIfNeeded {
+    if (_observingAudioSession && !_audioSessionActive && !_audioSessionInterrupted && !_audioServicesUnavailable)
+        [self activateRetailAudioSession:@"アプリ復帰" configure:NO];
+}
+
+- (void)handleRetailAudioSessionNotification:(NSNotification *)notification {
+    // Session callbacks may arrive on a framework thread during setActive:. Serialize on main without waiting.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->_observingAudioSession) return;
+        NSDictionary *values = notification.userInfo;
+        NSString *name = notification.name;
+        if ([name isEqualToString:AVAudioSessionInterruptionNotification]) {
+            NSNumber *type = values[AVAudioSessionInterruptionTypeKey];
+            if (!type) return;
+            self->_audioSessionInterrupted = type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan;
+            self->_audioSessionActive = NO;
+            if (self->_audioSessionInterrupted) {
+                [self publishRetailAudioSession:@"割り込み開始" error:nil];
+                return;
+            }
+            const NSUInteger options = [values[AVAudioSessionInterruptionOptionKey] unsignedIntegerValue];
+            if ((options & AVAudioSessionInterruptionOptionShouldResume) && !self->_audioServicesUnavailable)
+                [self activateRetailAudioSession:@"割り込み終了・再開" configure:NO];
+            else
+                [self publishRetailAudioSession:@"割り込み終了・再開通知なし" error:nil];
+        } else if ([name isEqualToString:AVAudioSessionMediaServicesWereLostNotification]) {
+            self->_audioServicesUnavailable = YES;
+            self->_audioSessionActive = NO;
+            [self publishRetailAudioSession:@"メディアサービス停止" error:nil];
+        } else if ([name isEqualToString:AVAudioSessionMediaServicesWereResetNotification]) {
+            self->_audioServicesUnavailable = NO;
+            if (self->_audioSessionInterrupted)
+                [self publishRetailAudioSession:@"割り込み中にメディアサービス復帰" error:nil];
+            else
+                [self activateRetailAudioSession:@"メディアサービス復帰" configure:YES];
+        } else {
+            const NSUInteger reason = [values[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
+            NSString *description = [NSString stringWithFormat:@"出力先変更（理由%lu）", (unsigned long)reason];
+            const BOOL deviceChanged = reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
+                reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable;
+            if (deviceChanged && !self->_audioSessionActive && !self->_audioSessionInterrupted && !self->_audioServicesUnavailable)
+                [self activateRetailAudioSession:description configure:NO];
+            else
+                [self publishRetailAudioSession:description error:nil];
+        }
+    });
+}
+
+- (void)startRetailAudioSession {
+    _observingAudioSession = YES;
+    NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    for (NSString *name in @[AVAudioSessionRouteChangeNotification, AVAudioSessionInterruptionNotification,
+         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification]) {
+        [events addObserver:self selector:@selector(handleRetailAudioSessionNotification:)
+                       name:name object:nil];
+    }
+    [self activateRetailAudioSession:@"起動" configure:YES];
+}
+
+- (void)stopRetailAudioSession {
+    _observingAudioSession = NO;
+    NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    for (NSString *name in @[AVAudioSessionRouteChangeNotification, AVAudioSessionInterruptionNotification,
+         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification])
+        [events removeObserver:self name:name object:nil];
+    if (_audioSessionActive) [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+    _audioSessionActive = NO;
+    orre_ai_apple_session_changed(0, 0);
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     _inputVisible = YES;
@@ -569,16 +673,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [bootLog() recordPhase:@"映像経路 GX→FIFO→Metal→EFB→XFB→VI→UIKit。原作画面の提示はUIImageViewを使用します。"];
     [bootLog() recordPhase:@"GXBeginはAPI呼出数、primitiveはFIFO命令数、頂点・indexは要素数、GX描画はバッチ数、Metal描画はエンコーダー呼出数です。"];
     if (_diagnostics) [bootLog() recordPhase:@"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
-    NSError *audioError = nil;
-    AVAudioSession *audioSession = AVAudioSession.sharedInstance;
-    if ([audioSession setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault
-                           options:AVAudioSessionCategoryOptionMixWithOthers error:&audioError] &&
-        [audioSession setActive:YES error:&audioError]) {
-        [bootLog() recordPhase:[NSString stringWithFormat:@"iOS音声セッションを有効化（出力先%lu件）。",
-              (unsigned long)audioSession.currentRoute.outputs.count]];
-    } else {
-        [bootLog() recordPhase:[NSString stringWithFormat:@"iOS音声セッションの開始エラー %ld。", (long)audioError.code]];
-    }
+    [self startRetailAudioSession];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
     __weak OrreRetailController *weakSelf = self;
@@ -629,6 +724,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             [bootLog() finishWithState:disc && [message isEqualToString:@"原作が終了しました。"] ? @"正常終了" : @"起動失敗"];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_finished = YES;
+                [self stopRetailAudioSession];
                 [self updateInputActivity];
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
                 self.navigationItem.hidesBackButton = NO;
