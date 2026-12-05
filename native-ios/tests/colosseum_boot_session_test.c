@@ -1,6 +1,8 @@
 /* ディスク版照合で合成ISOを拒否したあと、照合後の同じ処理を直接検査する。 */
 #include "../renderer-check/colosseum_boot_session.c"
+#include "xd_console_control.h"
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,9 +13,24 @@
 
 static unsigned calls;
 static void completed(void) { ++calls; }
+static void *error_context;
+static uint32_t error_number, error_status, error_address;
+static void handle_error(uint32_t error, void *context, ...) {
+    va_list arguments;
+    va_start(arguments, context);
+    error_status = va_arg(arguments, uint32_t);
+    error_address = va_arg(arguments, uint32_t);
+    va_end(arguments);
+    error_number = error;
+    error_context = context;
+}
 
-const OrreFunctionEntry orre_colosseum_functions[] = {{0x80003100, completed, "synthetic", "", "v"}};
-const size_t orre_colosseum_function_count = 1;
+const OrreFunctionEntry orre_colosseum_functions[] = {
+    {0x80003100, completed, "synthetic", "", "v"},
+    {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
+};
+const size_t orre_colosseum_function_count = sizeof(orre_colosseum_functions) / sizeof(orre_colosseum_functions[0]);
+void OSSetErrorHandler(uint32_t error, const void *handler);
 static const OrreGc6e01RelSection sections[] = {{0, 0}, {0x41, 0x20}, {0, 0x20}};
 const OrreGc6e01RelLayout orre_gc6e01_rel_layouts[] = {
     {1, 0x81c00000, 0x60, 0x81c00080, 0x20, sections, 3, {0x81c00040, 0x81c00044, 0x81c00048}, {0}}
@@ -103,7 +120,8 @@ static void make_disc(void) {
 int main(int argc, char **argv) {
     const int missing = argc == 2 && !strcmp(argv[1], "--missing-indirect");
     const int quiet = argc == 2 && !strcmp(argv[1], "--missing-indirect-quiet");
-    CHECK(argc == 1 || missing || quiet);
+    const int wrong_handler = argc == 2 && !strcmp(argv[1], "--wrong-error-handler");
+    CHECK(argc == 1 || missing || quiet || wrong_handler);
     make_disc();
     char error[256];
     OrreDiscReader *reader = orre_disc_reader_open(read_at, iso, sizeof(iso), error, sizeof(error));
@@ -153,8 +171,20 @@ int main(int argc, char **argv) {
         (void)colo_fn((void *)(orre_guest_base + UINT32_C(0x81c00040)));
         return 1;
     }
+    if (wrong_handler) {
+        CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
+        OSSetErrorHandler(15, orre_guest_mem1(&window, 0x80003100, 1));
+        return 1;
+    }
     CHECK(!orre_runtime_unbind(&runtime));
     CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, draw_context));
+    CHECK(!orre_console_dispatch_error(&runtime, 15, draw_context, 0, 0));
+    OSSetErrorHandler(15, orre_guest_mem1(&window, 0x80006378, 1));
+    CHECK(orre_console_dispatch_error(&runtime, 15, draw_context, 0x01020304, 0x89abcdef));
+    CHECK(error_number == 15 && error_context == draw_context &&
+          error_status == 0x01020304 && error_address == 0x89abcdef);
+    OSSetErrorHandler(15, NULL);
+    CHECK(!orre_console_dispatch_error(&runtime, 15, draw_context, 0, 0));
     DVDInit();
     char *path = orre_guest_mem1(&window, 0x80010000, 4);
     void *info = orre_guest_mem1(&window, 0x80010100, 60);

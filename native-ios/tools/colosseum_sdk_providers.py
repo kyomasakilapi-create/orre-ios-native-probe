@@ -4,6 +4,7 @@ import re
 import subprocess
 
 from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
+from colosseum_error_abi import SETTER as ERROR_SETTER, SETTER_ABI as ERROR_SETTER_ABI, verify_error_handler
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
                                         normalize_projection_abi, projection_provider)
@@ -155,8 +156,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         source, ir, obj = core / (unit + '.c'), ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
         options = []
         if unit == 'xd_console_control':
-            # GC6E01の例外コールバックは可変引数とゲストポインターを使う。
-            options = ['-DOSSetErrorHandler=orre_gc6e01_OSSetErrorHandler_word']
+            options = ['-DORRE_GC6E01_ERROR_ABI']
         elif unit == 'colosseum_stack_trace':
             options = ['-fno-omit-frame-pointer', '-mno-omit-leaf-frame-pointer']
         elif unit == 'colosseum_message_queue':
@@ -189,6 +189,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('固定版のメモリー保護の提供元または呼出元が一致しません')
     if os_utilities and (exports.get(STACK_POINTER) != STACK_POINTER_ABI or STACK_POINTER_UNIT not in units):
         raise ValueError('固定版のスタック診断の提供元または呼出元が一致しません')
+    if os_utilities and exports.get(ERROR_SETTER) != ERROR_SETTER_ABI:
+        raise ValueError('固定版の例外処理登録の提供元が一致しません')
     if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
         raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
     if matrix_host:
@@ -226,6 +228,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if os_utilities:
                 verify_memory_protection_calls(unit, text)
                 verify_stack_pointer_calls(unit, text)
+                verify_error_handler(unit, text)
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text

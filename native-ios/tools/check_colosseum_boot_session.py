@@ -22,12 +22,12 @@ def check(library):
     sources = [
         'colosseum_boot_abi', 'colosseum_rel_layout', 'colosseum_rel_fingerprint',
         'colosseum_rel_stage', 'colosseum_rel_runtime', 'colosseum_rel_entry', 'dvd_services',
-        'function_dispatch', 'runtime_core', 'extra_image', 'guest_window', 'guest_access',
+        'function_dispatch', 'runtime_core', 'extra_image', 'guest_window', 'guest_access', 'xd_console_control',
     ]
     with tempfile.TemporaryDirectory(prefix='orre-colosseum-session-') as directory:
         executable = Path(directory) / ('check' + extension)
         dynamic_loader = ['-ldl'] if sys.platform.startswith('linux') else []
-        subprocess.run([cc, *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD',
+        subprocess.run([cc, *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD', '-DORRE_GC6E01_ERROR_ABI',
                         '-I', core, '-I', renderer, NATIVE / 'tests/colosseum_boot_session_test.c',
                         *(core / (name + '.c') for name in sources), library, *dynamic_loader, '-o', executable],
                        env=env, check=True)
@@ -43,6 +43,10 @@ def check(library):
         quiet = subprocess.run([executable, '--missing-indirect-quiet'], env=env, capture_output=True, timeout=30)
         if quiet.returncode != 73 or quiet.stderr:
             raise RuntimeError('診断モード無効時のGC6E01の間接呼出しが一致しません。')
+        wrong_handler = subprocess.run([executable, '--wrong-error-handler'], env=env, capture_output=True,
+                                       encoding='utf-8', timeout=30)
+        if wrong_handler.returncode != 73 or wrong_handler.stderr:
+            raise RuntimeError('GC6E01が異なる型の例外コールバックを拒否できません。')
 
 
 if __name__ == '__main__':

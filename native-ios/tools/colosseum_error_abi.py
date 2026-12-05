@@ -1,0 +1,56 @@
+"""GC6E01の起動時に登録する例外処理のゲストアドレスと型を照合する。"""
+import re
+
+from symbol_bindings import Scalar, Signature, parse_signature
+
+
+UNIT = 'game_main_tail'
+CALLER = 'fn_80006250'
+CALLBACK = 'fn_80006378'
+CALLBACK_ADDRESS = 0x80006378
+SETTER = 'OSSetErrorHandler'
+SETTER_ABI = Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr')))
+ERRORS = (0, 1, 2, 3, 5, 11, 13, 14, 15, 16, 6, 10, 12)
+SSA = r'%[-\w.$]+'
+REFERENCE = re.compile(r'@"?OSSetErrorHandler"?(?![-\w.$])')
+DEFINITION = re.compile(r'^define\s+[^\n]*@([-\w.$]+)\(')
+CALL = re.compile(rf'\s+call void @OSSetErrorHandler\(i32 noundef (\d+), ptr noundef ({SSA})\) #\d+')
+BASE = re.compile(rf'\s+({SSA}) = load i64, ptr @orre_guest_base, align 8')
+ADDRESS = re.compile(rf'\s+({SSA}) = add i64 ({SSA}), {CALLBACK_ADDRESS}')
+POINTER = re.compile(rf'\s+({SSA}) = inttoptr i64 ({SSA}) to ptr')
+CALLBACK_TYPE = re.compile(rf'^define (?:dso_local )?void @{CALLBACK}\(i32 noundef {SSA}, ptr noundef {SSA}, \.\.\.\)')
+
+
+def verify_error_handler(unit, ir):
+    if unit != UNIT:
+        if REFERENCE.search(ir):
+            raise ValueError(f'{unit}: 固定版の例外処理登録が別の単位にあります')
+        return
+    declarations = callbacks = 0
+    bases, addresses, pointers = set(), set(), set()
+    calls = []
+    function = None
+    for line in ir.splitlines():
+        if definition := DEFINITION.match(line):
+            function = definition[1]
+            if function == CALLBACK and CALLBACK_TYPE.match(line):
+                callbacks += 1
+        elif line == '}':
+            function = None
+        elif function == CALLER:
+            if match := BASE.fullmatch(line):
+                bases.add(match[1])
+            elif (match := ADDRESS.fullmatch(line)) and match[2] in bases:
+                addresses.add(match[1])
+            elif (match := POINTER.fullmatch(line)) and match[2] in addresses:
+                pointers.add(match[1])
+        if not REFERENCE.search(line):
+            continue
+        if line.startswith('declare ') and parse_signature(line) == (SETTER, SETTER_ABI):
+            declarations += 1
+        elif function == CALLER and (match := CALL.fullmatch(line)) and match[2] in pointers:
+            calls.append(int(match[1]))
+        else:
+            raise ValueError(f'{unit}: 固定版の例外処理登録のABIまたは呼出元が一致しません')
+    if declarations != 1 or callbacks != 1 or tuple(calls) != ERRORS:
+        raise ValueError(f'{unit}: 固定版の例外処理登録と可変引数コールバックが一致しません')

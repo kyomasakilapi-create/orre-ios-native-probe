@@ -8,6 +8,7 @@ import re
 import subprocess
 
 from audit_colosseum_link import prepared_objects
+from colosseum_error_abi import CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, UNIT as CALLBACK_UNIT
 from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
@@ -51,10 +52,10 @@ def registry_source(entries):
     for address, (name, signature) in entries.items():
         identifier = declare_function(lines, name)
         floating = None
-        if (signature.result.kind == 'void' and not signature.arguments) or (
+        if signature and ((signature.result.kind == 'void' and not signature.arguments) or
                 any(arg.kind in ('float', 'double') for arg in signature.arguments)):
             floating = ''.join({'float': 'f', 'double': 'd'}.get(arg.kind, 'i') for arg in signature.arguments)
-        words = word_signature(signature)
+        words = word_signature(signature) if signature else None
         table.append(f'  {{ UINT32_C({address}), {identifier}, {json.dumps(name)}, '
                      f'{json.dumps(floating) if floating is not None else "NULL"}, {json.dumps(words) if words else "NULL"} }},')
     lines.extend(['const OrreFunctionEntry orre_colosseum_functions[] = {', *table, '};',
@@ -146,8 +147,11 @@ def build(root, clang=None, output=None):
             try:
                 _, signature = parse_signature(definition.header)
             except ValueError:
-                unsupported.add(address)
-                continue
+                if (unit, name, address) != (CALLBACK_UNIT, CALLBACK, CALLBACK_ADDRESS) or not CALLBACK_TYPE.match(definition.header):
+                    unsupported.add(address)
+                    continue
+                # 型付きOS例外ディスパッチだけがこの可変引数関数を呼び出す。
+                signature = None
             candidates[address].add((name, signature))
             if module:
                 module_candidates[module].add(address)
@@ -156,6 +160,8 @@ def build(root, clang=None, output=None):
     dol = {address: definition for address, definition in unique.items() if address < 0x81800000}
     if dol.get(0x800055E0, (None,))[0] != 'colo_game_main':
         raise ValueError('固定版GC6E01のゲーム入口を登録できません')
+    if dol.get(CALLBACK_ADDRESS) != (CALLBACK, None):
+        raise ValueError('固定版GC6E01の例外処理入口を登録できません')
     # REL入口はDOL関数表から分け、実行時はロード済みのモジュールだけを検索する。
     for name, layout in modules.items():
         entries = {unique[address][0]: address for address in module_candidates[name] & unique.keys()
