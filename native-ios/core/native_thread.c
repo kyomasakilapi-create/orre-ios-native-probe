@@ -75,6 +75,8 @@ int orre_native_thread_start(OrreGuestWindow *window,OrreThreadEntry entry,void 
     }
     *output=thread; return 1;
 #elif defined(ORRE_WIN64_THREADS)
+    const char *stack_error = orre_win64_nonlocal_stack_error();
+    if (stack_error) return failure(error, capacity, stack_error, 0);
     OrreNativeThread *thread = calloc(1, sizeof(*thread));
     if (!thread) return failure(error, capacity, "スレッド管理領域を確保できません。", 0);
     if (!orre_thread_stack_acquire(window, &thread->stack, error, capacity)) {

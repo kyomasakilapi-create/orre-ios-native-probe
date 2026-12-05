@@ -598,3 +598,22 @@ USA版XDの日本語化
   固定ソース：3762e56f71d7f04bb54cef57f0b964d8682b1839、orre-probe-0.15.0-cloud-checked。
   次はiPhoneで同じ「FIFOとSDK接続を検証」を押し、通知保存128項目の追加と繰り返し実行を確認する。
   0.15.0のiPhone新規実行とゲーム全体の起動は未確認。0.14.0の本人成功と区別する。
+
+Windows x64の原作起動基盤（合成試験）
+  Windows向けの試験はMicrosoft x64 ABIとPE/COFFを選び、Probeの既存MEM1、ゲスト関数表、
+  動的な4GiB整列基点を使う。この構成は ORRE_WINDOWS_RUNTIME を指定したビルドで有効。
+  LLVM-MinGWのClangとPython、固定版port 8e2c11e1cfd86ba7ccf0b26bc30808ed4449b316 の
+  作業コピーで、次をWindowsのPowerShellから実行する。ROMは必要ない。
+
+  py -3 native-ios/tools/check_windows_runtime.py --clang 'D:/tools/llvm-mingw/bin/clang.exe' --port 'D:/tools/pokemon-colosseum' --output 'D:/tools/orre-checks/runtime'
+
+  guest-stack は64KiBのスタックプローブと変換済みポインター・メモリー読み書き、
+  stack-abi はMicrosoft x64の引数ホーム領域・ワーカーの中断・再取得、
+  native-worker は変換コードを実行するホストスレッドの保護領域、
+  os-scheduler は優先度と待機・起床・終了待ち、gs-coroutine は引数と復帰を検査する。
+  各検査を個別プロセスで実行し、件数ごとの結果を出力先の result.json に書く。
+  クロスリンクだけを調べる場合は --compile-only を付ける。
+
+  ワーカーの中断とGS協調スレッド切替では、Windowsのシャドウスタック状態を確認する。
+  有効な場合や取得できない場合は切替を拒否する。ゲストスタック境界を越えるSEH/C++例外の伝播は未検証。
+  Windowsの全原作COFF生成、厳格リンク、VI待機とPCの描画・音声・入力を含む原作起動試験は別途接続する。

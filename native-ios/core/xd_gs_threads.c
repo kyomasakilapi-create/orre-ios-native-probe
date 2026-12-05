@@ -7,8 +7,7 @@
 #if !defined(ORRE_WINDOWS_RUNTIME) || !defined(__x86_64__)
 #error "The Windows GS scheduler requires ORRE_WINDOWS_RUNTIME and x86-64"
 #endif
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
+#include "guest_stack_win64.h"
 #include <stdio.h>
 #endif
 
@@ -107,13 +106,7 @@ static void run_entry(XdGsThread *thread) {
 static void prepare_context(OrreRuntime *current, XdGsThread *thread) {
 #if defined(_WIN32)
     // ソフトウェアでのスタック切替は、CETのシャドウスタックを切り替えられない。
-    PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY policy = {0};
-    const char *reason = NULL;
-    if (!GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy,
-                                    &policy, sizeof policy))
-        reason = "Windows GS: CETシャドウスタックの設定を取得できません。";
-    else if (policy.EnableUserShadowStack)
-        reason = "Windows GS: CETシャドウスタック有効時のスタック切替は未対応です。";
+    const char *reason = orre_win64_nonlocal_stack_error();
     if (reason) {
         orre_xd_startup_diagnostic(reason);
         fprintf(stderr, "%s\n", reason);

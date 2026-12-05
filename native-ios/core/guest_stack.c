@@ -26,6 +26,15 @@ static _Thread_local OrreWin64Stack *active_stack;
 extern void *orre_win64_enter_stack(OrreWin64Stack *stack, OrreStackFunction callback, void *argument);
 extern _Noreturn void orre_win64_leave_stack(void *native_frame);
 
+const char *orre_win64_nonlocal_stack_error(void) {
+    PROCESS_MITIGATION_USER_SHADOW_STACK_POLICY policy = {0};
+    if (!GetProcessMitigationPolicy(GetCurrentProcess(), ProcessUserShadowStackPolicy, &policy, sizeof policy))
+        return "Windowsのシャドウスタック設定を取得できません。";
+    if (policy.EnableUserShadowStack)
+        return "Windowsのシャドウスタック有効時は非ローカルなスタック切替に対応していません。";
+    return NULL;
+}
+
 int orre_win64_stack_call(void *base, size_t size, OrreStackFunction callback, void *argument,
                          void **result, int worker) {
     const uintptr_t bottom = (uintptr_t)base;
@@ -39,6 +48,7 @@ int orre_win64_stack_call(void *base, size_t size, OrreStackFunction callback, v
 }
 
 _Noreturn void orre_win64_stack_exit(void) {
+    // スケジューラーがロックとそれ自身の状態を片づけた後、ワーカーの終了だけに使う。
     if (!active_stack || !active_stack->worker || !active_stack->native_frame) abort();
     orre_win64_leave_stack(active_stack->native_frame);
 }
