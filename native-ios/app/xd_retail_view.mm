@@ -861,6 +861,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
     NSMutableArray<NSString *> *summaries = [NSMutableArray arrayWithCapacity:4];
     NSString *lowestTiming = nil;
+    NSString *latestAudio = nil;
+    NSString *latestTiming = nil;
     const auto v = [&](OrreXdRenderEvent event) { return static_cast<unsigned long long>(s.events[event]); };
     const auto serial = [](uint64_t value) { return static_cast<unsigned long long>(value); };
     const double batches = s.events[ORRE_PRIMITIVE] ? double(s.draws) / s.events[ORRE_PRIMITIVE] : 0;
@@ -910,7 +912,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
         NSString *conversion = audio.output_path == ORRE_AUDIO_OUTPUT_CONVERTED ? @"稼働" :
             audio.output_path == ORRE_AUDIO_OUTPUT_DIRECT ? @"32kHz直送" : @"未準備";
-        [summaries addObject:[NSString stringWithFormat:
+        latestAudio = [NSString stringWithFormat:
             @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u"
              " アプリ側バッファー全返却=%u 廃棄フレーム=%u DMA時刻の再設定=%u"
              "｜混合ピーク=%llu 範囲超過=%llu 制限=%u/%uブロック 最終クリップ=%llu DMA上限値=%llu"
@@ -922,7 +924,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             serial(audio.mix_clipped_samples), serial(audio.dma_rail_samples),
             static_cast<unsigned>(ORRE_AI_RATE), audio.device_rate, conversion, serial(audio.output_samples),
             serial(audio.output_rail_positive), serial(audio.output_rail_negative),
-            audio.queue_rebuilds, audio.session_generation, audio.queue_status]];
+            audio.queue_rebuilds, audio.session_generation, audio.queue_status];
+        [summaries addObject:latestAudio];
         if (audio.window_ticks) {
             const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
             const double pcmCoverage = double(audio.dma_frames) * 40500000.0 / (ORRE_AI_RATE * double(audio.window_ticks));
@@ -935,6 +938,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 ms(audio.work.ticks[ORRE_WORK_RENDER_PRE_UPDATE]), ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]),
                 ms(audio.work.ticks[ORRE_WORK_DVD_READ]),
                 ms(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT])];
+            latestTiming = timing;
             if (now < _transitionDiagnosticsUntil && audio.dma_active && pcmCoverage < _lowestTransitionPcmCoverage) {
                 _lowestTransitionPcmCoverage = pcmCoverage;
                 lowestTiming = timing;
@@ -943,7 +947,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             }
         }
     }
-    [bootLog() recordVideoSummaries:summaries];
+    [bootLog() recordVideoSummaries:summaries audio:latestAudio timing:latestTiming];
     if (lowestTiming) [bootLog() recordTimingSummary:lowestTiming];
 }
 

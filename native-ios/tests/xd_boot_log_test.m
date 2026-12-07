@@ -128,6 +128,12 @@ int main(void) {
         NSString *sample = [@"映像診断" stringByPaddingToLength:1800 withString:@"0" startingAtIndex:0];
         for (unsigned i = 0; i < 72; ++i) [log recordVideoSummary:sample];
         CHECK(reopened.text.length < 112000);
+        [log recordVideoSummaries:@[sample] audio:@"合成出力 44100Hz" timing:@"合成切替負荷 190ms"];
+        CHECK([reopened.text containsString:@"合成出力 44100Hz"] &&
+              [reopened.text containsString:@"合成切替負荷 190ms"]);
+        [log recordVideoSummaries:@[sample] audio:@"合成出力 48000Hz" timing:@"合成復帰負荷 10ms"];
+        CHECK([reopened.text containsString:@"合成出力 48000Hz"] &&
+              ![reopened.text containsString:@"合成出力 44100Hz"]);
         for (unsigned i = 1; i <= 10; ++i)
             [log recordPhase:[NSString stringWithFormat:@"GX診断 %u/10", i]];
         CHECK([reopened.lastPhase isEqualToString:@"GX診断 10/10"]);

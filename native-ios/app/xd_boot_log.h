@@ -29,6 +29,8 @@ typedef NS_ENUM(NSUInteger, OrreBootMemorySampleKind) {
 - (void)recordCallFailure:(NSString *)message;
 - (void)recordVideoSummary:(NSString *)summary;
 - (void)recordVideoSummaries:(NSArray<NSString *> *)summaries;
+- (void)recordVideoSummaries:(NSArray<NSString *> *)summaries
+                      audio:(nullable NSString *)audio timing:(nullable NSString *)timing;
 - (void)recordMemorySummary:(NSString *)summary kind:(OrreBootMemorySampleKind)kind;
 - (void)recordTimingSummary:(NSString *)summary;
 - (void)recordStartupStage:(NSString *)stage;

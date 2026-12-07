@@ -3,7 +3,7 @@
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
-       CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
+       LatestDiagnosticLimit = 1800, CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
     const dispatch_time_t start = dispatch_time(DISPATCH_TIME_NOW, 0);
@@ -71,6 +71,9 @@ static NSString *CallFailure(NSDictionary *run) {
 static NSString *ReportText(NSDictionary *run) {
     NSString *text = run[@"text"];
     NSString *failure = CallFailure(run);
+    NSString *latest = run[@"latestDiagnostics"];
+    if ([latest isKindOfClass:NSString.class] && latest.length <= LatestDiagnosticLimit)
+        text = [text stringByAppendingFormat:@"\n最新の音声・負荷計測\n%@\n", latest];
     return failure && ![text containsString:failure] ?
         [text stringByAppendingFormat:@"\n%@\n", failure] : text;
 }
@@ -234,11 +237,19 @@ static NSString *EscapeHTML(NSString *value) {
 }
 
 - (void)recordVideoSummaries:(NSArray<NSString *> *)summaries {
+    [self recordVideoSummaries:summaries audio:nil timing:nil];
+}
+
+- (void)recordVideoSummaries:(NSArray<NSString *> *)summaries audio:(NSString *)audio timing:(NSString *)timing {
     @synchronized (self) {
         if (!_run || !summaries.count) return;
         for (NSString *summary in summaries)
             if (_attempt.length + summary.length + 32 < VideoTextLimit)
                 [self appendPhase:summary persist:NO];
+        if ((audio.length || timing.length) && audio.length + timing.length + 32 <= LatestDiagnosticLimit)
+            _run[@"latestDiagnostics"] = [NSString stringWithFormat:@"%.3f秒\t%@%@%@",
+                NSProcessInfo.processInfo.systemUptime - _startedAt, audio ?: @"",
+                audio.length && timing.length ? @"\n" : @"", timing ?: @""];
         [self checkpoint];
     }
 }
