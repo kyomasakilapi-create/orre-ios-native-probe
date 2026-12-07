@@ -96,19 +96,101 @@ def adapt(source,pins,bridge=False,fifo=False):
             patch('ext/sms_gx/src/gx_fifo.cpp', '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
                   '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));\n'
                   '        orre_sms_gx_diagnostics_bp(0, 1, data << 5, g.texImage[map] != nullptr);')
-            patch('ext/sms_gx/src/gx_fifo.cpp','static uint8_t* s_redirect = nullptr;',
-                  'static uint8_t* s_redirect = nullptr;\nstatic int (*s_orreFifoGuard)(uint32_t) = nullptr;')
+            patch('ext/sms_gx/src/gx_internal.h', 'void setPipeRedirect(uint8_t* dest);', '''void setPipeRedirect(uint8_t* dest);
+bool canRecordDisplayList(const void* dest, uint32_t size);
+bool recordingDisplayList();
+void startDisplayList(uint8_t* dest, uint32_t size);
+uint32_t finishDisplayList(bool complete);''')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'static uint8_t* s_redirect = nullptr;', '''static uint8_t* s_redirect = nullptr;
+static int (*s_orreFifoGuard)(uint32_t) = nullptr;
+static int (*s_orreDisplayListGuard)(const void*, uint32_t) = nullptr;
+static uint8_t* s_displayListLimit = nullptr;
+static bool s_displayListOverflow = false;''')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'void setPipeRedirect(uint8_t* dest) {',
+                  'void setPipeRedirect(uint8_t* dest) {\n'
+                  '    if (recordingDisplayList()) fatal("GX cannot redirect an active display list");')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'bool pipeIdle() { return s_pipeLen == 0; }', '''bool pipeIdle() { return s_pipeLen == 0; }
+
+bool recordingDisplayList() { return s_displayListLimit != nullptr; }
+bool canRecordDisplayList(const void* dest, uint32_t size) {
+    return dest && size && size <= UINTPTR_MAX - reinterpret_cast<uintptr_t>(dest) &&
+           (!s_orreDisplayListGuard || s_orreDisplayListGuard(dest, size));
+}
+void startDisplayList(uint8_t* dest, uint32_t size) {
+    setPipeRedirect(dest);
+    s_displayListLimit = dest + size;
+    s_displayListOverflow = false;
+}
+uint32_t finishDisplayList(bool complete) {
+    uint32_t size = 0;
+    if (complete && !s_displayListOverflow) {
+        const uint32_t used = uint32_t(s_redirect - s_redirectStart);
+        const uint32_t padding = (0u - used) & 31;
+        if (padding <= size_t(s_displayListLimit - s_redirect)) {
+            memset(s_redirect, 0, padding);
+            s_redirect += padding;  // Include the padding when stamping the writes on restore.
+            size = used + padding;
+        }
+    }
+    s_displayListLimit = nullptr;
+    s_displayListOverflow = false;
+    return size;
+}''')
             patch('ext/sms_gx/src/gx_fifo.cpp','    if (s_redirect) {\n        if (s_ringEnd && s_redirect + n >= s_ringEnd)',
-                  '    if (s_redirect) {\n        if (s_orreFifoGuard && !s_orreFifoGuard(n)) return;\n'
+                  '''    if (recordingDisplayList()) {
+        if (s_displayListOverflow || n > size_t(s_displayListLimit - s_redirect)) {
+            s_displayListOverflow = true;
+            return;
+        }
+        memcpy(s_redirect, bytes, n);
+        s_redirect += n;
+        orre_sms_gx_render_event(ORRE_FIFO_RECORDED_BYTES, n, 0);
+        return;
+    }
+    if (s_redirect) {
+        if (s_orreFifoGuard && !s_orreFifoGuard(n)) return;
+'''
                   '        orre_sms_gx_render_event(ORRE_FIFO_RECORDED_BYTES, n, 0);\n'
                   '        if (s_ringEnd && s_redirect + n >= s_ringEnd)')
             path=source/'ext/sms_gx/src/gx_fifo.cpp'
             with path.open('a',encoding='utf-8',newline='\n') as f:
-                f.write('\nextern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t)) { gx::s_orreFifoGuard = guard; }\n')
+                f.write('\nextern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t), '
+                        'int (*displayListGuard)(const void*, uint32_t)) {\n'
+                        '    gx::s_orreFifoGuard = guard;\n'
+                        '    gx::s_orreDisplayListGuard = displayListGuard;\n}\n')
                 f.write('extern "C" int orre_sms_fifo_guard_active(void) { return gx::s_orreFifoGuard != nullptr; }\n')
             next(row for row in patches if row['ファイル']=='ext/sms_gx/src/gx_fifo.cpp')['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
             patch('ext/sms_gx/src/gx_api.cpp','static bool s_recording = false;',
                   'static bool s_recording = false;\nextern "C" int orre_sms_fifo_recording(void) { return s_recording; }')
+            patch('ext/sms_gx/src/gx_api.cpp', 'static uint8_t* s_dlBegin = nullptr;\nstatic uint32_t s_dlSize = 0;\n', '')
+            patch('ext/sms_gx/src/gx_api.cpp', 'void GXBeginDisplayList(void* list, u32 size) {\n    flushDirtyVtx();',
+                  'void GXBeginDisplayList(void* list, u32 size) {\n'
+                  '    if (recordingDisplayList() || !canRecordDisplayList(list, size))\n'
+                  '        fatal("GX display-list recording buffer is invalid or already in use");\n'
+                  '    flushDirtyVtx();')
+            patch('ext/sms_gx/src/gx_api.cpp', '''    s_dlBegin = static_cast<uint8_t*>(list);
+    s_dlSize = size;
+    setPipeRedirect(s_dlBegin);
+}
+u32 GXEndDisplayList(void) {
+    uint8_t* end = getPipeRedirect();''', '''    startDisplayList(static_cast<uint8_t*>(list), size);
+}
+static u32 restoreAfterDisplayList(bool complete) {
+    const u32 n = finishDisplayList(complete);''')
+            patch('ext/sms_gx/src/gx_api.cpp', '''    uint32_t n = uint32_t(end - s_dlBegin);
+    while (n & 31) s_dlBegin[n++] = 0;  // pad with NOPs to 32 bytes
+    if (n > s_dlSize) logmsg("display list overflow (%u > %u)", n, s_dlSize);
+    return n;
+}''', '''    return n;
+}
+u32 GXEndDisplayList(void) {
+    if (!recordingDisplayList()) fatal("GX has no active display list to end");
+    return restoreAfterDisplayList(true);
+}
+extern "C" int orre_sms_display_list_recording(void) { return recordingDisplayList(); }
+extern "C" void orre_sms_cancel_display_list(void) {
+    if (recordingDisplayList()) restoreAfterDisplayList(false);
+}''')
             patch('ext/sms_gx/src/gx_api.cpp', '#include "gx_internal.h"',
                   '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
             patch('ext/sms_gx/src/gx_api.cpp', '    traceNoteBegin();',
@@ -133,7 +215,7 @@ def adapt(source,pins,bridge=False,fifo=False):
 void GXAbortFrame(void) {}''')
             api_path = source / 'ext/sms_gx/src/gx_api.cpp'
             with api_path.open('a', encoding='utf-8', newline='\n') as file:
-                file.write('\n#include "xd_texture_objects.inc"\n')
+                file.write('\n#include "xd_texture_objects.inc"\n#include "xd_color_abi.inc"\n')
             next(row for row in patches if row['ファイル'] == 'ext/sms_gx/src/gx_api.cpp')['変更後SHA256'] = hashlib.sha256(api_path.read_bytes()).hexdigest()
             texture = 'ext/sms_gx/src/gx_texture.cpp'
             patch(texture, '#include "gx_internal.h"', '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
@@ -223,10 +305,49 @@ void GXAbortFrame(void) {}''')
               '#include <stdint.h>\n#ifdef __cplusplus\nextern "C" {\n#endif\nextern uint64_t orre_guest_base;\n#ifdef __cplusplus\n}\n#endif\n#define PORT_GAME_LO orre_guest_base\n#define PORT_GAME_HI orre_guest_base')
         patch('ext/sms_gx/src/gx_fifo.cpp',
               'static uint8_t* s_memBase = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(PORT_GAME_HI + 0x80000000u));',
-              'static uint8_t* s_memBase = nullptr; // 初期化後に実際のiPhone用MEM1を接続する。')
-        patch('ext/sms_gx/src/gx_fifo.cpp','static uint32_t s_memSize = 0x02000000;', 'static uint32_t s_memSize = 0;')
+              'static uint8_t* s_memBase = nullptr; // 初期化後に実際のMEM1を接続する。')
+        patch('ext/sms_gx/src/gx_fifo.cpp','static uint32_t s_memSize = 0x02000000;', '''static uint32_t s_memSize = 0;
+static const void* s_memAlias = nullptr;
+
+const void* canonicalMemoryPointer(const void* pointer) {
+    if (s_memAlias) {
+        const uintptr_t offset = reinterpret_cast<uintptr_t>(pointer) - reinterpret_cast<uintptr_t>(s_memAlias);
+        if (offset < s_memSize) return s_memBase + offset;
+    }
+    return pointer;
+}''')
         patch('ext/sms_gx/src/gx_fifo.cpp','    if (!phys) return nullptr;\n    return s_memBase + phys;',
               '    if (!phys || !s_memBase || phys >= s_memSize) return nullptr;\n    return s_memBase + phys;')
+        patch('ext/sms_gx/src/gx_internal.h', 'uint32_t ptrToPhys(const void* p);',
+              'uint32_t ptrToPhys(const void* p);\nconst void* canonicalMemoryPointer(const void* pointer);')
+        patch('ext/sms_gx/src/gx_fifo.cpp', '    uintptr_t off = reinterpret_cast<uintptr_t>(p) - reinterpret_cast<uintptr_t>(s_memBase);',
+              '    uintptr_t off = reinterpret_cast<uintptr_t>(canonicalMemoryPointer(p)) - reinterpret_cast<uintptr_t>(s_memBase);')
+        for entry in ('void memoryWritten(const void* p, size_t n) {',
+                      'bool unwrittenSince(const void* p, size_t n, uint32_t since) {',
+                      'bool isBigEndianData(const void* p) {'):
+            patch('ext/sms_gx/src/gx_fifo.cpp', entry, entry + '\n    p = canonicalMemoryPointer(p);')
+        patch('ext/sms_gx/src/gx_fifo.cpp', '    s_memSize = size;\n}',
+              '    s_memSize = size;\n    s_memAlias = nullptr;\n}\n\n'
+              'void orre_sms_GXSetMemoryAlias(const void* alias) { s_memAlias = s_memBase ? alias : nullptr; }')
+        for entry in ('void GXPC_AddBigEndianRange(const void* p, uint32_t size) {',
+                      'void GXPC_RemoveBigEndianRange(const void* p) {'):
+            patch('ext/sms_gx/src/gx_fifo.cpp', entry, entry + '\n    p = canonicalMemoryPointer(p);')
+
+        api = 'ext/sms_gx/src/gx_api.cpp'
+        patch(api, '    callDisplayList(static_cast<const uint8_t*>(list), uint32_t(nbytes));',
+              '    callDisplayList(static_cast<const uint8_t*>(canonicalMemoryPointer(list)), uint32_t(nbytes));')
+        patch(api, '    ST.arrayBase[slot] = static_cast<const uint8_t*>(base);',
+              '    base = canonicalMemoryPointer(base);\n    ST.arrayBase[slot] = static_cast<const uint8_t*>(base);')
+        patch(api, '    if (!s_recording) ST.copyDest = dest;  // keep the full host pointer (64-bit hosts)',
+              '    if (!s_recording) ST.copyDest = const_cast<void*>(canonicalMemoryPointer(dest));')
+        patch(api, '    if (!s_recording) ST.texImage[map] = static_cast<const uint8_t*>(static_cast<const void*>(t->image));',
+              '    if (!s_recording) ST.texImage[map] = static_cast<const uint8_t*>(canonicalMemoryPointer(t->image));')
+        copy = 'ext/sms_gx/src/gx_render.cpp'
+        patch(copy, 'void GXPC_InvalidateRange(const void* p, uint32_t size) {',
+              'void GXPC_InvalidateRange(const void* p, uint32_t size) {\n    p = canonicalMemoryPointer(p);')
+        for entry in ('int GXPC_PresentXFB(const void* xfb, int winW, int winH) {',
+                      'int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {'):
+            patch(copy, entry, entry + '\n    xfb = canonicalMemoryPointer(xfb);')
         patch('ext/sms_gx/src/mtl/glmtl.h','    int vsync = 0;',
               '    void* metalLayer = nullptr; // UIKitが所有するCAMetalLayer。SDLとの同時指定は禁止。\n    int vsync = 0;')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    if (s_active) return true;',

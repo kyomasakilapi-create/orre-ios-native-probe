@@ -7,7 +7,9 @@ typedef struct {
     OrreNativeFunction native;
     const char *name;
     const char *floating_parameters; /* NULL、i/f/d列、または確認済みvoid(void)を示す空文字列。 */
-    const char *word_signature; /* GSスレッド用。戻り値v/i/p、続いて整数iとゲストポインターp。 */
+    /* ワードABI。vは戻り値のみ、pはゲストポインター、iは32ビット整数。
+     * bは真偽値、c/Cはゼロ/符号拡張する8ビット整数、s/Sは16ビット整数。 */
+    const char *word_signature;
 } OrreFunctionEntry;
 
 typedef struct {
@@ -24,6 +26,7 @@ int orre_dispatch_bind(OrreDispatchState *state, OrreGuestWindow *window,
 OrreNativeFunction orre_dispatch_lookup(const OrreDispatchState *state, uintptr_t pointer);
 OrreNativeFunction orre_dispatch_lookup_callback(const OrreDispatchState *state, uint32_t address);
 int orre_dispatch_set_current(OrreDispatchState *state);
+const OrreDispatchState *orre_dispatch_current(void);
 /* FIFOと間接呼出しが同じ表を使い、所有者だけが解除できるようにする。 */
 int orre_dispatch_claim_current(OrreDispatchState *state);
 int orre_dispatch_release_current(const OrreDispatchState *state);

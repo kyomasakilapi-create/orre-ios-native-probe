@@ -7,8 +7,10 @@
 #include <map>
 #include <new>
 #include <vector>
-extern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t));
+extern "C" void orre_sms_fifo_set_guard(int (*guard)(uint32_t), int (*displayListGuard)(const void *, uint32_t));
 extern "C" int orre_sms_fifo_recording(void);
+extern "C" int orre_sms_display_list_recording(void);
+extern "C" void orre_sms_cancel_display_list(void);
 namespace {
 enum { BASE=0,TOP=4,SIZE=8,HI=12,LO=16,RD=20,WR=24,COUNT=28,CPU=32,GP=33 };
 constexpr uint32_t xfbBase=0x804e1b60, xfbDescriptor=xfbBase+0x60;
@@ -44,7 +46,10 @@ bool active(const OrreXdFifo *s) {
 bool fail(OrreXdFifo *s,const char *message,bool poison=false) {
     if(s && s==owner){s->error=message;s->poison|=poison;}return false;
 }
-bool ready(OrreXdFifo *s) {return active(s) && !s->poison && !s->running;}
+bool healthy(OrreXdFifo *s) {return active(s) && !s->poison && !s->running;}
+bool ready(OrreXdFifo *s) {
+    return healthy(s) && (!orre_sms_display_list_recording() || fail(s,"描画リスト記録中にFIFOを変更できません"));
+}
 unsigned char *mem(OrreXdFifo *s,uint32_t a,size_t n) {return static_cast<unsigned char*>(orre_guest_pointer(s->runtime->window,a,n));}
 uint32_t span(const Buffer& b) {return b.linear ? b.linear : b.size;}
 uint32_t position(const Buffer& b,uint64_t n) {return b.base+uint32_t(b.linear ? b.origin+n : (b.origin+n)%b.size);}
@@ -65,10 +70,22 @@ Buffer *find(OrreXdFifo *s,uint32_t address) {
 }
 bool address(OrreXdFifo *s,const void *p,size_t size,uint32_t& a) {
     if(!p || !orre_guest_checked(s->runtime->window,p,size,&a))return false;
-    // FIFO本体/バッファーをスタックや追加データへ置かない。
+    // FIFO記述子とリングはキャッシュ側MEM1で管理する。GXが消費する素材の別名とは別扱い。
     return a>=ORRE_MEM1_BASE && uint64_t(a)+size<=uint64_t(ORRE_MEM1_BASE)+ORRE_MAIN_SIZE;
 }
 bool overlaps(uint32_t a,uint32_t n,uint32_t b,uint32_t m) {return uint64_t(a)<uint64_t(b)+m && uint64_t(b)<uint64_t(a)+n;}
+int displayListGuard(const void *pointer,uint32_t size) {
+    auto *s=owner;
+    uint32_t logical=0;
+    if (!ready(s) || !pointer || (size&31) || !orre_guest_logical(s->runtime->window,pointer,&logical) ||
+        (logical&31) || orre_guest_main(s->runtime->window,logical,size)!=pointer) return 0;
+    const uint32_t base = logical >= ORRE_MEM1_UNCACHED_BASE
+        ? logical - (ORRE_MEM1_UNCACHED_BASE - ORRE_MEM1_BASE) : logical;
+    for (const auto& [object,buffer] : s->buffers) {
+        if (overlaps(base,size,object,128) || overlaps(base,size,buffer.base,span(buffer))) return 0;
+    }
+    return 1;
+}
 bool valid_positions(const Buffer& b, uint32_t read, uint32_t write) {
     if ((read&31) || (write&31) || read<b.base || write<b.base) return false;
     const uint32_t end = b.base + span(b);
@@ -175,12 +192,13 @@ void notification(void *context,int32_t result,uint32_t token) {
 extern "C" OrreXdFifo *orre_xd_fifo_open(OrreRuntime *r) {
     if(owner || !orre_runtime_active(r) || orre_renderer_memory_window()!=r->window || r->dependents==SIZE_MAX || orre_sms_fifo_recording())return nullptr;
     auto *s=new(std::nothrow) OrreXdFifo{};if(!s)return nullptr;
-    s->runtime=r;s->generation=r->generation;owner=s;++r->dependents;orre_sms_fifo_set_guard(guard);return s;
+    s->runtime=r;s->generation=r->generation;owner=s;++r->dependents;orre_sms_fifo_set_guard(guard,displayListGuard);return s;
 }
 extern "C" int orre_xd_fifo_close(OrreXdFifo *s) {
     if(!active(s) || s->clients || s->running || s->dispatching || s->runtime->polling)return 0;
     orre_runtime_remove_events(s->runtime,notification,s);
-    orre_sms_fifo_set_guard(nullptr);if(s->recording)GXPC_FifoRecordEnd();
+    orre_sms_cancel_display_list();
+    orre_sms_fifo_set_guard(nullptr,nullptr);if(s->recording)GXPC_FifoRecordEnd();
     for(const auto& item:s->buffers){auto *p=mem(s,item.first,128);if(p){p[CPU]=0;p[GP]=0;}}
     --s->runtime->dependents;owner=nullptr;delete s;return 1;
 }
@@ -323,7 +341,7 @@ extern "C" int orre_xd_fifo_limits(OrreXdFifo *s,void *object,uint32_t high,uint
     b->high=high;b->low=low;auto *p=mem(s,o,128);orre_write_be32(p+HI,high);orre_write_be32(p+LO,low);return 1;
 }
 extern "C" int orre_xd_fifo_info(OrreXdFifo *s,void *object,OrreXdFifoInfo *out) {
-    if(!ready(s) || !out)return 0;uint32_t o;
+    if(!healthy(s) || !out)return 0;uint32_t o;
     if(!address(s,object,128,o))return fail(s,"FIFOオブジェクトが範囲外です");
     Buffer *b=find(s,o);if(!b)return fail(s,"FIFO記述子が不一致です");
     *out={b->base,b->size,position(*b,b->consumed),position(*b,b->committed),uint32_t(b->committed-b->consumed),
@@ -331,7 +349,7 @@ extern "C" int orre_xd_fifo_info(OrreXdFifo *s,void *object,OrreXdFifoInfo *out)
     return 1;
 }
 extern "C" void *orre_xd_fifo_bound(OrreXdFifo *s,int gpu) {
-    if(!ready(s))return nullptr;uint32_t o=gpu?s->gpu:s->cpu;
+    if(!healthy(s))return nullptr;uint32_t o=gpu?s->gpu:s->cpu;
     if(!o)return nullptr;
     if(!find(s,o)){fail(s,"接続中FIFOの記述子が不一致です",true);return nullptr;}
     return mem(s,o,128);
@@ -414,12 +432,17 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     if(!amount && (!s->armed || s->hit))return 1;
     if(s->armed && s->callback && (s->pending || s->runtime->pending==ORRE_EVENT_LIMIT))return fail(s,"完了通知キューに空きがありません");
     if(s->armed&&s->callback&&s->sequence==UINT32_MAX)return fail(s,"通知世代の上限に達しました");
+    const int measured = amount ? orre_runtime_work_begin(s->runtime, ORRE_WORK_FIFO_REPLAY) : 0;
     std::vector<unsigned char> bytes;
-    try {bytes.resize(static_cast<size_t>(amount));}catch(const std::bad_alloc&){return fail(s,"FIFO読取領域を確保できません");}
+    try {bytes.resize(static_cast<size_t>(amount));}catch(const std::bad_alloc&){
+        orre_runtime_work_end(s->runtime, ORRE_WORK_FIFO_REPLAY, measured);
+        return fail(s,"FIFO読取領域を確保できません");
+    }
     uint32_t r=position(*b,b->consumed);
     size_t first=std::min<size_t>(bytes.size(),b->base+span(*b)-r);
     if(first)std::memcpy(bytes.data(),mem(s,r,first),first);if(first<bytes.size())std::memcpy(bytes.data()+first,mem(s,b->base,bytes.size()-first),bytes.size()-first);
     s->running=true;uint32_t used=bytes.empty()?0:GXPC_FifoRun(bytes.data(),uint32_t(bytes.size()));s->running=false;
+    orre_runtime_work_end(s->runtime, ORRE_WORK_FIFO_REPLAY, measured);
     if(used>bytes.size())return fail(s,"FIFO解析長が要求範囲を超えました",true);
     b->consumed+=used;store(s,*b);
     if(used!=bytes.size())return fail(s,"FIFOが未完の命令で終了しました。再初期化が必要です",true);

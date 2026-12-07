@@ -11,6 +11,7 @@
 #include <vector>
 
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *));
+extern "C" bool orre_xd_test_runtime_soak(int (*start)(void *), void (*stop)(void *), bool metal);
 
 namespace {
 int readAt(void *context, uint64_t offset, void *destination, size_t bytes) {
@@ -128,6 +129,12 @@ extern "C" void orre_xd_test_renderer_failure(void) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc == 2 && !std::strcmp(argv[1], "--host-soak")) {
+            std::setvbuf(stdout, nullptr, _IOLBF, 0);
+            if (!orre_xd_test_runtime_soak(startRenderer, stopRenderer, true)) return 1;
+            std::puts("ORRE_XD_START runtime-soak-90s-ready");
+            return 0;
+        }
         if (argc == 2 && (!std::strcmp(argv[1], "--host-reject-fifo") ||
                           !std::strcmp(argv[1], "--host-reject-fifo-disabled") ||
                           !std::strcmp(argv[1], "--host-reject-renderer"))) {
@@ -135,13 +142,15 @@ int main(int argc, char **argv) {
             const int scenario = !std::strcmp(argv[1], "--host-reject-fifo") ? 1 :
                 (!std::strcmp(argv[1], "--host-reject-fifo-disabled") ? 2 : 3);
             const OrreXdBootHost fixture{&state, startRenderer, stopRenderer, nullptr, nullptr,
-                verifyFifoReport, scenario != 2, nullptr};
+                verifyFifoReport, scenario != 2, nullptr, 0, nullptr, nullptr};
             return orre_xd_boot_fifo_selftest(&fixture, scenario) ? 0 : 1;
         }
         if (argc == 2 && !std::strcmp(argv[1], "--host-check")) {
             std::setvbuf(stdout, nullptr, _IOLBF, 0);
             if (!orre_xd_boot_memory_selftest()) return 1;
             std::puts("ORRE_XD_START boot-memory-ready");
+            if (!orre_xd_boot_pad_selftest()) return 1;
+            std::puts("ORRE_XD_START pad-input-ready");
             if (!orre_xd_boot_stream_selftest()) return 1;
             std::puts("ORRE_XD_START stream-predictor-ready");
             if (!startRenderer(nullptr)) return 77;
@@ -151,7 +160,7 @@ int main(int argc, char **argv) {
             std::puts("ORRE_XD_START halt-copy-ready");
             DiagnosticsFixture videoHandoff;
             const OrreXdBootHost fixture{&videoHandoff, startRenderer, stopRenderer, verifyHandoff, nullptr,
-                verifyFifoReport, 1, nullptr};
+                verifyFifoReport, 1, nullptr, 0, nullptr, nullptr};
             if (!orre_xd_boot_fifo_selftest(&fixture, 0)) return 1;
             std::puts("ORRE_XD_START guest-fifo-ready");
             if (videoHandoff.scans != 5 || videoHandoff.damaged || videoHandoff.copied_samples < 2 ||
@@ -190,7 +199,7 @@ int main(int argc, char **argv) {
         char error[512] = {};
         OrreDiscReader *reader = orre_disc_reader_open(readAt, file, static_cast<uint64_t>(info.st_size), error, sizeof error);
         Observation state;
-        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone, nullptr, 0, nullptr};
+        const OrreXdBootHost host{&state, startRenderer, stopRenderer, present, milestone, nullptr, 0, nullptr, 0, nullptr, nullptr};
         bool returned = reader && orre_xd_boot_retail(reader, &host, error, sizeof error);
         if (reader) orre_disc_reader_close(reader);
         std::fclose(file);

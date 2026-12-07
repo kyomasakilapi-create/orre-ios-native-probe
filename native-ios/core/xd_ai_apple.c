@@ -1,109 +1,329 @@
 #include "xd_ai.h"
+#include "xd_ai_apple.h"
 #include <AudioToolbox/AudioToolbox.h>
 #include <stdbool.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { BUFFERS = 12, START_BUFFERS = 4 };
+enum {
+    BUFFERS = 8, START_BUFFERS = 3, ALL_BUFFERS = (1u << BUFFERS) - 1,
+    BUFFERS_PER_SECOND = 50, CHANNELS = 2, FRAME_BYTES = CHANNELS * sizeof(int16_t),
+    INPUT_EXHAUSTED = -64001, QUEUE_STATE_ALLOC_FAILED = -108,
+};
+static const uint32_t session_playable = UINT32_C(1) << 31;
+static const uint64_t retry_interval = UINT64_C(250000000);
+static atomic_uint_fast64_t session_snapshot;
+
 typedef struct {
-    AudioQueueRef queue;
     AudioQueueBufferRef buffers[BUFFERS];
     atomic_uint available, audible;
-    atomic_uint returned;
-    atomic_bool played_pcm;
-    uint64_t retry_start_at;
-    uint64_t running_check_at;
-    int started, primed, failed, reported_pcm;
-    unsigned failures;
+    atomic_uint returned, drained;
+    atomic_bool accepting, played_pcm, monitor_drain;
+} QueueCallbacks;
+
+typedef struct {
+    AudioQueueRef queue;
+    AudioConverterRef converter;
+    QueueCallbacks *callbacks;
+    int16_t *staged;
+    int16_t conversion_input[2][ORRE_AI_BLOCK * CHANNELS];
+    unsigned input_buffer;
+    uint32_t device_rate, queue_frames, staged_frames;
+    uint32_t queue_rebuilds, dropped_frames, failures, returned, drained;
+    uint64_t output_samples, output_rail_positive, output_rail_negative;
+    int32_t queue_status;
+    uint64_t route, retry_at, running_check_at;
+    int started, primed, reported_pcm, prepared_before, measure_output;
 } AppleAudio;
+
+uint32_t orre_ai_apple_session_changed(uint32_t rate, int playable) {
+    const uint64_t current = atomic_load_explicit(&session_snapshot, memory_order_relaxed);
+    uint32_t generation = (uint32_t)(current >> 32) + 1;
+    if (!generation) generation = 1;
+    uint32_t device = rate & ~session_playable;
+    if (playable && rate && rate < session_playable) device |= session_playable;
+    atomic_store_explicit(&session_snapshot, (uint64_t)generation << 32 | device, memory_order_release);
+    return generation;
+}
 
 static void completed(void *context, AudioQueueRef queue, AudioQueueBufferRef buffer) {
     (void)queue;
-    AppleAudio *audio = context;
+    QueueCallbacks *callbacks = context;
+    if (!atomic_load_explicit(&callbacks->accepting, memory_order_acquire)) return;
     for (unsigned i = 0; i < BUFFERS; ++i) {
-        if (audio->buffers[i] == buffer) {
-            if (atomic_fetch_and_explicit(&audio->audible, ~(1u << i), memory_order_relaxed) & (1u << i))
-                atomic_store_explicit(&audio->played_pcm, true, memory_order_release);
-            atomic_fetch_or_explicit(&audio->available, 1u << i, memory_order_release);
-            atomic_fetch_add_explicit(&audio->returned, 1, memory_order_relaxed);
+        if (callbacks->buffers[i] == buffer) {
+            const unsigned bit = 1u << i;
+            if (atomic_fetch_and_explicit(&callbacks->audible, ~bit, memory_order_relaxed) & bit)
+                atomic_store_explicit(&callbacks->played_pcm, true, memory_order_release);
+            const unsigned previous = atomic_fetch_or_explicit(&callbacks->available, bit, memory_order_release);
+            if ((previous | bit) == ALL_BUFFERS && atomic_load_explicit(&callbacks->monitor_drain, memory_order_relaxed))
+                atomic_fetch_add_explicit(&callbacks->drained, 1, memory_order_relaxed);
+            atomic_fetch_add_explicit(&callbacks->returned, 1, memory_order_relaxed);
             return;
         }
     }
 }
 
-static int prepare(AppleAudio *audio) {
-    const AudioStreamBasicDescription format = {
-        .mSampleRate=ORRE_AI_RATE, .mFormatID=kAudioFormatLinearPCM,
-        .mFormatFlags=kLinearPCMFormatFlagIsSignedInteger|kLinearPCMFormatFlagIsPacked,
-        .mBytesPerPacket=4, .mFramesPerPacket=1, .mBytesPerFrame=4, .mChannelsPerFrame=2, .mBitsPerChannel=16,
+static void remember_error(AppleAudio *audio, OSStatus error) {
+    ++audio->failures;
+    audio->queue_status = error;
+}
+
+static void report_error(AppleAudio *audio, OSStatus error) {
+    remember_error(audio, error);
+    orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
+}
+
+static void stop(void *context) {
+    AppleAudio *audio = context;
+    QueueCallbacks *callbacks = audio->callbacks;
+    if (callbacks) atomic_store_explicit(&callbacks->accepting, false, memory_order_release);
+    OSStatus disposal = 0;
+    if (audio->queue) {
+        if (audio->started) {
+            const OSStatus error = AudioQueueStop(audio->queue, true);
+            if (error) remember_error(audio, error);
+        }
+        disposal = AudioQueueDispose(audio->queue, true);
+        if (disposal) remember_error(audio, disposal);
+        audio->queue = NULL;
+    }
+    if (callbacks) {
+        audio->returned += atomic_load_explicit(&callbacks->returned, memory_order_relaxed);
+        audio->drained += atomic_load_explicit(&callbacks->drained, memory_order_relaxed);
+        // A failed framework disposal does not prove that its user-data pointer was released.
+        // Retire that callback state. It cannot mutate the next queue or reference the output.
+        if (!disposal) free(callbacks);
+        audio->callbacks = NULL;
+    }
+    if (audio->converter) {
+        AudioConverterDispose(audio->converter);
+        audio->converter = NULL;
+    }
+    free(audio->staged);
+    audio->staged = NULL;
+    audio->dropped_frames += audio->staged_frames;
+    audio->staged_frames = 0;
+    audio->started = 0;
+    audio->primed = 0;
+    audio->retry_at = audio->running_check_at = 0;
+    audio->reported_pcm = 0;
+}
+
+static void retry_queue(AppleAudio *audio, OSStatus error, uint64_t now) {
+    stop(audio);
+    report_error(audio, error);
+    audio->retry_at = now + retry_interval;
+}
+
+static int sync_session(AppleAudio *audio) {
+    const uint64_t route = atomic_load_explicit(&session_snapshot, memory_order_acquire);
+    if (route != audio->route) {
+        stop(audio);
+        audio->route = route;
+        audio->device_rate = (uint32_t)route & ~session_playable;
+    }
+    // The macOS runner has no AVAudioSession and uses its existing 32 kHz stream.
+    return !route || ((uint32_t)route & session_playable) != 0;
+}
+
+static AudioStreamBasicDescription pcm_format(uint32_t rate) {
+    return (AudioStreamBasicDescription){
+        .mSampleRate = rate, .mFormatID = kAudioFormatLinearPCM,
+        .mFormatFlags = kLinearPCMFormatFlagIsSignedInteger | kLinearPCMFormatFlagIsPacked,
+        .mBytesPerPacket = FRAME_BYTES, .mFramesPerPacket = 1, .mBytesPerFrame = FRAME_BYTES,
+        .mChannelsPerFrame = CHANNELS, .mBitsPerChannel = 16,
     };
-    if (AudioQueueNewOutput(&format, completed, audio, NULL, NULL, 0, &audio->queue)) return 0;
+}
+
+static OSStatus prepare_converter(AppleAudio *audio, const AudioStreamBasicDescription *output) {
+    if (audio->device_rate == ORRE_AI_RATE) return 0;
+    const AudioStreamBasicDescription input = pcm_format(ORRE_AI_RATE);
+    const OSStatus error = AudioConverterNew(&input, output, &audio->converter);
+    if (error) return error;
+    UInt32 prime = kConverterPrimeMethod_None;
+    // Some converters only support their default priming behavior.
+    AudioConverterSetProperty(audio->converter, kAudioConverterPrimeMethod, sizeof prime, &prime);
+    return 0;
+}
+
+static OSStatus prepare(AppleAudio *audio) {
+    const AudioStreamBasicDescription output = pcm_format(audio->device_rate);
+    OSStatus error = prepare_converter(audio, &output);
+    if (error) return error;
+    audio->queue_frames = (audio->device_rate + BUFFERS_PER_SECOND / 2) / BUFFERS_PER_SECOND;
+    if (!audio->queue_frames) audio->queue_frames = 1;
+    audio->staged = malloc(audio->queue_frames * FRAME_BYTES);
+    if (!audio->staged) return QUEUE_STATE_ALLOC_FAILED;
+    QueueCallbacks *callbacks = calloc(1, sizeof *callbacks);
+    if (!callbacks) return QUEUE_STATE_ALLOC_FAILED;
+    audio->callbacks = callbacks;
+    atomic_init(&callbacks->available, 0);
+    atomic_init(&callbacks->audible, 0);
+    atomic_init(&callbacks->returned, 0);
+    atomic_init(&callbacks->drained, 0);
+    atomic_init(&callbacks->accepting, false);
+    atomic_init(&callbacks->played_pcm, false);
+    atomic_init(&callbacks->monitor_drain, false);
+    error = AudioQueueNewOutput(&output, completed, callbacks, NULL, NULL, 0, &audio->queue);
+    if (error) return error;
     for (unsigned i = 0; i < BUFFERS; ++i) {
-        if (AudioQueueAllocateBuffer(audio->queue, ORRE_AI_BLOCK * 4, &audio->buffers[i])) {
-            AudioQueueDispose(audio->queue, true);
-            audio->queue = NULL;
-            return 0;
+        error = AudioQueueAllocateBuffer(audio->queue, audio->queue_frames * FRAME_BYTES, &audio->callbacks->buffers[i]);
+        if (error) return error;
+    }
+    atomic_store(&audio->callbacks->available, ALL_BUFFERS);
+    atomic_store_explicit(&audio->callbacks->accepting, true, memory_order_release);
+    if (audio->prepared_before) ++audio->queue_rebuilds;
+    audio->prepared_before = 1;
+    return 0;
+}
+
+static void enqueue(AppleAudio *audio) {
+    const unsigned mask = atomic_load_explicit(&audio->callbacks->available, memory_order_acquire);
+    if (!mask) {
+        audio->dropped_frames += audio->queue_frames;
+        return;
+    }
+    const unsigned i = (unsigned)__builtin_ctz(mask);
+    const unsigned bit = 1u << i;
+    atomic_fetch_and_explicit(&audio->callbacks->available, ~bit, memory_order_acq_rel);
+    AudioQueueBufferRef buffer = audio->callbacks->buffers[i];
+    const uint32_t bytes = audio->queue_frames * FRAME_BYTES;
+    memcpy(buffer->mAudioData, audio->staged, bytes);
+    buffer->mAudioDataByteSize = bytes;
+    if (!audio->reported_pcm) {
+        for (uint32_t sample = 0; sample < audio->queue_frames * CHANNELS; ++sample) {
+            if (!audio->staged[sample]) continue;
+            atomic_fetch_or_explicit(&audio->callbacks->audible, bit, memory_order_relaxed);
+            break;
         }
     }
-    atomic_store(&audio->available, (1u << BUFFERS) - 1);
-    return 1;
+    const OSStatus error = AudioQueueEnqueueBuffer(audio->queue, buffer, 0, NULL);
+    if (error) {
+        audio->dropped_frames += audio->queue_frames;
+        atomic_fetch_and_explicit(&audio->callbacks->audible, ~bit, memory_order_relaxed);
+        atomic_fetch_or_explicit(&audio->callbacks->available, bit, memory_order_release);
+        report_error(audio, error);
+    } else if (!audio->primed) {
+        audio->primed = 1;
+        orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ENQUEUED);
+    }
+}
+
+static void stage(AppleAudio *audio, uint32_t frames) {
+    if (audio->measure_output) {
+        const int16_t *pcm = audio->staged + audio->staged_frames * CHANNELS;
+        const uint32_t samples = frames * CHANNELS;
+        uint32_t positive = 0, negative = 0;
+        for (uint32_t i = 0; i < samples; ++i) {
+            positive += pcm[i] == INT16_MAX;
+            negative += pcm[i] == INT16_MIN;
+        }
+        audio->output_samples += samples;
+        audio->output_rail_positive += positive;
+        audio->output_rail_negative += negative;
+    }
+    audio->staged_frames += frames;
+    if (audio->staged_frames == audio->queue_frames) {
+        enqueue(audio);
+        audio->staged_frames = 0;
+    }
+}
+
+typedef struct {
+    const int16_t *samples;
+    UInt32 frames;
+} ConverterInput;
+
+static OSStatus converter_input(AudioConverterRef converter, UInt32 *packets, AudioBufferList *data,
+                              AudioStreamPacketDescription **descriptions, void *context) {
+    (void)converter;
+    ConverterInput *input = context;
+    if (descriptions) *descriptions = NULL;
+    const UInt32 count = input->frames < *packets ? input->frames : *packets;
+    *packets = count;
+    data->mNumberBuffers = 1;
+    data->mBuffers[0] = (AudioBuffer){CHANNELS, count * FRAME_BYTES, count ? (void *)input->samples : NULL};
+    input->samples += count * CHANNELS;
+    input->frames -= count;
+    // A temporary empty input is not end-of-stream. Keep the converter history for the next DMA block.
+    return count ? 0 : INPUT_EXHAUSTED;
+}
+
+static OSStatus convert(AppleAudio *audio, const int16_t *samples, UInt32 frames) {
+    // Keep the previous callback's bytes alive until the converter has read the next buffer.
+    audio->input_buffer ^= 1u;
+    int16_t *stable = audio->conversion_input[audio->input_buffer];
+    memcpy(stable, samples, frames * FRAME_BYTES);
+    ConverterInput input = {stable, frames};
+    for (;;) {
+        UInt32 count = audio->queue_frames - audio->staged_frames;
+        AudioBufferList output = {1, {{CHANNELS, count * FRAME_BYTES, audio->staged + audio->staged_frames * CHANNELS}}};
+        const OSStatus error = AudioConverterFillComplexBuffer(audio->converter, converter_input, &input, &count, &output, NULL);
+        if (error && error != INPUT_EXHAUSTED) return error;
+        stage(audio, count);
+        if (error == INPUT_EXHAUSTED || !count) return 0;
+    }
 }
 
 static void submit(void *context, const int16_t *samples, size_t frames) {
     AppleAudio *audio = context;
-    if (audio->failed || frames > ORRE_AI_BLOCK) return;
-    if (!audio->queue && !prepare(audio)) {
-        audio->failed = 1;
-        ++audio->failures;
-        orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
-        return;
+    if (!frames || frames > ORRE_AI_BLOCK || !sync_session(audio)) return;
+    const uint64_t now = orre_host_monotonic_ns(NULL);
+    if (!audio->queue) {
+        if (now < audio->retry_at) return;
+        const OSStatus error = prepare(audio);
+        if (error) {
+            retry_queue(audio, error, now);
+            return;
+        }
     }
-    if (!audio->reported_pcm && atomic_load_explicit(&audio->played_pcm, memory_order_acquire)) {
+    if (!audio->reported_pcm && atomic_load_explicit(&audio->callbacks->played_pcm, memory_order_acquire)) {
         audio->reported_pcm = 1;
         orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_PLAYED_PCM);
     }
-    const uint64_t now = orre_host_monotonic_ns(NULL);
     if (audio->started && now >= audio->running_check_at) {
         UInt32 running = 0, size = sizeof running;
-        audio->running_check_at = now + UINT64_C(250000000);
-        if (!AudioQueueGetProperty(audio->queue, kAudioQueueProperty_IsRunning, &running, &size) && !running)
+        audio->running_check_at = now + retry_interval;
+        const OSStatus error = AudioQueueGetProperty(audio->queue, kAudioQueueProperty_IsRunning, &running, &size);
+        if (error) {
+            retry_queue(audio, error, now);
+            return;
+        }
+        if (!running) {
             audio->started = 0;
+            atomic_store_explicit(&audio->callbacks->monitor_drain, false, memory_order_relaxed);
+        }
     }
 
-    const unsigned mask = atomic_load_explicit(&audio->available, memory_order_acquire);
-    if (mask) {
-        const unsigned i = (unsigned)__builtin_ctz(mask);
-        const unsigned bit = 1u << i;
-        atomic_fetch_and_explicit(&audio->available, ~bit, memory_order_acq_rel);
-        AudioQueueBufferRef buffer = audio->buffers[i];
-        memcpy(buffer->mAudioData, samples, frames * 4);
-        buffer->mAudioDataByteSize = (UInt32)(frames * 4);
-        for (size_t sample = 0; sample < frames*2; ++sample) {
-            if (!samples[sample]) continue;
-            atomic_fetch_or_explicit(&audio->audible, bit, memory_order_relaxed);
-            break;
+    if (audio->converter) {
+        const OSStatus error = convert(audio, samples, (UInt32)frames);
+        if (error) {
+            retry_queue(audio, error, now);
+            return;
         }
-        if (AudioQueueEnqueueBuffer(audio->queue, buffer, 0, NULL)) {
-            ++audio->failures;
-            atomic_fetch_and_explicit(&audio->audible, ~bit, memory_order_relaxed);
-            atomic_fetch_or_explicit(&audio->available, bit, memory_order_release);
-            orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
-        } else if (!audio->primed) {
-            audio->primed = 1;
-            orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ENQUEUED);
+    } else {
+        while (frames) {
+            size_t count = audio->queue_frames - audio->staged_frames;
+            if (count > frames) count = frames;
+            memcpy(audio->staged + audio->staged_frames * CHANNELS, samples, count * FRAME_BYTES);
+            stage(audio, (uint32_t)count);
+            samples += count * CHANNELS;
+            frames -= count;
         }
     }
-    // Prefill the first buffers before starting or restarting an underrun queue.
-    const unsigned queued = BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->available, memory_order_acquire));
-    if (!audio->started && queued >= START_BUFFERS && now >= audio->retry_start_at) {
-        if (AudioQueueStart(audio->queue, NULL)) {
-            ++audio->failures;
-            audio->retry_start_at = now + UINT64_C(250000000);
-            orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
+
+    // Submit 20 ms per buffer and prefill 60 ms at the current route rate.
+    const unsigned queued = BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->callbacks->available, memory_order_acquire));
+    if (!audio->started && queued >= START_BUFFERS && now >= audio->retry_at) {
+        const OSStatus error = AudioQueueStart(audio->queue, NULL);
+        if (error) {
+            retry_queue(audio, error, now);
         } else {
             audio->started = 1;
-            audio->running_check_at = now + UINT64_C(250000000);
+            atomic_store_explicit(&audio->callbacks->monitor_drain, true, memory_order_relaxed);
+            audio->running_check_at = now + retry_interval;
             orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_STARTED);
         }
     }
@@ -111,31 +331,37 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
 
 static void metrics(void *context, OrreAudioMetrics *summary) {
     AppleAudio *audio = context;
+    sync_session(audio);
     summary->queued = audio->queue ?
-        BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->available, memory_order_acquire)) : 0;
-    summary->returned = atomic_exchange_explicit(&audio->returned, 0, memory_order_relaxed);
+        BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->callbacks->available, memory_order_acquire)) : 0;
+    summary->returned = audio->returned;
+    summary->drained = audio->drained;
+    if (audio->callbacks) {
+        summary->returned += atomic_exchange_explicit(&audio->callbacks->returned, 0, memory_order_relaxed);
+        summary->drained += atomic_exchange_explicit(&audio->callbacks->drained, 0, memory_order_relaxed);
+    }
+    audio->returned = audio->drained = 0;
+    summary->dropped_frames = audio->dropped_frames;
     summary->failures = audio->failures;
     summary->running = audio->started;
+    summary->device_rate = audio->device_rate;
+    summary->queue_rebuilds = audio->queue_rebuilds;
+    summary->session_generation = (uint32_t)(audio->route >> 32);
+    summary->queue_status = audio->queue_status;
+    summary->output_path = !audio->queue ? ORRE_AUDIO_OUTPUT_UNAVAILABLE :
+        audio->converter ? ORRE_AUDIO_OUTPUT_CONVERTED : ORRE_AUDIO_OUTPUT_DIRECT;
+    summary->output_samples = audio->output_samples;
+    summary->output_rail_positive = audio->output_rail_positive;
+    summary->output_rail_negative = audio->output_rail_negative;
+    audio->output_samples = audio->output_rail_positive = audio->output_rail_negative = 0;
     audio->failures = 0;
-}
-
-static void stop(void *context) {
-    AppleAudio *audio = context;
-    if (audio->queue) AudioQueueDispose(audio->queue, true);
-    audio->queue = NULL;
-    atomic_store(&audio->available, 0);
-    atomic_store(&audio->audible, 0);
-    atomic_store(&audio->played_pcm, false);
-    audio->started = 0;
-    audio->primed = 0;
-    audio->failed = 0;
-    audio->retry_start_at = audio->running_check_at = 0;
-    audio->reported_pcm = 0;
+    audio->dropped_frames = 0;
+    audio->queue_rebuilds = 0;
 }
 
 static void dispose(void *context) {
     AppleAudio *audio = context;
-    if (audio->queue) AudioQueueDispose(audio->queue, true);
+    stop(audio);
     free(audio);
 }
 
@@ -145,9 +371,8 @@ OrreAudioOutput orre_ai_apple_output(void) {
         orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ERROR);
         return (OrreAudioOutput){0};
     }
-    atomic_init(&audio->available, 0);
-    atomic_init(&audio->audible, 0);
-    atomic_init(&audio->returned, 0);
-    atomic_init(&audio->played_pcm, false);
+    audio->device_rate = ORRE_AI_RATE;
+    const OrreRuntime *runtime = orre_runtime_current();
+    audio->measure_output = runtime && runtime->xd_diagnostic_mode;
     return (OrreAudioOutput){audio, submit, stop, dispose, metrics};
 }

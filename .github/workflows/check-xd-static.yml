@@ -57,6 +57,13 @@ jobs:
             ln -s "$(command -v gpatch)" "$RUNNER_TEMP/gnu-patch/patch"
             printf '%s\n' "$RUNNER_TEMP/gnu-patch" >> "$GITHUB_PATH"
           fi
+      - name: MEM1共有マッピングと範囲を検査
+        shell: bash
+        run: |
+          xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access}.c \
+            native-ios/tests/guest_memory_alias_runner.c -o "$RUNNER_TEMP/guest-memory-alias"
+          "$RUNNER_TEMP/guest-memory-alias"
       - name: 戦闘乱数の優先順と再初期化を検査
         shell: bash
         run: |
@@ -75,7 +82,7 @@ jobs:
         shell: bash
         run: |
           xcrun clang -arch arm64 -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
-            native-ios/core/{guest_window,guest_access,runtime_core,function_dispatch,extra_image,xd_gs_threads}.c \
+            native-ios/core/{guest_window,guest_access,runtime_core,function_dispatch,extra_image,xd_gs_threads,xd_rel}.c \
             native-ios/core/xd_gs_context_arm64.S native-ios/tests/gs_threads_runner.c -o "$RUNNER_TEMP/gs-threads"
           "$RUNNER_TEMP/gs-threads"
       - name: 30・60・120fpsの再走査と入力周期を検査
@@ -90,6 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s native-ios/tests -p test_ir_adaptation.py
+          python3 -m unittest discover -s native-ios/tests -p test_symbol_bindings.py
           root="$RUNNER_TEMP/xd-audit"
           port="$root/build/native-port-xd-pin"
           python3 scripts/prepare_xd_static.py --root "$root" --cache "$RUNNER_TEMP/xd-cache" > "$RUNNER_TEMP/xd-preparation.log" 2>&1
@@ -188,6 +196,7 @@ jobs:
           card = {'_' + name for name in runtime['メモリーカードの型照合済み関数']}
           assert len(card) == 20 and card.issubset(runtime['定義シンボル'])
           assert not missing.intersection(card)
+          assert {'_orre_xd_card_shutdown', '_orre_rules_card_reset'}.issubset(runtime['定義シンボル'])
           stamps = {'_' + name for name in runtime['カードの拡張印の型照合済み関数']}
           assert len(stamps) == 2 and stamps.issubset(runtime['定義シンボル'])
           assert not missing.intersection(stamps)
@@ -269,6 +278,11 @@ jobs:
           assert report['未解決シンボル数'] == 0
           print('原作552単位と固定Metalの全体厳格リンクで未解決0件を確認しました。')
           PY
+      - name: Macで合成カードの保存と再起動後の再読込を検証
+        if: inputs.startup_host || inputs.device_boot
+        shell: bash
+        run: |
+          python3 -B native-ios/tests/test_xd_card_lifecycle.py --port "$RUNNER_TEMP/xd-audit/build/native-port-xd-pin"
       - name: Macで原作起動用のリンクとMetalを検証
         if: inputs.startup_host || inputs.device_boot
         shell: bash
@@ -284,6 +298,11 @@ jobs:
           python3 native-ios/tools/build_ios_retail.py --root "$RUNNER_TEMP/xd-audit" \
             --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source" \
             --renderer-build "$RUNNER_TEMP/xd-metal-build" --output "$RUNNER_TEMP/xd-device-boot"
+      - name: 合成ディスクの取り込みと参照の互換性を試験
+        if: inputs.startup_host && !inputs.device_boot
+        run: |
+          python3 native-ios/tools/build_ios_retail.py --check-discs \
+            --zstd "$RUNNER_TEMP/xd-zstd" --output "$RUNNER_TEMP/xd-disc-check"
       - name: 検査済みIPAを本人専用リポジトリに保存
         if: inputs.device_boot && inputs.deliver_boot && github.repository == 'kyomasakilapi-create/orre-ios-native-probe'
         shell: bash
@@ -292,7 +311,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 native-ios/tools/publish_device_build.py --expanded-retail \
-            --ipa "$RUNNER_TEMP/xd-device-boot/OrreAssetFreeProbe-0.1.2-b21-unsigned.ipa" \
+            --ipa "$RUNNER_TEMP/xd-device-boot/OrreAssetFreeProbe-0.1.2-b26-unsigned.ipa" \
             --report "$RUNNER_TEMP/xd-audit/reports/native-ios-xd-device-boot.json"
       - name: 診断JSONを保存
         if: always()

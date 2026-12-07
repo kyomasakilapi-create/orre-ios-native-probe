@@ -1,4 +1,16 @@
 // 固定版card.cの後ろに取り込み、カードの一覧とアトミックな置換処理を共有する。
+static int read_observed, write_observed;
+
+void orre_rules_card_reset(void) {
+    memset(files, 0, sizeof files);
+    dir[0] = '\0';
+    mounted = 0;
+    loaded = 0;
+    last_result = READY;
+    read_observed = 0;
+    write_observed = 0;
+}
+
 static CFile *native_card_file(s32 file) {
     load_dir();
     return file >= 0 && file < MAXFILES && files[file].used ? &files[file] : NULL;
@@ -53,6 +65,44 @@ s32 orre_rules_CARDCreateAsync(s32 channel, gptr name, u32 length, gptr info, gp
     return done(channel, callback, INSSPACE);
 }
 
+s32 orre_rules_CARDReadAsync(gptr info, gptr target, s32 length, s32 offset, gptr callback) {
+    s32 channel = (s32)rd32(info);
+    if (nocard(channel)) return done(channel, callback, NOCARD);
+    CFile *file = native_card_file((s32)rd32(info + 4));
+    if (!file) return done(channel, callback, NOFILE);
+    if (length < 0 || offset < 0) return done(channel, callback, IOERROR);
+    if (!length) return done(channel, callback, READY);
+
+    char path[600];
+    path_of(file->name, "dat", path, sizeof path);
+    FILE *stream = fopen(path, "rb");
+    if (!stream) return done(channel, callback, IOERROR);
+    size_t size = (size_t)length;
+    u8 *contents = G(target);
+    int failed = fseek(stream, offset, SEEK_SET);
+    size_t count = failed ? 0 : fread(contents, 1, size, stream);
+    failed |= ferror(stream);
+    if (fclose(stream) || failed) return done(channel, callback, IOERROR);
+    // 末尾の不足分を消去済み領域として扱う互換性は維持し、読み切れたときだけ観測する。
+    if (count < size) memset(contents + count, 0, size - count);
+    colo_gx_invalidate(target, (u32)length);
+    if (count == size && !read_observed) {
+        read_observed = 1;
+        orre_rules_card_observe_read();
+    }
+    return done(channel, callback, READY);
+}
+
+static void native_card_verify_write(const char *path) {
+    // 固定版は同期非対応でも成功を返す。診断では置換済みファイルの同期成功だけを記録する。
+    FILE *stream = fopen(path, "r+b");
+    if (!stream) return;
+    int synced = fsync(fileno(stream)) == 0;
+    if (fclose(stream) || !synced) return;
+    write_observed = 1;
+    orre_rules_card_observe_write();
+}
+
 s32 orre_rules_CARDWriteAsync(gptr info, gptr source, s32 length, s32 offset, gptr callback) {
     s32 channel = (s32)rd32(info);
     if (nocard(channel)) return done(channel, callback, NOCARD);
@@ -62,8 +112,11 @@ s32 orre_rules_CARDWriteAsync(gptr info, gptr source, s32 length, s32 offset, gp
         return done(channel, callback, IOERROR);
     char path[600];
     path_of(file->name, "dat", path, sizeof path);
-    if (length && write_range(path, file->size, G(source), (u32)length, (u32)offset))
-        return done(channel, callback, IOERROR);
+    if (length) {
+        if (write_range(path, file->size, G(source), (u32)length, (u32)offset))
+            return done(channel, callback, IOERROR);
+        if (!write_observed) native_card_verify_write(path);
+    }
     return done(channel, callback, READY);
 }
 

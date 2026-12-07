@@ -11,7 +11,8 @@ import shlex
 import subprocess
 import sys
 
-from rewrite_ios_ir import rewrite, rewrite_musyx_stream_alias
+from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
+from xd_pcm_source import adapt_musyx_pcm
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
@@ -80,6 +81,10 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
         raw, arm, ios, obj, metadata = [work / name for name in ['raw.ll', 'arm.ll', 'ios.ll', 'ios.o', 'rewrite.json']]
         try:
             if not reuse_ir:
+                if unit == 'port_musyx_dsp':
+                    adapted = work / source.name
+                    adapted.write_text(adapt_musyx_pcm(source.read_text(encoding='utf-8')), encoding='utf-8')
+                    source = adapted
                 compiled = run(CLANG + flags + ['-S', '-emit-llvm', source, '-o', raw], mirror)
                 (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')
                 if compiled.returncode:
@@ -92,6 +97,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             elif not all(path.exists() for path in (raw, arm, metadata)):
                 raise ValueError('再利用する検証済みIRがありません: ' + unit)
             text = arm.read_text(encoding='utf-8')
+            if unit == 'port_musyx_dsp' and 'call void @orre_xd_musyx_output(' not in text:
+                raise ValueError('MusyXの既存IRを再生成してください')
             aliases = set()
             report = json.loads(metadata.read_text(encoding='utf-8'))
             syms = json.loads(Path(row['syms']).read_text(encoding='utf-8'))
@@ -134,8 +141,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             if issues:
                 result['状態'] = 'iOS適応の追加実装が必要'; return result
             try:
-                if unit == 'musyx_runtime_stream':
-                    text = rewrite_musyx_stream_alias(text)
+                if unit == 'game_pxdvs_GSAPI_GSgfxM_render':
+                    text = bind_render_pre_update_timing(text)
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
                                        allow_variadic=allow_variadic), encoding='utf-8', newline='\n')
             except ValueError as error:

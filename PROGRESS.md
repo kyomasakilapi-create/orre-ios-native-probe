@@ -757,3 +757,27 @@
 - Cloudでは、固定版の変換コードを使い、単一・二重バッファーで頂点の書込みと解放までを自作データで確認した。IR回帰18件と素材不要の共通検査18件が通過した。端末上の実際のメモリー使用量、聴感、初回に歩ける地点までの到達は実機未確認。
 - PC側の原作先行試験では固定上流portの `build.cmd` と `tools/regress/regress.py` が参照先。XDのWindowsビルドは `COLO_GAME=xd` と固定版decompを指定して `build/xd.exe` を使う。上流はWindows x64の別の実行経路を使い、Macの `OrreRetailStart` はApple ARM64のゲストスタックとMetalに依存する。PC先行確認の後、iPhoneでは初回移動、セーブ、再起動して「つづきから」、機内モードでの再起動・復帰を同じ試験にまとめる。
 - **0.1.2 / build 25** を本人専用リポジトリのコミット `b57bbec252ad8fd575ca83f2eab48dc1e0dbb78c` に保存した。標準Macでは固定版552単位のiPhone向け厳格リンクが未解決0件、無ディスクの合成試験が90.004秒まで継続し、合成カードの保存・再読込と起動報告54項目が通過した。配布済みIPAは4,612,012バイト、SHA-256 `d46f02860949c04fb70e9bdb09d6dbec2080881aa455da56b34f8183250f39f0`。IPA本体を取得し、同梱物、ZIP CRC、版、実機arm64と実行ファイルのハッシュを照合した。 [Mac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47464118812) · [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/b57bbec252ad8fd575ca83f2eab48dc1e0dbb78c/builds/expanded-retail/0.1.2-b25-83d6b5440ac5-d46f02860949/OrreAssetFreeProbe-0.1.2-b25-unsigned.ipa)
+
+## 2026年12月5日（日本時間） — MEM1共有マッピングと両作品の互換性点検
+
+- build 24の名前確定後の終了は、`emitCorner` のMEM1非キャッシュ側への無効アドレス書込みによる `SIGSEGV`。同じ実メモリーを参照する32 MiBの2ビューをApple、Linux、Windowsで使う。Linuxの変換済みXDパーティクルの書込みと解放、コロシアムのADPCMヘッダーの読み取り、Windows x64のWine上でのMEM1検査と独立5試験が合格。MacのMEM1共有とXD既存起動検証も合格した。 [共有マッピングのMac診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47467529501)
+- 固定版のXD 552単位とコロシアム1,633単位を対象に、アドレス別名・MMIO、バイト順、語幅と算術、関数登録の再実行手順を追加した。コロシアムには合成セッション用の間接呼出し診断と、PCM補間の積を64ビットに広げる修正を適用した。 [点検の結果一覧](cloud/実機前の互換性点検_日本語.md)
+- 比較基準はXD `83d6b54` のApple厳格リンクで未解決0件、コロシアム `ff54255` で起動入口から1件、登録とセッションを含む範囲1,851件、全オブジェクト1,918件。残る入口の `OSSetErrorHandler` と可変引数の例外コールバックは同じ処理系。コロシアムの合成起動セッションと描画完了の通知経路を既存検証で確認した。 [XDの比較基準](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47464118812) [コロシアムの比較基準](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47449968426)
+- GXの別名照合を含むXD `6e223ef` は、Appleの552単位の厳格リンクで未解決0件。標準macOSで共有マッピング、90秒の合成Metal描画・音声DMA・入力・ADPCMと、合成カードの再読込みが合格した。 [XDのMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47468393749)
+- コロシアムの更新版 `40db7dc` は、Apple SDK 26.5で共有マッピング、合成起動セッション、固定Metalの構築が合格。厳格リンクの未解決は入口1件、入口とRELで1件、起動セッションと登録で1,851件、全オブジェクトで1,918件。各範囲で重複0件。 [コロシアムのMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47469176910)
+- **次にやること**。用途未確定のバイト順・算術、変数から計算するアドレス、コロシアムの例外ABIを起動範囲と照合し、実機向け候補を確定する。本人の試験は最初の歩行、保存、再起動、保存の読込み、機内モードを1回にまとめる。 [実機の順序](cloud/実機再試験_日本語.md)
+
+## 2026年12月5日（日本時間） — XD build 25の実機報告
+
+- 12:18の解析データと同じUUIDの実行ファイルを照合した。GS協調スレッドの開始呼出しからワードディスパッチの明示的な `abort()` に到達している。解析データには要求先番地がなく、関数未登録とABI不一致のどちらで拒否されたかは記録されていない。要求先、呼出し元、署名と拒否理由を起動報告に保存する経路を追加した。
+- 音声セッションの出力変更と中断を検知し、ルートの標本化率に合わせてキューを作成する。32 kHzと異なる場合はAudioConverterを使用する。MusyXの補間・ゲイン・加算を広げ、PCM化の前に左右共通のゲインで約1 dBの余裕を確保する。音声供給が低下した窓では、市販ディスクの描画・読込み等の既存計測だけで約2.3秒の最大間隔の原因までは判定できなかった。
+- 原作からネイティブGXへの照明、材質、環境光などの色の受け渡しで、RGBA成分の順が逆転する問題をPC参考版のソースと照合した。固定GXの合成シーンでは、修正前の照明面RGB `250/64/58` に対し、修正後は `33/58/64`、背面の環境光は `14/20/18`。人物と船の元のカットがどの描画経路を使うかは、ディスクを使った同場面の比較が必要。
+- build 26候補 `5d695c8ea805ef38fe080ae7bee8a150b580ad46` は、Apple SDKで原作552単位と固定Metalの厳格リンク未解決0件。Macで合成カードの保存・再読込、90秒の無ディスク試験、iPhone用IPAの生成と検査まで合格した。大音量の合成ミックス320標本は混合後・PCM化前の16ビット範囲超過160、PCM化後のピーク29,203、最終クリップ0。AudioConverterの32→48 kHzでは2波形各57,600標本で正負の上限到達が各0だった。Metalの照明面RGB `33/58/64`、背面 `14/20/18` とBP・XFの値を確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47479430255)
+- XDとコロシアムの一括点検を再実行した。間接呼出しのDOL登録と実行時の候補、MMIOと共有別名、バイト順と幅の結果を点検表に記録した。 [点検表](cloud/実機前の互換性点検_日本語.md)
+- **次にやること**。実ディスクの起動環境があるPCで、固定上流の参考版と現象が出たカットを照合する。間接呼出しが拒否された際は、追加した診断で要求先番地と拒否理由を確認する。必要な確認がそろった後、音声経路切替、初回歩行、保存、再起動、つづきから、機内モードを一度の実機試験で確認する。build 26候補は実機に配布していない。 [実機とPCの照合手順](cloud/実機再試験_日本語.md)
+
+## 2026年12月5日（日本時間） — XDの船の場面の照明比較
+
+- 固定版Windows/OpenGLで、船のカットの表示補正前XFBと、そのコピーに対応する描画設定を照合した。比較資料の状態IDと描画数を結合し、色0の照明が有効な全バッチでTEVがその色を参照することを確認した。build 25相当のバイト順を同じ値に適用すると、環境色と少なくとも1灯のRGBが各バッチで変わる。対象の実際のiPhone画素と照明入力の記録は未取得。 [PCの比較資料](https://github.com/kyomasakilapi-create/orre-expanded-jp/blob/aef8636d43ac26b1e8f87f2e8fa5e092d8cf6e2d/docs/research/XD_OPENING_LIGHTING.md)
+- `4517641` は合成画面で、色0のスポット減衰・拡散、色1の鏡面反射、レジスターと頂点の材質、TEV 1〜4段の24画素を検査する。Mesa OpenGLとMac Metalで期待値と一致し、Mesaで色1を色0に誤接続した試験では差を検出した。Apple SDKの原作552単位と固定Metalの厳格リンクは未解決0件で、Macの無ディスク90秒試験も合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47481849177)
+- **次にやること**。既存の1回分のiPhone試験でPCと同じカットの明暗を確認する。 [比較と実機試験手順](cloud/実機再試験_日本語.md)

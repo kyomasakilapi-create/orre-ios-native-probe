@@ -4,6 +4,8 @@
 #include <pthread.h>
 #include <stdint.h>
 
+extern "C" void orre_sms_GXSetMemoryAlias(const void *alias);
+
 namespace {
 OrreGuestWindow *held;
 uint64_t generation;
@@ -30,10 +32,12 @@ extern "C" int orre_renderer_memory_acquire(OrreGuestWindow *window) {
     const uintptr_t base=reinterpret_cast<uintptr_t>(window->reservation);
     if(!base || (base & UINT64_C(0xffffffff)) || orre_guest_base!=base ||
        reinterpret_cast<uintptr_t>(window->mem1)!=base+ORRE_MEM1_BASE ||
+       (window->mem1_uncached && reinterpret_cast<uintptr_t>(window->mem1_uncached)!=base+ORRE_MEM1_UNCACHED_BASE) ||
        window->reservation_size<static_cast<size_t>(ORRE_MEM1_BASE)+ORRE_MAIN_SIZE ||
        window->runtime_users==UINT32_MAX) return 0;
     held=window; generation=window->generation; owner=pthread_self(); ++window->runtime_users;
     GXPC_SetMemoryWindow(window->mem1,ORRE_MAIN_SIZE);
+    orre_sms_GXSetMemoryAlias(window->mem1_uncached);
     GXPC_SetDefaultArrayBigEndian(1);
     return 1;
 }

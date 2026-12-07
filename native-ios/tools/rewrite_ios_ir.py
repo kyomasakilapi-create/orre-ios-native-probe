@@ -12,23 +12,39 @@ IOS_TRIPLE = "arm64-apple-ios17.4.0"
 IOS_LAYOUT = "e-m:o-i64:64-i128:128-n32:64-S128-Fn32"
 
 
-def rewrite_musyx_stream_alias(text):
-    # この読み取りでは既にゲストメモリーを指している。ホスト上のARAM転送は同じ領域を同期して扱い、
-    # GameCubeの非キャッシュ別名を加えるとCPUのデータ窓を外れてしまう。
-    alias = re.compile(r'^(  (?P<pointer>%[-.\w]+) = getelementptr i8, ptr %[-.\w]+, i32 )1073741824'
-                       r'(?=\n  %[-.\w]+ = load i32, ptr (?P=pointer), align 4$)', re.M)
-    for name in ('streamHandle', 'sndStreamARAMUpdate'):
-        function = re.compile(r'(^define [^\n]*@' + name + r'\([^\n]*\) [^\n]*\{\n)(.*?)(^\})',
-                              re.M | re.S)
-        matches = list(function.finditer(text))
-        if len(matches) != 1:
-            raise ValueError('固定版のMusyXストリーム関数が一致しません: ' + name)
-        match = matches[0]
-        body, count = alias.subn(r'\g<1>0', match[2])
-        if count != 1:
-            raise ValueError('固定版のMusyX予測値の読み取りが一致しません: ' + name)
-        text = text[:match.start(2)] + body + text[match.end(2):]
-    return text
+def bind_render_pre_update_timing(text):
+    begin = '@orre_xd_render_pre_update_begin'
+    end = '@orre_xd_render_pre_update_end'
+    call = re.compile(r'^  call void @_Z28GSgfxRenderModuleDoPreUpdatef\(float noundef %[-.\w]+\) #\d+$', re.M)
+    timed, count = call.subn(lambda match: f'  %orre.render.pre_update = call i32 {begin}()\n'
+                                           f'{match[0]}\n  call void {end}(i32 %orre.render.pre_update)', text)
+    if count != 1 or begin in text or end in text:
+        raise ValueError('固定版の描画前更新の呼出しが一致しません')
+    return timed + f'\ndeclare i32 {begin}()\ndeclare void {end}(i32)\n'
+
+
+def rewrite_musyx_interpolation(text):
+    function = re.compile(r'(^define [^\n]*@mix_voice\([^\n]*\) [^\n]*\{\n)(.*?)(^\})', re.M | re.S)
+    matches = list(function.finditer(text))
+    if len(matches) != 1:
+        raise ValueError('固定版のMusyXミキサー関数が一致しません')
+    mixer = matches[0]
+    value = r'%[-.\w]+'
+    interpolation = re.compile(
+        rf'^  (?P<product>{value}) = mul i32 (?P<difference>%sub), (?P<fraction>{value})\n'
+        rf'  (?P<term>{value}) = ashr i32 (?P=product), 16\n'
+        rf'(?=  {value} = add i32 {value}, (?P=term)$)', re.M)
+    # 符号付き16ビット標本の差とQ0.16位相の積は、符号付き32ビットに収まらない。
+    # シフト後は従来どおりi32で扱い、負数を丸める算術シフトも維持する。
+    body, count = interpolation.subn(
+        r'  %orre.musyx.difference = sext i32 \g<difference> to i64' '\n'
+        r'  %orre.musyx.fraction = zext i32 \g<fraction> to i64' '\n'
+        r'  %orre.musyx.product = mul i64 %orre.musyx.difference, %orre.musyx.fraction' '\n'
+        r'  %orre.musyx.term = ashr i64 %orre.musyx.product, 16' '\n'
+        r'  \g<term> = trunc i64 %orre.musyx.term to i32' '\n', mixer[2])
+    if count != 1:
+        raise ValueError('固定版のMusyX線形補間が一致しません')
+    return text[:mixer.start(2)] + body + text[mixer.end(2):]
 
 
 def rewrite(text, data_symbols=None, allow_dispatch=False, allow_extra=False, function_aliases=(), allow_variadic=False):

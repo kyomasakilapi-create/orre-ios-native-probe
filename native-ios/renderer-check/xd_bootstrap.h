@@ -5,6 +5,8 @@ extern "C" {
 #endif
 #include "video.h"
 #include "xd_ai.h"
+#include "xd_card.h"
+#include "xd_pad.h"
 
 typedef enum {
     ORRE_XD_DISC_VERIFIED,
@@ -21,7 +23,14 @@ typedef enum {
     ORRE_XD_AUDIO_BGM = 177,
     ORRE_XD_AUDIO_SE = 178,
     ORRE_XD_AUDIO_STREAM = 179,
-    ORRE_XD_STARTUP_LAST = ORRE_XD_AUDIO_STREAM_TRANSFER_DONE,
+    ORRE_XD_TITLE = 194,
+    ORRE_XD_TITLE_MENU,
+    ORRE_XD_NEW_GAME,
+    ORRE_XD_CONTINUE,
+    ORRE_XD_PLAYER_UPDATE,
+    ORRE_XD_CARD_READ = ORRE_XD_CARD_READ_STEP,
+    ORRE_XD_CARD_WRITE = ORRE_XD_CARD_WRITE_STEP,
+    ORRE_XD_STARTUP_LAST = ORRE_XD_CARD_WRITE,
 } OrreXdBootPhase;
 
 typedef struct {
@@ -34,12 +43,15 @@ typedef struct {
     int diagnostic_mode;
     int (*take_warning_a)(void *context);
     int trace_frames;
+    const OrrePadBackend *pad_backend;
+    void (*call_failure)(void *context, const char *message);
 } OrreXdBootHost;
 
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */
 int orre_xd_boot_retail(OrreDiscReader *reader, const OrreXdBootHost *host, char *error, size_t capacity);
 #ifdef ORRE_XD_BOOT_SELFTEST
 int orre_xd_boot_memory_selftest(void);
+int orre_xd_boot_pad_selftest(void);
 int orre_xd_boot_halt_copy_selftest(void);
 int orre_xd_boot_perf_sync_selftest(void);
 int orre_xd_boot_material_selftest(void);

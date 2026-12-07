@@ -1,7 +1,13 @@
 #include "runtime_core.h"
 #include "function_dispatch.h"
+#include "xd_gs_threads.h"
+#include "xd_rel.h"
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#endif
 
 enum { GS_THREADS = 20, GS_STACK_SIZE = 512 * 1024, GS_CONTEXT_WORDS = 20 };
 
@@ -12,6 +18,7 @@ typedef struct {
     uint32_t arguments[8];
     int ended, executing;
     const int *native_owner;
+    const void *creator;
 } XdGsThread;
 
 typedef struct {
@@ -43,40 +50,92 @@ static XdGsThread *find(XdGsThreads *threads, uint32_t address) {
     return NULL;
 }
 
-uint32_t orre_game_call_words(uint32_t entry, const uint32_t *words) {
-    OrreRuntime *current = runtime();
-    const char *signature = orre_dispatch_word_signature(entry);
-    if (!signature || !*signature) abort();
-    uintptr_t arguments[8] = {0};
-    for (size_t i = 0; signature[i + 1]; ++i) {
-        if (i >= 8) abort();
-        switch (signature[i + 1]) {
-        case 'i':
-            arguments[i] = words[i];
-            break;
-        case 'p':
-            // 原作の引数はゲストアドレス。コードの論理IDも同じ規則で渡せる。
-            if (words[i]) arguments[i] = (uintptr_t)current->window->reservation + words[i];
-            break;
-        default:
-            abort();
-        }
+static _Noreturn void word_call_failed(OrreRuntime *current, uint32_t entry, const char *route,
+                                       const void *caller, const char *signature, const char *reason) {
+    const XdGsThreads *threads = current ? current->xd_gs_threads : NULL;
+    const XdGsThread *thread = threads ? threads->running : NULL;
+    const char *caller_name = "不明";
+    unsigned long long caller_offset = 0;
+#if defined(__APPLE__)
+    Dl_info image = {0};
+    if (caller && dladdr(caller, &image) && image.dli_fbase) {
+        if (image.dli_sname) caller_name = image.dli_sname;
+        caller_offset = (uintptr_t)caller - (uintptr_t)image.dli_fbase;
     }
-    uintptr_t result = orre_gs_call_words(colo_fn_host(entry), arguments);
-    switch (*signature) {
-    case 'v': return 0;
-    case 'i': return (uint32_t)result;
-    case 'p': return guest_word(current, (const void *)result);
-    default: abort();
+#else
+    (void)caller;
+#endif
+    char message[640];
+    snprintf(message, sizeof message,
+             "原作呼出し失敗｜%s｜要求=%08x %.96s｜呼出し元 %.96s (+0x%llx)｜スレッド=%08x｜ABI=%.12s｜%s",
+             route, entry, colo_fn_name(entry), caller_name, caller_offset, thread ? thread->guest : 0,
+             signature && *signature ? signature : "なし", reason);
+    orre_xd_startup_call_failure(message);
+    fprintf(stderr, "%s\n", message);
+    abort();
+}
+
+static int integer_word(char type) {
+    return type && strchr("ibcCsS", type);
+}
+
+static uint32_t normalize_word(char type, uint32_t word) {
+    switch (type) {
+    case 'b': return word & 1;
+    case 'c': return word & UINT32_C(0xff);
+    case 'C': return ((word & UINT32_C(0xff)) ^ UINT32_C(0x80)) - UINT32_C(0x80);
+    case 's': return word & UINT32_C(0xffff);
+    case 'S': return ((word & UINT32_C(0xffff)) ^ UINT32_C(0x8000)) - UINT32_C(0x8000);
+    default: return word;
     }
 }
 
+uint32_t orre_game_call_words(uint32_t entry, const uint32_t *words, const char *route,
+                             const void *caller, int require_void) {
+    OrreRuntime *current = orre_runtime_current();
+    if (!current) word_call_failed(current, entry, route, caller, NULL, "原作ランタイム未初期化");
+    const OrreDispatchState *dispatch = orre_dispatch_current();
+    if (!dispatch) word_call_failed(current, entry, route, caller, NULL, "関数表未初期化");
+    OrreNativeFunction function = orre_dispatch_lookup(dispatch, entry);
+    if (!function) word_call_failed(current, entry, route, caller, NULL, orre_rel_has_code(current, entry) ?
+        "リンク済みRELのコードです。この呼出し口に対応する実体がありません" : "関数表に要求先がありません");
+    const char *signature = orre_dispatch_word_signature(entry);
+    if (!signature || !*signature)
+        word_call_failed(current, entry, route, caller, signature, "登録済みの関数にワード呼出しABIがありません");
+    if (require_void && strcmp(signature, "v"))
+        word_call_failed(current, entry, route, caller, signature, "引数なし・戻り値なしのABIが必要です");
+    if (*signature != 'v' && *signature != 'p' && !integer_word(*signature))
+        word_call_failed(current, entry, route, caller, signature, "ワード呼出しABIの戻り値の型が不正です");
+    uintptr_t arguments[8] = {0};
+    for (size_t i = 0; signature[i + 1]; ++i) {
+        if (i >= 8) word_call_failed(current, entry, route, caller, signature, "ワード呼出しABIの引数が8個を超えています");
+        char type = signature[i + 1];
+        if (type == 'p') {
+            // 原作の引数はゲストアドレス。コードの論理IDも同じ規則で渡せる。
+            if (words[i]) arguments[i] = (uintptr_t)current->window->reservation + words[i];
+        } else if (integer_word(type)) {
+            arguments[i] = normalize_word(type, words[i]);
+        } else {
+            word_call_failed(current, entry, route, caller, signature, "ワード呼出しABIの引数の型が不正です");
+        }
+    }
+    uintptr_t result = orre_gs_call_words(function, arguments);
+    if (*signature == 'v') return 0;
+    if (*signature == 'p') {
+        uint32_t address;
+        if (!orre_guest_logical(current->window, (const void *)result, &address))
+            word_call_failed(current, entry, route, caller, signature, "戻り値をゲストポインターへ変換できません");
+        return address;
+    }
+    return normalize_word(*signature, (uint32_t)result);
+}
+
 static void run_entry(XdGsThread *thread) {
-    const uint32_t result = orre_game_call_words(thread->entry, thread->arguments);
+    const uint32_t result = orre_game_call_words(thread->entry, thread->arguments, "GS協調スレッド開始", thread->creator, 0);
     thread->ended = 1;
     if (thread->exit) {
         const uint32_t args[8] = {result};
-        (void)orre_game_call_words(thread->exit, args);
+        (void)orre_game_call_words(thread->exit, args, "GS協調スレッド終了", thread->creator, 0);
     }
     orre_gs_swap(&thread->stack_pointer, &thread->scheduler_stack_pointer);
     abort();
@@ -104,7 +163,8 @@ void PortGSthread_Create(void *object, void *entry, void *exit, uint32_t stack_s
     if (!thread || thread->executing) abort();
     const uint32_t stack = thread->stack ? thread->stack : orre_guest_low_alloc(current->window, GS_STACK_SIZE);
     if (!stack) abort();
-    *thread = (XdGsThread){.guest=address, .stack=stack, .entry=guest_word(current, entry), .exit=guest_word(current, exit)};
+    *thread = (XdGsThread){.guest=address, .stack=stack, .entry=guest_word(current, entry), .exit=guest_word(current, exit),
+        .creator=__builtin_extract_return_addr(__builtin_return_address(0))};
 }
 
 void PortGSthread_SetArg(void *object, int32_t index, uint32_t word) {

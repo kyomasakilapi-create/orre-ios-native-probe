@@ -428,6 +428,13 @@ static void write_be32(unsigned char *memory, size_t offset, uint32_t value) {
     memory[offset + 2] = (unsigned char)(value >> 8);
     memory[offset + 3] = (unsigned char)value;
 }
+static int matches_disc_revision(const OrreDiscRevision *revision, const char game_id[7], const unsigned char digest[20]) {
+    return revision && !memcmp(revision->game_id, game_id, sizeof(revision->game_id)) &&
+        revision->disc_number == 0 && revision->revision == 0 &&
+        revision->dol_size >= 256 && revision->dol_size <= LIMIT &&
+        !memcmp(revision->dol_sha1, digest, sizeof(revision->dol_sha1));
+}
+
 int orre_disc_revision_is_pinned_xd(const OrreDiscRevision *revision) {
     /* chasem-dev/Pokemon-XD-Decomp 919b71308ac76bf788b5ad8b67c8f7830793eaf1
      * config/GXXE01/build.sha1 の main.dol。SHA-1は既存版の識別専用。 */
@@ -435,10 +442,17 @@ int orre_disc_revision_is_pinned_xd(const OrreDiscRevision *revision) {
         0xff,0x9e,0x75,0x2e,0xad,0x99,0x14,0xaf,0x0b,0x36,
         0x3a,0xe6,0xc8,0x31,0xa3,0x4c,0xcc,0xe1,0x89,0xd2
     };
-    return revision && !memcmp(revision->game_id, "GXXE01", 7) &&
-        revision->disc_number == 0 && revision->revision == 0 &&
-        revision->dol_size >= 256 && revision->dol_size <= LIMIT &&
-        !memcmp(revision->dol_sha1, expected, sizeof(expected));
+    return matches_disc_revision(revision, "GXXE01", expected);
+}
+
+int orre_disc_revision_is_pinned_colosseum(const OrreDiscRevision *revision) {
+    /* chasem-dev/pkmn-colosseum c2684d5dfc059603c7cb4c0063a9c383b5de8111
+     * config/GC6E01/build.sha1 の main.dol。 */
+    static const unsigned char expected[20] = {
+        0x87,0x0e,0x8b,0x96,0x93,0xca,0x78,0x07,0x82,0xd8,
+        0x0f,0x22,0xa6,0xa4,0x57,0x2d,0x8b,0xa9,0x45,0x8f
+    };
+    return matches_disc_revision(revision, "GC6E01", expected);
 }
 int orre_disc_reader_revision(OrreDiscReader *r, OrreDiscRevision *revision) {
     if (!revision) return fail(r, "版の照合結果の出力先がありません");

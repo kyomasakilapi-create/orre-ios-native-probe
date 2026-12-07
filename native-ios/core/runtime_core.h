@@ -22,6 +22,12 @@ typedef struct {
     int fps, between_retraces;
     int fast_forward_held, fast_forward_latched;
 } OrreXdFrameTiming;
+typedef enum {
+    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_COUNT
+} OrreWorkKind;
+typedef struct {
+    uint64_t ticks[ORRE_WORK_COUNT];
+} OrreWorkMetrics;
 typedef struct {
     OrreGuestWindow *window;
     uint64_t generation, start_ns, last_ns;
@@ -33,6 +39,7 @@ typedef struct {
     uint32_t heap_log_failures;
     void (*xd_startup_checkpoint)(void *context, uint32_t step);
     void (*xd_startup_diagnostic)(void *context, const char *message);
+    void (*xd_startup_call_failure)(void *context, const char *message);
     void *xd_startup_context;
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
@@ -49,6 +56,7 @@ typedef struct {
     unsigned rel_depth;
     void *pad_context;
     void (*pad_sample)(void *context);
+    void (*pad_latched)(void *context);
     void (*pad_dispose)(void *context);
     OrreRuntimeSource serial;
     void (*serial_dispose)(void *context);
@@ -69,6 +77,8 @@ typedef struct {
     size_t source_count;
     OrreWaitNanoseconds wait;
     void *wait_context;
+    OrreWorkMetrics work_metrics;
+    uint64_t work_started[ORRE_WORK_COUNT];
 } OrreRuntime;
 /* 同時実行は一つ。協調OSスレッドの実行権はos_threads側で制御する。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */
@@ -84,12 +94,20 @@ int orre_runtime_clear_events(OrreRuntime *runtime);
 OrreRuntime *orre_runtime_current(void);
 void orre_xd_startup_checkpoint(uint32_t step);
 void orre_xd_startup_diagnostic(const char *message);
+void orre_xd_startup_call_failure(const char *message);
 int orre_xd_diagnostics_enabled(void);
 unsigned orre_xd_reserve_fault_log(void);
 uint32_t orre_xd_warning_buttons(uint32_t buttons);
+void orre_xd_pad_latched(uint32_t pad);
 uint64_t orre_host_monotonic_ns(void *context);
 void orre_host_wait_ns(void *context,uint64_t nanoseconds);
 uint64_t orre_runtime_ticks(OrreRuntime *runtime);
+/* 稼働中の原作実行権を持つスレッドでだけ呼ぶ。各区分の経過時間は重複しうる。 */
+int orre_runtime_work_begin(OrreRuntime *runtime, OrreWorkKind kind);
+void orre_runtime_work_end(OrreRuntime *runtime, OrreWorkKind kind, int started);
+void orre_runtime_work_take(OrreRuntime *runtime, uint64_t now, OrreWorkMetrics *metrics);
+int orre_xd_render_pre_update_begin(void);
+void orre_xd_render_pre_update_end(int started);
 int orre_runtime_add_source(OrreRuntime *runtime,const OrreRuntimeSource *source);
 int orre_runtime_remove_source(OrreRuntime *runtime,void *context);
 int orre_runtime_set_wait(OrreRuntime *runtime,OrreWaitNanoseconds wait,void *context);

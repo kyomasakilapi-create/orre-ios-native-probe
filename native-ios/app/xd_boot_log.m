@@ -2,6 +2,7 @@
 #import <ImageIO/ImageIO.h>
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
+       HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
        CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
@@ -62,6 +63,18 @@ static NSString *LastPhase(NSString *text) {
     return nil;
 }
 
+static NSString *CallFailure(NSDictionary *run) {
+    id message = run[@"callFailure"];
+    return [message isKindOfClass:NSString.class] && [message length] <= CallFailureLimit ? message : nil;
+}
+
+static NSString *ReportText(NSDictionary *run) {
+    NSString *text = run[@"text"];
+    NSString *failure = CallFailure(run);
+    return failure && ![text containsString:failure] ?
+        [text stringByAppendingFormat:@"\n%@\n", failure] : text;
+}
+
 static NSString *EscapeHTML(NSString *value) {
     value = [value stringByReplacingOccurrencesOfString:@"&" withString:@"&amp;"];
     value = [value stringByReplacingOccurrencesOfString:@"<" withString:@"&lt;"];
@@ -110,19 +123,50 @@ static NSString *EscapeHTML(NSString *value) {
         NSDictionary *previous = self.storedRun;
         NSString *previousPhase = previous[@"stage"] ?: LastPhase(previous[@"text"]);
         NSString *identifier = NSUUID.UUID.UUIDString;
+        NSMutableArray<NSString *> *history = [NSMutableArray array];
         NSMutableString *attempt = [NSMutableString stringWithFormat:
             @"Orre 原作起動報告\n版 %@ / build %@\n実行ID %@\n固定版 %@\nMac試験 %@\n",
             version, build, identifier, pins, coverage];
         if (previous) {
-            [attempt appendFormat:@"前回 build %@ / 実行ID %@ / 状態 %@ / %.3f秒\n前回の起動段階 %@\n前回の音声段階 %@\n前回の最終記録 %@\n",
+            NSString *last = CallFailure(previous) ?: LastPhase(previous[@"text"]);
+            NSString *summary = [NSString stringWithFormat:
+                @"前回 build %@ / 実行ID %@ / 状態 %@ / %.3f秒\n前回の起動段階 %@\n前回の音声段階 %@\n前回の最終記録 %@\n",
                 previous[@"build"], previous[@"id"], previous[@"state"], [previous[@"elapsed"] doubleValue],
                 previousPhase ?: @"初期化前", previous[@"audio"] ?: @"初期化前",
-                LastPhase(previous[@"text"]) ?: @"初期化前"];
+                last ?: @"初期化前"];
+            if ([previous[@"continuouslyAdvancingAt90"] boolValue])
+                summary = [summary stringByAppendingString:@"前回の90秒判定　映像の更新を確認\n"];
+            NSArray *gameplay = previous[@"gameplay"];
+            if ([gameplay isKindOfClass:NSArray.class] && gameplay.count <= GameplayLimit) {
+                for (id checkpoint in gameplay)
+                    if ([checkpoint isKindOfClass:NSString.class] && [checkpoint length] <= 120)
+                        summary = [summary stringByAppendingFormat:@"前回の確認　%@\n", checkpoint];
+            }
+            NSString *const samples[][2] = {
+                {@"memoryTransition", @"前回の3D移行前のメモリー"},
+                {@"memoryGameplay", @"前回の移動入力到達時のメモリー"},
+                {@"memoryLatest", @"前回の最終メモリー計測"},
+                {@"memoryWarning", @"前回のiOSメモリー警告"},
+                {@"timingSample", @"前回の動作時間計測"},
+            };
+            for (NSUInteger i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
+                id sample = previous[samples[i][0]];
+                if ([sample isKindOfClass:NSString.class] && [sample length] <= SampleLimit + 32)
+                    summary = [summary stringByAppendingFormat:@"%@　%@\n", samples[i][1], sample];
+            }
+            [history addObject:summary];
+            if ([previous[@"history"] isKindOfClass:NSArray.class]) {
+                for (id item in previous[@"history"]) {
+                    if (history.count == HistoryLimit) break;
+                    if ([item isKindOfClass:NSString.class] && [item length] <= 6400) [history addObject:item];
+                }
+            }
+            [attempt appendString:[history componentsJoinedByString:@"\n"]];
         }
         [attempt appendString:@"経過秒\t起動段階\n"];
         NSMutableArray *frames = [NSMutableArray array];
         NSMutableDictionary *run = [@{@"id":identifier, @"build":build, @"state":@"実行中",
-            @"elapsed":@0, @"text":attempt, @"frames":frames} mutableCopy];
+            @"elapsed":@0, @"text":attempt, @"frames":frames, @"history":history} mutableCopy];
         if (![self persist:run]) return NO;
         _startedAt = NSProcessInfo.processInfo.systemUptime;
         _startupStage = nil;
@@ -138,7 +182,8 @@ static NSString *EscapeHTML(NSString *value) {
     @synchronized (self) {
         NSDictionary *run = self.storedRun;
         return [run[@"build"] isEqual:build] &&
-            ([run[@"state"] isEqual:@"実行中"] || [run[@"state"] isEqual:@"中断"]);
+            ([run[@"state"] isEqual:@"実行中"] ||
+             ([run[@"state"] isEqual:@"中断"] && ![run[@"continuouslyAdvancingAt90"] boolValue]));
     }
 }
 
@@ -156,23 +201,67 @@ static NSString *EscapeHTML(NSString *value) {
     }
 }
 
-- (void)appendPhase:(NSString *)phase {
+- (void)appendPhase:(NSString *)phase persist:(BOOL)persist {
     if (!_attempt || !phase.length) return;
     if (phase.length > 1800) phase = [phase substringWithRange:[phase rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 1799)]];
     NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
     if (_attempt.length + phase.length + 32 <= TextLimit)
         [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
     // 空き容量が足りない場合も前回の完全なチェックポイントが残る。
-    [self checkpoint];
+    if (persist) [self checkpoint];
+}
+
+- (void)appendPhase:(NSString *)phase {
+    [self appendPhase:phase persist:YES];
 }
 
 - (void)recordPhase:(NSString *)phase {
     @synchronized (self) { [self appendPhase:phase]; }
 }
 
+- (void)recordCallFailure:(NSString *)message {
+    @synchronized (self) {
+        if (!_run || _run[@"callFailure"] || !message.length || message.length > CallFailureLimit) return;
+        _run[@"callFailure"] = message;
+        [self appendPhase:message];
+    }
+}
+
 - (void)recordVideoSummary:(NSString *)summary {
     @synchronized (self) {
         if (_attempt.length + summary.length < VideoTextLimit) [self appendPhase:summary];
+    }
+}
+
+- (void)recordVideoSummaries:(NSArray<NSString *> *)summaries {
+    @synchronized (self) {
+        if (!_run || !summaries.count) return;
+        for (NSString *summary in summaries)
+            if (_attempt.length + summary.length + 32 < VideoTextLimit)
+                [self appendPhase:summary persist:NO];
+        [self checkpoint];
+    }
+}
+
+- (void)recordMemorySummary:(NSString *)summary kind:(OrreBootMemorySampleKind)kind {
+    @synchronized (self) {
+        if (!_run || !summary.length || summary.length > SampleLimit) return;
+        NSString *sample = [NSString stringWithFormat:@"%.3f秒　%@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
+        _run[@"memoryLatest"] = sample;
+        if (kind == OrreBootMemoryTransition) _run[@"memoryTransition"] = sample;
+        if (kind == OrreBootMemoryGameplay) _run[@"memoryGameplay"] = sample;
+        if (kind == OrreBootMemoryWarning) _run[@"memoryWarning"] = sample;
+        // 定期計測は直後の映像診断と同じ書き込みにまとめる。
+        if (kind != OrreBootMemoryPeriodic || _attempt.length + summary.length + 32 < VideoTextLimit)
+            [self appendPhase:summary persist:kind != OrreBootMemoryPeriodic];
+    }
+}
+
+- (void)recordTimingSummary:(NSString *)summary {
+    @synchronized (self) {
+        if (!_run || !summary.length || summary.length > SampleLimit) return;
+        _run[@"timingSample"] = [NSString stringWithFormat:@"%.3f秒　%@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
+        [self appendPhase:summary];
     }
 }
 
@@ -192,8 +281,20 @@ static NSString *EscapeHTML(NSString *value) {
     }
 }
 
-- (void)recordProgressAt:(NSUInteger)seconds video:(NSString *)video {
+- (void)recordGameplayCheckpoint:(NSString *)stage {
     @synchronized (self) {
+        if (!_run || !stage.length || stage.length > 120) return;
+        NSMutableArray *checkpoints = _run[@"gameplay"];
+        if (!checkpoints) _run[@"gameplay"] = checkpoints = [NSMutableArray array];
+        if (checkpoints.count >= GameplayLimit || [checkpoints containsObject:stage]) return;
+        [checkpoints addObject:stage];
+        [self appendPhase:stage];
+    }
+}
+
+- (void)recordProgressAt:(NSUInteger)seconds video:(NSString *)video continuouslyAdvancing:(BOOL)advancing {
+    @synchronized (self) {
+        if (seconds == 90 && advancing) _run[@"continuouslyAdvancingAt90"] = @YES;
         [self appendPhase:[NSString stringWithFormat:@"%lu秒時点｜進行 %@｜音声 %@｜映像 %@",
             (unsigned long)seconds, _startupStage ?: @"開始準備中", _audioStage ?: @"初期化前", video]];
     }
@@ -217,10 +318,15 @@ static NSString *EscapeHTML(NSString *value) {
 }
 
 - (NSString *)text {
-    @synchronized (self) { return self.storedRun[@"text"]; }
+    @synchronized (self) { return ReportText(self.storedRun); }
 }
 
-- (NSString *)lastPhase { return LastPhase(self.text); }
+- (NSString *)lastPhase {
+    @synchronized (self) {
+        NSDictionary *run = self.storedRun;
+        return CallFailure(run) ?: LastPhase(run[@"text"]);
+    }
+}
 
 - (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error {
     @synchronized (self) {
@@ -249,7 +355,7 @@ static NSString *EscapeHTML(NSString *value) {
                 [image base64EncodedStringWithOptions:0]];
             [html appendString:@"</figure>"];
         }
-        [html appendFormat:@"<h2>起動段階と計測</h2><pre>%@</pre></html>", EscapeHTML(run[@"text"])];
+        [html appendFormat:@"<h2>起動段階と計測</h2><pre>%@</pre></html>", EscapeHTML(ReportText(run))];
         NSData *data = [html dataUsingEncoding:NSUTF8StringEncoding];
         return data.length && data.length <= ReportBytes && [data writeToURL:url options:NSDataWritingAtomic error:error];
     }

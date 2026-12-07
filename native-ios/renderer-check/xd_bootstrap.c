@@ -6,6 +6,7 @@
 #include "os_alarm.h"
 #include "os_context.h"
 #include "os_threads.h"
+#include "xd_card.h"
 #include "xd_fifo_sdk.h"
 #include "xd_render_diagnostics.h"
 #include <stdio.h>
@@ -60,6 +61,12 @@ static void startup_diagnostic(void *context, const char *message) {
     if (session->host->diagnostic) session->host->diagnostic(session->host->context, message);
 }
 
+static void startup_call_failure(void *context, const char *message) {
+    BootSession *session = context;
+    if (session->host->call_failure) session->host->call_failure(session->host->context, message);
+    else startup_diagnostic(context, message);
+}
+
 static int take_warning_a(void *context) {
     BootSession *session = context;
     return session->host->take_warning_a && session->host->take_warning_a(session->host->context);
@@ -73,9 +80,12 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     OSSetArenaHi(ceiling);
     session->runtime.xd_startup_checkpoint = startup_checkpoint;
     session->runtime.xd_startup_diagnostic = startup_diagnostic;
+    session->runtime.xd_startup_call_failure = startup_call_failure;
     session->runtime.xd_startup_context = session;
     session->runtime.xd_diagnostic_mode = session->host->diagnostic_mode;
     session->runtime.xd_take_warning_a = take_warning_a;
+    if (session->host->pad_backend && !orre_pad_bind(&session->runtime, session->host->pad_backend))
+        return failed(session, "ゲーム入力を初期化できません。");
     return 1;
 }
 
@@ -167,6 +177,7 @@ static void shutdown_threads(BootSession *session) {
 static void release(BootSession *session) {
     /* 待機中の子を終了してから、割り込みで使用する文脈と関数表を解放する。 */
     shutdown_threads(session);
+    if (orre_runtime_active(&session->runtime) && !orre_xd_card_shutdown(&session->runtime)) abort();
     if (session->dvd_bound && !orre_dvd_shutdown(&session->dvd)) abort();
     if (session->copy && !orre_gx_copy_shutdown(session->copy)) abort();
     if (session->video && !orre_video_shutdown(session->video)) abort();
@@ -214,6 +225,97 @@ int orre_xd_boot_memory_selftest(void) {
     if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ready = 0;
     orre_guest_window_close(&session.memory);
     return ready;
+}
+
+typedef struct {
+    OrreTouchPad *touch;
+    const OrrePadSample *controller;
+} PadFixture;
+
+static void read_test_pad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
+    const PadFixture *fixture = context;
+    samples[0] = orre_touch_pad_sample(fixture->touch, fixture->controller, polling);
+}
+
+static void latch_test_pad(void *context) {
+    const PadFixture *fixture = context;
+    orre_touch_pad_latched(fixture->touch);
+}
+
+int32_t PADInit(void);
+uint32_t PADRead(void *status);
+uint32_t SIProbe(int32_t channel);
+
+static uint16_t test_pad_buttons(const uint8_t *status) {
+    return (uint16_t)((status[0] << 8) | status[1]);
+}
+
+int orre_xd_boot_pad_selftest(void) {
+    PadFixture fixture = {.touch = orre_touch_pad_open()};
+    if (!fixture.touch) return 0;
+    const OrrePadBackend pad = {.context = &fixture, .read = read_test_pad, .latched = latch_test_pad};
+    const OrreXdBootHost host = {.pad_backend = &pad};
+    BootSession session = {.host = &host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    int ok = orre_guest_window_open(&session.memory) && bind_retail_runtime(&session, &synthetic);
+    if (ok) {
+        uint8_t *status = orre_guest_mem1(&session.memory, 0x80501000, ORRE_PAD_PORTS * 12);
+        orre_touch_pad_set_active(fixture.touch, 1);
+        ok = PADInit();
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 1);
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 0);
+        ok = ok && SIProbe(0) == UINT32_C(0x09000000) && SIProbe(1) == 8;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START && status[10] == 0 && status[22] == 0xff;
+        orre_xd_pad_latched(2);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START;
+        // 前の押下を取り込む直前に同じボタンをもう一度押しても、次の取得に残る。
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 1);
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_START, 0);
+        orre_xd_pad_latched(1);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START;
+        orre_xd_pad_latched(1);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0;
+
+        OrrePadSample controller = {.connected = 1, .buttons = ORRE_PAD_B, .stick_x = -30, .stick_y = 20};
+        fixture.controller = &controller;
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_A | ORRE_PAD_UP | ORRE_PAD_R, 1);
+        orre_touch_pad_stick(fixture.touch, 79, -52);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == (ORRE_PAD_A | ORRE_PAD_B | ORRE_PAD_UP | ORRE_PAD_R) &&
+            (int8_t)status[2] == 79 && (int8_t)status[3] == -52 && status[7] == 255;
+        orre_xd_pad_latched(1);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == (ORRE_PAD_A | ORRE_PAD_B | ORRE_PAD_UP | ORRE_PAD_R);
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_A | ORRE_PAD_UP | ORRE_PAD_R, 0);
+        orre_touch_pad_stick(fixture.touch, 0, 0);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_B && (int8_t)status[2] == -30 && status[3] == 20;
+
+        orre_touch_pad_button(fixture.touch, ORRE_PAD_A, 1);
+        orre_touch_pad_stick(fixture.touch, 90, 0);
+        orre_touch_pad_set_active(fixture.touch, 0);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0 && status[2] == 0 && status[10] == 0;
+        orre_touch_pad_set_active(fixture.touch, 1);
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0 && status[2] == 0;
+        controller = (OrrePadSample){.connected = 1};
+        PADRead(status);
+        controller.buttons = ORRE_PAD_START;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == ORRE_PAD_START;
+        fixture.controller = NULL;
+        PADRead(status);
+        ok = ok && test_pad_buttons(status) == 0 && status[10] == 0;
+    }
+    if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ok = 0;
+    orre_guest_window_close(&session.memory);
+    orre_touch_pad_close(fixture.touch);
+    return ok;
 }
 
 void menuNintendoWarningCtrl(void *window);
@@ -292,7 +394,7 @@ int orre_xd_boot_warning_fade_selftest(void) {
 }
 
 typedef struct {
-    uint64_t ns;
+    uint64_t ns, submit_ns;
     unsigned milestones, submitted;
     int16_t left, right;
 } AudioFixture;
@@ -308,10 +410,58 @@ static void audio_test_milestone(void *context, OrreXdBootPhase step) {
 
 static void audio_test_submit(void *context, const int16_t *samples, size_t frames) {
     AudioFixture *fixture = context;
-    if (frames != 8) return;
+    if (frames != 8 && frames != ORRE_AI_BLOCK) return;
     ++fixture->submitted;
     fixture->left = samples[0];
     fixture->right = samples[1];
+    fixture->ns += fixture->submit_ns;
+}
+
+static void audio_test_mix_word(unsigned char *destination, int64_t sample) {
+    const uint64_t bits = (uint64_t)sample;
+    orre_write_be32(destination, (uint32_t)(bits >> 32));
+    orre_write_be32(destination + 4, (uint32_t)bits);
+}
+
+static int audio_test_loud_mix(OrreRuntime *runtime, AudioFixture *fixture) {
+    const uint32_t address = 0x80501000;
+    unsigned char *pcm = orre_guest_mem1(runtime->window, address, ORRE_AI_BLOCK * 4);
+    unsigned char *left = orre_guest_mem1(runtime->window, address + 0x400, ORRE_AI_BLOCK * 8);
+    unsigned char *right = orre_guest_mem1(runtime->window, address + 0x1000, ORRE_AI_BLOCK * 8);
+    if (!pcm || !left || !right) return 0;
+    for (size_t i = 0; i < ORRE_AI_BLOCK; ++i) {
+        const int sign = i & 1 ? -1 : 1;
+        // Loud voices add in phase with a smaller effect return. The other channel retains headroom.
+        audio_test_mix_word(left + i * 8, sign * (30000 + 21000 + 9000));
+        audio_test_mix_word(right + i * 8, -sign * 30000);
+    }
+    orre_xd_musyx_output(pcm, left, right);
+    AIInitDMA(address, ORRE_AI_BLOCK * 4);
+    AIStartDMA();
+    OrreAudioMetrics metrics;
+    const int ok = orre_runtime_poll(runtime) == 1 &&
+        fixture->left == 29203 && fixture->right == -14601 &&
+        orre_ai_take_metrics(&metrics) && metrics.samples == ORRE_AI_BLOCK * 2 &&
+        metrics.mix_peak == 60000 && metrics.mix_overrange_samples == ORRE_AI_BLOCK &&
+        metrics.mix_blocks == 1 && metrics.mix_limited_blocks == 1 &&
+        !metrics.mix_clipped_samples && !metrics.dma_rail_samples && metrics.peak == 29203;
+    AIStopDMA();
+    if (!ok) return 0;
+    const OrreAudioMetrics levels = metrics;
+    // 16 full-range effect returns can exceed an entire signed 32-bit accumulator.
+    const int64_t wide = INT64_C(16) * INT32_MAX;
+    audio_test_mix_word(left, wide);
+    audio_test_mix_word(right, -wide);
+    orre_xd_musyx_output(pcm, left, right);
+    if (!orre_ai_take_metrics(&metrics) || metrics.mix_peak != (uint64_t)wide ||
+        metrics.mix_overrange_samples != ORRE_AI_BLOCK + 1 || metrics.mix_clipped_samples ||
+        orre_read_be32(pcm) != UINT32_C(0x720f8df1)) return 0;
+    printf("ORRE_XD_AUDIO_MIX samples=%llu mix_peak=%llu overrange=%llu limited=%u/%u "
+           "pcm_peak=%u clips=%llu dma_rail=%llu\n",
+           (unsigned long long)levels.samples, (unsigned long long)levels.mix_peak,
+           (unsigned long long)levels.mix_overrange_samples, levels.mix_limited_blocks, levels.mix_blocks,
+           levels.peak, (unsigned long long)levels.mix_clipped_samples, (unsigned long long)levels.dma_rail_samples);
+    return 1;
 }
 
 int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t width, uint16_t height,
@@ -349,8 +499,8 @@ int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t wid
 }
 
 int orre_xd_boot_audio_selftest(void) {
-    AudioFixture fixture = {0};
-    const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone};
+    AudioFixture fixture = {.submit_ns = 2000};
+    const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone, .diagnostic_mode = 1};
     const OrreAudioOutput output = {.context = &fixture, .submit = audio_test_submit};
     BootSession session = {.host = &host};
     const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
@@ -372,13 +522,35 @@ int orre_xd_boot_audio_selftest(void) {
         fixture.ns = 1000000;
         ok = orre_runtime_poll(&session.runtime) == 1 && ok && fixture.submitted == 2 &&
             fixture.milestones == 7 && fixture.left == 256 && fixture.right == -256;
+        const int presenting = orre_runtime_work_begin(&session.runtime, ORRE_WORK_VIDEO_PRESENT);
+        const int reading = orre_runtime_work_begin(&session.runtime, ORRE_WORK_DVD_READ);
+        fixture.ns += 10000;
+        orre_runtime_work_end(&session.runtime, ORRE_WORK_DVD_READ, reading);
         OrreAudioMetrics level, reset;
         ok = ok && orre_ai_take_metrics(&level) && level.samples == 32 && level.nonzero == 2 &&
             level.peak == 256 && level.squares == 2 * 256 * 256 &&
-            orre_ai_take_metrics(&reset) && !reset.samples;
+            level.window_ticks == 40986 && level.dma_dispatches == 2 && level.dma_frames == 16 &&
+            level.dma_max_late_ticks == 30375 && level.dma_max_gap_ticks == 40500 &&
+            level.dma_submit_ticks == 162 && level.dma_callback_ticks == 0 &&
+            level.work.ticks[ORRE_WORK_VIDEO_PRESENT] == 405 && level.work.ticks[ORRE_WORK_DVD_READ] == 405;
+        fixture.ns += 20000;
+        orre_runtime_work_end(&session.runtime, ORRE_WORK_VIDEO_PRESENT, presenting);
+        ok = ok && orre_ai_take_metrics(&reset) && !reset.samples && !reset.dma_dispatches &&
+            !reset.dma_frames && !reset.dma_max_late_ticks && reset.window_ticks == 810 &&
+            reset.work.ticks[ORRE_WORK_VIDEO_PRESENT] == 810 && !reset.work.ticks[ORRE_WORK_DVD_READ];
+        // 1 msまでに到来した残りの3ブロックを、ホスト時計を進めずに再生できる。
+        for (size_t count = 0; count < 3; ++count)
+            ok = orre_runtime_poll(&session.runtime) == 1 && ok;
+        ok = ok && fixture.submitted == 5 && orre_runtime_poll(&session.runtime) == 0;
+        // 長い中断では1ブロック進め、経過中の転送をまとめて再生しない。
+        fixture.ns = 100000000;
+        ok = ok && orre_runtime_poll(&session.runtime) == 1 && fixture.submitted == 6 &&
+            orre_runtime_poll(&session.runtime) == 0 && orre_ai_take_metrics(&level) &&
+            level.samples == 64 && level.dma_rebases == 1 && level.dma_dispatches == 4 &&
+            level.dma_frames == 32 && level.dma_max_late_ticks > 1620000;
         AIStopDMA();
         fixture.ns += 1000000;
-        ok = ok && orre_runtime_poll(&session.runtime) == 0;
+        ok = ok && orre_runtime_poll(&session.runtime) == 0 && audio_test_loud_mix(&session.runtime, &fixture);
     }
     release(&session);
     return ok;

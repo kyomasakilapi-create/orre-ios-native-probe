@@ -18,7 +18,7 @@ FILES += ["tools/disc_reference.py", "tests/test_disc_reference.py", "ci/check-d
 FILES += ["core/disc_reader.h", "core/disc_reader.c", "tools/fetch_zstd.py", "tools/zstd-pins.json",
           "tools/build_disc_library.py", "tests/test_native_disc.py"]
 FILES += ["tests/disc_reader_runner.c"]
-FILES += ["tools/audit_xd_static.py", "tools/xd_static_tools.py"]
+FILES += ["tools/audit_xd_static.py", "tools/xd_static_tools.py", "tools/xd_pcm_source.py"]
 FILES += ["tests/test_ir_adaptation.py"]
 FILES += ["tools/extra_data.py", "tools/build_extra_pool.py", "tools/check_extra_image.py",
           "core/extra_image.c", "core/extra_image.h", "probes/extra_probe.c", "tests/extra_image_runner.c", "tests/test_extra_data.py"]
@@ -29,7 +29,8 @@ FILES += ["core/guest_stack.h", "core/guest_stack.c", "core/guest_stack_arm64.S"
 FILES += ["tools/xd_symbol_refs.py"]
 FILES += ["tests/test_xd_symbol_refs.py"]
 FILES += ["tools/function_providers.py", "tools/prepare_static_link.py", "tests/test_function_providers.py"]
-FILES += ["tools/symbol_bindings.py", "tools/build_symbol_bindings.py", "tests/native_test_support.py", "tests/test_symbol_bindings.py"]
+FILES += ["tools/symbol_bindings.py", "tools/build_symbol_bindings.py", "tools/xd_registry_audit.py",
+          "tests/native_test_support.py", "tests/test_symbol_bindings.py"]
 FILES += ["core/function_dispatch.c", "core/function_dispatch.h", "tests/function_dispatch_runner.c", "tools/check_function_dispatch.py"]
 FILES += ["core/guest_access.h", "core/guest_access.c", "core/runtime_core.h", "core/runtime_core.c",
           "core/host_clock.c", "core/dvd_services.h", "core/dvd_services.c", "probes/runtime_probe.c",
@@ -64,7 +65,8 @@ FILES += ["tools/game-matrix-pins.json", "tools/prepare_game_gx.py", "probes/gam
 FILES += ["app/Info-game-gx.plist.in"]
 FILES += ["renderer-check/game_gx_core.cpp"]
 FILES += ["renderer-check/renderer_cleanup.inc", "renderer-check/xd_render_diagnostics.h",
-          "renderer-check/xd_render_diagnostics.inc", "renderer-check/xd_texture_objects.inc"]
+          "renderer-check/xd_render_diagnostics.inc", "renderer-check/xd_texture_objects.inc",
+          "renderer-check/xd_color_abi.inc"]
 FILES += ["renderer-check/xd_fifo.h", "renderer-check/xd_fifo.cpp", "renderer-check/fifo_runner.mm", "renderer-check/fifo_test.cpp", "probes/fifo_callback_probe.c"]
 FILES += ["tools/audit_fifo_calls.py"]
 FILES += ["renderer-check/xd_fifo_sdk.h", "renderer-check/xd_fifo_sdk.cpp", "renderer-check/fifo_sdk_test.cpp",

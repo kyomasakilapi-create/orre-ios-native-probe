@@ -24,9 +24,9 @@ def build(root, port):
         work = root / 'build/native-ios-xd-audit' / unit
         text = (work / 'arm.ll').read_text(encoding='utf-8')
         report = json.loads((work / 'rewrite.json').read_text(encoding='utf-8'))
-        known = {**syms['funcs'], **report.get('cxxfn', {}), **report.get('localfn', {}),
-                 **data_references(syms, report, paths[unit])}
-        pool.collect(unit, text, known)
+        functions = {**syms['funcs'], **report.get('cxxfn', {}), **report.get('localfn', {})}
+        known = {**functions, **data_references(syms, report, paths[unit])}
+        pool.collect(unit, text, known, known_functions=functions)
         inputs[unit] = hashlib.sha256(text.encode()).hexdigest()
     pool.finalize()
     output = root / 'build/native-ios-xd-extra'
@@ -51,7 +51,8 @@ def build(root, port):
     plan = {'base': BASE, 'size': len(pool.blob), 'sha256': hashlib.sha256(pool.blob).hexdigest(),
             'function_base': FUNCTION_BASE, 'synthetic_functions': len(pool.functions),
             'constructors': len(pool.constructors), 'relocations': len(pool.relocations),
-            'definitions': len(pool.entries), 'modules': modules, 'inputs': inputs}
+            'definitions': len(pool.entries), 'modules': modules, 'inputs': inputs,
+            'function_references': {kind: sorted(refs) for kind, refs in pool.function_references.items()}}
     (output / 'plan.json').write_text(json.dumps(plan, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({'段階': '追加データと初期化登録の生成。実行は未実施', '単位数': len(units),
                       '追加データ定義': len(pool.entries), 'バイト数': len(pool.blob),

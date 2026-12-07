@@ -14,6 +14,8 @@ from symbol_bindings import (CAMERA_ENTRY_POINTS, PERF_SYNC_SETTER, PERF_SYNC_SI
                              restore_unload_arguments, retain_functions)
 from function_providers import NAME, resolve
 from xd_static_tools import compiler, compiler_include
+from xd_registry_audit import (generated_wrappers, registry_coverage, require_retail_coverage, retail_code,
+                              synthetic_entries, verified_entry)
 from extra_data import replace_symbols
 from prepare_fifo_sdk import SIGNATURES as FIFO_SIGNATURES
 
@@ -72,6 +74,15 @@ RENDERER_MATRIX_ARGUMENTS = {
     'GXGetProjectionv': ('ptr',),
     'GXGetViewportv': ('ptr',),
     'GXProject': ('float', 'float', 'float', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr', 'ptr'),
+}
+RENDERER_COLOR_ARGUMENTS = {
+    'GXInitLightColor': ('ptr', 'i32'),
+    'GXSetChanAmbColor': ('i32', 'i32'),
+    'GXSetChanMatColor': ('i32', 'i32'),
+    'GXSetTevColor': ('i32', 'i32'),
+    'GXSetTevKColor': ('i32', 'i32'),
+    'GXSetTevColorS10': ('i32', 'i64'),
+    'GXSetFog': ('i32', 'float', 'float', 'float', 'float', 'i32'),
 }
 STARTUP_CHECKPOINTS = {
     'game_main': {'colo_game_main': {
@@ -151,6 +162,17 @@ STARTUP_CHECKPOINTS = {
             'GSfsysStreamGetData': (192, 193),
         },
     },
+    'game_menuTitle': {
+        'menuTitle': {'menuTitlePlayBGM': 194},
+        'colo.game_menuTitle._ZL11_selectMenuv': {'menuTop': 195},
+    },
+    'game_menuTop': {
+        'colo.game_menuTop._ZL15_menuTopNewGamePt': {'savedataCreate': 196},
+        'colo.game_menuTop._ZL17_menuTopLoadCheckv': {'floorReturnSavePoint': 197},
+    },
+    'game_pxdvs_app_hero_heroMove': {
+        'heroMoveMain': {'colo.game_pxdvs_app_hero_heroMove._ZL10moveLeader15HEROMOVE_MEMBER': 198},
+    },
 }
 
 
@@ -189,6 +211,18 @@ def bind_warning_tap(text):
     return text[:match.start()] + body + text[match.end():] + '\ndeclare i32 @orre_xd_warning_buttons(i32)\n'
 
 
+def bind_pad_latch(text):
+    definition = re.compile(r'^define [^\n]*@GSinputRead\(i32 noundef (%[-.\w]+)\) [^\n]*\{\n.*?^}', re.M | re.S)
+    match, = definition.finditer(text)
+    copy, = re.finditer(r'^  %[-.\w]+ = call ptr @memcpy\(ptr noundef %cur2, ptr noundef %raw, i32 noundef 12\)[^\n]*$',
+                        match[0], re.M)
+    restore, = re.finditer(r'^  %[-.\w]+ = call i32 @OSRestoreInterrupts\(', match[0], re.M)
+    if copy.end() >= restore.start():
+        raise ValueError('PAD入力の保存が割り込み復帰より前にありません')
+    at = match.start() + restore.start()
+    return text[:at] + f'  call void @orre_xd_pad_latched(i32 {match[1]})\n' + text[at:] + '\ndeclare void @orre_xd_pad_latched(i32)\n'
+
+
 def bind_layer_fifo_release(text):
     destructor = re.compile(r'^define [^\n]*@_ZN10GSgfxLayerD2Ev\([^\n]*\n.*?^}', re.M | re.S)
     match, = destructor.finditer(text)
@@ -222,14 +256,37 @@ def rewrite_hologram_fifo(text):
     return text[:match.start()] + match[1] + match[1].rstrip('\n') + text[match.end():]
 
 
+def guard_discarded_resource_flush(text):
+    # The loader also drains resources with no destination. Only a real destination needs a cache flush.
+    function = re.compile(
+        r'^define [^\n]*@colo\.game_pxdvs_GSAPI_GSfsys_GSfsys2\.'
+        r'_ZL29_fsysBackgroundTaskNormalTypeP6FsysBGh\([^\n]*\n.*?^}', re.M | re.S,
+    )
+    flush = re.compile(
+        r'^(  call void @DCFlushRange\(ptr noundef (%[-.\w]+), i32 noundef )(%[-.\w]+)(\)[^\n]*)$', re.M,
+    )
+    task, = function.finditer(text)
+    body, count = flush.subn(
+        lambda call: f'  %orre.resource.discarded = icmp eq ptr {call[2]}, null\n'
+                     f'  %orre.resource.flush_length = select i1 %orre.resource.discarded, i32 0, i32 {call[3]}\n'
+                     f'{call[1]}%orre.resource.flush_length{call[4]}',
+        task[0],
+    )
+    if count != 1:
+        raise ValueError('資源の読み捨てに対応するキャッシュ更新を一意に確認できません')
+    return text[:task.start()] + body + text[task.end():]
+
+
 def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
     sdk = {name: shape for name, shape in FIFO_SIGNATURES.items() if '_' + name in undefined}
     textures = {name: ('void', args) for name, args in RENDERER_TEXTURE_ARGUMENTS.items()}
     matrices = {name: ('void', args) for name, args in RENDERER_MATRIX_ARGUMENTS.items()}
-    shapes = {**sdk, **RENDERER_VERTEX_SIGNATURES, **textures, **matrices, 'colo_mmio_read32': ('i32', ('i32',))}
+    colors = {name: ('void', args) for name, args in RENDERER_COLOR_ARGUMENTS.items()}
+    shapes = {**sdk, **RENDERER_VERTEX_SIGNATURES, **textures, **matrices, **colors,
+              'colo_mmio_read32': ('i32', ('i32',))}
     aliases = {name: 'orre_xd_' + name for name in sdk}
     aliases.update({name: 'orre_sms_' + name for name in RENDERER_VERTEX_SIGNATURES})
-    aliases.update({name: 'orre_xd_' + name for name in textures.keys() | matrices.keys()})
+    aliases.update({name: 'orre_xd_' + name for name in textures.keys() | matrices.keys() | colors.keys()})
     aliases['colo_mmio_read32'] = 'orre_xd_mmio_read32'
     for width in (8, 16, 32):
         name = f'colo_wgpipe_i{width}'
@@ -267,7 +324,7 @@ def redirect_fifo(texts, undefined, byaddr, definitions, addresses):
         texts[unit] = re.sub(r'(@orre_xd_wgpipe_i(8|16)\(i\2)(?=[ )])', r'\1 zeroext', texts[unit])
     if seen.keys() != aliases.keys():
         raise ValueError('未確認のFIFO接続先があります: ' + str(sorted(aliases.keys() - seen.keys())))
-    for name in sdk.keys() | RENDERER_VERTEX_SIGNATURES.keys() | textures.keys() | matrices.keys():
+    for name in sdk.keys() | RENDERER_VERTEX_SIGNATURES.keys() | textures.keys() | matrices.keys() | colors.keys():
         address = addresses.get(name, 0)
         if not 0x80003100 <= address < 0x81800000 or address & 3 or byaddr.get(address):
             raise ValueError(f'FIFO関数の原作アドレスが欠落または重複しています: {name}')
@@ -286,7 +343,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     syms = json.loads((root / 'build/native-port-xd-pin/build/xd-game/syms_main.json').read_text(encoding='utf-8'))
     audit = json.loads((root / 'reports/native-ios-xd-static-audit.json').read_text(encoding='utf-8'))
     sources = {row['単位']: row['ソース'] for row in audit['単位別']}
-    symbol_text = (root / 'build/decomp/config/GXXE01/symbols.txt').read_text(encoding='utf-8')
+    config = root / 'build/decomp/config/GXXE01'
+    symbol_text = (config / 'symbols.txt').read_text(encoding='utf-8')
+    retail = retail_code(symbol_text)
     local_code = {(name, int(address, 16)) for name, address in re.findall(
         r'^([^\s=]+) = \.text:0x([0-9a-fA-F]+); // (?=[^\n]*\btype:function\b)(?=[^\n]*\bscope:local\b)',
         symbol_text, re.M)}
@@ -299,6 +358,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     expected, _ = resolve(raw_inputs.items())
     texts = {}; byaddr = defaultdict(set); signatures = defaultdict(set); definitions = {}
     local_entries = defaultdict(set)
+    address_uses = set()
     replacement_units = {'game_floorRead', *RETAIN}
     for row in plan['単位別']:
         unit = row['単位']; obj = root / row['オブジェクト']
@@ -308,6 +368,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         if text != expected[unit]: raise ValueError('準備済みIRが提供元の選択規則と一致しません: ' + unit)
         if unit == 'game_floorRead': text = restore_unload_arguments(text)
         if unit in RETAIN: text = retain_functions(text, RETAIN[unit])
+        if unit == 'game_pxdvs_GSAPI_GSfsys_GSfsys2':
+            text = guard_discarded_resource_flush(text)
+            replacement_units.add(unit)
         # Metalやlibc++からのdeleteが、原作専用のゲストヒープへ入らないようにする。
         isolated = replace_symbols(text, GAME_ALLOCATORS)
         if isolated != text:
@@ -324,8 +387,13 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
             if line.startswith('define ') and not re.search(r'\b(internal|private|available_externally)\b', line[:line.index('@')]):
                 local.add(name); definitions.setdefault(name, signature)
         report = json.loads((original / unit / 'rewrite.json').read_text(encoding='utf-8'))
+        address_uses.update((address, unit, name) for name, address in report['funcaddr'].items())
         addresses = {**syms['funcs'], **report['funcaddr'], **report['localfn'], **report['cxxfn']}
         addresses.update({alias: addresses[name] for name, alias in GAME_ALLOCATORS.items() if name in addresses})
+        if 'colo_game_main' in local:
+            raw = (original / unit / 'raw.ll').read_text(encoding='utf-8')
+            address, name = verified_entry(raw, definitions['colo_game_main'], syms['funcs'].get('main'), retail)
+            addresses[name] = address
         source_symbols = syms['locals'].get(sources[unit], {})
         for name in local:
             if name in addresses:
@@ -434,6 +502,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         unit = 'game_menuLogoDemo'
         texts[unit] = bind_warning_tap(texts[unit])
         replacement_units.add(unit)
+        unit = 'game_pxdvs_GSAPI_GSinput_GSinput'
+        texts[unit] = bind_pad_latch(texts[unit])
+        replacement_units.add(unit)
         for unit, functions in STARTUP_CHECKPOINTS.items():
             texts[unit] = add_startup_checkpoints(texts[unit], functions)
             replacement_units.add(unit)
@@ -457,11 +528,15 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
     added_locals = {address: names for address, names in local_entries.items()
                     if address not in byaddr and len(names) == 1}
     byaddr.update(added_locals)
+    added_wrappers = generated_wrappers(bindings, wrappers, syms['funcs'], retail, byaddr)
+    for address, (name, signature) in added_wrappers.items():
+        byaddr[address].add(name)
+        definitions[name] = signature
     # 一意に決まる静的関数だけを登録する。デストラクター等の曖昧な36か所を推測で選ばない。
     native = Path(__file__).resolve().parents[1]
     table = ['#include "function_dispatch.h"', '#ifdef __APPLE__', '#define ORRE_LABEL(n) "_" n',
              '#else', '#define ORRE_LABEL(n) n', '#endif']
-    entries = []; ambiguous = []
+    entries = []; ambiguous = []; selected = {}
     for address, names in sorted(byaddr.items()):
         if not 0x80003100 <= address < 0x81800000 or address & 3: continue
         if len(names) != 1:
@@ -469,6 +544,7 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         name = next(iter(names)); identifier = 'f_' + hashlib.sha256(name.encode()).hexdigest()[:24]
         table.append('extern void ' + identifier + '(void) __asm__(ORRE_LABEL(' + json.dumps(name) + '));')
         signature = definitions[name]; floating = 'NULL'
+        selected[address] = (name, signature)
         if signature and signature.result.kind == 'void' and not signature.arguments:
             floating = '""'
         elif signature and any(arg.kind in ('float', 'double') for arg in signature.arguments):
@@ -492,6 +568,21 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         ]
     registry = output / 'function_registry.c'
     registry.write_text('\n'.join(table) + '\n', encoding='utf-8', newline='\n')
+    extra = root / 'build/native-ios-xd-extra'
+    refs = {'変換器の関数参照': address_uses}
+    additional = {}
+    if (extra / 'plan.json').is_file():
+        extra_plan = json.loads((extra / 'plan.json').read_text(encoding='utf-8'))
+        additional = synthetic_entries(extra / 'registry.c')
+        if len(additional) != extra_plan['synthetic_functions']:
+            raise ValueError('追加データの関数表と生成計画が一致しません')
+        refs.update(extra_plan.get('function_references', {}))
+    registry_report = registry_coverage(config, sources, texts, retail, selected,
+                                        {int(row['原作アドレス'], 16) for row in ambiguous}, additional, refs)
+    (output / 'registry-audit.json').write_text(json.dumps(registry_report, ensure_ascii=False, indent=2) + '\n',
+                                               encoding='utf-8', newline='\n')
+    if fifo:
+        require_retail_coverage(registry_report)
     command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
                '-isystem', str(compiler_include(clang)), '-I' + str(native / 'core'),
                '-I' + str(native / 'renderer-check'), '-O2', '-c']
@@ -502,9 +593,11 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
         if r.returncode: raise RuntimeError(r.stderr.decode('utf-8', errors='replace')[-2000:])
     texture_aliases = {name: aliases[name] for name in RENDERER_TEXTURE_ARGUMENTS if name in aliases}
     matrix_aliases = {name: aliases[name] for name in RENDERER_MATRIX_ARGUMENTS if name in aliases}
-    fifo_aliases = {name: target for name, target in aliases.items() if name not in texture_aliases and name not in matrix_aliases}
+    color_aliases = {name: aliases[name] for name in RENDERER_COLOR_ARGUMENTS if name in aliases}
+    fifo_aliases = {name: target for name, target in aliases.items()
+                    if name not in texture_aliases.keys() | matrix_aliases.keys() | color_aliases.keys()}
     result = {'接続数': len(bindings), '接続': bindings, 'Unload引数修正': 2, 'FIFO接続': fifo_aliases,
-              'テクスチャ接続': texture_aliases, 'GX行列接続': matrix_aliases,
+              'テクスチャ接続': texture_aliases, 'GX行列接続': matrix_aliases, 'GX色接続': color_aliases,
               'RELフック接続': 2 if xd_rel else 0,
               'メニュー周期接続': xd_menu,
               '主人公選択フックの接続': 2 if xd_player else 0,
@@ -516,7 +609,9 @@ def build(root, clang=None, fifo=False, matrix_abi=False, xd_rel=False, xd_menu=
               '置換単位': replacements, '置換ハッシュ': replacement_hashes,
               'ODR保持関数': sum(len(names) for names in RETAIN.values()),
               '静的関数表': len(entries), '追加した原作ローカル関数': len(added_locals),
+              '型を照合して関数表に追加した接続': len(added_wrappers),
               '曖昧で登録しないアドレス': ambiguous,
+              '関数表監査SHA256': hashlib.sha256((output / 'registry-audit.json').read_bytes()).hexdigest(),
               '関数表SHA256': hashlib.sha256((output / 'function_registry.o').read_bytes()).hexdigest(),
               'ディスパッチャSHA256': hashlib.sha256((output / 'function_dispatch.o').read_bytes()).hexdigest(),
               'ディスパッチャの全体リンク': '厳格リンクと原作の起動処理から同じ静的関数表を利用可能',

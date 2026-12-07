@@ -3,7 +3,11 @@
 #import "xd_disc_open.h"
 #import "xd_boot_log.h"
 #import <AVFoundation/AVFoundation.h>
+#import <Network/Network.h>
+#import <QuartzCore/QuartzCore.h>
+#include <mach/mach.h>
 #include "xd_bootstrap.h"
+#include "xd_ai_apple.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
 #include <atomic>
@@ -54,13 +58,14 @@ NSString *orre_xd_last_boot_message(void) {
     return message ?: [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
 }
 
-static void shareReport(UIViewController *controller, UIBarButtonItem *button) {
+static void shareReport(UIViewController *controller, UIBarButtonItem *button, void (^sharingChanged)(BOOL)) {
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
         URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
-    NSURL *snapshot = [directory URLByAppendingPathComponent:@"Orre-boot-report.html"];
-    if (![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
-        ![bootLog() writeSnapshotToURL:snapshot error:NULL]) {
+    NSURL *snapshot = [directory URLByAppendingPathComponent:@"Orre-boot-report.txt"];
+    NSString *report = bootLog().text;
+    if (!report.length || ![files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:NULL] ||
+        ![report writeToURL:snapshot atomically:YES encoding:NSUTF8StringEncoding error:NULL]) {
         [files removeItemAtURL:directory error:NULL];
         UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"書き出せませんでした"
             message:@"端末の空き容量を確認してから共有してください。" preferredStyle:UIAlertControllerStyleAlert];
@@ -73,7 +78,9 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button) {
     sheet.completionWithItemsHandler = ^(UIActivityType activity, BOOL completed, NSArray *items, NSError *error) {
         (void)activity; (void)completed; (void)items; (void)error;
         [files removeItemAtURL:directory error:NULL];
+        if (sharingChanged) sharingChanged(NO);
     };
+    if (sharingChanged) sharingChanged(YES);
     [controller presentViewController:sheet animated:YES completion:nil];
 }
 
@@ -112,16 +119,137 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button) {
     self.navigationItem.rightBarButtonItem.enabled = text.length != 0;
 }
 
-- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem); }
+- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem, nil); }
 @end
 
 UIViewController *orre_create_xd_boot_log_view(void) { return [OrreBootLogController new]; }
+
+@interface OrrePadButton : UIButton
+@end
+
+@implementation OrrePadButton
+- (BOOL)accessibilityActivate {
+    if (!self.enabled) return NO;
+    [self sendActionsForControlEvents:UIControlEventTouchDown];
+    [self sendActionsForControlEvents:UIControlEventTouchUpInside];
+    return YES;
+}
+@end
+
+@interface OrreStickView : UIControl
+@property(nonatomic, assign) OrreTouchPad *input;
+@end
+
+@implementation OrreStickView {
+    UIView *_knob;
+    CGPoint _position;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = UIColor.tertiarySystemFillColor;
+        self.isAccessibilityElement = YES;
+        self.accessibilityLabel = @"移動スティック";
+        _knob = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 34, 34)];
+        _knob.userInteractionEnabled = NO;
+        _knob.backgroundColor = UIColor.secondaryLabelColor;
+        _knob.layer.cornerRadius = 17;
+        [self addSubview:_knob];
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    const CGFloat radius = CGRectGetWidth(self.bounds) / 2;
+    self.layer.cornerRadius = radius;
+    _knob.center = CGPointMake(CGRectGetMidX(self.bounds) + radius * 0.48 * _position.x,
+                               CGRectGetMidY(self.bounds) + radius * 0.48 * _position.y);
+}
+
+- (void)updateStick:(UITouch *)touch {
+    const CGPoint point = [touch locationInView:self];
+    const CGFloat range = CGRectGetWidth(self.bounds) * 0.33;
+    if (range <= 0) return;
+    const double x = (point.x - CGRectGetMidX(self.bounds)) / range;
+    const double y = (point.y - CGRectGetMidY(self.bounds)) / range;
+    const double length = std::hypot(x, y);
+    const double scale = length > 0.12 ? std::fmin(1.0, (length - 0.12) / 0.88) / length : 0.0;
+    _position = CGPointMake(x * scale, y * scale);
+    if (self.input) orre_touch_pad_stick(self.input, static_cast<int8_t>(std::lround(127 * _position.x)),
+                                      static_cast<int8_t>(std::lround(-127 * _position.y)));
+    [self setNeedsLayout];
+}
+
+- (BOOL)beginTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+    (void)event;
+    [self updateStick:touch];
+    return YES;
+}
+
+- (BOOL)continueTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+    (void)event;
+    [self updateStick:touch];
+    return YES;
+}
+
+- (void)endTracking:(UITouch *)touch withEvent:(UIEvent *)event {
+    (void)touch;
+    [self cancelTrackingWithEvent:event];
+}
+
+- (void)cancelTrackingWithEvent:(UIEvent *)event {
+    (void)event;
+    _position = CGPointZero;
+    if (self.input) orre_touch_pad_stick(self.input, 0, 0);
+    [self setNeedsLayout];
+}
+@end
+
+struct OrreRetailPad {
+    OrreTouchPad *touch;
+    OrrePadBackend physical;
+    unsigned controllerPort = ORRE_PAD_PORTS;
+    unsigned motorPort = ORRE_PAD_PORTS;
+};
+
+static void readRetailPad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
+    auto &pad = *static_cast<OrreRetailPad *>(context);
+    OrrePadSample controllers[ORRE_PAD_PORTS]{};
+    pad.physical.read(pad.physical.context, controllers, polling);
+    unsigned port = pad.controllerPort;
+    if (port == ORRE_PAD_PORTS || !controllers[port].connected) {
+        port = 0;
+        while (port < ORRE_PAD_PORTS && !controllers[port].connected) ++port;
+        pad.controllerPort = port;
+    }
+    samples[0] = orre_touch_pad_sample(pad.touch, port == ORRE_PAD_PORTS ? nullptr : &controllers[port], polling);
+    const unsigned next = samples[0].rumble ? port : ORRE_PAD_PORTS;
+    if (pad.motorPort != next && pad.motorPort < ORRE_PAD_PORTS)
+        pad.physical.motor(pad.physical.context, pad.motorPort, 0);
+    pad.motorPort = next;
+}
+
+static void latchRetailPad(void *context) {
+    auto &pad = *static_cast<OrreRetailPad *>(context);
+    orre_touch_pad_latched(pad.touch);
+}
+
+static void motorRetailPad(void *context, unsigned port, int enabled) {
+    auto &pad = *static_cast<OrreRetailPad *>(context);
+    if (port == 0 && pad.motorPort < ORRE_PAD_PORTS)
+        pad.physical.motor(pad.physical.context, pad.motorPort, enabled);
+}
 
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics;
 - (void)reportPhase:(OrreXdBootPhase)phase;
 - (BOOL)takeWarningTap;
 - (void)presentFrame:(const OrreVideoFrame *)frame;
+- (void)startRetailAudioSession;
+- (void)stopRetailAudioSession;
+- (void)resumeRetailAudioSessionIfNeeded;
+- (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error;
 @end
 
 static int startRenderer(void *) {
@@ -145,6 +273,10 @@ static void reportDiagnostic(void *, const char *message) {
     [bootLog() recordPhase:[NSString stringWithUTF8String:message]];
 }
 
+static void reportCallFailure(void *, const char *message) {
+    [bootLog() recordCallFailure:[NSString stringWithUTF8String:message]];
+}
+
 static int takeWarningTap(void *context) {
     return [(__bridge OrreRetailController *)context takeWarningTap];
 }
@@ -157,12 +289,26 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     OrreDiscStore *_store;
     UILabel *_status;
     UIImageView *_screen;
+    OrreTouchPad *_touchPad;
+    OrreStickView *_stick;
+    BOOL _inputVisible;
+    BOOL _sharingReport;
+    BOOL _observingAudioSession;
+    BOOL _audioSessionActive;
+    BOOL _audioSessionInterrupted;
+    BOOL _audioServicesUnavailable;
+    BOOL _audioNeedsConfiguration;
     std::atomic_bool _framePending;
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
     std::atomic_uint _lastRenderDraws;
     std::atomic_uint _uiFrames;
     std::atomic_uint_fast64_t _uiFrameID;
+    NSTimeInterval _lastUIPresentedAt;
+    uint64_t _lastCheckpointFrame;
+    BOOL _wasBackgrounded;
+    BOOL _missedAdvanceCheckpoint;
+    nw_path_monitor_t _networkAtBoot;
     BOOL _diagnostics;
     std::atomic_bool _warningTap;
     std::atomic_bool _warningFinished;
@@ -178,6 +324,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const void *_lastReadXfb;
     NSTimeInterval _nextVideoSummary;
     NSTimeInterval _startTime;
+    NSTimeInterval _transitionDiagnosticsUntil;
+    double _lowestTransitionPcmCoverage;
     NSUInteger _captureIndex;
 }
 
@@ -189,6 +337,109 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         _warningFinished.store(false);
     }
     return self;
+}
+
+- (void)dealloc { orre_touch_pad_close(_touchPad); }
+
+- (UIButton *)padButton:(NSString *)title label:(NSString *)label mask:(uint16_t)mask {
+    OrrePadButton *button = [OrrePadButton new];
+    UIButtonConfiguration *configuration = UIButtonConfiguration.grayButtonConfiguration;
+    configuration.title = title;
+    configuration.contentInsets = NSDirectionalEdgeInsetsZero;
+    button.configuration = configuration;
+    button.accessibilityLabel = label;
+    button.tag = mask;
+    [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    [button addTarget:self action:@selector(padPress:) forControlEvents:UIControlEventTouchDown];
+    [button addTarget:self action:@selector(padRelease:) forControlEvents:
+        UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    return button;
+}
+
+- (UIStackView *)padGroup:(NSArray<NSArray<UIView *> *> *)rows {
+    UIStackView *group = [UIStackView new];
+    group.axis = UILayoutConstraintAxisVertical;
+    for (NSArray<UIView *> *buttons in rows) {
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:buttons];
+        row.distribution = UIStackViewDistributionFillEqually;
+        [group addArrangedSubview:row];
+    }
+    return group;
+}
+
+- (UIView *)padControls {
+    _stick = [OrreStickView new];
+    [_stick.widthAnchor constraintEqualToConstant:74].active = YES;
+    [_stick.heightAnchor constraintEqualToAnchor:_stick.widthAnchor].active = YES;
+    UIStackView *directions = [self padGroup:@[
+        @[[UIView new], [self padButton:@"↑" label:@"十字キー 上" mask:ORRE_PAD_UP], [UIView new]],
+        @[[self padButton:@"←" label:@"十字キー 左" mask:ORRE_PAD_LEFT], [UIView new],
+          [self padButton:@"→" label:@"十字キー 右" mask:ORRE_PAD_RIGHT]],
+        @[[UIView new], [self padButton:@"↓" label:@"十字キー 下" mask:ORRE_PAD_DOWN], [UIView new]],
+    ]];
+    UIStackView *actions = [self padGroup:@[
+        @[[self padButton:@"L" label:@"Lボタン" mask:ORRE_PAD_L], [self padButton:@"Z" label:@"Zボタン" mask:ORRE_PAD_Z],
+          [self padButton:@"R" label:@"Rボタン" mask:ORRE_PAD_R]],
+        @[[self padButton:@"X" label:@"Xボタン" mask:ORRE_PAD_X], [self padButton:@"Y" label:@"Yボタン" mask:ORRE_PAD_Y],
+          [self padButton:@"Start" label:@"スタートボタン" mask:ORRE_PAD_START]],
+        @[[UIView new], [self padButton:@"B" label:@"Bボタン" mask:ORRE_PAD_B],
+          [self padButton:@"A" label:@"Aボタン" mask:ORRE_PAD_A]],
+    ]];
+    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[_stick, directions, actions]];
+    controls.alignment = UIStackViewAlignmentCenter;
+    controls.distribution = UIStackViewDistributionEqualSpacing;
+    controls.translatesAutoresizingMaskIntoConstraints = NO;
+    return controls;
+}
+
+- (void)padPress:(UIButton *)sender {
+    if (_touchPad) orre_touch_pad_button(_touchPad, static_cast<uint16_t>(sender.tag), 1);
+}
+
+- (void)padRelease:(UIButton *)sender {
+    if (_touchPad) orre_touch_pad_button(_touchPad, static_cast<uint16_t>(sender.tag), 0);
+}
+
+- (void)updateInputActivity {
+    const BOOL active = _inputVisible && !_sharingReport && !_finished &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
+    if (_touchPad) orre_touch_pad_set_active(_touchPad, active);
+    if (!active) [_stick cancelTrackingWithEvent:nil];
+}
+
+- (void)inputResigned:(NSNotification *)notification {
+    (void)notification;
+    if (_touchPad) orre_touch_pad_set_active(_touchPad, 0);
+    [_stick cancelTrackingWithEvent:nil];
+}
+
+- (void)inputResumed:(NSNotification *)notification {
+    (void)notification;
+    [self updateInputActivity];
+    [self resumeRetailAudioSessionIfNeeded];
+}
+
+- (void)recordMemoryAt:(NSString *)moment kind:(OrreBootMemorySampleKind)kind {
+    task_vm_info_data_t memory{};
+    mach_msg_type_number_t count = TASK_VM_INFO_REV4_COUNT;
+    const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&memory), &count);
+    NSString *usage = @"物理フットプリントを取得できません";
+    if (result == KERN_SUCCESS && count >= TASK_VM_INFO_REV1_COUNT) {
+        const auto mib = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024 * 1024); };
+        NSString *peak = count >= TASK_VM_INFO_REV3_COUNT && memory.ledger_phys_footprint_peak > 0
+            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.ledger_phys_footprint_peak)] : @"未取得";
+        NSString *remaining = count >= TASK_VM_INFO_REV4_COUNT && memory.limit_bytes_remaining > 0
+            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.limit_bytes_remaining)] : @"0 または未取得";
+        usage = [NSString stringWithFormat:@"物理フットプリント %.1f MiB プロセス最大 %@ アプリ割当余裕 %@",
+            mib(memory.phys_footprint), peak, remaining];
+    }
+    [bootLog() recordMemorySummary:[NSString stringWithFormat:@"メモリー計測｜%@｜%@", moment, usage] kind:kind];
+}
+
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    if (_started && !_finished) [self recordMemoryAt:@"iOSメモリー警告" kind:OrreBootMemoryWarning];
 }
 
 - (void)viewDidLoad {
@@ -216,6 +467,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
     }
     [self.view addSubview:_screen];
+    UIView *controls = [self padControls];
+    [self.view addSubview:controls];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [_status.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
@@ -224,7 +477,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_screen.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_screen.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_screen.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:12],
-        [_screen.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor]
+        [_screen.bottomAnchor constraintEqualToAnchor:controls.topAnchor constant:-4],
+        [controls.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:6],
+        [controls.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-6],
+        [controls.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
     ]];
 }
 
@@ -244,10 +500,26 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     return YES;
 }
 
-- (void)shareLog { shareReport(self, self.navigationItem.rightBarButtonItem); }
+- (void)shareLog {
+    __weak OrreRetailController *weakSelf = self;
+    shareReport(self, self.navigationItem.rightBarButtonItem, ^(BOOL sharing) {
+        OrreRetailController *controller = weakSelf;
+        if (!controller) return;
+        controller->_sharingReport = sharing;
+        [controller updateInputActivity];
+    });
+}
 
 - (void)reportBackground:(NSNotification *)notification {
     (void)notification;
+    _wasBackgrounded = YES;
+    if (_observingAudioSession && _audioSessionActive) {
+        NSError *error = nil;
+        _audioSessionActive = NO;
+        [AVAudioSession.sharedInstance setActive:NO
+            withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:&error];
+        [self publishRetailAudioSession:@"アプリがバックグラウンドへ移行" error:error];
+    }
     if (!_finished) [bootLog() finishWithState:@"中断"];
 }
 
@@ -258,19 +530,148 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)recordProgressAt:(NSUInteger)seconds {
     if (_finished) return;
-    [bootLog() recordProgressAt:seconds video:[NSString stringWithFormat:@"%@（映像出力 %u回、画素取得 %u回、直近の描画 %u回）",
+    const uint64_t frame = _uiFrameID.load();
+    const NSTimeInterval age = NSProcessInfo.processInfo.systemUptime - _lastUIPresentedAt;
+    const BOOL advancing = !_wasBackgrounded && _firstFrame && frame > _lastCheckpointFrame && age <= 2.0;
+    _lastCheckpointFrame = frame;
+    _missedAdvanceCheckpoint |= !advancing;
+    NSString *video = [NSString stringWithFormat:
+        @"%@・%@（映像出力 %u回、画素取得 %u回、直近の描画 %u回、UIKit F%llu）",
         _firstFrame ? @"UIKitへ初回画面を反映済み" : @"初回画面待ち",
-        _videoCallbacks.load(), _rgbaReads.load(), _lastRenderDraws.load()]];
+        advancing ? @"映像の更新を確認" : @"連続更新は未確認",
+        _videoCallbacks.load(), _rgbaReads.load(), _lastRenderDraws.load(), (unsigned long long)frame];
+    const BOOL continuouslyAdvancing = !_missedAdvanceCheckpoint;
+    [bootLog() recordProgressAt:seconds video:video continuouslyAdvancing:continuouslyAdvancing];
     if (seconds == 90) {
-        [bootLog() recordPhase:@"90秒の自動計測に到達しました。"];
+        [bootLog() recordPhase:continuouslyAdvancing ? @"90秒までの全計測時点で原作の映像更新を確認しました。" :
+            @"90秒の計測時刻に到達しました。原作の連続動作は未確認です。"];
         self.navigationItem.rightBarButtonItem.style = UIBarButtonItemStyleDone;
     }
 }
 
+- (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSMutableArray<NSString *> *types = [NSMutableArray array];
+    for (AVAudioSessionPortDescription *port in session.currentRoute.outputs)
+        [types addObject:port.portType];
+    const double rate = session.sampleRate;
+    const uint32_t sampleRate = rate >= 1 && rate <= UINT32_MAX ? (uint32_t)std::lround(rate) : 0;
+    const BOOL playable = _audioSessionActive && !_audioSessionInterrupted && !_audioServicesUnavailable && types.count != 0;
+    const uint32_t generation = orre_ai_apple_session_changed(sampleRate, playable);
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld",
+        reason, types.count ? [types componentsJoinedByString:@"＋"] : @"なし",
+        sampleRate, playable != NO, generation, (long)error.code]];
+}
+
+- (void)activateRetailAudioSession:(NSString *)reason configure:(BOOL)configure {
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    NSError *error = nil;
+    const BOOL configured = (!configure && !_audioNeedsConfiguration) || [session setCategory:AVAudioSessionCategoryPlayback
+        mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error];
+    _audioNeedsConfiguration = !configured;
+    _audioSessionActive = configured && [session setActive:YES error:&error];
+    if (_audioSessionActive) _audioSessionInterrupted = NO;
+    [self publishRetailAudioSession:reason error:error];
+}
+
+- (void)resumeRetailAudioSessionIfNeeded {
+    // A foreground transition can arrive without a matching interruption-ended notification.
+    if (_observingAudioSession && !_audioSessionActive && !_audioServicesUnavailable &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
+        [self activateRetailAudioSession:@"アプリ復帰" configure:NO];
+}
+
+- (void)handleRetailAudioSessionNotification:(NSNotification *)notification {
+    // Session callbacks may arrive on a framework thread during setActive:. Serialize on main without waiting.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->_observingAudioSession) return;
+        NSDictionary *values = notification.userInfo;
+        NSString *name = notification.name;
+        if ([name isEqualToString:AVAudioSessionInterruptionNotification]) {
+            NSNumber *type = values[AVAudioSessionInterruptionTypeKey];
+            if (!type) return;
+            const NSUInteger interruption = type.unsignedIntegerValue;
+            if (interruption != AVAudioSessionInterruptionTypeBegan &&
+                interruption != AVAudioSessionInterruptionTypeEnded) return;
+            self->_audioSessionInterrupted = interruption == AVAudioSessionInterruptionTypeBegan;
+            self->_audioSessionActive = NO;
+            if (self->_audioSessionInterrupted) {
+                [self publishRetailAudioSession:@"割り込み開始" error:nil];
+                return;
+            }
+            // Game audio has no independent Play action. Resume while foregrounded after the interruption ends.
+            if (!self->_audioServicesUnavailable && UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
+                [self activateRetailAudioSession:@"割り込み終了・再開" configure:NO];
+            else
+                [self publishRetailAudioSession:@"割り込み終了・前面復帰まで待機" error:nil];
+        } else if ([name isEqualToString:AVAudioSessionMediaServicesWereLostNotification]) {
+            self->_audioServicesUnavailable = YES;
+            self->_audioSessionActive = NO;
+            [self publishRetailAudioSession:@"メディアサービス停止" error:nil];
+        } else if ([name isEqualToString:AVAudioSessionMediaServicesWereResetNotification]) {
+            self->_audioServicesUnavailable = NO;
+            if (!self->_audioSessionInterrupted && UIApplication.sharedApplication.applicationState == UIApplicationStateActive) {
+                [self activateRetailAudioSession:@"メディアサービス復帰" configure:YES];
+            } else {
+                // A server reset drops category configuration even when activation is deferred.
+                self->_audioSessionActive = NO;
+                self->_audioNeedsConfiguration = YES;
+                [self publishRetailAudioSession:@"メディアサービス復帰・再開まで待機" error:nil];
+            }
+        } else {
+            const NSUInteger reason = [values[AVAudioSessionRouteChangeReasonKey] unsignedIntegerValue];
+            NSString *description = [NSString stringWithFormat:@"出力先変更（理由%lu）", (unsigned long)reason];
+            const BOOL deviceChanged = reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
+                reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable;
+            if (deviceChanged && !self->_audioSessionActive && !self->_audioSessionInterrupted &&
+                !self->_audioServicesUnavailable && UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
+                [self activateRetailAudioSession:description configure:NO];
+            else
+                [self publishRetailAudioSession:description error:nil];
+        }
+    });
+}
+
+- (void)startRetailAudioSession {
+    _observingAudioSession = YES;
+    NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    for (NSString *name in @[AVAudioSessionRouteChangeNotification, AVAudioSessionInterruptionNotification,
+         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification]) {
+        [events addObserver:self selector:@selector(handleRetailAudioSessionNotification:)
+                       name:name object:nil];
+    }
+    [self activateRetailAudioSession:@"起動" configure:YES];
+}
+
+- (void)stopRetailAudioSession {
+    _observingAudioSession = NO;
+    NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    AVAudioSession *session = AVAudioSession.sharedInstance;
+    for (NSString *name in @[AVAudioSessionRouteChangeNotification, AVAudioSessionInterruptionNotification,
+         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification])
+        [events removeObserver:self name:name object:nil];
+    if (_audioSessionActive) [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+    _audioSessionActive = NO;
+    orre_ai_apple_session_changed(0, 0);
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    if (_started) return;
+    _inputVisible = YES;
+    if (_started) {
+        [self updateInputActivity];
+        return;
+    }
     _started = YES;
+    _touchPad = orre_touch_pad_open();
+    if (!_touchPad) {
+        _finished = YES;
+        _status.text = @"ゲーム入力を初期化できません。";
+        return;
+    }
+    _stick.input = _touchPad;
+    [self updateInputActivity];
     _framePending.store(false);
     _videoCallbacks.store(0);
     _rgbaReads.store(0);
@@ -287,29 +688,40 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                                pins:[bundle objectForInfoDictionaryKey:@"OrreRuntimePins"] ?: @"未記録"
                         macCoverage:[bundle objectForInfoDictionaryKey:@"OrreMacCoverage"] ?: @"未記録"]) {
         _finished = YES;
+        [self updateInputActivity];
         _status.text = @"起動報告を保存できません。端末の空き容量を確認してください。";
         return;
     }
     if (oldPhase) [bootLog() recordPhase:[@"旧版の最終記録　" stringByAppendingString:oldPhase]];
     [bootLog() recordStartupStage:_status.text];
+    [self recordMemoryAt:@"原作起動前" kind:OrreBootMemoryLaunch];
     [bootLog() recordPhase:@"映像経路 GX→FIFO→Metal→EFB→XFB→VI→UIKit。原作画面の提示はUIImageViewを使用します。"];
     [bootLog() recordPhase:@"GXBeginはAPI呼出数、primitiveはFIFO命令数、頂点・indexは要素数、GX描画はバッチ数、Metal描画はエンコーダー呼出数です。"];
     if (_diagnostics) [bootLog() recordPhase:@"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
-    NSError *audioError = nil;
-    AVAudioSession *audioSession = AVAudioSession.sharedInstance;
-    if ([audioSession setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault
-                           options:AVAudioSessionCategoryOptionMixWithOthers error:&audioError] &&
-        [audioSession setActive:YES error:&audioError]) {
-        [bootLog() recordPhase:[NSString stringWithFormat:@"iOS音声セッションを有効化（出力先%lu件）。",
-              (unsigned long)audioSession.currentRoute.outputs.count]];
-    } else {
-        [bootLog() recordPhase:[NSString stringWithFormat:@"iOS音声セッションの開始エラー %ld。", (long)audioError.code]];
-    }
+    [self startRetailAudioSession];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
     __weak OrreRetailController *weakSelf = self;
+    // 端末が通知した経路状態を記録する。起動中に外部へ疎通確認を送らない。
+    _networkAtBoot = nw_path_monitor_create();
+    if (_networkAtBoot) {
+        nw_path_monitor_set_queue(_networkAtBoot, dispatch_get_main_queue());
+        nw_path_monitor_set_update_handler(_networkAtBoot, ^(nw_path_t path) {
+            OrreRetailController *controller = weakSelf;
+            if (!controller || !controller->_networkAtBoot) return;
+            nw_path_status_t status = nw_path_get_status(path);
+            NSString *label = status == nw_path_status_satisfied ? @"利用可能" :
+                status == nw_path_status_unsatisfied ? @"利用不可" : @"接続要求時に確認";
+            [bootLog() recordGameplayCheckpoint:[@"起動時の端末通信経路　" stringByAppendingString:label]];
+            nw_path_monitor_cancel(controller->_networkAtBoot);
+            controller->_networkAtBoot = nil;
+        });
+        nw_path_monitor_start(_networkAtBoot);
+    }
     OrreScheduleBootProgress(dispatch_get_main_queue(), ^(NSUInteger seconds) { [weakSelf recordProgressAt:seconds]; });
     NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
+    [events addObserver:self selector:@selector(inputResigned:) name:UIApplicationWillResignActiveNotification object:nil];
+    [events addObserver:self selector:@selector(inputResumed:) name:UIApplicationDidBecomeActiveNotification object:nil];
     [events addObserver:self selector:@selector(reportBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
     [events addObserver:self selector:@selector(reportForeground:) name:UIApplicationWillEnterForegroundNotification object:nil];
 
@@ -319,10 +731,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             __attribute__((objc_precise_lifetime)) OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:self->_store error:&error];
             NSString *message = error.localizedDescription;
             if (disc) {
+                OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
+                const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic, _diagnostics, takeWarningTap, 1};
+                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure};
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
+                controls.physical.dispose(controls.physical.context);
                 if (completed) message = @"原作が終了しました。";
                 else {
                     [bootLog() recordPhase:@"原作の起動処理が失敗しました。"];
@@ -334,6 +749,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             [bootLog() finishWithState:disc && [message isEqualToString:@"原作が終了しました。"] ? @"正常終了" : @"起動失敗"];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_finished = YES;
+                [self stopRetailAudioSession];
+                [self updateInputActivity];
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
                 self.navigationItem.hidesBackButton = NO;
                 self.navigationController.interactivePopGestureRecognizer.enabled = YES;
@@ -344,6 +761,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     game.qualityOfService = NSQualityOfServiceUserInitiated;
     game.stackSize = 2 * 1024 * 1024;
     [game start];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    _inputVisible = NO;
+    [self updateInputActivity];
 }
 
 - (void)reportPhase:(OrreXdBootPhase)phase {
@@ -381,7 +804,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         @"iOSの音声キューが無音以外のバッファーを返却",
         @"ストリーム音声がすでに使用中かを確認", @"ストリーム音声の使用状態の確認から戻った",
         @"ストリーム音声の非同期読み込みを開始", @"ストリーム音声の非同期読み込みの呼出しから戻った",
-        @"ストリーム音声のサンプル転送を要求", @"ストリーム音声のサンプル転送の呼出しから戻った"};
+        @"ストリーム音声のサンプル転送を要求", @"ストリーム音声のサンプル転送の呼出しから戻った",
+        @"タイトル画面の処理を開始", @"タイトルメニューの入力処理へ移行",
+        @"はじめから用のゲーム状態を作成", @"つづきからの保存地点への移動を要求",
+        @"主人公の移動入力を処理する段階に到達",
+        @"原作のカード読込みをローカルファイルから完了",
+        @"原作のカード書込みをローカルファイルに反映（部分書込みを含む）"};
     static_assert(sizeof(steps) / sizeof(steps[0]) == ORRE_XD_STARTUP_LAST - ORRE_XD_STARTUP_FIRST + 1);
     NSString *message = phase >= ORRE_XD_STARTUP_FIRST
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
@@ -393,9 +821,31 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     }
     const bool audio = (step >= 168 && step <= ORRE_XD_AUDIO_SAMPLE_READY) ||
         (step >= ORRE_XD_AUDIO_BGM && step <= ORRE_XD_AUDIO_STREAM) ||
-        step >= ORRE_XD_AUDIO_AI_INIT;
+        (step >= ORRE_XD_AUDIO_AI_INIT && step <= ORRE_XD_AUDIO_STREAM_TRANSFER_DONE);
     if (audio) {
         [bootLog() recordAudioStage:message];
+        return;
+    }
+    if (step >= ORRE_XD_TITLE) {
+        [bootLog() recordGameplayCheckpoint:message];
+        if (step == ORRE_XD_NEW_GAME || step == ORRE_XD_CONTINUE) {
+            [self recordMemoryAt:message kind:OrreBootMemoryTransition];
+            if (_diagnostics) {
+                const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+                _transitionDiagnosticsUntil = now + 30.0;
+                _lowestTransitionPcmCoverage = 1.0;
+                if (now > _nextVideoSummary + 1.0) {
+                    // タイトルで長く待った場合は、移行前の集計区間をここで区切る。
+                    OrreAudioMetrics previous{};
+                    orre_ai_take_metrics(&previous);
+                    OrreXdRenderSummary priorVideo{};
+                    orre_sms_gx_diagnostics_take(nullptr, &priorVideo);
+                    _nextVideoSummary = now + 1.0;
+                }
+            }
+        }
+        if (step == ORRE_XD_PLAYER_UPDATE)
+            [self recordMemoryAt:message kind:OrreBootMemoryGameplay];
         return;
     }
     [bootLog() recordStartupStage:message];
@@ -404,15 +854,18 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)recordVideoSummary:(const OrreVideoFrame *)frame {
     const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (now < _nextVideoSummary || now - _startTime > 92.0) return;
+    if (now < _nextVideoSummary || (now - _startTime > 92.0 && now >= _transitionDiagnosticsUntil)) return;
     _nextVideoSummary = now + 1.0;
     OrreXdRenderSummary s{};
     if (!orre_sms_gx_diagnostics_take(frame->yuyv, &s)) return;
+    [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
+    NSMutableArray<NSString *> *summaries = [NSMutableArray arrayWithCapacity:4];
+    NSString *lowestTiming = nil;
     const auto v = [&](OrreXdRenderEvent event) { return static_cast<unsigned long long>(s.events[event]); };
     const auto serial = [](uint64_t value) { return static_cast<unsigned long long>(value); };
     const double batches = s.events[ORRE_PRIMITIVE] ? double(s.draws) / s.events[ORRE_PRIMITIVE] : 0;
     const double encodes = s.draws ? double(s.events[ORRE_METAL_DRAW]) / s.draws : 0;
-    [bootLog() recordVideoSummary:[NSString stringWithFormat:
+    [summaries addObject:[NSString stringWithFormat:
         @"映像診断｜コピーF%llu–%llu 採取F%llu VI=F%llu retrace=%u UIKit=F%llu/%u回｜"
          "GXBegin=%llu FIFO記録=%lluB 再生=%lluB リスト API=%llu FIFO=%llu 拒否=%llu キャッシュ=%llu "
          "未知opcode=%llu 途中終了=%llu｜primitive=%llu 頂点=%llu/%llu index=%llu 空=%llu 座標なし=%llu｜"
@@ -441,7 +894,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         s.copies_without_destination, frame->xfb_guest, frame->width, frame->height, frame->stride,
         frame->black, s.displayed_xfb_exists, s.displayed_xfb.nonblack, s.displayed_xfb.total]];
     if (s.events[ORRE_DRAW_TEXTURED]) {
-        [bootLog() recordVideoSummary:[NSString stringWithFormat:
+        [summaries addObject:[NSString stringWithFormat:
             @"描画入力｜テクスチャ使用バッチ %llu 色書込無効 %llu｜テクスチャ参照 %llu 標本α全0 %llu 標本RGB全0 %llu "
              "EFB由来 %llu 代替 %llu｜直近 %ux%u format=%u 標本 %u RGB非0 %u α非0 %u｜"
              "blend=%06x z=%06x alpha=%06x scissor=%06x/%06x TEV順=%06x",
@@ -455,11 +908,43 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     if (orre_ai_take_metrics(&audio)) {
         const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
-        [bootLog() recordVideoSummary:[NSString stringWithFormat:
-            @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u",
+        NSString *conversion = audio.output_path == ORRE_AUDIO_OUTPUT_CONVERTED ? @"稼働" :
+            audio.output_path == ORRE_AUDIO_OUTPUT_DIRECT ? @"32kHz直送" : @"未準備";
+        [summaries addObject:[NSString stringWithFormat:
+            @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u"
+             " アプリ側バッファー全返却=%u 廃棄フレーム=%u DMA時刻の再設定=%u"
+             "｜混合ピーク=%llu 範囲超過=%llu 制限=%u/%uブロック 最終クリップ=%llu DMA上限値=%llu"
+             "｜入力=%uHz キュー=%uHz 変換=%@ 出力sample=%llu 上限値 +%llu/-%llu 再構築=%u セッション世代=%u OSStatus=%d",
             serial(audio.samples), rms, double(audio.peak) / 32768.0, nonzero,
-            audio.running, audio.queued, audio.returned, audio.failures]];
+            audio.running, audio.queued, audio.returned, audio.failures,
+            audio.drained, audio.dropped_frames, audio.dma_rebases,
+            serial(audio.mix_peak), serial(audio.mix_overrange_samples), audio.mix_limited_blocks, audio.mix_blocks,
+            serial(audio.mix_clipped_samples), serial(audio.dma_rail_samples),
+            static_cast<unsigned>(ORRE_AI_RATE), audio.device_rate, conversion, serial(audio.output_samples),
+            serial(audio.output_rail_positive), serial(audio.output_rail_negative),
+            audio.queue_rebuilds, audio.session_generation, audio.queue_status]];
+        if (audio.window_ticks) {
+            const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
+            const double pcmCoverage = double(audio.dma_frames) * 40500000.0 / (ORRE_AI_RATE * double(audio.window_ticks));
+            NSString *timing = [NSString stringWithFormat:
+                @"負荷計測｜区間 %.1fms DMA %u回/%lluフレーム 供給 %.1f%% 時刻再設定 %u"
+                 "｜最大遅れ %.2fms 最大間隔 %.2fms｜PCM送信 %.2fms 原作DMA通知 %.2fms"
+                 " 描画前更新 %.2fms GP FIFO再生 %.2fms DVD読込 %.2fms VI提示 %.2fms",
+                ms(audio.window_ticks), audio.dma_dispatches, serial(audio.dma_frames), 100.0 * pcmCoverage, audio.dma_rebases,
+                ms(audio.dma_max_late_ticks), ms(audio.dma_max_gap_ticks), ms(audio.dma_submit_ticks), ms(audio.dma_callback_ticks),
+                ms(audio.work.ticks[ORRE_WORK_RENDER_PRE_UPDATE]), ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]),
+                ms(audio.work.ticks[ORRE_WORK_DVD_READ]),
+                ms(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT])];
+            if (now < _transitionDiagnosticsUntil && audio.dma_active && pcmCoverage < _lowestTransitionPcmCoverage) {
+                _lowestTransitionPcmCoverage = pcmCoverage;
+                lowestTiming = timing;
+            } else {
+                [summaries addObject:timing];
+            }
+        }
     }
+    [bootLog() recordVideoSummaries:summaries];
+    if (lowestTiming) [bootLog() recordTimingSummary:lowestTiming];
 }
 
 - (void)captureFrame:(const OrreVideoFrame *)frame image:(CGImageRef)image reason:(NSString *)reason {
@@ -562,6 +1047,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             self->_screen.image = [UIImage imageWithCGImage:image];
             self->_uiFrameID.store(frameID);
             self->_uiFrames.fetch_add(1);
+            self->_lastUIPresentedAt = NSProcessInfo.processInfo.systemUptime;
             if (!self->_firstFrame) {
                 self->_firstFrame = YES;
                 self->_status.text = @"原作の初回画面を受信しました。";

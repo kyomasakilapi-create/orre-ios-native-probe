@@ -27,7 +27,8 @@ static void stop(OrreApplePad *pad, unsigned port) {
     pad->_motors[port] = nil;
 }
 
-static void read_controllers(void *context, OrrePadSample samples[ORRE_PAD_PORTS]) {
+static void read_controllers(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
+    (void)polling;
     @autoreleasepool {
         OrreApplePad *pad = (__bridge OrreApplePad *)context;
         NSArray<GCController *> *available = [GCController controllers];
@@ -62,17 +63,17 @@ static void read_controllers(void *context, OrrePadSample samples[ORRE_PAD_PORTS
             sample->stick_y = stick(gamepad.leftThumbstick.yAxis.value);
             sample->substick_x = stick(gamepad.rightThumbstick.xAxis.value);
             sample->substick_y = stick(gamepad.rightThumbstick.yAxis.value);
-            sample->left = pressure(gamepad.leftTrigger.value);
+            sample->left = gamepad.leftShoulder.isPressed ? 255 : pressure(gamepad.leftTrigger.value);
             sample->right = pressure(gamepad.rightTrigger.value);
             sample->analog_a = pressure(gamepad.buttonA.value);
             sample->analog_b = pressure(gamepad.buttonB.value);
-            sample->buttons = (dpad.left.isPressed ? 0x0001 : 0) | (dpad.right.isPressed ? 0x0002 : 0) |
-                              (dpad.down.isPressed ? 0x0004 : 0) | (dpad.up.isPressed ? 0x0008 : 0) |
-                              (gamepad.rightShoulder.isPressed ? 0x0010 : 0) |
-                              (sample->right >= 242 ? 0x0020 : 0) | (sample->left >= 242 ? 0x0040 : 0) |
-                              (gamepad.buttonA.isPressed ? 0x0100 : 0) | (gamepad.buttonB.isPressed ? 0x0200 : 0) |
-                              (gamepad.buttonX.isPressed ? 0x0400 : 0) | (gamepad.buttonY.isPressed ? 0x0800 : 0) |
-                              (gamepad.buttonMenu.isPressed ? 0x1000 : 0);
+            sample->buttons = (dpad.left.isPressed ? ORRE_PAD_LEFT : 0) | (dpad.right.isPressed ? ORRE_PAD_RIGHT : 0) |
+                              (dpad.down.isPressed ? ORRE_PAD_DOWN : 0) | (dpad.up.isPressed ? ORRE_PAD_UP : 0) |
+                              (gamepad.rightShoulder.isPressed ? ORRE_PAD_Z : 0) |
+                              (sample->right >= 242 ? ORRE_PAD_R : 0) | (sample->left >= 242 ? ORRE_PAD_L : 0) |
+                              (gamepad.buttonA.isPressed ? ORRE_PAD_A : 0) | (gamepad.buttonB.isPressed ? ORRE_PAD_B : 0) |
+                              (gamepad.buttonX.isPressed ? ORRE_PAD_X : 0) | (gamepad.buttonY.isPressed ? ORRE_PAD_Y : 0) |
+                              (gamepad.buttonMenu.isPressed ? ORRE_PAD_START : 0);
         }
     }
 }
@@ -110,5 +111,5 @@ static void dispose(void *context) {
 }
 
 OrrePadBackend orre_apple_pad_backend(void) {
-    return (OrrePadBackend){(__bridge_retained void *)[OrreApplePad new], read_controllers, set_motor, dispose};
+    return (OrrePadBackend){(__bridge_retained void *)[OrreApplePad new], read_controllers, set_motor, dispose, NULL};
 }

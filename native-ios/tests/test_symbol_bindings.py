@@ -6,13 +6,125 @@ import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from symbol_bindings import (Scalar, Signature, binding_ir, isolate_camera_entries, normalize_matrix_abi,
-                             normalize_ppc_sync, parse_signature, restore_unload_arguments, retain_functions)
+                             normalize_ppc_sync, parse_signature, restore_unload_arguments, retain_functions, word_signature)
 from native_test_support import native_tools
 from build_ios_runtime import check_provider_abi
-from build_symbol_bindings import rewrite_hologram_fifo
+from build_symbol_bindings import guard_discarded_resource_flush, rewrite_hologram_fifo
+from xd_registry_audit import generated_wrappers, registry_coverage, require_retail_coverage, retail_code, verified_entry
 
 
 class BindingTests(unittest.TestCase):
+    def test_word_signatures_encode_narrow_native_integer_types(self):
+        cases = (('declare signext i16 @f(i1, i8 zeroext, i8 signext, i16 zeroext, i32, ptr)', 'SbcCsip'),
+                 ('declare zeroext i1 @f()', 'b'), ('declare void @f()', 'v'),
+                 ('declare i8 @f()', None), ('declare void @f(i16)', None),
+                 ('declare i32 @f(float)', None), ('declare i64 @f()', None))
+        for header, expected in cases:
+            with self.subTest(header=header):
+                self.assertEqual(word_signature(parse_signature(header)[1]), expected)
+
+    def test_registry_reconciles_only_verified_names_and_addresses(self):
+        entry, target, ambiguous = 0x80003100, 0x80003104, 0x80003108
+        code = retail_code('''main = .init:0x80003100; // type:function size:0x4
+retail = .text:0x80003104; // type:function size:0x4
+shared = .text:0x80003108; // type:function size:0x4
+plain_data = .text:0x8000310C; // type:object size:0x4
+''')
+        main = 'define void @main(i32 %argc, ptr %argv) {\n  ret void\n}\n'
+        self.assertEqual(verified_entry(main, parse_signature(main)[1], entry, code), (entry, 'colo_game_main'))
+        with self.assertRaises(ValueError):
+            verified_entry(main, parse_signature(main)[1], target, code)
+        bindings = [{'元の名前': 'retail', '新しい名前': 'native'},
+                    {'元の名前': 'shared', '新しい名前': 'native'},
+                    {'元の名前': 'plain_data', '新しい名前': 'native'}]
+        wrapper = 'define i32 @native() {\n  ret i32 42\n}\n'
+        result = generated_wrappers(bindings, [wrapper], {'retail': target, 'shared': ambiguous, 'plain_data': target + 8},
+                                    code, {ambiguous: {'different_abi', 'another_native'}})
+        self.assertEqual(result, {target: ('native', parse_signature(wrapper)[1])})
+
+    def test_registry_distinguishes_unknown_code_and_executable_abi(self):
+        code = {0x80003100: {'callback'}, 0x80003104: {'unsupported'}, 0x80003108: {'ambiguous'}, 0x8000310c: {'missing'}}
+        selected = {0x80003100: ('callback', Signature(Scalar('void'), ())), 0x80003104: ('unsupported', None)}
+        ir = '''define void @synthetic(ptr %dynamic) {
+  %base = load i64, ptr @orre_guest_base, align 8
+  %address = add i64 %base, 2147496192
+  %known = inttoptr i64 %address to ptr
+  call void @PortGSthread_Create(ptr null, ptr %known, ptr null, i32 0)
+  call void @PortGSthread_Create(ptr null, ptr %dynamic, ptr inttoptr (i32 -2147471096 to ptr), i32 0)
+  ret void
+}
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            config = Path(folder) / 'GXXE01'
+            config.mkdir()
+            (config / 'build.sha1').write_text('hash build/GXXE01/main.dol\n', encoding='utf-8')
+            report = registry_coverage(config, {'unit': 'game/synthetic.c'}, {'unit': ir}, code, selected, {0x80003108}, {},
+                                       {'証明済み': [(address, 'unit', 'symbol') for address in code]})
+        self.assertEqual(report['DOL']['提供元未確認の番地'], [0x8000310c])
+        self.assertEqual(report['REL']['AOT単位数'], 0)
+        self.assertEqual(report['GSスレッド登録']['内訳'], {'ワードABIあり': 1, '終了関数なし': 1,
+                                                         '実行時の値': 1, '曖昧なネイティブ提供元': 1})
+        self.assertEqual(report['関数ポインター参照']['証明済み']['内訳'], {'ワードABIあり': 1, 'ワードABIなし': 1,
+                                                                           '曖昧なネイティブ提供元': 1, '登録なし': 1})
+        with self.assertRaisesRegex(ValueError, '関数ポインター'):
+            require_retail_coverage(report)
+        report['関数ポインター参照'].clear()
+        with self.assertRaisesRegex(ValueError, 'GSスレッド'):
+            require_retail_coverage(report)
+        report['GSスレッド登録']['呼出し'].pop()
+        require_retail_coverage(report)
+
+    def test_discarded_resource_has_no_range_to_flush(self):
+        name = 'colo.game_pxdvs_GSAPI_GSfsys_GSfsys2._ZL29_fsysBackgroundTaskNormalTypeP6FsysBGh'
+        ir = f'''declare void @DCFlushRange(ptr, i32)
+define void @{name}(ptr %destination, i32 %length, ptr %done) {{
+  call void @DCFlushRange(ptr noundef %destination, i32 noundef %length)
+  store i8 1, ptr %done
+  ret void
+}}
+define void @other_resource(ptr %destination, i32 %length) {{
+  call void @DCFlushRange(ptr noundef %destination, i32 noundef %length)
+  ret void
+}}
+'''
+        text = guard_discarded_resource_flush(ir)
+        self.assertEqual(text.split('define void @other_resource')[1], ir.split('define void @other_resource')[1])
+        with self.assertRaises(ValueError):
+            guard_discarded_resource_flush(ir.replace('call void @DCFlushRange', 'call void @unexpected'))
+
+        main = '''#include <stddef.h>
+unsigned flushes;
+void *seen;
+unsigned size;
+void DCFlushRange(void *pointer, unsigned length) {
+    if (!length) return;
+    ++flushes;
+    seen = pointer;
+    size = length;
+}
+void finish(void *, unsigned, unsigned char *);
+int main(void) {
+    unsigned char destination[64];
+    unsigned char done = 0;
+    finish(NULL, sizeof destination, &done);
+    if (done != 1 || flushes != 0) return 1;
+    done = 0;
+    finish(destination, sizeof destination, &done);
+    if (done != 1 || flushes != 1 || seen != destination || size != sizeof destination) return 2;
+    return 0;
+}
+'''
+        clang, cc, flags, host_flags, env, suffix = native_tools()
+        with tempfile.TemporaryDirectory(prefix='orre-resource-flush-') as directory:
+            folder = Path(directory)
+            llvm, source, obj, executable = (folder / item for item in ('task.ll', 'main.c', 'task.o', 'check' + suffix))
+            llvm.write_text(text.replace(f'@{name}(', '@finish('), encoding='utf-8')
+            source.write_text(main, encoding='utf-8')
+            for command in ([clang, '--no-default-config', *flags, '-O2', '-c', llvm, '-o', obj],
+                            [cc, *host_flags, source, obj, '-o', executable], [executable]):
+                result = subprocess.run(list(map(str, command)), env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_hologram_writes_two_zero_halfwords(self):
         ir = """define void @synthetic() {
   call void @colo_wgpipe_i16(i16 0)

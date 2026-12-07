@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '21'
+BUILD = '26'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -43,12 +43,16 @@ def test_mac_disc(work, zstd):
     fixture = bytearray(0x4000)
     fixture[:6] = b'GC6E01'
     struct.pack_into('>I', fixture, 0x1c, 0xc2339f3d)
-    struct.pack_into('>4I', fixture, 0x420, 0x1000, 0x2000, 12, 12)
+    name = b'fixture.dat\0'
+    fst_size = 24 + len(name)
+    struct.pack_into('>4I', fixture, 0x420, 0x1000, 0x2000, fst_size, fst_size)
     struct.pack_into('>I', fixture, 0x1000, 0x100)
     struct.pack_into('>I', fixture, 0x1048, 0x80003100)
     struct.pack_into('>I', fixture, 0x1090, 4)
     struct.pack_into('>I', fixture, 0x10e0, 0x80003100)
-    struct.pack_into('>3I', fixture, 0x2000, 0x01000000, 0, 1)
+    struct.pack_into('>6I', fixture, 0x2000, 0x01000000, 0, 2, 0, 0x2400, 4)
+    fixture[0x2018:0x2018 + len(name)] = name
+    fixture[0x2400:0x2404] = b'AB12'
     image = work / 'synthetic.iso'
     image.write_bytes(fixture)
     library = build_disc_library(NATIVE, zstd, work / 'host-disc')
@@ -67,7 +71,7 @@ def test_mac_disc(work, zstd):
             raise RuntimeError('Macでのディスク検査が結果を返しませんでした')
         records[key] = result
         print(result, flush=True)
-    records['DVD制御と非同期読み込み'] = check_dvd_services(library)
+    records['DVD制御と非同期読み込み'] = check_dvd_services(library, both_titles=True)
     pack = work / 'host-pack-save'
     run('xcrun', '--sdk', 'macosx', 'clang', '-fobjc-arc', '-O2', '-DORRE_PACK_SELFTEST=1',
         EXPANDED / 'main.m', '-framework', 'Foundation', '-o', pack)
@@ -115,7 +119,7 @@ def compile_app(app, work, root, renderer_source):
     args[entry] = '_main'
     args[args.index('-o') + 1] = str(app / EXECUTABLE)
     run(*xcrun, 'ld', *args, '-no_adhoc_codesign', *objects,
-        '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation',
+        '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation', '-framework', 'Network',
         '-framework', 'CoreGraphics', '-framework', 'ImageIO')
     shader = work / 'probe.air'
     run(*xcrun, 'metal', '-std=ios-metal2.3', '-mios-version-min=17.4',
@@ -183,14 +187,16 @@ def build(root, zstd, renderer_source, renderer_build, output):
     if (strict['未解決シンボル数'], strict['リンク終了コード'], strict['入力単位数']) != (0, 0, 552):
         raise RuntimeError('原作552単位のiPhone向け厳格リンク成功が必要です')
     host = read_json(reports / 'native-macos-xd-startup.json')
-    if not all(host[key] for key in ('macOS厳格リンク', 'Metal初期化', '固定版の起動メモリー配置',
+    if not all(host[key] for key in ('macOS厳格リンク', 'Metal初期化', '固定版の起動メモリー配置', '合成PAD入力', '無ディスク90秒連続検証',
                                      '描画の例外ベクターコピー', 'XFB用FIFOの原作接続', '描画計測の同期通知',
                                      '材質クラスの継承初期化', '描画FIFOの連続転送',
                                      '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し',
                                      '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA', 'ADPCM予測値のバッファー読み取り',
+                                     '合成MusyX混合の計測', 'AudioConverterの32kHzから48kHzへの合成PCM変換',
                                      '描画レイヤーのFIFO解放と再利用', 'FIFO診断の安全な継続と停止',
                                      'EFB・XFB・VIの画素診断', 'TEV設定とテクスチャ変換の診断', '警告画面のA入力',
-                                     '原作形式のテクスチャ記述子と描画', '警告画面相当の自作2DリストとMetal完了・VI')):
+                                     '原作形式のテクスチャ記述子と描画', '合成照明のBP・XFとMetalの画素',
+                                     '警告画面相当の自作2DリストとMetal完了・VI')):
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)
@@ -206,7 +212,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
             f"port {commits['repos/pokemon-colosseum']} / GX {read_json(NATIVE / 'tools/metal-renderer-pins.json')['固定コミット']}")
     info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2],
                  'OrreRuntimePins': pins,
-                 'OrreMacCoverage': '原作形式の行列と自作I4を使う2DリストのFIFO→Metal完了→EFB→XFB→VI、ADPCMヘッダー、報告の再読込と90秒計測、合成ディスクと保存。実ディスク・iPhoneのUIKit表示は未試験。'})
+                 'OrreMacCoverage': '自作2Dで90秒のMetal→EFB→XFB→VI・音声DMA・合成ミックスのクリップ検査・PAD・ADPCM、起動報告と合成ディスク・保存。実ディスクの起動とiPhoneの操作は別途検証。'})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
@@ -236,6 +242,18 @@ def build(root, zstd, renderer_source, renderer_build, output):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check-discs', action='store_true')
     for name in ('root', 'zstd', 'renderer-source', 'renderer-build', 'output'):
-        parser.add_argument('--' + name, required=True, type=lambda value: Path(value).resolve())
-    build(**vars(parser.parse_args()))
+        parser.add_argument('--' + name, required=name in ('zstd', 'output'), type=lambda value: Path(value).resolve())
+    args = vars(parser.parse_args())
+    if args.pop('check_discs'):
+        args['output'].mkdir(parents=True, exist_ok=True)
+        test_mac_disc(args['output'], args['zstd'])
+        run('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-miphoneos-version-min=17.4',
+            '-fobjc-arc', '-fsyntax-only', '-I', APP, '-I', EXPANDED, '-I', NATIVE / 'core',
+            EXPANDED / 'disc_import.m', EXPANDED / 'main.m')
+        print('ディスク取り込みと画面のiPhone SDKコンパイル検査に合格しました。', flush=True)
+    else:
+        if any(value is None for value in args.values()):
+            parser.error('IPA生成には --root、--renderer-source、--renderer-build が必要です')
+        build(**args)

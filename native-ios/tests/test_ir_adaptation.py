@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from rewrite_ios_ir import rewrite, rewrite_musyx_stream_alias
+from rewrite_ios_ir import bind_render_pre_update_timing, rewrite, rewrite_musyx_interpolation
+from build_symbol_bindings import bind_pad_latch
 
 
 class AdaptationTests(unittest.TestCase):
@@ -99,25 +100,81 @@ entry:
 ''')
         self.assertIn('%value = or i64 %flag, 1099511627776', text)
 
-    def test_stream_predictor_reuses_mapped_buffer(self):
-        fixture = '''define i32 @{name}(ptr %buffer) {{
+    def test_uncached_address_arithmetic_survives_adaptation(self):
+        text = self.compile_ir('''define i32 @read_alias(ptr %cached) {
 entry:
-  %address = getelementptr i8, ptr %buffer, i32 1073741824
-  %value = load i32, ptr %address, align 4
-  %sample = lshr i32 %value, 24
-  %result = or i32 %sample, 1073741824
-  ret i32 %result
-}}
+  %uncached = getelementptr i8, ptr %cached, i32 1073741824
+  %value = load i32, ptr %uncached, align 4
+  ret i32 %value
+}
+define i32 @restore_cached_word(i32 %uncached) {
+entry:
+  %cached = sub i32 %uncached, 1073741824
+  ret i32 %cached
+}
+''')
+        self.assertIn('getelementptr i8, ptr %cached, i32 1073741824', text)
+        self.assertIn('sub i32 %uncached, 1073741824', text)
+
+    def test_render_pre_update_is_measured_around_the_original_call(self):
+        fixture = '''declare void @_Z28GSgfxRenderModuleDoPreUpdatef(float noundef)
+define void @GSgfxRender(float %delta) {
+entry:
+  call void @_Z28GSgfxRenderModuleDoPreUpdatef(float noundef %delta) #1
+  ret void
+}
+attributes #1 = { nounwind }
 '''
-        unit = ''.join(fixture.format(name=name) for name in ('streamHandle', 'sndStreamARAMUpdate', 'other'))
-        changed = rewrite_musyx_stream_alias(unit)
-        self.assertEqual(changed.count('getelementptr i8, ptr %buffer, i32 0'), 2)
-        self.assertIn(fixture.format(name='other'), changed)
-        self.assertEqual(changed.count('or i32 %sample, 1073741824'), 3)
+        changed = bind_render_pre_update_timing(fixture)
+        self.assertLess(changed.index('call i32 @orre_xd_render_pre_update_begin'),
+                        changed.index('call void @_Z28GSgfxRenderModuleDoPreUpdatef'))
+        self.assertLess(changed.index('call void @_Z28GSgfxRenderModuleDoPreUpdatef'),
+                        changed.index('call void @orre_xd_render_pre_update_end'))
         self.compile_ir(changed)
-        malformed = fixture.format(name='streamHandle') + fixture.format(name='sndStreamARAMUpdate').replace('align 4', 'align 1')
-        with self.assertRaisesRegex(ValueError, 'sndStreamARAMUpdate'):
-            rewrite_musyx_stream_alias(malformed)
+        with self.assertRaisesRegex(ValueError, '描画前更新'):
+            bind_render_pre_update_timing(changed)
+
+    def test_pad_latch_is_after_sample_copy_before_interrupts(self):
+        fixture = '''declare ptr @memcpy(ptr, ptr, i32)
+declare i32 @OSRestoreInterrupts(i32)
+define i32 @GSinputRead(i32 noundef %pad) {
+entry:
+  %cur2 = alloca [12 x i8]
+  %raw = alloca [12 x i8]
+  %copy = call ptr @memcpy(ptr noundef %cur2, ptr noundef %raw, i32 noundef 12)
+  %restore = call i32 @OSRestoreInterrupts(i32 1)
+  ret i32 %restore
+}
+'''
+        changed = bind_pad_latch(fixture)
+        copy = changed.index('%copy = call ptr @memcpy')
+        latch = changed.index('call void @orre_xd_pad_latched(i32 %pad)')
+        restore = changed.index('%restore = call i32 @OSRestoreInterrupts')
+        self.assertLess(copy, latch)
+        self.assertLess(latch, restore)
+        self.compile_ir(changed)
+        with self.assertRaises(ValueError):
+            bind_pad_latch(fixture.replace('i32 noundef 12', 'i32 noundef 8'))
+
+    def test_musyx_linear_interpolation_widens_before_shift(self):
+        fixture = '''define i32 @mix_voice(i32 %left, i32 %right, i32 %phase) nounwind {
+entry:
+  %sub = sub i32 %right, %left
+  %product = mul i32 %sub, %phase
+  %scaled = ashr i32 %product, 16
+  %sample = add i32 %left, %scaled
+  ret i32 %sample
+}
+'''
+        changed = rewrite_musyx_interpolation(fixture + fixture.replace('@mix_voice', '@other'))
+        self.assertIn('%orre.musyx.difference = sext i32 %sub to i64', changed)
+        self.assertIn('%orre.musyx.fraction = zext i32 %phase to i64', changed)
+        self.assertIn('%orre.musyx.term = ashr i64 %orre.musyx.product, 16', changed)
+        self.assertIn('%scaled = trunc i64 %orre.musyx.term to i32', changed)
+        self.assertIn(fixture.replace('@mix_voice', '@other'), changed)
+        self.compile_ir(changed)
+        with self.assertRaisesRegex(ValueError, '線形補間'):
+            rewrite_musyx_interpolation(fixture.replace('%product, 16', '%product, 15'))
 
     def test_function_alias(self):
         self.compile_ir('''@alias_f = alias i32 (), ptr @f

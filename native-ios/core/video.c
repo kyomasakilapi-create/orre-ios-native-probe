@@ -96,7 +96,9 @@ static size_t dispatch(void *context,uint64_t now) {
         VideoConfig *c=&v->active;
         OrreVideoFrame frame={NULL,0,c->width,c->height,stride(c),v->count,c->black || !c->fb,c->fb};
         if(!frame.black) { frame.size=(size_t)frame.stride*frame.height; frame.yuyv=memory(v,c->fb,frame.size); }
+        int measured = orre_runtime_work_begin(v->runtime, ORRE_WORK_VIDEO_PRESENT);
         v->present(v->present_context,&frame); v->runtime->interrupts=0;
+        orre_runtime_work_end(v->runtime, ORRE_WORK_VIDEO_PRESENT, measured);
     }
     invoke(v,v->post);
     if (!v->half_callback) {
