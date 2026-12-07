@@ -786,3 +786,9 @@
 
 - 専用ブランチ `codex/xd-d023-text-import` の `22ba7069d5f73d70c51a01fda2d134868d201cf4` を検証した。Macの自作JSON試験55項目、原作起動ディスクの選択27項目、合成ディスクの取り込み146項目、自作プレビューJSONと保存25項目が合格。自作字形バンク、iPhone SDKのコンパイル、無ディスク90秒の回帰試験も合格した。原作552単位と固定Metalの厳格リンクは全分類で未解決0件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47495048473)
 - D-023の次工程では、PC側の形式を自作の契約サンプルで照合し、原作バンクの読み込み元と変換前のバイト列をネイティブ検索に渡す。GC6J01からの字形読込みとXD向けの組み込みを端末内で検証する。エンジン安定化と作業を分け、原稿・字体・画像の追加提出や新しいiPhone操作は依頼していない。 [D-023の接続と残り](cloud/XD言語パック引き継ぎ_日本語.md)
+
+## 2026年12月7日（日本時間） — XD build 26の統合と非公開配布
+
+- build 26候補とD-023を統合した `ddb1a0c1dbcf0fb322edae548cb82cfa2e1cd683` を標準macOSで検証。原作552単位と固定Metalの厳格リンクは全分類で未解決0件。無ディスク90秒、合成カード保存・再読込、XD独自訳の合成JSON55項目と合成字形、起動報告58項目、iPhone用IPAの生成・検査が合格。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47738323707)
+- 配布先から取得し直したIPAは4,623,971バイト、SHA-256 `02448aa7e1f98803707a0af3c5bf4760838bcf48bafa179f4822dde79ca894b4`。配布記録との版、ZIP CRC、実機arm64、実行ファイルとIPAのハッシュの一致を確認した。 [本人専用IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/94ea7329abaf7c387831146ee3b0921614a1d37e/builds/expanded-retail/0.1.2-b26-ddb1a0c1dbcf-02448aa7e1f9/OrreAssetFreeProbe-0.1.2-b26-unsigned.ipa)
+- **次にやること**。PC比較と並行し、iPhoneでパックなしの起動、音声、歩行、セーブ、復帰、Dolphinでの同場面の色比較を一度の報告で確認する。配布先にXD用JSONは未確認。ゲーム画面への訳文適用とGC6J01の字形読み込みは未接続のため、日本語表示の判定は保留。 [実機試験手順](cloud/実機再試験_日本語.md)
