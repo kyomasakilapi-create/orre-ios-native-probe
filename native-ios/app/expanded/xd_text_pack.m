@@ -1,4 +1,5 @@
 #import "xd_text_pack.h"
+#include "xd_message_source.h"
 #import <CoreFoundation/CoreFoundation.h>
 #include <CommonCrypto/CommonDigest.h>
 #include <string.h>
@@ -75,18 +76,7 @@ static int Hex(unichar c) {
     return c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
 }
 
-// 固定 XD の msgctrlcode と _msgCtrlArgBytes に合わせる。
-static int ControlPayload(int code) {
-    if (code < 0 || code > 0x6e || (code >= 0x0a && code <= 0x0c) ||
-        (code >= 0x3a && code <= 0x3c) || code == 0x3f || code == 0x40) return -1;
-    switch (code) {
-        case 0x08: return 4;
-        case 0x07: case 0x09: case 0x38: case 0x52: case 0x53: case 0x54: case 0x5b: case 0x5c: return 1;
-        default: return 0;
-    }
-}
-
-static int ReadControl(NSString *text, NSUInteger start, NSUInteger length) {
+static int ReadControl(NSString *text, NSUInteger start, NSUInteger length, uint8_t operands[4]) {
     NSRange range = NSMakeRange(start, length);
     if (length == 5 && [text compare:@"clear" options:NSLiteralSearch range:range] == NSOrderedSame) return 2;
     if (length == 4 && [text compare:@"page" options:NSLiteralSearch range:range] == NSOrderedSame) return 3;
@@ -95,15 +85,25 @@ static int ReadControl(NSString *text, NSUInteger start, NSUInteger length) {
     int low = Hex([text characterAtIndex:start + 1]);
     if (high < 0 || low < 0) return -1;
     int code = high * 16 + low;
-    int payload = ControlPayload(code);
+    int payload = orre_xd_message_control_payload((uint8_t)code);
     if (payload == 0) return length == 2 ? code : -1;
     if (payload < 0 || length != 3 + (NSUInteger)payload * 2 || [text characterAtIndex:start + 2] != ':') return -1;
-    for (NSUInteger i = 3; i < length; i++) if (Hex([text characterAtIndex:start + i]) < 0) return -1;
-    if (code == 0x07 && ([text characterAtIndex:start + 3] != '0' || [text characterAtIndex:start + 4] > '1')) return -1;
+    for (int i = 0; i < payload; ++i) {
+        const NSUInteger digit = start + 3 + (NSUInteger)i * 2;
+        const int a = Hex([text characterAtIndex:digit]), b = Hex([text characterAtIndex:digit + 1]);
+        if (a < 0 || b < 0) return -1;
+        operands[i] = (uint8_t)(a * 16 + b);
+    }
+    if (code == 0x07 && operands[0] > 1) return -1;
     return code;
 }
 
-static BOOL IsTranslation(id value) {
+static void AppendCodeUnit(NSMutableData *output, uint16_t value) {
+    const uint8_t bytes[] = {(uint8_t)value, (uint8_t)(value >> 8)};
+    [output appendBytes:bytes length:sizeof bytes];
+}
+
+static BOOL TransformTranslation(id value, NSMutableData *output) {
     if (![value isKindOfClass:NSString.class]) return NO;
     NSString *text = value;
     NSUInteger length = text.length;
@@ -114,6 +114,7 @@ static BOOL IsTranslation(id value) {
         unichar c = [text characterAtIndex:i];
         if (!IsGlyph(c) || c == '}') return NO;
         int code = -1;
+        uint8_t operands[4] = {0};
         if (c == '\\') {
             if (++i == length) return NO;
             unichar escape = [text characterAtIndex:i];
@@ -127,14 +128,15 @@ static BOOL IsTranslation(id value) {
                     glyph = glyph * 16 + (uint32_t)hex;
                 }
                 if (!IsGlyph(glyph)) return NO;
+                c = (unichar)glyph;
             } else if (escape != '{' && escape != '}' && escape != '\\') {
                 return NO;
-            }
+            } else c = escape;
         } else if (c == '{') {
             NSRange remainder = NSMakeRange(i + 1, MIN(length - i - 1, 12));
             NSRange close = [text rangeOfString:@"}" options:NSLiteralSearch range:remainder];
             if (close.location == NSNotFound) return NO;
-            code = ReadControl(text, i + 1, close.location - i - 1);
+            code = ReadControl(text, i + 1, close.location - i - 1, operands);
             if (code < 0) return NO;
             i = close.location;
         }
@@ -149,8 +151,20 @@ static BOOL IsTranslation(id value) {
             }
         } else if (code == 4) rubyNext = 5;
         else if (code == 5 || code == 6) return NO;
+        if (output) {
+            if (code < 0) AppendCodeUnit(output, c);
+            else {
+                AppendCodeUnit(output, UINT16_MAX);
+                const uint8_t opcode = (uint8_t)code;
+                [output appendBytes:&opcode length:1];
+                const int payload = orre_xd_message_control_payload(opcode);
+                if (payload > 0) [output appendBytes:operands length:(NSUInteger)payload];
+            }
+        }
     }
-    return rubyNext == 0;
+    if (rubyNext != 0) return NO;
+    if (output) AppendCodeUnit(output, 0);
+    return YES;
 }
 
 static NSString *Selector(NSString *context, uint32_t group, uint32_t font, uint32_t key) {
@@ -213,7 +227,8 @@ typedef NSDictionary<NSString *, NSString *> TranslationVariants;
                 if (!ExactFields(record, @[@"group", @"font", @"key", @"source_sha256", @"contexts", @"jp"]) ||
                     !Number(record[@"group"], MaxGroup, &group) || !Number(record[@"font"], 1, &font) ||
                     !Number(record[@"key"], MaxKey, &key) || (group == 0 && key == 0) ||
-                    !Matches(record[@"source_sha256"], 64, @"\\A[0-9a-f]{64}\\z") || !IsTranslation(record[@"jp"])) goto rejected;
+                    !Matches(record[@"source_sha256"], 64, @"\\A[0-9a-f]{64}\\z") ||
+                    !TransformTranslation(record[@"jp"], nil)) goto rejected;
                 id contexts = record[@"contexts"];
                 if (![contexts isKindOfClass:NSArray.class] || [contexts count] == 0 || [contexts count] > MaxContextsPerEntry ||
                     [contexts count] > MaxSelectors - selectorCount) goto rejected;
@@ -267,6 +282,17 @@ rejected:
     }
     NSString *encoded = [[NSString alloc] initWithBytes:hash length:sizeof(hash) encoding:NSASCIIStringEncoding];
     return variants[encoded];
+}
+
+- (NSData *)guestTranslationForBank:(NSData *)bank context:(NSString *)context combinedKey:(uint32_t)key {
+    OrreXdMessageSource source;
+    if (!orre_xd_message_source(bank.bytes, bank.length, key, &source)) return nil;
+    NSData *original = [NSData dataWithBytes:source.bytes length:source.length];
+    NSString *translation = [self translationForContext:context group:source.group font:source.font
+                                                  key:source.key originalBytes:original];
+    if (!translation) return nil;
+    NSMutableData *encoded = [NSMutableData data];
+    return TransformTranslation(translation, encoded) ? encoded : nil;
 }
 
 @end

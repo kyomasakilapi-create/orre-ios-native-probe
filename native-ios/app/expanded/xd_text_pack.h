@@ -24,6 +24,12 @@ extern const NSUInteger OrreXdTextPackMaxBytes;
                                          key:(uint32_t)key
                                originalBytes:(NSData *)originalBytes;
 
+// Resolves an original BE bank before conversion and returns XD's native
+// little-endian message bytes including the terminator on an exact match.
+- (nullable NSData *)guestTranslationForBank:(NSData *)bank
+                                      context:(NSString *)context
+                                  combinedKey:(uint32_t)key;
+
 @end
 
 NS_ASSUME_NONNULL_END

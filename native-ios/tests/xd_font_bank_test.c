@@ -37,6 +37,20 @@ int main(void) {
     bank = (OrreXdFontBank){0};
 
     const uint16_t one[] = {0x3042};
+    CHECK(orre_xd_font_bank_from_source(cell, one, 1, expected, sizeof expected, &bank) ==
+          ORRE_XD_FONT_BANK_OK);
+    CHECK(bank.bytes[28] == 0xfc && memcmp(bank.bytes + 32, kana, sizeof kana) == 0);
+    free(bank.bytes);
+    bank = (OrreXdFontBank){0};
+    CHECK(orre_xd_font_bank_from_source(cell, one, 1, expected, 56, &bank) ==
+          ORRE_XD_FONT_BANK_INVALID);
+    uint8_t chained[sizeof expected];
+    memcpy(chained, expected, sizeof chained);
+    chained[7] = 56;
+    CHECK(orre_xd_font_bank_from_source(cell, one, 1, chained, sizeof chained, &bank) ==
+          ORRE_XD_FONT_BANK_INVALID);
+    CHECK(orre_xd_font_bank_from_source((OrreXdFontCell){0, 18, 22}, one, 1,
+          expected, sizeof expected, &bank) == ORRE_XD_FONT_BANK_INVALID);
     CHECK(orre_xd_font_bank_build(cell, one, 1, glyphs, 3, &bank) == ORRE_XD_FONT_BANK_OK);
     CHECK(bank.size == 64 && bank.bytes[15] == 24 && bank.bytes[28] == 0xfc);
     CHECK(memcmp(bank.bytes + 32, kana, sizeof(kana)) == 0);
