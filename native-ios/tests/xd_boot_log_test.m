@@ -134,6 +134,7 @@ int main(void) {
         [log recordVideoSummaries:@[sample] audio:@"合成出力 48000Hz" timing:@"合成復帰負荷 10ms"];
         CHECK([reopened.text containsString:@"合成出力 48000Hz"] &&
               ![reopened.text containsString:@"合成出力 44100Hz"]);
+        [log finishWithState:@"実行中"];
         [log recordHeartbeat:@"合成稼働確認 映像12回"];
         CHECK([reopened.text containsString:@"最終稼働確認"] && [reopened.text containsString:@"合成稼働確認 映像12回"]);
         for (unsigned i = 1; i <= 10; ++i)
