@@ -2,6 +2,8 @@
 #import "xd_retail_view.h"
 #import "xd_disc_open.h"
 #import "xd_boot_log.h"
+#import "expanded/xd_text_pack.h"
+#import "expanded/xd_text_pack_store.h"
 #import <AVFoundation/AVFoundation.h>
 #import <Network/Network.h>
 #import <QuartzCore/QuartzCore.h>
@@ -731,6 +733,21 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             __attribute__((objc_precise_lifetime)) OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:self->_store error:&error];
             NSString *message = error.localizedDescription;
             if (disc) {
+                const OrreDiscRevision revision = disc.revision;
+                OrreXdTextPackStore *packs = [[OrreXdTextPackStore alloc] initWithRoot:self->_store.root];
+                NSError *packError = nil;
+                OrreXdTextPack *pack = [packs activeForRevision:&revision error:&packError];
+                NSString *packStatus = pack ? [NSString stringWithFormat:@"検証成功 版 %@ ／ %lu件",
+                    pack.version, (unsigned long)pack.entryCount] : packError.localizedDescription ?: @"未取り込み";
+                NSError *sourceError = nil;
+                NSDictionary *source = [self->_store currentLanguageSource:&sourceError];
+                NSString *glyphStatus = source ? @"素材用ディスク選択済み・字形読み込み未接続" :
+                    sourceError.localizedDescription ?: @"素材用ディスク未選択";
+                [bootLog() recordGameplayCheckpoint:[NSString stringWithFormat:@"XD日本語パック %@｜GC6J01 %@",
+                    packStatus, glyphStatus]];
+                BOOL requested = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"];
+                [bootLog() recordGameplayCheckpoint:[NSString stringWithFormat:@"XD日本語表示の希望 %@ ／ ゲーム内表示 英語",
+                    requested ? @"オン" : @"オフ"]];
                 OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,

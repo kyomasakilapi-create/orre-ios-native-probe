@@ -259,7 +259,18 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
     self.xdTextPackButton = [self button:@"XD独自訳のJSONを取り込む" action:@selector(selectXdTextPack) stack:stack];
     self.xdTextPackStatus = [self label:@"北米版XDを取り込んでから、ファイルAppに保存した訳文JSONを選択してください。" stack:stack];
-    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"OrreDiagnostics": @YES}];
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"OrreDiagnostics": @YES, @"OrreXdJapaneseRequested": @NO}];
+    UISwitch *japanese = [UISwitch new];
+    japanese.on = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"];
+    japanese.accessibilityLabel = @"XDの日本語表示を希望する";
+    [japanese addTarget:self action:@selector(changeXdJapanese:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *japaneseSetting = [UIStackView new];
+    japaneseSetting.spacing = 12;
+    japaneseSetting.alignment = UIStackViewAlignmentCenter;
+    [self label:@"XDの日本語表示を希望する" stack:japaneseSetting];
+    [japaneseSetting addArrangedSubview:japanese];
+    [stack addArrangedSubview:japaneseSetting];
+    [self label:@"現在のゲーム内表示：英語。日本語の表示処理は準備中です。" stack:stack];
     UISwitch *diagnostics = [UISwitch new];
     diagnostics.on = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"];
     diagnostics.accessibilityLabel = @"原作起動の診断モード";
@@ -307,6 +318,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 }
 - (void)changeDiagnostics:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreDiagnostics"];
+}
+
+- (void)changeXdJapanese:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreXdJapaneseRequested"];
 }
 
 - (void)startRetailAutomaticallyIfReady {
@@ -529,31 +544,37 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self refreshMediaActions];
     OrreDiscStore *discStore = self.discStore;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSError *validationError = nil;
         OrreRetailDisc *disc = progress.cancelled ? nil :
-            [[OrreRetailDisc alloc] initWithStore:discStore gameID:@"GXXE01" error:NULL];
+            [[OrreRetailDisc alloc] initWithStore:discStore gameID:@"GXXE01" error:&validationError];
         OrreXdTextPack *pack = nil;
         if (disc && !progress.cancelled) {
             const OrreDiscRevision revision = disc.revision;
             OrreXdTextPackStore *store = [[OrreXdTextPackStore alloc] initWithRoot:discStore.root];
             pack = [store importFromURL:url revision:&revision beforeActivation:^BOOL{
                 return !progress.cancelled;
-            } error:NULL];
+            } error:&validationError];
         }
         NSString *status;
         if (pack) {
-            status = [NSString stringWithFormat:@"XD独自訳を保存しました。%@ ／ 版 %@ ／ %lu件",
+            status = [NSString stringWithFormat:@"取り込み・検証成功　%@ ／ 版 %@ ／ %lu件",
                 pack.packID, pack.version, (unsigned long)pack.entryCount];
         } else if (progress.cancelled) {
             status = @"取り込みを中断しました。以前のパックを保持しました。";
         } else if (!disc) {
-            status = @"北米版XD（GXXE01 rev0）の取り込みを確認してください。以前のパックを保持しました。";
+            status = [NSString stringWithFormat:@"取り込み失敗　%@", validationError.localizedDescription ?: @"北米版XD（GXXE01 rev0）が見つかりません。"];
         } else {
-            status = @"取り込めませんでした。訳文JSONの形式と対象版、端末の空き容量を確認してください。以前のパックを保持しました。";
+            status = [NSString stringWithFormat:@"検証失敗　%@", validationError.localizedDescription ?: @"パックを保存できませんでした。"];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             self.xdTextPackProgress = nil;
             self.xdTextPackStatus.text = status;
             [self refreshMediaActions];
+            UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"XD日本語パック"
+                message:status preferredStyle:UIAlertControllerStyleAlert];
+            [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleDefault handler:nil]];
+            if (self.view.window && !self.presentedViewController)
+                [self presentViewController:notice animated:YES completion:nil];
         });
     });
 }
