@@ -68,11 +68,16 @@ static NSString *CallFailure(NSDictionary *run) {
     return [message isKindOfClass:NSString.class] && [message length] <= CallFailureLimit ? message : nil;
 }
 
+static NSString *LatestDiagnostics(NSDictionary *run) {
+    id sample = run[@"latestDiagnostics"];
+    return [sample isKindOfClass:NSString.class] && [sample length] <= LatestDiagnosticLimit ? sample : nil;
+}
+
 static NSString *ReportText(NSDictionary *run) {
     NSString *text = run[@"text"];
     NSString *failure = CallFailure(run);
-    NSString *latest = run[@"latestDiagnostics"];
-    if ([latest isKindOfClass:NSString.class] && latest.length <= LatestDiagnosticLimit)
+    NSString *latest = LatestDiagnostics(run);
+    if (latest)
         text = [text stringByAppendingFormat:@"\n最新の音声・負荷計測\n%@\n", latest];
     return failure && ![text containsString:failure] ?
         [text stringByAppendingFormat:@"\n%@\n", failure] : text;
@@ -157,6 +162,9 @@ static NSString *EscapeHTML(NSString *value) {
                 if ([sample isKindOfClass:NSString.class] && [sample length] <= SampleLimit + 32)
                     summary = [summary stringByAppendingFormat:@"%@　%@\n", samples[i][1], sample];
             }
+            NSString *latest = LatestDiagnostics(previous);
+            if (latest)
+                summary = [summary stringByAppendingFormat:@"前回の最新の音声・負荷計測　%@\n", latest];
             [history addObject:summary];
             if ([previous[@"history"] isKindOfClass:NSArray.class]) {
                 for (id item in previous[@"history"]) {

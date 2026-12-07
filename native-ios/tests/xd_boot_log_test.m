@@ -141,6 +141,9 @@ int main(void) {
         html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
         CHECK([[html componentsSeparatedByString:@"GX診断 "] count] == 11);
         CHECK([log beginWithVersion:@"0.1.2" build:@"21"]);
+        CHECK([reopened.text containsString:@"前回の最新の音声・負荷計測"] &&
+              [reopened.text containsString:@"合成出力 48000Hz\n合成復帰負荷 10ms"] &&
+              ![reopened.text containsString:@"合成出力 44100Hz"]);
         CHECK([reopened.text containsString:@"前回の90秒判定　映像の更新を確認"] &&
               [reopened.text containsString:@"前回の確認　合成タイトルメニュー"] &&
               [reopened.text containsString:@"前回 build 19"]);
