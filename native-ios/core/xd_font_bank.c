@@ -87,3 +87,50 @@ OrreXdFontBankResult orre_xd_font_bank_build(OrreXdFontCell cell, const uint16_t
     free(codes);
     return result;
 }
+
+static uint16_t read_be16(const uint8_t *bytes) {
+    return (uint16_t)((uint16_t)bytes[0] << 8 | bytes[1]);
+}
+
+OrreXdFontBankResult orre_xd_font_bank_from_source(OrreXdFontCell destination,
+    const uint16_t *required, size_t required_count, const uint8_t *source, size_t source_size,
+    OrreXdFontBank *output) {
+    if (!source || source_size < FontHeaderSize + BankHeaderSize ||
+        destination.id != read_be16(source)) return ORRE_XD_FONT_BANK_INVALID;
+    const uint32_t next = orre_read_be32(source + 4);
+    if (next) {
+        if (next < FontHeaderSize + BankHeaderSize || next > source_size)
+            return ORRE_XD_FONT_BANK_INVALID;
+        source_size = next;
+    }
+    const uint8_t *bank = source + FontHeaderSize;
+    const size_t bank_size = source_size - FontHeaderSize;
+    const size_t count = read_be16(bank);
+    const size_t data_offset = orre_read_be32(bank + 4);
+    if (!count || data_offset < BankHeaderSize + count * EntrySize || data_offset > bank_size)
+        return ORRE_XD_FONT_BANK_INVALID;
+
+    OrreXdFontGlyph *glyphs = malloc(count * sizeof *glyphs);
+    if (!glyphs) return ORRE_XD_FONT_BANK_NO_MEMORY;
+    OrreXdFontBankResult result = ORRE_XD_FONT_BANK_INVALID;
+    size_t glyph_count = 0;
+    uint16_t previous = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const uint8_t *entry = bank + BankHeaderSize + i * EntrySize;
+        const uint16_t code = read_be16(entry);
+        const uint32_t packed = orre_read_be32(entry + 4);
+        const size_t bitmap_offset = packed & 0xffffff;
+        const size_t length = ((entry[2] + 1u) / 2u) * entry[3];
+        if ((i && code <= previous) || bitmap_offset > bank_size - data_offset ||
+            length > bank_size - data_offset - bitmap_offset) goto done;
+        previous = code;
+        if (!length || !drawable_code(code)) continue;
+        const int y = (int)(packed >> 24);
+        glyphs[glyph_count++] = (OrreXdFontGlyph){code, entry[2], entry[3],
+            (int8_t)(y >= 128 ? y - 256 : y), bank + data_offset + bitmap_offset, length};
+    }
+    result = orre_xd_font_bank_build(destination, required, required_count, glyphs, glyph_count, output);
+done:
+    free(glyphs);
+    return result;
+}

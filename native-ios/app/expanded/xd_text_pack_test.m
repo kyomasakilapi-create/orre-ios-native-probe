@@ -55,6 +55,20 @@ int main(void) {
         CHECK([pack.packID isEqualToString:@"fixture.d023"] && [pack.version isEqualToString:@"0.1.0"]);
         CHECK([pack.codepointsByFont[@0] containsObject:@0x3042] && !pack.codepointsByFont[@1].count);
         CHECK([Lookup(pack, @"main.dol", sourceA) isEqual:firstRow[@"jp"]]);
+        const uint8_t bank[] = {
+            0, 17, 0, 0, 0, 1, 'e', 'n', 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 4, 0xd2, 0, 0, 0, 24,
+            0, 0x41, 0xff, 0xff, 2, 0, 0x42, 0, 0
+        };
+        const uint32_t combined = 17u << 20 | 1234u;
+        NSData *bankData = [NSData dataWithBytes:bank length:sizeof(bank)];
+        const uint8_t expected[] = {0x08, 0x54, 0x10, 0x62, 0x42, 0x30, 0xff, 0xff, 2, 0, 0};
+        NSData *translated = [pack guestTranslationForBank:bankData context:@"main.dol" combinedKey:combined];
+        CHECK([translated isEqualToData:[NSData dataWithBytes:expected length:sizeof(expected)]]);
+        CHECK(![pack guestTranslationForBank:bankData context:@"common_rel" combinedKey:combined]);
+        CHECK(![pack guestTranslationForBank:bankData context:@"main.dol" combinedKey:combined + 1]);
+        NSData *truncated = [NSData dataWithBytes:bank length:sizeof(bank) - 1];
+        CHECK(![pack guestTranslationForBank:truncated context:@"main.dol" combinedKey:combined]);
         CHECK([Lookup(pack, archive, sourceA) isEqual:archiveRow[@"jp"]]);
         CHECK([Lookup(pack, @"main.dol", sourceB) isEqual:variantRow[@"jp"]]);
         CHECK(!Lookup(pack, archive, sourceB));
@@ -71,6 +85,8 @@ int main(void) {
             @[Entry(@"fixture.fsys\\message", FirstHash, @"合成あ{clear}")],
             @[Entry(archive, @"0000", @"合成あ{clear}")],
             @[Entry(archive, FirstHash, @"合成あ{clear")],
+            @[Entry(archive, FirstHash, @"合成あ{07:03}")],
+            @[Entry(archive, FirstHash, @"合成あ{07:04}")],
             @[Entry(archive, FirstHash, [@"あ" stringByPaddingToLength:8193 withString:@"あ" startingAtIndex:0])],
         ];
         for (NSArray *entries in invalidEntries) {

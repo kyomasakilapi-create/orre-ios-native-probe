@@ -37,4 +37,10 @@ typedef enum {
 OrreXdFontBankResult orre_xd_font_bank_build(OrreXdFontCell cell, const uint16_t *required,
     size_t required_count, const OrreXdFontGlyph *glyphs, size_t glyph_count, OrreXdFontBank *output);
 
+/* Decode one supplied GC font block and generate the requested target bank.
+ * source_size includes the source block header and is bounded by the caller. */
+OrreXdFontBankResult orre_xd_font_bank_from_source(OrreXdFontCell destination,
+    const uint16_t *required, size_t required_count, const uint8_t *source, size_t source_size,
+    OrreXdFontBank *output);
+
 #endif

@@ -30,6 +30,7 @@ LICENSES = {
 }
 BUNDLE_FILES = {'Info.plist', EXECUTABLE, 'probe.metallib'} | LICENSES
 XD_TEXT_PACK_SOURCES = [EXPANDED / name for name in ('xd_text_pack.m', 'xd_text_pack_store.m')]
+XD_MESSAGE_SOURCE = NATIVE / 'core/xd_message_source.c'
 
 
 def run(*command):
@@ -82,7 +83,7 @@ def test_mac_disc(work, zstd):
     records['既存の保存形式と選択パック'] = result
     print(result, flush=True)
     xd_pack = work / 'host-xd-text-pack'
-    run(*clang, EXPANDED / 'xd_text_pack_test.m', *XD_TEXT_PACK_SOURCES,
+    run(*clang, EXPANDED / 'xd_text_pack_test.m', *XD_TEXT_PACK_SOURCES, XD_MESSAGE_SOURCE,
         library, '-framework', 'Foundation', '-o', xd_pack)
     result = run(xd_pack)
     if not result.startswith('PASS: XD text pack '):
@@ -122,7 +123,7 @@ def compile_app(app, work, root, renderer_source):
         flags.extend(('-I', include))
     objects = []
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
-    sources += XD_TEXT_PACK_SOURCES
+    sources += XD_TEXT_PACK_SOURCES + [XD_MESSAGE_SOURCE]
     sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:
         obj = work / f'{source.stem}.o'
