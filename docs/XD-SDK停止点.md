@@ -1,6 +1,6 @@
 # XDのSDK停止点
 
-2026年12月7日。build 26の実機報告では、オープニング終了後の最初の戦闘演出で、パーティクルが描画トークンを発行したときにSIGABRTが起きた。共有されたスタックの入口は `GXSetDrawSync`。修正版は同じSDKの入口からトークンを実FIFOに書き込み、Metalの完了後に公開する。通知は既存の割り込みイベントキューの順序に従う。
+2026年12月7日。build 26の実機報告では、オープニング終了後の最初の戦闘演出で、パーティクルが描画トークンを発行したときにSIGABRTが起きた。共有されたスタックの入口は `GXSetDrawSync`。修正版は同じSDKの入口からトークンを実FIFOに書き込み、Metalの完了後に公開する。通知は、FIFO再生で完了したトークンをひとつのイベントにまとめ、記録順に届ける。これによりパーティクルが一回の再生で多数のトークンを発行しても、各トークンでOSイベント枠を消費しない。
 
 ## 移植層の一括確認
 
@@ -8,7 +8,7 @@
 
 | 領域 | 直接停止候補 | 分類と扱い |
 | --- | --- | --- |
-| GX | `gx_copy.c` 30、`gx_geometry.c` 13、`xd_fifo_sdk.cpp` 1、`xd_gx_matrices.cpp` 1、`xd_projection_bridge.c` 2 | トークン発行は実FIFOへ接続。コピーの範囲・出力形式、FIFOの寿命・整列・状態、行列の書込範囲、割り込み文脈、通知キュー上限は保持。合成EFBの `GXSetDispCopyYScale` は等倍だけ対応。固定レンダラーの内部停止は頂点レイアウト不整合とメモリー確保失敗を確認。 |
+| GX | `gx_copy.c` 32、`gx_geometry.c` 13、`xd_fifo_sdk.cpp` 1、`xd_gx_matrices.cpp` 1、`xd_projection_bridge.c` 2 | トークン発行は実FIFOへ接続。コピーの範囲・出力形式、FIFOの寿命・整列・状態、行列の書込範囲、割り込み文脈、通知キュー上限は保持。合成EFBの `GXSetDispCopyYScale` は等倍だけ対応。固定レンダラーの内部停止は頂点レイアウト不整合とメモリー確保失敗を確認。 |
 | OS | `runtime_core.c` 6、`os_alarm.c` 11、`os_context.c` 6、`os_threads.c` 12 | スケジューラーが進めない状態、待機中のキューの再初期化、不正な文脈・割り込み・リソースを拒否する。協調スレッド以外の割り込み、`OSCancelThread`、優先度継承、実行経路から呼ばれるかは未確認。 |
 | DVD | `dvd_services.c` 7 | `DVDInit` と `DVDSetAutoFatalMessaging` の未接続、完了・取消の照合、コールバックの解決に関する停止。読込失敗は既存の結果経路で通知する。 |
 | PAD | `xd_pad.c` 7 | 実行文脈・結果の書込先・コールバック・通知キューを検証する。コントローラー未接続は通常の戻り値。 |
@@ -37,7 +37,7 @@ git ls-files 'native-ios/core/*' 'native-ios/renderer-check/*' |
 | `ext/sms_gx/src/mtl/glmtl_device.mm` | `Ring::alloc` (183) |
 | `ext/sms_gx/src/vk/glvk_device.cpp` | `submitSegment` (241)、`Ring::alloc` (572) |
 | `native-ios/core/dvd_services.c` | `DVDInit` (239)、`done` (296, 299, 304)、`orre_dvd_shutdown` (313, 315)、`DVDSetAutoFatalMessaging` (351) |
-| `native-ios/core/gx_copy.c` | `required` (24)、`checked` (27)、`colo_GXSetCopyClear` (92)、`GXSetDispCopySrc` (95)、`GXSetDispCopyDst` (98)、`GXSetDispCopyYScale` (99)、`GXSetDispCopyGamma` (100)、`GXSetDispCopyFrame2Field` (101)、`GXSetCopyClamp` (102)、`GXSetCopyFilter` (104, 105, 109, 110)、`GXCopyDisp` (115)、`index_at` (116)、`GXPokeZ` (119)、`completed` (122, 128, 129, 131)、`set_callback` (142)、`marker` (147)、`GXSetDrawDone` (148)、`orre_gx_copy_set_sync_backend` (150)、`orre_gx_copy_gpu_sync` (157)、`GXDrawDone` (170, 172)、`GXFlush` (174)、`GXPixModeSync` (175)、`orre_gx_copy_shutdown` (178) |
+| `native-ios/core/gx_copy.c` | `required` (26)、`checked` (29)、`colo_GXSetCopyClear` (94)、`GXSetDispCopySrc` (97)、`GXSetDispCopyDst` (100)、`GXSetDispCopyYScale` (101)、`GXSetDispCopyGamma` (102)、`GXSetDispCopyFrame2Field` (103)、`GXSetCopyClamp` (104)、`GXSetCopyFilter` (106, 107, 111, 112)、`GXCopyDisp` (117)、`index_at` (118)、`GXPokeZ` (121)、`notify` (129, 130, 132)、`completed` (143)、`set_callback` (155)、`marker` (160)、`GXSetDrawDone` (161)、`orre_gx_copy_set_sync_backend` (163)、`orre_gx_copy_gpu_sync` (171, 174, 179)、`GXDrawDone` (194, 196)、`GXFlush` (198)、`GXPixModeSync` (199)、`orre_gx_copy_shutdown` (202) |
 | `native-ios/core/gx_geometry.c` | `required` (19)、`GXClearVtxDesc` (42)、`GXSetVtxDesc` (44)、`GXSetVtxAttrFmt` (49)、`GXSetArray` (55)、`GXBegin` (157, 159)、`GXEnd` (161)、`colo_wgpipe_i8` (162)、`colo_wgpipe_i16` (163)、`colo_wgpipe_i32` (164)、`colo_wgpipe_i64` (165)、`GXCallDisplayList` (168) |
 | `native-ios/core/os_alarm.c` | `required` (26)、`memory` (30)、`checked` (35)、`callback` (40)、`find` (51)、`dispatch` (116, 119)、`OSCreateAlarm` (147)、`set` (152)、`OSSetAlarm` (157)、`OSSetPeriodicAlarm` (163) |
 | `native-ios/core/os_context.c` | `required` (4)、`orre_context_switch` (7, 9)、`OSGetCurrentContext` (22)、`OSSetCurrentContext` (26)、`OSClearContext` (32) |
