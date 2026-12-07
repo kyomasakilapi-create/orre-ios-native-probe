@@ -17,6 +17,8 @@ static void done_callback(void) {
        OSGetCurrentContext()!=orre_guest_main(state->window,0x80010400,ORRE_CONTEXT_SIZE)) state->valid=0;
     if(state->chain) { state->chain=0; GXSetDrawSync(0x55aa); }
 }
+static uint16_t emitted_token;
+static void emit_sync(uint16_t token) { emitted_token=token; }
 static void sync_callback(uint16_t token) { ++state->sync; state->token=token; if(GXReadDrawSync()!=token || state->runtime->interrupts) state->valid=0; }
 static void present(void *context,const OrreVideoFrame *frame) {
     Test *s=context; ++s->frames; preview.width=frame->width; preview.height=frame->height;
@@ -89,6 +91,18 @@ int orre_gx_copy_self_test(char *message,size_t capacity) {
     s.chain=1; GXSetDrawDone(); CHECK(orre_runtime_poll(&runtime)==1); CHECK(s.done==2 && s.sync==1 && runtime.pending==1);
     CHECK(orre_runtime_poll(&runtime)==1 && s.sync==2 && s.token==0x55aa); GXDrawDone(); CHECK(s.done==3 && s.valid);
     saved=OSDisableInterrupts(); GXDrawDone(); CHECK(s.done==4 && runtime.interrupts==0); OSRestoreInterrupts(saved);
+    orre_gx_copy_set_sync_backend(gx, emit_sync);
+    saved=OSDisableInterrupts();
+    GXSetDrawSync(0xffff);
+    CHECK(emitted_token==0xffff && GXReadDrawSync()==0 && s.sync==2);
+    orre_gx_copy_gpu_sync(emitted_token);
+    GXSetDrawSync(1);
+    CHECK(emitted_token==1 && GXReadDrawSync()==0xffff && s.sync==2);
+    orre_gx_copy_gpu_sync(emitted_token);
+    CHECK(GXReadDrawSync()==1 && s.sync==2);
+    OSRestoreInterrupts(saved);
+    CHECK(s.sync==4 && s.token==1 && s.valid && GXReadDrawSync()==1);
+    orre_gx_copy_set_sync_backend(gx, NULL);
     uint32_t address; CHECK(orre_guest_logical(&window,GXSetDrawDoneCallback(NULL),&address) && address==0x80003100);
     CHECK(orre_guest_logical(&window,GXSetDrawSyncCallback(NULL),&address) && address==0x80003104);
     GXSetDrawDone(); GXFlush(); CHECK(s.done==4 && runtime.pending==0);

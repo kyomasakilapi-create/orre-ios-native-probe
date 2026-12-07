@@ -12,7 +12,9 @@ struct OrreGXCopy {
     uint32_t clear_rgba,clear_depth,done_callback,sync_callback,issued,completed;
     unsigned char *rgba; uint32_t *depth;
     uint32_t gamma,field,clamp; uint8_t aa,filter[3];
-    size_t pending; uint16_t token;
+    size_t pending; uint16_t token, gpu_token;
+    void (*emit_sync)(uint16_t);
+    int notifying_sync;
 };
 static OrreGXCopy *current;
 static int valid(OrreGXCopy *g) {
@@ -127,7 +129,12 @@ static void completed(void *context,int32_t kind,uint32_t token) {
     void *temporary=orre_guest_pointer(g->runtime->window,g->irq,ORRE_CONTEXT_SIZE); if(!temporary) abort();
     memset(temporary,0,ORRE_CONTEXT_SIZE); OSSetCurrentContext(temporary); g->runtime->interrupts=0;
     OrreNativeFunction fn=orre_dispatch_lookup(g->dispatch,callback); if(!fn) abort();
-    if(kind==1) ((void (*)(void))fn)(); else ((void (*)(uint16_t))fn)((uint16_t)token);
+    if(kind==1) ((void (*)(void))fn)();
+    else {
+        g->notifying_sync=1;
+        ((void (*)(uint16_t))fn)((uint16_t)token);
+        g->notifying_sync=0;
+    }
     g->runtime->interrupts=0; OSClearContext(temporary); orre_context_switch(g->runtime,old);
 }
 static void *set_callback(uint32_t *slot,void *pointer) {
@@ -139,8 +146,26 @@ void *GXSetDrawDoneCallback(void *callback) { return set_callback(&required()->d
 void *GXSetDrawSyncCallback(void *callback) { return set_callback(&required()->sync_callback,callback); }
 static void marker(OrreGXCopy *g,int32_t kind,uint32_t token) { if(!orre_gx_geometry_ready() || !orre_runtime_enqueue(g->runtime,completed,g,kind,token)) abort(); ++g->pending; }
 void GXSetDrawDone(void) { OrreGXCopy *g=required(); if(g->issued==UINT32_MAX) abort(); marker(g,1,++g->issued); }
-void GXSetDrawSync(uint16_t token) { OrreGXCopy *g=required(); marker(g,2,token); }
-uint16_t GXReadDrawSync(void) { return required()->token; }
+void orre_gx_copy_set_sync_backend(OrreGXCopy *g, void (*emit)(uint16_t)) {
+    if (!valid(g)) abort();
+    g->emit_sync=emit;
+}
+void orre_gx_copy_gpu_sync(uint16_t token) {
+    OrreGXCopy *g=required();
+    g->gpu_token=token;
+    if (!g->sync_callback) return;
+    if (!orre_runtime_enqueue(g->runtime,completed,g,2,token)) abort();
+    ++g->pending;
+}
+void GXSetDrawSync(uint16_t token) {
+    OrreGXCopy *g=required();
+    if (g->emit_sync) g->emit_sync(token);
+    else marker(g,2,token);
+}
+uint16_t GXReadDrawSync(void) {
+    OrreGXCopy *g=required();
+    return g->emit_sync && !g->notifying_sync ? g->gpu_token : g->token;
+}
 void GXDrawDone(void) {
     OrreGXCopy *g=required(); if(g->runtime->polling) abort();
     GXSetDrawDone(); uint32_t target=g->issued;

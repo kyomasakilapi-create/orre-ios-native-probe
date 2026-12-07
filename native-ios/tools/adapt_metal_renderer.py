@@ -56,6 +56,13 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '    int w, h;\n    uint64_t diagnosticFrame = 0;\n};\nstatic std::unordered_map<const void*, Xfb>')
             patch('ext/sms_gx/src/gx_render.cpp', '        s_lastXfb = dest;',
                   '        recordDiagnosticCopy(dest, xfb, sw, sh);\n        s_lastXfb = dest;')
+            patch('ext/sms_gx/src/gx_render.cpp', 'static bool s_xfDirty = true;',
+                  'void orreWaitDrawSync() { glFinish(); }\nstatic bool s_xfDirty = true;')
+            patch('ext/sms_gx/src/gx_fifo.cpp', 'void (*drawSyncCallback)(uint16_t) = nullptr;',
+                  'void (*drawSyncCallback)(uint16_t) = nullptr;\nvoid orreWaitDrawSync();')
+            patch('ext/sms_gx/src/gx_fifo.cpp',
+                  '            flushBatch();\n            drawSyncCallback(g.drawSyncToken);',
+                  '            flushBatch();\n            orreWaitDrawSync();\n            drawSyncCallback(g.drawSyncToken);')
             patch('ext/sms_gx/src/gx_fifo.cpp', '#include "gx_internal.h"',
                   '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
             patch('ext/sms_gx/src/gx_fifo.cpp', '    primitiveEnd(opcode, kept);',

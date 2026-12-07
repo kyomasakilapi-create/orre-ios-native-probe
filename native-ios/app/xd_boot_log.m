@@ -76,6 +76,9 @@ static NSString *LatestDiagnostics(NSDictionary *run) {
 static NSString *ReportText(NSDictionary *run) {
     NSString *text = run[@"text"];
     NSString *failure = CallFailure(run);
+    NSString *heartbeat = run[@"heartbeat"];
+    if ([heartbeat isKindOfClass:NSString.class] && heartbeat.length <= SampleLimit)
+        text = [text stringByAppendingFormat:@"\n最終稼働確認 %@\n", heartbeat];
     NSString *latest = LatestDiagnostics(run);
     if (latest)
         text = [text stringByAppendingFormat:@"\n最新の音声・負荷計測\n%@\n", latest];
@@ -156,6 +159,7 @@ static NSString *EscapeHTML(NSString *value) {
                 {@"memoryLatest", @"前回の最終メモリー計測"},
                 {@"memoryWarning", @"前回のiOSメモリー警告"},
                 {@"timingSample", @"前回の動作時間計測"},
+                {@"heartbeat", @"前回の最終稼働確認"},
             };
             for (NSUInteger i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
                 id sample = previous[samples[i][0]];
@@ -224,6 +228,14 @@ static NSString *EscapeHTML(NSString *value) {
 
 - (void)appendPhase:(NSString *)phase {
     [self appendPhase:phase persist:YES];
+}
+
+- (void)recordHeartbeat:(NSString *)summary {
+    @synchronized (self) {
+        if (![_run[@"state"] isEqualToString:@"実行中"] || !summary.length || summary.length > SampleLimit - 32) return;
+        _run[@"heartbeat"] = [NSString stringWithFormat:@"%.3f秒 %@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
+        [self checkpoint];
+    }
 }
 
 - (void)recordPhase:(NSString *)phase {

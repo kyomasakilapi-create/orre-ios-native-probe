@@ -314,6 +314,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_bool _warningFinished;
     BOOL _started;
     BOOL _finished;
+    dispatch_source_t _reportHeartbeat;
     BOOL _firstFrame;
     BOOL _submittedFrame;
     BOOL _initialBlack;
@@ -339,7 +340,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     return self;
 }
 
-- (void)dealloc { orre_touch_pad_close(_touchPad); }
+- (void)dealloc {
+    if (_reportHeartbeat) dispatch_source_cancel(_reportHeartbeat);
+    orre_touch_pad_close(_touchPad);
+}
 
 - (UIButton *)padButton:(NSString *)title label:(NSString *)label mask:(uint16_t)mask {
     OrrePadButton *button = [OrrePadButton new];
@@ -718,6 +722,17 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         });
         nw_path_monitor_start(_networkAtBoot);
     }
+    _reportHeartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    dispatch_source_set_timer(_reportHeartbeat, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
+                              5 * NSEC_PER_SEC, NSEC_PER_SEC / 2);
+    dispatch_source_set_event_handler(_reportHeartbeat, ^{
+        OrreRetailController *controller = weakSelf;
+        if (!controller) return;
+        [bootLog() recordHeartbeat:[NSString stringWithFormat:@"映像通知 %llu回 ／ UIKit反映 %llu回",
+            (unsigned long long)controller->_videoCallbacks.load(), (unsigned long long)controller->_uiFrames.load()]];
+    });
+    dispatch_activate(_reportHeartbeat);
     OrreScheduleBootProgress(dispatch_get_main_queue(), ^(NSUInteger seconds) { [weakSelf recordProgressAt:seconds]; });
     NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
     [events addObserver:self selector:@selector(inputResigned:) name:UIApplicationWillResignActiveNotification object:nil];
@@ -749,6 +764,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             [bootLog() finishWithState:disc && [message isEqualToString:@"原作が終了しました。"] ? @"正常終了" : @"起動失敗"];
             dispatch_async(dispatch_get_main_queue(), ^{
                 self->_finished = YES;
+                dispatch_source_cancel(self->_reportHeartbeat);
+                self->_reportHeartbeat = nil;
                 [self stopRetailAudioSession];
                 [self updateInputActivity];
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
@@ -854,7 +871,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)recordVideoSummary:(const OrreVideoFrame *)frame {
     const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    if (now < _nextVideoSummary || (now - _startTime > 92.0 && now >= _transitionDiagnosticsUntil)) return;
+    if (now < _nextVideoSummary) return;
     _nextVideoSummary = now + 1.0;
     OrreXdRenderSummary s{};
     if (!orre_sms_gx_diagnostics_take(frame->yuyv, &s)) return;

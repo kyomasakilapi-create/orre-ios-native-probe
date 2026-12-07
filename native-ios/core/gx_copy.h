@@ -8,6 +8,8 @@ typedef struct OrreGXCopy OrreGXCopy;
  * 原作の頂点/FIFO/TEV描画は、このバックエンドへまだ接続していない。 */
 OrreGXCopy *orre_gx_copy_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,uint32_t width,uint32_t height,
                              void *interrupt_context,char *error,size_t capacity);
+void orre_gx_copy_set_sync_backend(OrreGXCopy *gx, void (*emit)(uint16_t));
+void orre_gx_copy_gpu_sync(uint16_t token);
 int orre_gx_copy_shutdown(OrreGXCopy *gx);
 int orre_gx_copy_upload(OrreGXCopy *gx,const unsigned char *rgba,size_t stride,size_t size);
 int orre_gx_copy_display(OrreGXCopy *gx,void *destination,int clear,char *error,size_t capacity);

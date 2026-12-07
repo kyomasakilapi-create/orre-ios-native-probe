@@ -112,6 +112,16 @@ static void missing_function(uint32_t address, const void *caller) {
     orre_xd_startup_diagnostic(message);
 }
 
+extern void orre_sms_GXSetDrawSync(uint16_t token);
+extern void (*orre_sms_GXSetDrawSyncCallback(void (*callback)(uint16_t)))(uint16_t);
+
+static void emit_draw_sync(uint16_t token) {
+    int32_t interrupts = OSDisableInterrupts();
+    orre_sms_GXSetDrawSync(token);
+    orre_xd_GXFlush();
+    OSRestoreInterrupts(interrupts);
+}
+
 static int initialize_services(BootSession *session, OrreDiscReader *reader, const OrreDiscRevision *revision) {
     OrreRuntime *runtime = &session->runtime;
     const uint32_t support = orre_guest_low_alloc(&session->memory, 0x1400);
@@ -142,6 +152,8 @@ static int initialize_services(BootSession *session, OrreDiscReader *reader, con
     session->copy = orre_gx_copy_bind(runtime, dispatch, 640, 528, storage + 0xe00,
                                       session->error, session->error_size);
     if (!session->copy) return 0;
+    orre_gx_copy_set_sync_backend(session->copy, emit_draw_sync);
+    orre_sms_GXSetDrawSyncCallback(orre_gx_copy_gpu_sync);
     session->dvd_bound = orre_dvd_bind(&session->dvd, runtime, dispatch, reader);
     if (!session->dvd_bound) return failed(session, "原作ディスクをDVDサービスへ登録できません。");
     OSInit();
@@ -179,7 +191,10 @@ static void release(BootSession *session) {
     shutdown_threads(session);
     if (orre_runtime_active(&session->runtime) && !orre_xd_card_shutdown(&session->runtime)) abort();
     if (session->dvd_bound && !orre_dvd_shutdown(&session->dvd)) abort();
-    if (session->copy && !orre_gx_copy_shutdown(session->copy)) abort();
+    if (session->copy) {
+        orre_sms_GXSetDrawSyncCallback(NULL);
+        if (!orre_gx_copy_shutdown(session->copy)) abort();
+    }
     if (session->video && !orre_video_shutdown(session->video)) abort();
     if (session->alarms && !orre_alarms_shutdown(session->alarms)) abort();
     if (session->sdk && !orre_xd_fifo_sdk_unbind()) abort();
