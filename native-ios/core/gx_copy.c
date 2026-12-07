@@ -13,6 +13,8 @@ struct OrreGXCopy {
     unsigned char *rgba; uint32_t *depth;
     uint32_t gamma,field,clamp; uint8_t aa,filter[3];
     size_t pending; uint16_t token, gpu_token;
+    uint16_t *sync_tokens;
+    size_t sync_count, sync_capacity;
     void (*emit_sync)(uint16_t);
     int notifying_sync;
 };
@@ -118,8 +120,7 @@ void GXPokeARGB(uint16_t x,uint16_t y,uint32_t argb) { OrreGXCopy *g=required();
 void GXPeekARGB(uint16_t x,uint16_t y,void *argb) { OrreGXCopy *g=required(); const unsigned char *p=g->rgba+index_at(g,x,y)*4; orre_write_be32(checked(g,argb,4,NULL),(uint32_t)p[3]<<24|(uint32_t)p[0]<<16|(uint32_t)p[1]<<8|p[2]); }
 void GXPokeZ(uint16_t x,uint16_t y,uint32_t depth) { OrreGXCopy *g=required(); if(depth>0xffffff) abort(); g->depth[index_at(g,x,y)]=depth; }
 void GXPeekZ(uint16_t x,uint16_t y,void *depth) { OrreGXCopy *g=required(); orre_write_be32(checked(g,depth,4,NULL),g->depth[index_at(g,x,y)]); }
-static void completed(void *context,int32_t kind,uint32_t token) {
-    OrreGXCopy *g=context; if(!valid(g) || !g->pending || (kind!=1 && kind!=2)) abort(); --g->pending;
+static void notify(OrreGXCopy *g,int32_t kind,uint32_t token) {
     uint32_t callback;
     if(kind==1) { g->completed=token; callback=g->done_callback; } else { g->token=(uint16_t)token; callback=g->sync_callback; }
     if(!callback) return;
@@ -136,6 +137,18 @@ static void completed(void *context,int32_t kind,uint32_t token) {
         g->notifying_sync=0;
     }
     g->runtime->interrupts=0; OSClearContext(temporary); orre_context_switch(g->runtime,old);
+}
+static void completed(void *context,int32_t kind,uint32_t token) {
+    OrreGXCopy *g=context;
+    if(!valid(g) || !g->pending || (kind!=1 && kind!=2 && kind!=3)) abort();
+    --g->pending;
+    if (kind!=3) {
+        notify(g,kind,token);
+        return;
+    }
+    // A single FIFO replay can retire more tokens than the OS event queue has slots.
+    for (size_t i=0; i<g->sync_count; ++i) notify(g,2,g->sync_tokens[i]);
+    g->sync_count=0;
 }
 static void *set_callback(uint32_t *slot,void *pointer) {
     OrreGXCopy *g=required(); uint32_t address,old=*slot;
@@ -154,8 +167,19 @@ void orre_gx_copy_gpu_sync(uint16_t token) {
     OrreGXCopy *g=required();
     g->gpu_token=token;
     if (!g->sync_callback) return;
-    if (!orre_runtime_enqueue(g->runtime,completed,g,2,token)) abort();
-    ++g->pending;
+    if (g->sync_count==g->sync_capacity) {
+        if (g->sync_capacity>SIZE_MAX/(2*sizeof *g->sync_tokens)) abort();
+        size_t capacity=g->sync_capacity ? g->sync_capacity*2 : 64;
+        uint16_t *tokens=realloc(g->sync_tokens,capacity*sizeof *tokens);
+        if (!tokens) abort();
+        g->sync_tokens=tokens;
+        g->sync_capacity=capacity;
+    }
+    if (!g->sync_count) {
+        if (!orre_runtime_enqueue(g->runtime,completed,g,3,0)) abort();
+        ++g->pending;
+    }
+    g->sync_tokens[g->sync_count++]=token;
 }
 void GXSetDrawSync(uint16_t token) {
     OrreGXCopy *g=required();
@@ -176,5 +200,5 @@ void GXPixModeSync(void) { required(); if(!orre_gx_geometry_ready()) abort(); at
 int orre_gx_copy_shutdown(OrreGXCopy *g) {
     if(!valid(g) || g->runtime->polling) return 0;
     if(orre_runtime_remove_events(g->runtime,completed,g)!=g->pending) abort();
-    --g->runtime->dependents; current=NULL; free(g->rgba); free(g->depth); free(g); return 1;
+    --g->runtime->dependents; current=NULL; free(g->sync_tokens); free(g->rgba); free(g->depth); free(g); return 1;
 }

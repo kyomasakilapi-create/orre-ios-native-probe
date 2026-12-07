@@ -102,6 +102,14 @@ int orre_gx_copy_self_test(char *message,size_t capacity) {
     CHECK(GXReadDrawSync()==1 && s.sync==2);
     OSRestoreInterrupts(saved);
     CHECK(s.sync==4 && s.token==1 && s.valid && GXReadDrawSync()==1);
+    saved=OSDisableInterrupts();
+    for (unsigned i=0; i<ORRE_EVENT_LIMIT*2; ++i)
+        orre_gx_copy_gpu_sync((uint16_t)(100+i));
+    CHECK(runtime.pending==1 && s.sync==4 && GXReadDrawSync()==100+ORRE_EVENT_LIMIT*2-1);
+    OSRestoreInterrupts(saved);
+    CHECK(runtime.pending==0 && s.sync==4+ORRE_EVENT_LIMIT*2 &&
+          s.token==100+ORRE_EVENT_LIMIT*2-1 && s.valid);
+
     orre_gx_copy_set_sync_backend(gx, NULL);
     uint32_t address; CHECK(orre_guest_logical(&window,GXSetDrawDoneCallback(NULL),&address) && address==0x80003100);
     CHECK(orre_guest_logical(&window,GXSetDrawSyncCallback(NULL),&address) && address==0x80003104);
