@@ -134,6 +134,8 @@ int main(void) {
         [log recordVideoSummaries:@[sample] audio:@"合成出力 48000Hz" timing:@"合成復帰負荷 10ms"];
         CHECK([reopened.text containsString:@"合成出力 48000Hz"] &&
               ![reopened.text containsString:@"合成出力 44100Hz"]);
+        [log recordHeartbeat:@"合成稼働確認 映像12回"];
+        CHECK([reopened.text containsString:@"最終稼働確認"] && [reopened.text containsString:@"合成稼働確認 映像12回"]);
         for (unsigned i = 1; i <= 10; ++i)
             [log recordPhase:[NSString stringWithFormat:@"GX診断 %u/10", i]];
         CHECK([reopened.lastPhase isEqualToString:@"GX診断 10/10"]);
@@ -141,6 +143,7 @@ int main(void) {
         html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
         CHECK([[html componentsSeparatedByString:@"GX診断 "] count] == 11);
         CHECK([log beginWithVersion:@"0.1.2" build:@"21"]);
+        CHECK([reopened.text containsString:@"前回の最終稼働確認"] && [reopened.text containsString:@"合成稼働確認 映像12回"]);
         CHECK([reopened.text containsString:@"前回の最新の音声・負荷計測"] &&
               [reopened.text containsString:@"合成出力 48000Hz\n合成復帰負荷 10ms"] &&
               ![reopened.text containsString:@"合成出力 44100Hz"]);

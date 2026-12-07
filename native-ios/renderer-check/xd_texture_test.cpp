@@ -97,6 +97,23 @@ static bool captureList(OrreXdFifo *fifo, unsigned char *list) {
         allBytes(list + 32, list + 96, 0xa5) && played;
 }
 
+static std::vector<uint16_t> retiredTokens;
+static void captureDrawToken(uint16_t token) { retiredTokens.push_back(token); }
+
+static bool testFifoDrawTokens(OrreXdFifo *fifo) {
+    retiredTokens.clear();
+    const auto previous = GXSetDrawSyncCallback(captureDrawToken);
+    const uint16_t before = GXReadDrawSync();
+    GXSetDrawSync(0xfffe);
+    GXSetDrawSync(1);
+    orre_xd_GXFlush();
+    const bool deferred = retiredTokens.empty() && GXReadDrawSync() == before;
+    const bool ran = orre_xd_fifo_run(fifo);
+    GXSetDrawSyncCallback(previous);
+    return deferred && ran && GXReadDrawSync() == 1 &&
+        retiredTokens == std::vector<uint16_t>{0xfffe, 1};
+}
+
 static bool testGuestDisplayLists(OrreRuntime &runtime, OrreGuestWindow &window) {
     auto *fifo = orre_xd_fifo_open(&runtime);
     if (!fifo) return false;
@@ -109,7 +126,7 @@ static bool testGuestDisplayLists(OrreRuntime &runtime, OrreGuestWindow &window)
     bool passed = sdk && orre_xd_fifo_init(fifo, gp, window.mem1 + 0x70000, 1024) &&
         orre_xd_fifo_init(fifo, cpu, ring, 1024) && orre_xd_fifo_gpu(fifo, gp) && orre_xd_fifo_cpu(fifo, gp) &&
         captureList(fifo, list) && captureList(fifo, listAlias) &&
-        std::memcmp(list,listAlias,64)==0 && orre_xd_fifo_cpu(fifo, cpu);
+        std::memcmp(list,listAlias,64)==0 && testFifoDrawTokens(fifo) && orre_xd_fifo_cpu(fifo, cpu);
     if (passed) {
         std::memset(ring, 0xa5, 1024);
         orre_xd_wgpipe_i8(0);  // Start a ring write without publishing it to the GPU.
