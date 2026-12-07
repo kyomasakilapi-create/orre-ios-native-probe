@@ -104,6 +104,8 @@ def build(root, zstd, renderer_source):
                         + '\n', encoding='utf-8')
     run([clangpp, '@' + str(response)])
     result = subprocess.run([app, '--host-check'], capture_output=True, text=True, timeout=30)
+    if result.returncode and result.stderr:
+        print(result.stderr[-2400:].strip(), flush=True)
     milestones = result.stdout.splitlines()
     memory_ready = 'ORRE_XD_START boot-memory-ready' in milestones
     pad_ready = 'ORRE_XD_START pad-input-ready' in milestones
