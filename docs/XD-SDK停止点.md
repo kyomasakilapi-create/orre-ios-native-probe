@@ -51,3 +51,36 @@ git ls-files 'native-ios/core/*' 'native-ios/renderer-check/*' |
 | `native-ios/core/xd_projection_bridge.c` | `colo_xd_camera_in_part` (16, 20) |
 | `native-ios/renderer-check/xd_fifo_sdk.cpp` | `rejected` (71) |
 | `native-ios/renderer-check/xd_gx_matrices.cpp` | `matrixBytes` (18) |
+
+## 固定XDで検出した直接呼び出し
+
+build 26の固定変換IRから、SDKの公開入口への直接呼び出しを抽出した。同名単位はバインディング済みのIRを優先した。関数値を経由する呼び出し、Cのアプリ側起動コード、実機での到達はこの件数に含まない。
+
+| SDK | 直接呼び出しの数 | 変換単位 |
+| --- | ---: | --- |
+| `GXSetDrawSync` | 1 | `game_pxdvs_GSAPI_GSgfxM_token` |
+| `GXReadDrawSync` | 1 | `game_pxdvs_GSAPI_GSgfxM_token` |
+| `GXSetDrawSyncCallback` | 2 | `game_pxdvs_GSAPI_GSgfxM_gpu` |
+| `GXSetDrawDone` | 1 | `game_pxdvs_GSAPI_GSgfxM_render` |
+| `GXDrawDone` | 3 | `game_pxdvs_GSAPI_GSgfxM_gpu`、`game_pxdvs_GSAPI_GSgfxM_video` |
+| `GXSetDispCopyYScale` | 0 | 検出なし |
+| `OSCancelThread` | 0 | 検出なし |
+| `OSSetThreadPriority` | 0 | 検出なし |
+| `OSSuspendThread` | 1 | `game_agbCommunication` |
+| `OSInitThreadQueue` | 2 | `gba_GBA`、`musyx_runtime_hw_dolphin` |
+| `OSSetSoundMode` | 2 | `game_pxdvs_GSAPI_GSsnd_GSsnd` |
+| `OSSetProgressiveMode` | 2 | `game_menuLogoDemo` |
+| `DVDInit` | 1 | `game_pxdvs_GSAPI_GSdvd_GSdvd` |
+| `DVDSetAutoFatalMessaging` | 1 | `game_pxdvs_GSAPI_GSdvd_GSdvd` |
+| `PADSetSamplingCallback` | 1 | `game_pxdvs_GSAPI_GSinput_GSinput` |
+| `PADRead` | 1 | `game_pxdvs_GSAPI_GSinput_GSinput` |
+| `PADControlAllMotors` | 2 | `game_pxdvs_GSAPI_GSinput_GSinput` |
+| `SIGetTypeAsync` | 1 | `gba_GBAXfer` |
+| `AIInit` | 1 | `game_main` |
+| `AIInitDMA` | 2 | `musyx_runtime_hw_dolphin` |
+| `AIRegisterDMACallback` | 2 | `musyx_runtime_hw_dolphin` |
+| `DSPAddTask` | 1 | `musyx_runtime_hw_dolphin` |
+| `DSPSendMailToDSP` | 2 | `musyx_runtime_hw_dolphin` |
+| `ARStartDMA` | 0 | 検出なし |
+| `ARQSetChunkSize` | 1 | `game_main` |
+| `ARQPostRequest` | 3 | `game_pxdvs_GSAPI_GSfsys_fsysCache`、`musyx_runtime_hw_aramdma` |
