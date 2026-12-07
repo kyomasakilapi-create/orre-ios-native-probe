@@ -8,6 +8,10 @@
 
 PCの0.1.3は幅を見直した別候補として保管し、今回の検索・表示の基準は指定どおり固定0.1.2を使う。最初の町より先の翻訳再開はエンジン側の到達確認を待つ。
 
+固定0.1.2の照合条件はDOL 24件、`common_rel` 1,030件、FSYS 1,358件（フォント0が981件、フォント1が377件）。FSYSは、原作側で転送と展開が完了し `floorReadMsgPostFunc` が呼ばれる直前に、アーカイブとメンバーの識別子、サイズ、バッファーの参照を保持している。`GSmsgOpen` が変換する前の原文を使い、検索で選ばれた元バンクの文脈も照合する。複数の文を含むバンクでは、対象の文の終端を隣の文の先頭までに限定する。
+
+GC6J01は既存の素材用選択から読み取る。字形レシピはフォント0が327コードポイント、フォント1が181コードポイント。字形の収録を照合する際は、DOLの識別値、字形ブロックの位置と長さ、FSYSを使う場合はファイルとメンバーの識別子、フォント番号とセル寸法、フォント別の欠字件数を使う。上流生成器はDOLとFSYSの両方を走査するため、DOLだけで必要字形が揃うかは未確認。原作のフォント表に追加する際は、元の検索順と開閉時の寿命を維持する。
+
 ## 2026年12月7日の固定パック
 
 本人専用の非公開 `orre-ios-device-builds` の0.1.2を、新規取り込みと原作検索接続の基準にする。固定コミット `ae1e543da57727b9cd0653fadd6bfdd7971aa57a` のファイルで、293,174バイト、SHA-256 `d83ffc8d2606b50a7ccea3e800e1a2d7ea70a0786f32fd44f574dfccfcd6d921`、対象版、1,394件・2,412照合条件を確認した。0.1.1に対し96条件追加、既存の条件と訳文の変更は0件だった。本文を含むJSONは本人承認済みの非公開配布先から取り込み、公開CIには自作データを使う。 [本人専用の固定0.1.2](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/ae1e543da57727b9cd0653fadd6bfdd7971aa57a/language-packs/xd-independent-ja/0.1.2/xd-independent-ja-0.1.2.json) [比較用の固定0.1.1](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/63459e96388336cb0689f79f8ffb59c3c8d4e747/language-packs/xd-independent-ja/0.1.1/xd-independent-ja-0.1.1.json)
