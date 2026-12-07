@@ -24,3 +24,30 @@ git ls-files 'native-ios/core/*' 'native-ios/renderer-check/*' |
 ```
 
 残件は、各候補の呼び出し元を戦闘・フィールド・セーブの実行経路に対応付け、続行しても状態を壊さないことが確認できた停止を診断と戻り値へ置き換えること。メモリー範囲・描画バッファーの所有権・ゲストコールバックに関する障害では正常完了を返せない。
+
+## 直接停止を含む関数
+
+構文木で停止呼び出しを含む関数を列挙した。固定portのGXレンダラーでは `fatal` 呼び出しも含めた。行番号は候補のコードと固定port上の停止位置。依存先の停止が呼び出し元に伝播する範囲は、実行経路の照合対象に残す。
+
+| ソース | 直接停止する関数と停止行 |
+| --- | --- |
+| `ext/sms_gx/src/gx_fifo.cpp` | `fatal` (62)、`buildSetup` (889)、`pipeGrow` (1471) |
+| `ext/sms_gx/src/gx_glthread.cpp` | `reserve` (158) |
+| `ext/sms_gx/src/gx_render.cpp` | `reserve` (368) |
+| `ext/sms_gx/src/mtl/glmtl_device.mm` | `Ring::alloc` (183) |
+| `ext/sms_gx/src/vk/glvk_device.cpp` | `submitSegment` (241)、`Ring::alloc` (572) |
+| `native-ios/core/dvd_services.c` | `DVDInit` (239)、`done` (296, 299, 304)、`orre_dvd_shutdown` (313, 315)、`DVDSetAutoFatalMessaging` (351) |
+| `native-ios/core/gx_copy.c` | `required` (24)、`checked` (27)、`colo_GXSetCopyClear` (92)、`GXSetDispCopySrc` (95)、`GXSetDispCopyDst` (98)、`GXSetDispCopyYScale` (99)、`GXSetDispCopyGamma` (100)、`GXSetDispCopyFrame2Field` (101)、`GXSetCopyClamp` (102)、`GXSetCopyFilter` (104, 105, 109, 110)、`GXCopyDisp` (115)、`index_at` (116)、`GXPokeZ` (119)、`completed` (122, 128, 129, 131)、`set_callback` (142)、`marker` (147)、`GXSetDrawDone` (148)、`orre_gx_copy_set_sync_backend` (150)、`orre_gx_copy_gpu_sync` (157)、`GXDrawDone` (170, 172)、`GXFlush` (174)、`GXPixModeSync` (175)、`orre_gx_copy_shutdown` (178) |
+| `native-ios/core/gx_geometry.c` | `required` (19)、`GXClearVtxDesc` (42)、`GXSetVtxDesc` (44)、`GXSetVtxAttrFmt` (49)、`GXSetArray` (55)、`GXBegin` (157, 159)、`GXEnd` (161)、`colo_wgpipe_i8` (162)、`colo_wgpipe_i16` (163)、`colo_wgpipe_i32` (164)、`colo_wgpipe_i64` (165)、`GXCallDisplayList` (168) |
+| `native-ios/core/os_alarm.c` | `required` (26)、`memory` (30)、`checked` (35)、`callback` (40)、`find` (51)、`dispatch` (116, 119)、`OSCreateAlarm` (147)、`set` (152)、`OSSetAlarm` (157)、`OSSetPeriodicAlarm` (163) |
+| `native-ios/core/os_context.c` | `required` (4)、`orre_context_switch` (7, 9)、`OSGetCurrentContext` (22)、`OSSetCurrentContext` (26)、`OSClearContext` (32) |
+| `native-ios/core/os_threads.c` | `memory` (40)、`logical` (43)、`required` (46)、`select_thread` (119)、`safe` (131)、`finish_thread` (143)、`reap` (164)、`OSSuspendThread` (268)、`OSInitThreadQueue` (282)、`OSSleepThread` (287)、`OSJoinThread` (310)、`OSDetachThread` (321) |
+| `native-ios/core/runtime_core.c` | `required` (52)、`orre_runtime_ticks` (120)、`OSSetArenaLo` (220)、`OSSetArenaHi` (225)、`OSSetSoundMode` (250)、`OSSetProgressiveMode` (252) |
+| `native-ios/core/xd_ai.c` | `orre_xd_musyx_output` (41, 45)、`dma_completed` (143)、`interface` (203, 208)、`AIInit` (215)、`AIInitDMA` (221, 223)、`AIRegisterDMACallback` (231) |
+| `native-ios/core/xd_aram.c` | `active_runtime` (11)、`aram` (20)、`ARStartDMA` (49)、`ARQSetChunkSize` (73)、`ARQPostRequest` (87, 91, 105) |
+| `native-ios/core/xd_card_bridge.c` | `card_address_or_zero` (15)、`orre_rules_card_defer` (82, 84)、`orre_rules_card_call` (88)、`orre_rules_card_invalidate` (96) |
+| `native-ios/core/xd_dsp.c` | `dsp` (10)、`report_task` (22)、`notify` (28)、`DSPAddTask` (35)、`DSPSendMailToDSP` (69) |
+| `native-ios/core/xd_pad.c` | `pad` (148, 151)、`PADSetSamplingCallback` (169, 170)、`PADRead` (207)、`PADControlAllMotors` (245)、`SIGetTypeAsync` (274) |
+| `native-ios/core/xd_projection_bridge.c` | `colo_xd_camera_in_part` (16, 20) |
+| `native-ios/renderer-check/xd_fifo_sdk.cpp` | `rejected` (71) |
+| `native-ios/renderer-check/xd_gx_matrices.cpp` | `matrixBytes` (18) |
