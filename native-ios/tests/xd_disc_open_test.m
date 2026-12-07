@@ -31,11 +31,18 @@ int main(int argc, char **argv) {
         CHECK([store selectRuntimeGameID:@"GC6E01" error:NULL]);
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
         CHECK([error.localizedDescription containsString:@"北米版コロシアムの固定リビジョンに一致しません"]);
+        NSDictionary *selectedColosseum = [store selectedRuntime:NULL];
+        CHECK([selectedColosseum[@"game_id"] isEqual:@"GC6E01"]);
+        CHECK(![[OrreRetailDisc alloc] initWithStore:store gameID:@"GXXE01" error:&error]);
+        CHECK([error.localizedDescription containsString:@"起動するディスクがありません"]);
 
         memcpy(fixture.mutableBytes, "GXXE01", 6);
         CHECK([fixture writeToURL:source options:0 error:NULL]);
         NSDictionary *retargeted = [store importURL:source progress:[NSProgress progressWithTotalUnitCount:1] error:NULL];
         CHECK(retargeted);
+        CHECK(![[OrreRetailDisc alloc] initWithStore:store gameID:@"GXXE01" error:&error]);
+        CHECK([error.localizedDescription containsString:@"北米版XDの固定リビジョンに一致しません"]);
+        CHECK([[store selectedRuntime:NULL] isEqualToDictionary:selectedColosseum]);
         CHECK([store selectRuntimeGameID:@"GXXE01" error:NULL]);
         CHECK(![[OrreRetailDisc alloc] initWithStore:store error:&error]);
         CHECK([error.localizedDescription containsString:@"北米版XDの固定リビジョンに一致しません"]);

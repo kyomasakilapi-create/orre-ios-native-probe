@@ -27,11 +27,15 @@ static NSError *launchError(NSString *message) {
     int _descriptor;
 }
 - (instancetype)initWithStore:(OrreDiscStore *)store error:(NSError **)error {
+    return [self initWithStore:store gameID:nil error:error];
+}
+- (instancetype)initWithStore:(OrreDiscStore *)store gameID:(NSString *)requestedGameID error:(NSError **)error {
     self = [super init];
     if (!self) return nil;
     _descriptor = -1;
     NSError *problem = nil;
-    NSDictionary *receipt = [store selectedRuntime:&problem];
+    NSDictionary *receipt = requestedGameID ? [store runtimeForGameID:requestedGameID error:&problem] :
+        [store selectedRuntime:&problem];
     if (!receipt) {
         if (error) *error = problem ?: launchError([NSString stringWithFormat:
             @"起動するディスクがありません。%@にコピーしてから取り込んでください。", OrreDiscInboxLocation]);
@@ -67,6 +71,7 @@ static NSError *launchError(NSString *message) {
         return nil;
     }
     _title = xd ? OrreRetailTitleXD : OrreRetailTitleColosseum;
+    _revision = revision;
     return self;
 }
 - (void)dealloc {

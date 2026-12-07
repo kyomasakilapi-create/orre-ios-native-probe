@@ -16,6 +16,8 @@ typedef NS_ENUM(NSInteger, OrreRetailTitle) {
 @interface OrreRetailDisc : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 - (instancetype)initWithStore:(OrreDiscStore *)store error:(NSError **)error;
+- (instancetype)initWithStore:(OrreDiscStore *)store gameID:(NSString *)gameID error:(NSError **)error;
 @property(nonatomic, readonly) OrreDiscReader *reader;
 @property(nonatomic, readonly) OrreRetailTitle title;
+@property(nonatomic, readonly) OrreDiscRevision revision;
 @end
