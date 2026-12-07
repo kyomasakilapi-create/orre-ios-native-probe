@@ -69,6 +69,14 @@ int main(void) {
         CHECK(![pack guestTranslationForBank:bankData context:@"main.dol" combinedKey:combined + 1]);
         NSData *truncated = [NSData dataWithBytes:bank length:sizeof(bank) - 1];
         CHECK(![pack guestTranslationForBank:truncated context:@"main.dol" combinedKey:combined]);
+        const uint8_t adjacent[] = {
+            0, 17, 0, 0, 0, 2, 'e', 'n', 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 4, 0xd2, 0, 0, 0, 32,
+            0, 0, 4, 0xd3, 0, 0, 0, 39,
+            0, 0x41, 0xff, 0xff, 2, 0, 0x42, 0, 0
+        };
+        NSData *adjacentBank = [NSData dataWithBytes:adjacent length:sizeof(adjacent)];
+        CHECK(![pack guestTranslationForBank:adjacentBank context:@"main.dol" combinedKey:combined]);
         CHECK([Lookup(pack, archive, sourceA) isEqual:archiveRow[@"jp"]]);
         CHECK([Lookup(pack, @"main.dol", sourceB) isEqual:variantRow[@"jp"]]);
         CHECK(!Lookup(pack, archive, sourceB));

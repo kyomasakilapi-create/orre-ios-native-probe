@@ -29,8 +29,13 @@ int orre_xd_message_source(const uint8_t *bank, size_t size, uint32_t combined_k
     }
     if (!text_offset) return 0;
 
+    size_t text_end = size;
+    for (size_t i = 0; i < count; ++i) {
+        const size_t offset = orre_read_be32(bank + BankHeaderSize + i * BankEntrySize + 4);
+        if (offset > text_offset && offset < text_end) text_end = offset;
+    }
     const uint8_t *text = bank + text_offset;
-    size_t limit = size - text_offset;
+    size_t limit = text_end - text_offset;
     if (limit > TextByteLimit + 2) limit = TextByteLimit + 2;
     for (size_t at = 0; limit - at >= 2;) {
         const uint16_t code = read_be16(text + at);
