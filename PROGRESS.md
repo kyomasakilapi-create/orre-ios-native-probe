@@ -827,3 +827,5 @@
 - **次にやること**。統合候補のMac検証後に、トークン通知を使う実機のバトル・歩行・保存・復帰を一括で確認できる状態にする。SDK停止一覧は戦闘、フィールド、保存からの到達性の照合を継続する。 [実機試験手順](cloud/実機再試験_日本語.md)
 
 - 統合先行版 `9b72ad7` のMacでは、厳格リンク未解決0件、無ディスク90秒、合成パック62項目、iPhone向けIPA検査が合格。FIFOを同じ記述子で共有すると記録を迂回するため、新しい順序の回帰試験は記録用と描画用の記述子を分けた。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47775288989)
+
+- build 27の配布版 `e087513` はMacの原作552単位の厳格リンクで未解決0件、FIFOトークン順、無ディスク90秒、合成カード109項目、合成パック62項目、起動報告63項目とIPA検査に合格。非公開で取得し直したIPAは4,627,054バイト、SHA-256 `27da2244867eb46fe4df658ad242987d41b8bb07d93e6df35bd0c3245c69f7fd`、ZIP CRC一致。次は本人のiPhoneで一括試験。 [Mac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47777035116) [一括試験](cloud/実機再試験_日本語.md#build-27の一括試験)
