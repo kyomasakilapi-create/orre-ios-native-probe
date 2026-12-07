@@ -32,6 +32,7 @@ typedef struct {
     uint32_t device_rate, queue_frames, staged_frames;
     uint32_t queue_rebuilds, dropped_frames, failures, returned, drained;
     uint64_t output_samples, output_rail_positive, output_rail_negative;
+    uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
     int32_t queue_status;
     uint64_t route, retry_at, running_check_at;
     int started, primed, reported_pcm, prepared_before, measure_output;
@@ -81,10 +82,7 @@ static void stop(void *context) {
     if (callbacks) atomic_store_explicit(&callbacks->accepting, false, memory_order_release);
     OSStatus disposal = 0;
     if (audio->queue) {
-        if (audio->started) {
-            const OSStatus error = AudioQueueStop(audio->queue, true);
-            if (error) remember_error(audio, error);
-        }
+        // Immediate disposal also stops playback, with one synchronous framework call.
         disposal = AudioQueueDispose(audio->queue, true);
         if (disposal) remember_error(audio, disposal);
         audio->queue = NULL;
@@ -120,7 +118,9 @@ static void retry_queue(AppleAudio *audio, OSStatus error, uint64_t now) {
 static int sync_session(AppleAudio *audio) {
     const uint64_t route = atomic_load_explicit(&session_snapshot, memory_order_acquire);
     if (route != audio->route) {
+        const uint64_t started = audio->measure_output && audio->queue ? orre_host_monotonic_ns(NULL) : 0;
         stop(audio);
+        if (started) audio->route_dispose_ns += orre_host_monotonic_ns(NULL) - started;
         audio->route = route;
         audio->device_rate = (uint32_t)route & ~session_playable;
     }
@@ -274,6 +274,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     if (!audio->queue) {
         if (now < audio->retry_at) return;
         const OSStatus error = prepare(audio);
+        if (audio->measure_output) audio->queue_prepare_ns += orre_host_monotonic_ns(NULL) - now;
         if (error) {
             retry_queue(audio, error, now);
             return;
@@ -317,7 +318,9 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     // Submit 20 ms per buffer and prefill 60 ms at the current route rate.
     const unsigned queued = BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->callbacks->available, memory_order_acquire));
     if (!audio->started && queued >= START_BUFFERS && now >= audio->retry_at) {
+        const uint64_t started = audio->measure_output ? orre_host_monotonic_ns(NULL) : 0;
         const OSStatus error = AudioQueueStart(audio->queue, NULL);
+        if (started) audio->queue_start_ns += orre_host_monotonic_ns(NULL) - started;
         if (error) {
             retry_queue(audio, error, now);
         } else {
@@ -331,7 +334,9 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
 
 static void metrics(void *context, OrreAudioMetrics *summary) {
     AppleAudio *audio = context;
-    sync_session(audio);
+    // Collecting a report must not stop or dispose a queue on the render path.
+    const uint64_t route = audio->queue ? audio->route :
+        atomic_load_explicit(&session_snapshot, memory_order_acquire);
     summary->queued = audio->queue ?
         BUFFERS - (unsigned)__builtin_popcount(atomic_load_explicit(&audio->callbacks->available, memory_order_acquire)) : 0;
     summary->returned = audio->returned;
@@ -344,15 +349,19 @@ static void metrics(void *context, OrreAudioMetrics *summary) {
     summary->dropped_frames = audio->dropped_frames;
     summary->failures = audio->failures;
     summary->running = audio->started;
-    summary->device_rate = audio->device_rate;
+    summary->device_rate = route ? (uint32_t)route & ~session_playable : ORRE_AI_RATE;
     summary->queue_rebuilds = audio->queue_rebuilds;
-    summary->session_generation = (uint32_t)(audio->route >> 32);
+    summary->session_generation = (uint32_t)(route >> 32);
     summary->queue_status = audio->queue_status;
     summary->output_path = !audio->queue ? ORRE_AUDIO_OUTPUT_UNAVAILABLE :
         audio->converter ? ORRE_AUDIO_OUTPUT_CONVERTED : ORRE_AUDIO_OUTPUT_DIRECT;
     summary->output_samples = audio->output_samples;
     summary->output_rail_positive = audio->output_rail_positive;
     summary->output_rail_negative = audio->output_rail_negative;
+    summary->route_dispose_ns = audio->route_dispose_ns;
+    summary->queue_prepare_ns = audio->queue_prepare_ns;
+    summary->queue_start_ns = audio->queue_start_ns;
+    audio->route_dispose_ns = audio->queue_prepare_ns = audio->queue_start_ns = 0;
     audio->output_samples = audio->output_rail_positive = audio->output_rail_negative = 0;
     audio->failures = 0;
     audio->dropped_frames = 0;

@@ -26,6 +26,7 @@ typedef struct {
     uint64_t dma_submit_ticks, dma_callback_ticks;
     uint64_t mix_peak, mix_overrange_samples, mix_clipped_samples, dma_rail_samples;
     uint64_t output_samples, output_rail_positive, output_rail_negative;
+    uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
     OrreWorkMetrics work;
     uint32_t peak, queued, returned, failures;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;

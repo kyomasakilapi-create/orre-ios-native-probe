@@ -916,7 +916,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             @"音声計測｜sample=%llu RMS=%.6f peak=%.6f 非ゼロ=%.2f%% queue running=%d 待機=%u 返却=%u エラー=%u"
              " アプリ側バッファー全返却=%u 廃棄フレーム=%u DMA時刻の再設定=%u"
              "｜混合ピーク=%llu 範囲超過=%llu 制限=%u/%uブロック 最終クリップ=%llu DMA上限値=%llu"
-             "｜入力=%uHz キュー=%uHz 変換=%@ 出力sample=%llu 上限値 +%llu/-%llu 再構築=%u セッション世代=%u OSStatus=%d",
+             "｜入力=%uHz キュー=%uHz 変換=%@ 出力sample=%llu 上限値 +%llu/-%llu 再構築=%u セッション世代=%u OSStatus=%d"
+             "｜キュー破棄 %.2fms 準備 %.2fms 開始 %.2fms",
             serial(audio.samples), rms, double(audio.peak) / 32768.0, nonzero,
             audio.running, audio.queued, audio.returned, audio.failures,
             audio.drained, audio.dropped_frames, audio.dma_rebases,
@@ -924,7 +925,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             serial(audio.mix_clipped_samples), serial(audio.dma_rail_samples),
             static_cast<unsigned>(ORRE_AI_RATE), audio.device_rate, conversion, serial(audio.output_samples),
             serial(audio.output_rail_positive), serial(audio.output_rail_negative),
-            audio.queue_rebuilds, audio.session_generation, audio.queue_status];
+            audio.queue_rebuilds, audio.session_generation, audio.queue_status,
+            double(audio.route_dispose_ns) / 1e6, double(audio.queue_prepare_ns) / 1e6,
+            double(audio.queue_start_ns) / 1e6];
         [summaries addObject:latestAudio];
         if (audio.window_ticks) {
             const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
