@@ -175,6 +175,7 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) UILabel *languageSourceStatus;
 @property(nonatomic,strong) UILabel *xdJapaneseDisplayStatus;
 @property(nonatomic,strong) UILabel *comparisonStatus;
+@property(nonatomic) BOOL japaneseSourceReady;
 @property(nonatomic,strong) NSArray<UIButton *> *discControls;
 @property(nonatomic,strong) UIButton *retailButton;
 @property(nonatomic,strong) UILabel *lastRetailStatus;
@@ -341,6 +342,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         [self openBootLog];
         return;
     }
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"] && !self.japaneseSourceReady) return;
     NSDictionary *current = [self.discStore selectedRuntime:NULL];
     if ([current[@"pinned_xd"] boolValue]) [self startRetail];
 }
@@ -370,8 +372,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self refreshJapaneseSource];
 }
 - (void)refreshJapaneseSource {
+    if (self.discProgress) return;
     NSError *error=nil;
     NSDictionary *receipt=[self.discStore inspectLanguageSource:&error];
+    self.japaneseSourceReady=receipt!=nil && !error;
     self.languageSourceStatus.text=OrreJapaneseSourceStatus(receipt,error);
     self.xdJapaneseDisplayStatus.text=OrreJapaneseDisplayStatus(
         [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"],receipt,error);
@@ -453,7 +457,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
             self.discProgress=nil;
             [self refreshMediaActions];
             if (receipt) [self refreshDiscSelection];
-            else status.text=error.localizedDescription ?: @"選択したディスクの登録情報を確認できません。";
+            else {
+                [self refreshJapaneseSource];
+                status.text=error.localizedDescription ?: @"選択したディスクの登録情報を確認できません。";
+            }
             if (role==OrreDiscLanguageSource && self.view.window && !self.presentedViewController) {
                 NSString *message=receipt ? [NSString stringWithFormat:
                     @"GC6J01 を日本語の素材用として登録しました。\nディスクID %@ ／ ファイル名 %@",
