@@ -836,4 +836,6 @@
 - コード `f5f81c1`。起動・再構築時は20 msのPCMを6個蓄えてから再生する。4個未満に落ちた後は次のDMA供給で、必要に応じて無音を入れて6個まで戻す。実測最少、目標未満への遷移、再充填、無音補充を実行全体で集計する。ゲーム側のPCM生成自体が休止している間の音は補えない。
 - 旧形式は詳細欄が112,000文字に達すると毎秒の行を追加しない。毎秒の短い記録を直近360件の別枠に保存し、古い行を外した数と計測の欠落も記録する。書き込みは専用キューへ渡し、書き込み中は描画側を待たせない。
 - FIFOの同値書き込みと同一状態のバッチ化は固定GXに既存。コピーやパレット転送の準備レジスターの更新で描画を分割しないようにした。コピー実行とパレット転送では従来どおり順序を保つ。実機のフィールドでの負荷差と同場面の画素比較は未確認。
-- 未解決件数はbuild 27のXD厳格リンクで0件。build 28の集計は検証中。 **次にやること**。MacとiPhone向けIPAの検証を通し、本人のiPhoneで約5分の移動・バトルと保存を1回で確認する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48073617536) [一括試験](cloud/実機再試験_日本語.md#build-28の一括試験)
+- build 28は原作552単位と固定MetalのiPhone厳格リンクで全分類の未解決0件。Macで合成カード109項目、音声キューの枯渇と再充填、合成画素、起動報告65項目、90秒の無ディスク試験に合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48073617536)
+- 非公開の配布先から再取得したIPAは4,629,661バイト、SHA-256 `b6ce08499d964272d7f24c06aec20ad57ff486ea2ed9bb558a9e699c9bb51e0d`。版、ZIP CRC、実機arm64、実行ファイルのハッシュは配布記録と一致した。 [本人専用のbuild 28 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/60892438e23a377d0924fa472d0b57d69f781766/builds/expanded-retail/0.1.2-b28-f5f81c171b84-b6ce08499d96/OrreAssetFreeProbe-0.1.2-b28-unsigned.ipa)
+- **次にやること**。本人のiPhoneで約5分の移動・バトルと保存を1回で行い、実際の音とキューの深さ、毎秒記録の継続、同じ場面の外観と描画負荷を確認する。 [一括試験](cloud/実機再試験_日本語.md#build-28の一括試験)
