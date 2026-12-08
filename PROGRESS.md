@@ -847,3 +847,10 @@
 - build 29のXD厳格リンクは原作552単位、未解決は全分類0件。Macでディスク取り込み154項目、起動用ディスク選択27項目、XDパック62項目、起動報告65項目に合格した。合成GC6J01の再読込とDOL不一致の検出を確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48077548903)
 - 非公開配布先から取得し直したIPAは4,631,451バイト、SHA-256 `2d0e1930a7202e7d07935bcbc6d10d1f24cd7f423a9a301fed36717927094626`。版、ZIP CRC、実機arm64、実行ファイルのハッシュが配布記録と一致した。 [本人専用のbuild 29 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5e8c4fe21e4a1f2d049824ee6ba79dd7eb0a79a1/builds/expanded-retail/0.1.2-b29-1a47ea146154-2d0e1930a720/OrreAssetFreeProbe-0.1.2-b29-unsigned.ipa)
 - **次にやること**。登録結果を実機の一括試験で受け取り、字形の収録位置・寸法と原作の文章検索経路をつなぐ。 [一括試験](cloud/実機再試験_日本語.md#build-29の一括試験)
+
+## 2026年12月8日（日本時間） — XD build 30の縦持ちタッチ操作
+
+- コード `cd8e83b`。build 29を基に、固定中心のUIControlと別々の方向ボタンを、ゲームと入力テストで共通のタッチ画面に置き換えた。画面下半分は左にフローティングスティック、右に大きなA・B、その上に8方向十字キーとL・Z・R・X・Y・START。各ヒット領域は44pt以上。振動は設定からオフにできる。
+- スティックは接触位置から相対移動量を求め、半径6ptは中立、54ptで最大。主軸は-127〜+127で、画面上向きはPADで正のY。原作 `_inputPadCallback` はPADのYを画面座標系に戻してから取り込む。タッチはメインスティックだけを上書きし、物理コントローラーのCスティックや較正中心とは独立する。build 27の実機で無反応になった直接の原因は未特定。
+- 方向は45度刻み。接触IDごとに追跡し、キャンセル・復帰・回転・離脱時の解除を処理する。短いボタン入力は既存の原作ラッチまで保持する。起動報告に最後のタッチ変化をPADが取得した時刻と、キャンセルなどで強制解除した回数を記録する。Linuxで8方向の範囲と複数指の独立性を合成確認した。
+- 未解決件数はbuild 29のXD厳格リンクで全分類0件。build 30のMac検証を実行中。 **次にやること**。入力テストと実際の縦持ち片手操作を、移動・メニュー・バトル・セーブと同じ実機試験で確認する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48082113801) [一括試験](cloud/実機再試験_日本語.md#build-30の一括試験)
