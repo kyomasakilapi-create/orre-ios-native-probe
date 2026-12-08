@@ -844,4 +844,6 @@
 
 - build 27の実機で独自訳0.1.2の1,394件を検証できた。GC6J01を選び直した後の起動報告は未選択。build 27のコード上では登録と起動は同じ `language-sources/selected-source.json` を使う。端末の保存情報と登録時の成否を確認できないため、未選択の直接原因は未特定。
 - 日本語表示専用ブランチ `codex/xd-japanese-source-registration` の候補 `1a47ea1`。メイン画面にXD日本語設定の節を設け、登録直後と起動時に同じ保存参照のID・版・DOLを照合する。確認画面にIDと取り込み元、起動報告に保存ID・ファイル名・照合結果、画面と起動報告に英語表示の理由を出す。日本語設定がオンで素材用ディスクが未登録または不正なら、メイン画面から登録できる。XDの実行用参照とセーブは既存の経路を使う。
-- 未解決件数はbuild 28のXD厳格リンクで全分類0件。build 29は検証中。 **次にやること**。合成GC6J01で再読込・照合失敗を確認し、同時に実ディスクの字形位置と原作の文章検索の接続を進める。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48077548903) [登録手順](cloud/XD言語パック引き継ぎ_日本語.md#build-29の素材用ディスク登録)
+- build 29のXD厳格リンクは原作552単位、未解決は全分類0件。Macでディスク取り込み154項目、起動用ディスク選択27項目、XDパック62項目、起動報告65項目に合格した。合成GC6J01の再読込とDOL不一致の検出を確認した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48077548903)
+- 非公開配布先から取得し直したIPAは4,631,451バイト、SHA-256 `2d0e1930a7202e7d07935bcbc6d10d1f24cd7f423a9a301fed36717927094626`。版、ZIP CRC、実機arm64、実行ファイルのハッシュが配布記録と一致した。 [本人専用のbuild 29 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5e8c4fe21e4a1f2d049824ee6ba79dd7eb0a79a1/builds/expanded-retail/0.1.2-b29-1a47ea146154-2d0e1930a720/OrreAssetFreeProbe-0.1.2-b29-unsigned.ipa)
+- **次にやること**。登録結果を実機の一括試験で受け取り、字形の収録位置・寸法と原作の文章検索経路をつなぐ。 [一括試験](cloud/実機再試験_日本語.md#build-29の一括試験)
