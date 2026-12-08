@@ -10,6 +10,7 @@
 #import "disc_import.h"
 #import "xd_disc_open.h"
 #import "xd_retail_view.h"
+#import "xd_touch_view.h"
 #import "xd_text_pack.h"
 #import "xd_text_pack_store.h"
 #import <simd/simd.h>
@@ -289,6 +290,19 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"原作起動の診断モード" stack:diagnosticsSetting];
     [diagnosticsSetting addArrangedSubview:diagnostics];
     [stack addArrangedSubview:diagnosticsSetting];
+    [self label:@"タッチ操作" stack:stack];
+    [self button:@"入力テスト" action:@selector(openInputTest) stack:stack];
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{OrreTouchHapticsSetting: @YES}];
+    UISwitch *haptics = [UISwitch new];
+    haptics.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreTouchHapticsSetting];
+    haptics.accessibilityLabel = @"タッチ操作の振動";
+    [haptics addTarget:self action:@selector(changeTouchHaptics:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *touchSetting = [UIStackView new];
+    touchSetting.spacing = 12;
+    touchSetting.alignment = UIStackViewAlignmentCenter;
+    [self label:@"タッチ操作の振動" stack:touchSetting];
+    [touchSetting addArrangedSubview:haptics];
+    [stack addArrangedSubview:touchSetting];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
     self.lastRetailStatus = [self label:@"" stack:stack];
     [self button:@"原作起動報告" action:@selector(openBootLog) stack:stack];
@@ -333,6 +347,15 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self refreshJapaneseSource];
 }
 
+- (void)changeTouchHaptics:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:OrreTouchHapticsSetting];
+}
+
+- (void)openInputTest {
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"OrreTouchSetupOpened"];
+    [self.navigationController pushViewController:orre_create_xd_input_test_view() animated:YES];
+}
+
 - (void)startRetailAutomaticallyIfReady {
     if (self.autoBootEvaluated || self.discProgress || self.xdTextPackProgress || self.xdTextPackPicker ||
         !self.runtimeButton.enabled || !self.view.window ||
@@ -342,6 +365,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         [self openBootLog];
         return;
     }
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"OrreTouchSetupOpened"]) return;
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"] && !self.japaneseSourceReady) return;
     NSDictionary *current = [self.discStore selectedRuntime:NULL];
     if ([current[@"pinned_xd"] boolValue]) [self startRetail];
@@ -354,6 +378,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         self.discStatus.text=@"北米版コロシアムを選択済み。エンジンの接続を検証中です。";
         return;
     }
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"OrreTouchSetupOpened"];
     [self.navigationController pushViewController:orre_create_xd_retail_view(self.discStore,
         [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"]) animated:YES];
 }

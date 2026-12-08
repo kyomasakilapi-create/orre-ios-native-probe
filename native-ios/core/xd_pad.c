@@ -19,7 +19,9 @@ struct OrreTouchPad {
     pthread_mutex_t mutex;
     uint16_t held, pending, sampled;
     int8_t x, y;
-    int active, wait_for_neutral;
+    int active, wait_for_neutral, changed, stick_held;
+    uint64_t last_delivery_ns;
+    unsigned forced_releases;
 };
 
 OrreTouchPad *orre_touch_pad_open(void) {
@@ -41,8 +43,13 @@ void orre_touch_pad_set_active(OrreTouchPad *pad, int active) {
     pthread_mutex_lock(&pad->mutex);
     pad->active = active;
     if (!active) {
+        if (pad->held || pad->stick_held) {
+            ++pad->forced_releases;
+            pad->changed = 1;
+        }
         pad->held = pad->pending = pad->sampled = 0;
         pad->x = pad->y = 0;
+        pad->stick_held = 0;
         pad->wait_for_neutral = 1;
     }
     pthread_mutex_unlock(&pad->mutex);
@@ -68,8 +75,46 @@ void orre_touch_pad_stick(OrreTouchPad *pad, int8_t x, int8_t y) {
     if (pad->active) {
         pad->x = x;
         pad->y = y;
+        pad->stick_held = x || y;
     }
     pthread_mutex_unlock(&pad->mutex);
+}
+
+enum { Directions = ORRE_PAD_UP | ORRE_PAD_DOWN | ORRE_PAD_LEFT | ORRE_PAD_RIGHT };
+
+void orre_touch_pad_set_state(OrreTouchPad *pad, uint16_t buttons, int8_t x, int8_t y, int stick_held, int cancelled) {
+    pthread_mutex_lock(&pad->mutex);
+    if (pad->active) {
+        const uint16_t released = (uint16_t)(pad->held & ~buttons);
+        const uint16_t pressed = (uint16_t)(buttons & ~pad->held);
+        if (cancelled) {
+            if (released || (pad->stick_held && !stick_held)) ++pad->forced_releases;
+            pad->pending &= buttons;
+        }
+        if ((buttons & Directions) && ((pad->held ^ buttons) & Directions)) {
+            // A pending short tap can be delivered once, but never combined with a new direction.
+            pad->pending &= (uint16_t)~Directions;
+            pad->sampled &= (uint16_t)~Directions;
+            pad->pending |= buttons & Directions;
+        }
+        pad->pending |= pressed & ~Directions;
+        pad->sampled &= (uint16_t)~pressed;
+        if (pad->held != buttons || pad->x != x || pad->y != y || pad->stick_held != stick_held) pad->changed = 1;
+        pad->held = buttons;
+        pad->stick_held = stick_held;
+        pad->x = x;
+        pad->y = y;
+    }
+    pthread_mutex_unlock(&pad->mutex);
+}
+
+OrreTouchPadSnapshot orre_touch_pad_snapshot(OrreTouchPad *pad) {
+    OrreTouchPadSnapshot result = {0};
+    if (!pad) return result;
+    pthread_mutex_lock(&pad->mutex);
+    result = (OrreTouchPadSnapshot){pad->held, pad->x, pad->y, pad->last_delivery_ns, pad->forced_releases, pad->stick_held};
+    pthread_mutex_unlock(&pad->mutex);
+    return result;
 }
 
 static int controller_neutral(const OrrePadSample *controller) {
@@ -84,14 +129,20 @@ OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *cont
     OrrePadSample sample = {.connected = 1};
     if (controller && !controller->connected) controller = NULL;
     pthread_mutex_lock(&pad->mutex);
+    if (polling && pad->changed) {
+        pad->last_delivery_ns = orre_host_monotonic_ns(NULL);
+        pad->changed = 0;
+    }
     if (pad->active) {
         if (!controller || controller_neutral(controller)) pad->wait_for_neutral = 0;
         if (controller && !pad->wait_for_neutral) sample = *controller;
         if (polling) {
             const uint16_t touch = pad->held | pad->pending;
             pad->sampled = pad->pending;
+            if (touch & Directions) sample.buttons &= (uint16_t)~Directions;
             sample.buttons |= touch;
-            if (pad->x || pad->y) {
+            if (pad->stick_held) {
+                sample.touch_stick = 1;
                 sample.stick_x = pad->x;
                 sample.stick_y = pad->y;
             }
@@ -190,8 +241,8 @@ static void put_sample(unsigned char *output, OrrePadSample sample, OrrePadSampl
     unsigned face_mask = mode == 4 || mode == 2 ? 0xff : mode == 3 ? 0 : 0xf0;
     output[0] = (uint8_t)(sample.buttons >> 8);
     output[1] = (uint8_t)sample.buttons;
-    output[2] = centered(sample.stick_x, origin.stick_x);
-    output[3] = centered(sample.stick_y, origin.stick_y);
+    output[2] = centered(sample.stick_x, sample.touch_stick ? 0 : origin.stick_x);
+    output[3] = centered(sample.stick_y, sample.touch_stick ? 0 : origin.stick_y);
     output[4] = centered((int8_t)(sample.substick_x & sub_mask), (int8_t)(origin.substick_x & sub_mask));
     output[5] = centered((int8_t)(sample.substick_y & sub_mask), (int8_t)(origin.substick_y & sub_mask));
     output[6] = trigger(sample.left & trig_mask, origin.left & trig_mask);

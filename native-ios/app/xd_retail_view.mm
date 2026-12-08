@@ -1,5 +1,6 @@
 #include "xd_render_diagnostics.h"
 #import "xd_retail_view.h"
+#import "xd_touch_view.h"
 #import "xd_disc_open.h"
 #import "xd_boot_log.h"
 #import "expanded/xd_text_pack.h"
@@ -126,88 +127,6 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button, v
 
 UIViewController *orre_create_xd_boot_log_view(void) { return [OrreBootLogController new]; }
 
-@interface OrrePadButton : UIButton
-@end
-
-@implementation OrrePadButton
-- (BOOL)accessibilityActivate {
-    if (!self.enabled) return NO;
-    [self sendActionsForControlEvents:UIControlEventTouchDown];
-    [self sendActionsForControlEvents:UIControlEventTouchUpInside];
-    return YES;
-}
-@end
-
-@interface OrreStickView : UIControl
-@property(nonatomic, assign) OrreTouchPad *input;
-@end
-
-@implementation OrreStickView {
-    UIView *_knob;
-    CGPoint _position;
-}
-
-- (instancetype)initWithFrame:(CGRect)frame {
-    if ((self = [super initWithFrame:frame])) {
-        self.backgroundColor = UIColor.tertiarySystemFillColor;
-        self.isAccessibilityElement = YES;
-        self.accessibilityLabel = @"移動スティック";
-        _knob = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 34, 34)];
-        _knob.userInteractionEnabled = NO;
-        _knob.backgroundColor = UIColor.secondaryLabelColor;
-        _knob.layer.cornerRadius = 17;
-        [self addSubview:_knob];
-    }
-    return self;
-}
-
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    const CGFloat radius = CGRectGetWidth(self.bounds) / 2;
-    self.layer.cornerRadius = radius;
-    _knob.center = CGPointMake(CGRectGetMidX(self.bounds) + radius * 0.48 * _position.x,
-                               CGRectGetMidY(self.bounds) + radius * 0.48 * _position.y);
-}
-
-- (void)updateStick:(UITouch *)touch {
-    const CGPoint point = [touch locationInView:self];
-    const CGFloat range = CGRectGetWidth(self.bounds) * 0.33;
-    if (range <= 0) return;
-    const double x = (point.x - CGRectGetMidX(self.bounds)) / range;
-    const double y = (point.y - CGRectGetMidY(self.bounds)) / range;
-    const double length = std::hypot(x, y);
-    const double scale = length > 0.12 ? std::fmin(1.0, (length - 0.12) / 0.88) / length : 0.0;
-    _position = CGPointMake(x * scale, y * scale);
-    if (self.input) orre_touch_pad_stick(self.input, static_cast<int8_t>(std::lround(127 * _position.x)),
-                                      static_cast<int8_t>(std::lround(-127 * _position.y)));
-    [self setNeedsLayout];
-}
-
-- (BOOL)beginTracking:(UITouch *)touch withEvent:(UIEvent *)event {
-    (void)event;
-    [self updateStick:touch];
-    return YES;
-}
-
-- (BOOL)continueTracking:(UITouch *)touch withEvent:(UIEvent *)event {
-    (void)event;
-    [self updateStick:touch];
-    return YES;
-}
-
-- (void)endTracking:(UITouch *)touch withEvent:(UIEvent *)event {
-    (void)touch;
-    [self cancelTrackingWithEvent:event];
-}
-
-- (void)cancelTrackingWithEvent:(UIEvent *)event {
-    (void)event;
-    _position = CGPointZero;
-    if (self.input) orre_touch_pad_stick(self.input, 0, 0);
-    [self setNeedsLayout];
-}
-@end
-
 struct OrreRetailPad {
     OrreTouchPad *touch;
     OrrePadBackend physical;
@@ -292,7 +211,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     UILabel *_status;
     UIImageView *_screen;
     OrreTouchPad *_touchPad;
-    OrreStickView *_stick;
+    OrreTouchView *_controls;
+    uint64_t _inputStartNs;
     BOOL _inputVisible;
     BOOL _sharingReport;
     BOOL _observingAudioSession;
@@ -351,77 +271,31 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     orre_touch_pad_close(_touchPad);
 }
 
-- (UIButton *)padButton:(NSString *)title label:(NSString *)label mask:(uint16_t)mask {
-    OrrePadButton *button = [OrrePadButton new];
-    UIButtonConfiguration *configuration = UIButtonConfiguration.grayButtonConfiguration;
-    configuration.title = title;
-    configuration.contentInsets = NSDirectionalEdgeInsetsZero;
-    button.configuration = configuration;
-    button.accessibilityLabel = label;
-    button.tag = mask;
-    [button.widthAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    [button.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
-    [button addTarget:self action:@selector(padPress:) forControlEvents:UIControlEventTouchDown];
-    [button addTarget:self action:@selector(padRelease:) forControlEvents:
-        UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    return button;
-}
-
-- (UIStackView *)padGroup:(NSArray<NSArray<UIView *> *> *)rows {
-    UIStackView *group = [UIStackView new];
-    group.axis = UILayoutConstraintAxisVertical;
-    for (NSArray<UIView *> *buttons in rows) {
-        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:buttons];
-        row.distribution = UIStackViewDistributionFillEqually;
-        [group addArrangedSubview:row];
-    }
-    return group;
-}
-
-- (UIView *)padControls {
-    _stick = [OrreStickView new];
-    [_stick.widthAnchor constraintEqualToConstant:74].active = YES;
-    [_stick.heightAnchor constraintEqualToAnchor:_stick.widthAnchor].active = YES;
-    UIStackView *directions = [self padGroup:@[
-        @[[UIView new], [self padButton:@"↑" label:@"十字キー 上" mask:ORRE_PAD_UP], [UIView new]],
-        @[[self padButton:@"←" label:@"十字キー 左" mask:ORRE_PAD_LEFT], [UIView new],
-          [self padButton:@"→" label:@"十字キー 右" mask:ORRE_PAD_RIGHT]],
-        @[[UIView new], [self padButton:@"↓" label:@"十字キー 下" mask:ORRE_PAD_DOWN], [UIView new]],
-    ]];
-    UIStackView *actions = [self padGroup:@[
-        @[[self padButton:@"L" label:@"Lボタン" mask:ORRE_PAD_L], [self padButton:@"Z" label:@"Zボタン" mask:ORRE_PAD_Z],
-          [self padButton:@"R" label:@"Rボタン" mask:ORRE_PAD_R]],
-        @[[self padButton:@"X" label:@"Xボタン" mask:ORRE_PAD_X], [self padButton:@"Y" label:@"Yボタン" mask:ORRE_PAD_Y],
-          [self padButton:@"Start" label:@"スタートボタン" mask:ORRE_PAD_START]],
-        @[[UIView new], [self padButton:@"B" label:@"Bボタン" mask:ORRE_PAD_B],
-          [self padButton:@"A" label:@"Aボタン" mask:ORRE_PAD_A]],
-    ]];
-    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[_stick, directions, actions]];
-    controls.alignment = UIStackViewAlignmentCenter;
-    controls.distribution = UIStackViewDistributionEqualSpacing;
-    controls.translatesAutoresizingMaskIntoConstraints = NO;
-    return controls;
-}
-
-- (void)padPress:(UIButton *)sender {
-    if (_touchPad) orre_touch_pad_button(_touchPad, static_cast<uint16_t>(sender.tag), 1);
-}
-
-- (void)padRelease:(UIButton *)sender {
-    if (_touchPad) orre_touch_pad_button(_touchPad, static_cast<uint16_t>(sender.tag), 0);
-}
-
 - (void)updateInputActivity {
     const BOOL active = _inputVisible && !_sharingReport && !_finished &&
         UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
-    if (_touchPad) orre_touch_pad_set_active(_touchPad, active);
-    if (!active) [_stick cancelTrackingWithEvent:nil];
+    [_controls setInputActive:active];
 }
 
 - (void)inputResigned:(NSNotification *)notification {
     (void)notification;
-    if (_touchPad) orre_touch_pad_set_active(_touchPad, 0);
-    [_stick cancelTrackingWithEvent:nil];
+    [_controls setInputActive:NO];
+}
+
+- (void)viewWillTransitionToSize:(CGSize)size
+        withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [_controls setInputActive:NO];
+    [super viewWillTransitionToSize:size withTransitionCoordinator:coordinator];
+    [coordinator animateAlongsideTransition:nil completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> context) {
+        [self updateInputActivity];
+    }];
+}
+
+- (NSString *)touchReport {
+    OrreTouchPadSnapshot state = orre_touch_pad_snapshot(_touchPad);
+    NSString *last = state.last_delivery_ns && state.last_delivery_ns >= _inputStartNs
+        ? [NSString stringWithFormat:@"%.3f秒", double(state.last_delivery_ns - _inputStartNs) / 1e9] : @"未到達";
+    return [NSString stringWithFormat:@"タッチ入力｜最終PAD到達 %@ ／ 押しっぱなし検出・強制解除 %u件", last, state.forced_releases];
 }
 
 - (void)inputResumed:(NSNotification *)notification {
@@ -477,9 +351,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
     }
     [self.view addSubview:_screen];
-    UIView *controls = [self padControls];
-    [self.view addSubview:controls];
+    _controls = [OrreTouchView new];
+    _controls.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:_controls];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
+    NSLayoutConstraint *half = [_controls.heightAnchor constraintEqualToAnchor:safe.heightAnchor multiplier:0.5];
+    half.priority = UILayoutPriorityDefaultHigh;
     [NSLayoutConstraint activateConstraints:@[
         [_status.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:16],
         [_status.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-16],
@@ -487,10 +364,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_screen.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [_screen.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
         [_screen.topAnchor constraintEqualToAnchor:_status.bottomAnchor constant:12],
-        [_screen.bottomAnchor constraintEqualToAnchor:controls.topAnchor constant:-4],
-        [controls.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:6],
-        [controls.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-6],
-        [controls.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [_screen.bottomAnchor constraintEqualToAnchor:_controls.topAnchor constant:-4],
+        [_controls.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:6],
+        [_controls.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-6],
+        [_controls.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        [_controls.heightAnchor constraintGreaterThanOrEqualToConstant:148], half
     ]];
 }
 
@@ -511,6 +389,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)shareLog {
+    [bootLog() recordPhase:[self touchReport]];
     __weak OrreRetailController *weakSelf = self;
     shareReport(self, self.navigationItem.rightBarButtonItem, ^(BOOL sharing) {
         OrreRetailController *controller = weakSelf;
@@ -522,6 +401,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)reportBackground:(NSNotification *)notification {
     (void)notification;
+    [_controls setInputActive:NO];
+    [bootLog() recordPhase:[self touchReport]];
     _wasBackgrounded = YES;
     if (_observingAudioSession && _audioSessionActive) {
         NSError *error = nil;
@@ -680,7 +561,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         _status.text = @"ゲーム入力を初期化できません。";
         return;
     }
-    _stick.input = _touchPad;
+    _controls.input = _touchPad;
+    _inputStartNs = orre_host_monotonic_ns(NULL);
     [self updateInputActivity];
     _framePending.store(false);
     _videoCallbacks.store(0);
@@ -751,9 +633,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         lastReportedSecond = now;
         producerStalled = stalled;
         [bootLog() recordHeartbeat:[NSString stringWithFormat:
-            @"映像通知 %llu回 ／ UIKit反映 %llu回 ／ 最終計測 %u秒 ／ 保存待ちで省略 %u件%@",
+            @"映像通知 %llu回 ／ UIKit反映 %llu回 ／ 最終計測 %u秒 ／ 保存待ちで省略 %u件%@ ／ %@",
             (unsigned long long)controller->_videoCallbacks.load(), (unsigned long long)controller->_uiFrames.load(),
-            producer, controller->_missedPeriodicSamples.load(), now > producer + 5 ? @" ／ 計測入力の更新なし" : @""]];
+            producer, controller->_missedPeriodicSamples.load(), now > producer + 5 ? @" ／ 計測入力の更新なし" : @"",
+            [controller touchReport]]];
     });
     dispatch_activate(_reportHeartbeat);
     OrreScheduleBootProgress(dispatch_get_main_queue(), ^(NSUInteger seconds) { [weakSelf recordProgressAt:seconds]; });

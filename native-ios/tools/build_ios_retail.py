@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '29'
+BUILD = '30'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -124,7 +124,7 @@ def compile_app(app, work, root, renderer_source):
     objects = []
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
     sources += XD_TEXT_PACK_SOURCES + [XD_MESSAGE_SOURCE]
-    sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', NATIVE / 'renderer-check/xd_bootstrap.c']
+    sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', APP / 'xd_touch_view.m', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:
         obj = work / f'{source.stem}.o'
         compiler = 'clang++' if source.suffix == '.mm' else 'clang'
