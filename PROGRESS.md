@@ -839,3 +839,9 @@
 - build 28は原作552単位と固定MetalのiPhone厳格リンクで全分類の未解決0件。Macで合成カード109項目、音声キューの枯渇と再充填、合成画素、起動報告65項目、90秒の無ディスク試験に合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48073617536)
 - 非公開の配布先から再取得したIPAは4,629,661バイト、SHA-256 `b6ce08499d964272d7f24c06aec20ad57ff486ea2ed9bb558a9e699c9bb51e0d`。版、ZIP CRC、実機arm64、実行ファイルのハッシュは配布記録と一致した。 [本人専用のbuild 28 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/60892438e23a377d0924fa472d0b57d69f781766/builds/expanded-retail/0.1.2-b28-f5f81c171b84-b6ce08499d96/OrreAssetFreeProbe-0.1.2-b28-unsigned.ipa)
 - **次にやること**。本人のiPhoneで約5分の移動・バトルと保存を1回で行い、実際の音とキューの深さ、毎秒記録の継続、同じ場面の外観と描画負荷を確認する。 [一括試験](cloud/実機再試験_日本語.md#build-28の一括試験)
+
+## 2026年12月8日（日本時間） — XD build 29の日本語素材用ディスク登録
+
+- build 27の実機で独自訳0.1.2の1,394件を検証できた。GC6J01を選び直した後の起動報告は未選択。build 27のコード上では登録と起動は同じ `language-sources/selected-source.json` を使う。端末の保存情報と登録時の成否を確認できないため、未選択の直接原因は未特定。
+- 日本語表示専用ブランチ `codex/xd-japanese-source-registration` の候補 `1a47ea1`。メイン画面にXD日本語設定の節を設け、登録直後と起動時に同じ保存参照のID・版・DOLを照合する。確認画面にIDと取り込み元、起動報告に保存ID・ファイル名・照合結果、画面と起動報告に英語表示の理由を出す。日本語設定がオンで素材用ディスクが未登録または不正なら、メイン画面から登録できる。XDの実行用参照とセーブは既存の経路を使う。
+- 未解決件数はbuild 28のXD厳格リンクで全分類0件。build 29は検証中。 **次にやること**。合成GC6J01で再読込・照合失敗を確認し、同時に実ディスクの字形位置と原作の文章検索の接続を進める。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48077548903) [登録手順](cloud/XD言語パック引き継ぎ_日本語.md#build-29の素材用ディスク登録)
