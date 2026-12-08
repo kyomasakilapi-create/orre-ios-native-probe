@@ -1,5 +1,11 @@
 # XD独自訳の言語パック引き継ぎ
 
+## build 31のファイルApp選択
+
+素材用専用のボタンがファイルAppの選択画面を開く。選択されたURLを読み取り専用で開き、コピー前にGameCubeのディスクIDを読む。GC6J01のときだけ端末内の素材用領域へコピーし、版とDOL/FSTを検査して `language-sources/selected-source.json` を更新する。成功時は一覧に「XD日本語 素材用（GC6J01）」が追加される。失敗時は選んだファイル名と読み取ったIDを表示する。読めない場合のID欄は「読取不可」。
+
+実行用・比較用のボタンは引き続きDiscInboxを使い、それぞれの参照を更新する。素材用ボタンは `active-xd.json`、`active-colosseum.json`、`selected-comparison.json`、`selected-runtime-game.json` を更新しない。字形と文章表示への接続範囲はbuild 29と同じ。
+
 ## build 29の素材用ディスク登録
 
 メイン画面の「XDの日本語表示」から「XD日本語の素材用ディスクを登録（GC6J01）」を開く。「ファイル」Appの「このiPhone内」→「OrreAssetFreeProbe」→「DiscInbox」にあるGC6J01のISO・GCM・RVZを選ぶ。日本語設定がオンで素材用ディスクを確認できないときはメイン画面に留まる。「原作を起動」は手動で選べる。

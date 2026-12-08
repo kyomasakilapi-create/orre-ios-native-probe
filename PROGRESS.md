@@ -856,3 +856,9 @@
 - 初回Mac検査では、原作552単位の厳格リンクは全分類未解決0件。合成PAD・カード・起動報告も通った。iPhone向けIPAの最終リンクでホスト時計がC++名として参照されて失敗した。修正版 `22d1ea4` がCのシンボル名を参照することを確認した。 [初回検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48082113801) [再検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48084435798)
 - 修正版の原作552単位・固定Metalの厳格リンクは全分類未解決0件。合成PAD、無ディスク90秒、起動報告65項目、iPhone用IPAの検査に合格。非公開の配布先から取得し直したIPAは4,636,461バイト、SHA-256 `960ee4fce4876bcbf2baf0c977394a3c214e8f478f742563cfe630da1b0988ef`。版、ZIP CRC、実機arm64、実行ファイルのハッシュが配布記録と一致した。 [本人専用のbuild 30 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/7d14648b7dbc10a40eae9a6e920a2f0c41aa838d/builds/expanded-retail/0.1.2-b30-22d1ea4b5abb-960ee4fce487/OrreAssetFreeProbe-0.1.2-b30-unsigned.ipa)
 - **次にやること**。入力テストと実際の縦持ち片手操作を、移動・メニュー・バトル・セーブと同じ実機試験で確認する。 [一括試験](cloud/実機再試験_日本語.md#build-30の一括試験)
+
+## 2026年12月8日（日本時間） — XD build 31の素材用ファイル選択
+
+- build 30までの素材用ボタンは共有DiscInboxの候補一覧を出すアクションシートを使っていた。build 31の `84ff051` はファイルAppを開く専用ボタンと専用取り込み経路を追加した。選択URLのヘッダーからディスクIDを読み、GC6J01のときだけ役割 `language-source` に原子的に登録する。失敗時は選択ファイル名と実読込IDを表示する。
+- 合成試験ではXD・コロシアム実行用・比較用を登録した状態を作り、DiscInbox外のGXXE01と読取不可のイメージの拒否、GC6J01の登録と再読込、既存4参照とセーブのバイト一致を確認する。
+- 未解決件数はbuild 30のXD厳格リンクで全分類0件。build 31をMac検証中。 **次にやること**。ファイル選択画面と、素材用の登録結果・次回起動時の再読込を実機で確認する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48091890026) [一括試験](cloud/実機再試験_日本語.md#build-31の素材用ディスク試験)
