@@ -173,6 +173,8 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) UILabel *packFeedback;
 @property(nonatomic,strong) UILabel *discStatus;
 @property(nonatomic,strong) UILabel *languageSourceStatus;
+@property(nonatomic,strong) UILabel *xdJapaneseDisplayStatus;
+@property(nonatomic,strong) UILabel *comparisonStatus;
 @property(nonatomic,strong) NSArray<UIButton *> *discControls;
 @property(nonatomic,strong) UIButton *retailButton;
 @property(nonatomic,strong) UILabel *lastRetailStatus;
@@ -205,7 +207,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         case OrreDiscRuntime: return @"XD 実行用（GXXE01）";
         case OrreDiscColosseumRuntime: return @"コロシアム 実行用（GC6E01）";
         case OrreDiscColosseumComparison: return @"日本語パック 比較用（GC6E01）";
-        case OrreDiscLanguageSource: return @"日本語パック 素材用（GC6J01）";
+        case OrreDiscLanguageSource: return @"XD日本語の素材用ディスクを登録（GC6J01）";
     }
     return nil;
 }
@@ -247,15 +249,20 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     self.discStatus = [self label:@"実行用ディスク：未選択" stack:stack];
     NSMutableArray<UIButton *> *discControls=[NSMutableArray array];
     for (NSNumber *option in @[@(OrreDiscRuntime),@(OrreDiscColosseumRuntime),
-                               @(OrreDiscColosseumComparison),@(OrreDiscLanguageSource)]) {
+                               @(OrreDiscColosseumComparison)]) {
         OrreDiscRole role=(OrreDiscRole)option.integerValue;
         UIButton *button=[self button:DiscRoleTitle(role) action:@selector(selectDisc:) stack:stack];
         button.tag=role;
         [discControls addObject:button];
     }
     [discControls addObject:[self button:@"起動するタイトルを選ぶ" action:@selector(selectRuntime:) stack:stack]];
+    self.comparisonStatus = [self label:@"比較用ディスク：未選択" stack:stack];
+    [self label:@"XDの日本語表示" stack:stack];
+    UIButton *languageDisc = [self button:DiscRoleTitle(OrreDiscLanguageSource) action:@selector(selectDisc:) stack:stack];
+    languageDisc.tag = OrreDiscLanguageSource;
+    [discControls addObject:languageDisc];
     self.discControls=discControls;
-    self.languageSourceStatus = [self label:@"日本語パックの入力：未選択" stack:stack];
+    self.languageSourceStatus = [self label:@"GC6J01 素材用ディスク：未選択" stack:stack];
     [self button:@"ディスク取り込みを中断" action:@selector(cancelDiscImport) stack:stack];
     self.xdTextPackButton = [self button:@"XD独自訳のJSONを取り込む" action:@selector(selectXdTextPack) stack:stack];
     self.xdTextPackStatus = [self label:@"北米版XDを取り込んでから、ファイルAppに保存した訳文JSONを選択してください。" stack:stack];
@@ -270,7 +277,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"XDの日本語表示を希望する" stack:japaneseSetting];
     [japaneseSetting addArrangedSubview:japanese];
     [stack addArrangedSubview:japaneseSetting];
-    [self label:@"現在のゲーム内表示：英語。日本語の表示処理は準備中です。" stack:stack];
+    self.xdJapaneseDisplayStatus = [self label:@"日本語表示の状態を確認中" stack:stack];
     UISwitch *diagnostics = [UISwitch new];
     diagnostics.on = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"];
     diagnostics.accessibilityLabel = @"原作起動の診断モード";
@@ -322,6 +329,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 
 - (void)changeXdJapanese:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreXdJapaneseRequested"];
+    [self refreshJapaneseSource];
 }
 
 - (void)startRetailAutomaticallyIfReady {
@@ -355,12 +363,18 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     NSDictionary *runtime=[self.discStore selectedRuntime:&runtimeError];
     self.discStatus.text=runtimeError.localizedDescription ?: (runtime ? [NSString stringWithFormat:
         @"実行用ディスク：%@ / rev%@",runtime[@"game_id"],runtime[@"revision"]] : @"実行用ディスク：未選択");
-    NSError *comparisonError=nil,*languageError=nil;
+    NSError *comparisonError=nil;
     NSDictionary *comparison=[self.discStore currentColosseumComparison:&comparisonError];
-    NSDictionary *language=[self.discStore currentLanguageSource:&languageError];
-    self.languageSourceStatus.text=comparisonError.localizedDescription ?: languageError.localizedDescription ?:
-        [NSString stringWithFormat:@"日本語パックの入力　比較用 %@ ／ 素材用 %@",
-            comparison[@"game_id"] ?: @"未選択",language[@"game_id"] ?: @"未選択"];
+    self.comparisonStatus.text=comparisonError.localizedDescription ?:
+        [NSString stringWithFormat:@"比較用ディスク：%@",comparison[@"game_id"] ?: @"未選択"];
+    [self refreshJapaneseSource];
+}
+- (void)refreshJapaneseSource {
+    NSError *error=nil;
+    NSDictionary *receipt=[self.discStore inspectLanguageSource:&error];
+    self.languageSourceStatus.text=OrreJapaneseSourceStatus(receipt,error);
+    self.xdJapaneseDisplayStatus.text=OrreJapaneseDisplayStatus(
+        [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"],receipt,error);
 }
 - (void)selectRuntime:(UIButton *)sender {
     if (self.discProgress || self.xdTextPackProgress) return;
@@ -387,7 +401,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 - (void)selectDisc:(UIButton *)sender {
     if (self.discProgress || self.xdTextPackProgress) return;
     OrreDiscRole role=(OrreDiscRole)sender.tag;
-    UILabel *status=role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ? self.discStatus : self.languageSourceStatus;
+    UILabel *status=role==OrreDiscLanguageSource ? self.languageSourceStatus :
+        role==OrreDiscColosseumComparison ? self.comparisonStatus : self.discStatus;
     NSError *error = nil;
     NSArray<NSURL *> *files = [self.discStore candidates:&error];
     const BOOL canReuse=role==OrreDiscColosseumComparison && [self.discStore runtimeForGameID:@"GC6E01" error:NULL]!=nil;
@@ -419,7 +434,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     if (self.discProgress || self.xdTextPackProgress) return;
     self.discProgress=[NSProgress progressWithTotalUnitCount:1];
     [self refreshMediaActions];
-    UILabel *status=role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ? self.discStatus : self.languageSourceStatus;
+    UILabel *status=role==OrreDiscLanguageSource ? self.languageSourceStatus :
+        role==OrreDiscColosseumComparison ? self.comparisonStatus : self.discStatus;
     status.text=@"ディスクを端末内でコピー・検査中… 中断時は旧ディスクを維持します。";
     NSProgress *progress=self.discProgress;
     NSTimer *timer=[NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *tick){
@@ -428,12 +444,26 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         NSError *error=nil;
         NSDictionary *receipt=[self.discStore importURL:url role:role progress:progress error:&error];
+        if (role==OrreDiscLanguageSource && receipt) {
+            NSDictionary *stored=[self.discStore inspectLanguageSource:&error];
+            if (![receipt[@"directory"] isEqual:stored[@"directory"]] || error) receipt=nil;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             [timer invalidate];
             self.discProgress=nil;
             [self refreshMediaActions];
-            if (!receipt) status.text=error.localizedDescription ?: @"取り込み失敗。旧ディスクを維持しました。";
-            else [self refreshDiscSelection];
+            if (receipt) [self refreshDiscSelection];
+            else status.text=error.localizedDescription ?: @"選択したディスクの登録情報を確認できません。";
+            if (role==OrreDiscLanguageSource && self.view.window && !self.presentedViewController) {
+                NSString *message=receipt ? [NSString stringWithFormat:
+                    @"GC6J01 を日本語の素材用として登録しました。\nディスクID %@ ／ ファイル名 %@",
+                    receipt[@"game_id"],receipt[@"original_filename"]] : status.text;
+                UIAlertController *notice=[UIAlertController alertControllerWithTitle:
+                    (receipt ? @"素材用ディスクの登録完了" : @"素材用ディスクの登録に失敗")
+                    message:message preferredStyle:UIAlertControllerStyleAlert];
+                [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleDefault handler:nil]];
+                [self presentViewController:notice animated:YES completion:nil];
+            }
         });
     });
 }

@@ -21,3 +21,6 @@ typedef NS_ENUM(NSInteger, OrreRetailTitle) {
 @property(nonatomic, readonly) OrreRetailTitle title;
 @property(nonatomic, readonly) OrreDiscRevision revision;
 @end
+
+FOUNDATION_EXPORT NSString *OrreJapaneseSourceStatus(NSDictionary *receipt, NSError *error);
+FOUNDATION_EXPORT NSString *OrreJapaneseDisplayStatus(BOOL requested, NSDictionary *receipt, NSError *error);

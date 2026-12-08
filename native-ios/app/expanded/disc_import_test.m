@@ -21,6 +21,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     OrreDiscStore *store=[[OrreDiscStore alloc] initWithSupport:support documents:documents];
     NSArray<NSURL *> *empty = [store candidates:&error];
     CHECK(empty && !empty.count && !error);
+    CHECK(![store inspectLanguageSource:&error] && !error);
     setenv("ORRE_TEST_DISC_FAULT","backup",1);
     CHECK(![store candidates:&error] && error);
     unsetenv("ORRE_TEST_DISC_FAULT");
@@ -102,6 +103,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK(![store importURL:jpSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
     error=nil;
     CHECK(![store importURL:source role:OrreDiscLanguageSource progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    CHECK([error.localizedDescription containsString:@"GXXE01"] && [error.localizedDescription containsString:@"GC6J01"]);
     error=nil;
     CHECK(![store importURL:source role:OrreDiscColosseumComparison progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
     error=nil;
@@ -112,6 +114,18 @@ int main(int argc,char **argv) { @autoreleasepool {
     NSDictionary *selected=[reopened currentLanguageSource:&error];
     CHECK([selected[@"directory"] isEqual:jp[@"directory"]] && !error);
     CHECK([[selected[@"local_url"] pathComponents] containsObject:@"language-sources"]);
+    NSDictionary *inspected=[reopened inspectLanguageSource:&error];
+    CHECK(!error && [inspected[@"game_id"] isEqual:@"GC6J01"] && [inspected[@"directory"] isEqual:jp[@"directory"]]);
+    CHECK([inspected[@"filename"] isEqual:@"disc.iso"] && [inspected[@"original_filename"] isEqual:@"jp-fixture.iso"]);
+    NSURL *registeredFile=inspected[@"local_url"];
+    NSMutableData *wrongDOL=[jpFixture mutableCopy];
+    ((unsigned char *)wrongDOL.mutableBytes)[0x1100] ^= 1;
+    CHECK([wrongDOL writeToURL:registeredFile options:0 error:nil]);
+    inspected=[reopened inspectLanguageSource:&error];
+    CHECK(error && [inspected[@"filename"] isEqual:@"disc.iso"] && [inspected[@"game_id"] isEqual:@"GC6J01"]);
+    CHECK([jpFixture writeToURL:registeredFile options:0 error:nil]);
+    error=nil;
+    CHECK([reopened inspectLanguageSource:&error] && !error);
     NSData *runtimeBytes=[NSData dataWithContentsOfURL:runtimeManifest];
     CHECK(runtimeBytes && [[[reopened current:nil] objectForKey:@"directory"] isEqual:first[@"directory"]]);
     for (NSString *fault in @[@"backup",@"after-copy",@"after-move",@"before-commit"]) {

@@ -34,6 +34,9 @@ typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
 - (NSDictionary *)currentColosseumComparison:(NSError **)error;
 - (BOOL)selectInstalledColosseumForComparison:(NSError **)error;
 - (NSDictionary *)currentLanguageSource:(NSError **)error;
+// Returns saved receipt fields even if the referenced disc cannot be verified.
+// A non-nil error distinguishes a failed check from an absent receipt.
+- (NSDictionary *)inspectLanguageSource:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)currentLanguagePack:(NSError **)error;

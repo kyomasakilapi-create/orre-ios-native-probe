@@ -23,6 +23,26 @@ static NSError *launchError(NSString *message) {
     return [NSError errorWithDomain:@"OrreRetailDisc" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
 }
 
+static NSString *receiptField(NSDictionary *receipt, NSString *key) {
+    id value=receipt[key];
+    if (![value isKindOfClass:NSString.class] || ![value length] || [value length]>512) return @"不明";
+    return [[value componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
+}
+
+NSString *OrreJapaneseSourceStatus(NSDictionary *receipt, NSError *error) {
+    if (!receipt && !error) return @"GC6J01 素材用ディスク未選択（保存情報なし）";
+    NSString *result=error ? [@"照合失敗 " stringByAppendingString:error.localizedDescription] : @"照合成功（ID・版・DOL）";
+    return [NSString stringWithFormat:@"日本語素材用ディスク｜保存ID %@ ／ 保存ファイル名 %@ ／ 取り込み元 %@ ／ %@",
+        receiptField(receipt,@"game_id"),receiptField(receipt,@"filename"),receiptField(receipt,@"original_filename"),result];
+}
+
+NSString *OrreJapaneseDisplayStatus(BOOL requested, NSDictionary *receipt, NSError *error) {
+    NSString *reason=!requested ? @"日本語表示設定がオフ" :
+        error ? @"素材用ディスクの照合失敗" :
+        !receipt ? @"GC6J01 素材用ディスク未選択" : @"GC6J01 の字形読み込みと原作の文章表示が未接続";
+    return [NSString stringWithFormat:@"XD日本語表示の希望 %@ ／ ゲーム内表示 英語（%@）",requested ? @"オン" : @"オフ",reason];
+}
+
 @implementation OrreRetailDisc {
     int _descriptor;
 }
