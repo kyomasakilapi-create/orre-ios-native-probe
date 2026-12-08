@@ -19,8 +19,8 @@ typedef NS_ENUM(NSInteger, OrreDiscRole) {
 typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
     OrreDiscReader *comparison, OrreDiscReader *source, NSProgress *progress, NSError **error);
 
-// Source files must already be in this app's on-device Documents/DiscInbox.
-// No file provider, upload, bookmark, game execution or in-place ROM editing.
+// Runtime and comparison imports use the app’s on-device Documents/DiscInbox.
+// An explicitly picked Files URL is accepted only by the language source import.
 @interface OrreDiscStore : NSObject
 @property(nonatomic,readonly) NSURL *inbox;
 @property(nonatomic,readonly) NSURL *root;
@@ -37,6 +37,7 @@ typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
 // Returns saved receipt fields even if the referenced disc cannot be verified.
 // A non-nil error distinguishes a failed check from an absent receipt.
 - (NSDictionary *)inspectLanguageSource:(NSError **)error;
+- (NSDictionary *)importPickedLanguageSourceURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)currentLanguagePack:(NSError **)error;

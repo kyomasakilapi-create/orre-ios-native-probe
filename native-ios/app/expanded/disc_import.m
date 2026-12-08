@@ -44,6 +44,26 @@ static int ReadAt(void *context, uint64_t offset, void *out, size_t size) {
     }
     return 1;
 }
+static NSString *PickedDiscError(NSString *filename, NSString *gameID, NSError *error) {
+    return [NSString stringWithFormat:@"ファイル名 %@ ／ ディスクID %@\n%@",
+        filename, gameID ?: @"読取不可", error.localizedDescription ?: @"素材用ディスクを登録できません。"];
+}
+
+static NSString *DiscHeaderID(int *descriptor, uint64_t bytes) {
+    OrreDiscReader *reader=orre_disc_reader_open(ReadAt,descriptor,bytes,NULL,0);
+    unsigned char header[0x20];
+    NSString *gameID=nil;
+    if (reader && orre_disc_reader_read(reader,0,header,sizeof header) &&
+        !memcmp(header+0x1c,"\xc2\x33\x9f\x3d",4)) {
+        BOOL valid=YES;
+        for (unsigned i=0;i<6;++i)
+            valid=valid && ((header[i]>='A' && header[i]<='Z') || (header[i]>='0' && header[i]<='9'));
+        if (valid) gameID=[[NSString alloc] initWithBytes:header length:6 encoding:NSASCIIStringEncoding];
+    }
+    if (reader) orre_disc_reader_close(reader);
+    return gameID;
+}
+
 static NSString *Hex(const unsigned char *bytes, size_t count) {
     NSMutableString *text = [NSMutableString stringWithCapacity:count*2];
     for (size_t i=0; i<count; ++i) [text appendFormat:@"%02x",bytes[i]];
@@ -173,7 +193,8 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
 
 @interface OrreDiscStore ()
 - (NSURL *)directoryForRole:(OrreDiscRole)role;
-- (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;
+- (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role pickedName:(NSString *)pickedName
+                         progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)generateWithRecipe:(NSUInteger)recipe progress:(NSProgress *)progress
                               compiler:(OrreLanguagePackCompiler)compiler error:(NSError **)error;
 @end
@@ -378,24 +399,56 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         return source;
     }
 }
+- (NSDictionary *)importPickedLanguageSourceURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error {
+    NSString *filename=source.lastPathComponent ?: @"不明";
+    if (!source.isFileURL) {
+        if (error) *error=DiscError(PickedDiscError(filename,nil,DiscError(@"ファイルAppの通常ファイルを選んでください。")));
+        return nil;
+    }
+    BOOL scoped=[source startAccessingSecurityScopedResource];
+    __block NSDictionary *receipt=nil;
+    __block NSError *failure=nil;
+    NSError *coordinationError=nil;
+    @try {
+        NSFileCoordinator *coordinator=[[NSFileCoordinator alloc] initWithFilePresenter:nil];
+        [coordinator coordinateReadingItemAtURL:source options:NSFileCoordinatorReadingWithoutChanges
+                                          error:&coordinationError byAccessor:^(NSURL *readableURL) {
+            NSError *problem=nil;
+            @synchronized (OrreDiscStore.class) {
+                receipt=[self performImport:readableURL role:OrreDiscLanguageSource pickedName:filename
+                                   progress:progress error:&problem];
+            }
+            failure=problem;
+        }];
+    } @finally {
+        if (scoped) [source stopAccessingSecurityScopedResource];
+    }
+    if (!receipt && error) *error=failure ?: DiscError(PickedDiscError(filename,nil,coordinationError));
+    return receipt;
+}
 - (NSDictionary *)importURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error {
     return [self importURL:source role:OrreDiscRuntime progress:progress error:error];
 }
 - (NSDictionary *)importURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error {
     @synchronized (OrreDiscStore.class) {
-        return [self performImport:source role:role progress:progress error:error];
+        return [self performImport:source role:role pickedName:nil progress:progress error:error];
     }
 }
-- (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error {
-    if (!RoleName(role)) {
+- (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role pickedName:(NSString *)pickedName
+                         progress:(NSProgress *)progress error:(NSError **)error {
+    if (!RoleName(role) || (pickedName && role!=OrreDiscLanguageSource)) {
         if (error) *error=DiscError(@"ディスクの用途が不正です。");
         return nil;
     }
     NSFileManager *fm=NSFileManager.defaultManager;
-    if (![self prepare:error]) return nil;
+    NSError *preparationError=nil;
+    if (![self prepare:&preparationError]) {
+        if (error) *error=pickedName ? DiscError(PickedDiscError(pickedName,nil,preparationError)) : preparationError;
+        return nil;
+    }
     NSNumber *link=nil,*regular=nil;
-    if (!Inside(source,self.inbox) || ![source getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:error] || link.boolValue ||
-        ![source getResourceValue:&regular forKey:NSURLIsRegularFileKey error:error] || !regular.boolValue) {
+    if (!pickedName && (!Inside(source,self.inbox) || ![source getResourceValue:&link forKey:NSURLIsSymbolicLinkKey error:error] || link.boolValue ||
+        ![source getResourceValue:&regular forKey:NSURLIsRegularFileKey error:error] || !regular.boolValue)) {
         if (error) *error=DiscError([NSString stringWithFormat:@"%@にコピーした通常ファイルを選んでください。",OrreDiscInboxLocation]); return nil;
     }
     NSError *priorError=nil;
@@ -408,11 +461,21 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     NSURL *installed=[directory URLByAppendingPathComponent:identifier isDirectory:YES];
     int input=-1, output=-1; BOOL published=NO, moved=NO; OrreDiscReader *reader=NULL;
     NSDictionary *receipt=nil; NSError *failure=nil;
+    NSString *pickedGameID=nil;
     do {
-        input=open(source.path.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW);
+        input=open(source.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
         struct stat before={0},after={0};
         if (input<0) { failure=DiscError(@"選択した素材ファイルを読み取れません。"); break; }
         if (fstat(input,&before) || !S_ISREG(before.st_mode) || before.st_size<0x440 || before.st_size>UINT64_C(2000000000)) { failure=DiscError(@"入力サイズまたはファイル形式が不正です。"); break; }
+        if (pickedName) {
+            pickedGameID=DiscHeaderID(&input,(uint64_t)before.st_size);
+            if (![pickedGameID isEqual:GameForRole(role)]) {
+                failure=DiscError(pickedGameID ? @"XD日本語の素材用には GC6J01 を選んでください。" :
+                    @"ゲームキューブディスクのヘッダーを読み取れません。");
+                break;
+            }
+            if (progress.cancelled) { failure=DiscError(@"ファイルの読み込みを中断しました。"); break; }
+        }
         NSNumber *freeBytes=nil;
         if (![directory getResourceValue:&freeBytes forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:&failure] ||
             freeBytes.longLongValue<before.st_size+64*1024*1024) { if (!failure) failure=DiscError(@"取り込み用の空き容量が不足しています。"); break; }
@@ -479,7 +542,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
                   @"sha256":sha256,@"dol_sha1":Hex(revision.dol_sha1,20),@"pinned_xd":@(pinned)};
         if (role==OrreDiscLanguageSource) {
             NSMutableDictionary *sourceReceipt=[receipt mutableCopy];
-            sourceReceipt[@"original_filename"]=source.lastPathComponent;
+            sourceReceipt[@"original_filename"]=pickedName ?: source.lastPathComponent;
             receipt=sourceReceipt;
         }
         published=PublishReceipt(receipt,[self manifestForRole:role],progress,&failure);
@@ -490,7 +553,8 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         // Only this transaction's UUID directory is removable; never previous data.
         NSURL *abandoned=moved ? installed : stage;
         if (Inside(abandoned,directory)) [fm removeItemAtURL:abandoned error:nil];
-        if (error) *error=failure ?: DiscError(@"取り込みを完了できませんでした。既存参照は維持しています。");
+        if (error) *error=pickedName ? DiscError(PickedDiscError(pickedName,pickedGameID,failure)) :
+            failure ?: DiscError(@"取り込みを完了できませんでした。既存参照は維持しています。");
         return nil;
     }
     return receipt;

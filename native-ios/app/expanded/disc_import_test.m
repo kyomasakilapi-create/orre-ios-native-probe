@@ -330,6 +330,49 @@ int main(int argc,char **argv) { @autoreleasepool {
     CHECK(![reopened currentLanguageSource:&error] && error);
     CHECK([[[reopened current:nil] objectForKey:@"directory"] isEqual:first[@"directory"]]);
     CHECK([[NSData dataWithContentsOfURL:save] isEqual:saved]);
+    // The Files path only consumes the explicit URL, even when both runtime roles and comparison already exist.
+    NSURL *pickedXD=[documents URLByAppendingPathComponent:@"picked-xd.iso"];
+    NSURL *pickedJP=[documents URLByAppendingPathComponent:@"selected-from-files.gcm"];
+    NSURL *unreadableID=[documents URLByAppendingPathComponent:@"broken-image.iso"];
+    CHECK([xdFixture writeToURL:pickedXD options:0 error:nil]);
+    CHECK([jpFixture writeToURL:pickedJP options:0 error:nil]);
+    CHECK([[NSMutableData dataWithLength:0x440] writeToURL:unreadableID options:0 error:nil]);
+    CHECK(!Inside(pickedJP,store.inbox));
+    NSURL *jpManifest=[store manifestForRole:OrreDiscLanguageSource];
+    NSData *oldJPManifest=[NSData dataWithContentsOfURL:jpManifest];
+    NSArray<NSURL *> *otherManifests=@[runtimeManifest,[store manifestForRole:OrreDiscColosseumRuntime],
+        [store manifestForRole:OrreDiscColosseumComparison],[store.root URLByAppendingPathComponent:@"selected-runtime-game.json"]];
+    NSMutableArray<NSData *> *oldOtherManifests=[NSMutableArray array];
+    for (NSURL *url in otherManifests) {
+        NSData *data=[NSData dataWithContentsOfURL:url];
+        CHECK(data.length);
+        [oldOtherManifests addObject:data];
+    }
+    error=nil;
+    CHECK(![store importPickedLanguageSourceURL:pickedXD progress:[NSProgress progressWithTotalUnitCount:1] error:&error]);
+    CHECK([error.localizedDescription containsString:@"picked-xd.iso"] &&
+        [error.localizedDescription containsString:@"ディスクID GXXE01"]);
+    error=nil;
+    CHECK(![store importPickedLanguageSourceURL:unreadableID progress:[NSProgress progressWithTotalUnitCount:1] error:&error]);
+    CHECK([error.localizedDescription containsString:@"broken-image.iso"] &&
+        [error.localizedDescription containsString:@"ディスクID 読取不可"]);
+    CHECK([[NSData dataWithContentsOfURL:jpManifest] isEqual:oldJPManifest]);
+    error=nil;
+    CHECK(![store importURL:pickedJP progress:[NSProgress progressWithTotalUnitCount:1] error:&error] && error);
+    error=nil;
+    NSDictionary *filesReceipt=[store importPickedLanguageSourceURL:pickedJP
+        progress:[NSProgress progressWithTotalUnitCount:1] error:&error];
+    CHECK(filesReceipt && !error && [filesReceipt[@"role"] isEqual:@"language-source"]);
+    OrreDiscStore *afterFiles=[[OrreDiscStore alloc] initWithSupport:support documents:documents];
+    NSDictionary *filesSelection=[afterFiles inspectLanguageSource:&error];
+    CHECK(!error && [filesSelection[@"game_id"] isEqual:@"GC6J01"] &&
+        [filesSelection[@"directory"] isEqual:filesReceipt[@"directory"]] &&
+        [filesSelection[@"original_filename"] isEqual:@"selected-from-files.gcm"]);
+    CHECK([[NSData dataWithContentsOfURL:pickedJP] isEqual:jpFixture]);
+    CHECK([[NSData dataWithContentsOfURL:filesSelection[@"local_url"]] isEqual:jpFixture]);
+    for (NSUInteger i=0;i<otherManifests.count;++i)
+        CHECK([[NSData dataWithContentsOfURL:otherManifests[i]] isEqual:oldOtherManifests[i]]);
+    CHECK([[NSData dataWithContentsOfURL:save] isEqual:saved]);
     printf("PASS: disc import %u checks\n",checks);
     // Only our unique temporary fixture directory is removed.
     CHECK([NSFileManager.defaultManager removeItemAtURL:base error:nil]);
