@@ -317,6 +317,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     BOOL _started;
     BOOL _finished;
     dispatch_source_t _reportHeartbeat;
+    dispatch_queue_t _periodicWriter;
+    dispatch_semaphore_t _periodicSlot;
+    std::atomic<unsigned> _lastPeriodicSecond;
+    std::atomic<unsigned> _missedPeriodicSamples;
     BOOL _firstFrame;
     BOOL _submittedFrame;
     BOOL _initialBlack;
@@ -724,15 +728,32 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         });
         nw_path_monitor_start(_networkAtBoot);
     }
-    _reportHeartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
-        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
+    _periodicWriter = dispatch_queue_create("orre.report.periodic",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    _periodicSlot = dispatch_semaphore_create(1);
+    _lastPeriodicSecond.store(0);
+    _missedPeriodicSamples.store(0);
+    _reportHeartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _periodicWriter);
+    __block unsigned lastReportedSecond = 0;
+    __block BOOL producerStalled = NO;
     dispatch_source_set_timer(_reportHeartbeat, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
                               5 * NSEC_PER_SEC, NSEC_PER_SEC / 2);
     dispatch_source_set_event_handler(_reportHeartbeat, ^{
         OrreRetailController *controller = weakSelf;
         if (!controller) return;
-        [bootLog() recordHeartbeat:[NSString stringWithFormat:@"映像通知 %llu回 ／ UIKit反映 %llu回",
-            (unsigned long long)controller->_videoCallbacks.load(), (unsigned long long)controller->_uiFrames.load()]];
+        const unsigned now = (unsigned)(NSProcessInfo.processInfo.systemUptime - controller->_startTime);
+        const unsigned producer = controller->_lastPeriodicSecond.load();
+        const BOOL stalled = now > producer + 5;
+        if ((lastReportedSecond && now - lastReportedSecond > 8) || (stalled && !producerStalled)) {
+            [bootLog() recordPhase:[NSString stringWithFormat:
+                @"毎秒計測の中断｜独立記録の間隔 %u秒 ／ 最終計測 %u秒", now - lastReportedSecond, producer]];
+        }
+        lastReportedSecond = now;
+        producerStalled = stalled;
+        [bootLog() recordHeartbeat:[NSString stringWithFormat:
+            @"映像通知 %llu回 ／ UIKit反映 %llu回 ／ 最終計測 %u秒 ／ 保存待ちで省略 %u件%@",
+            (unsigned long long)controller->_videoCallbacks.load(), (unsigned long long)controller->_uiFrames.load(),
+            producer, controller->_missedPeriodicSamples.load(), now > producer + 5 ? @" ／ 計測入力の更新なし" : @""]];
     });
     dispatch_activate(_reportHeartbeat);
     OrreScheduleBootProgress(dispatch_get_main_queue(), ^(NSUInteger seconds) { [weakSelf recordProgressAt:seconds]; });
@@ -892,7 +913,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _nextVideoSummary = now + 1.0;
     OrreXdRenderSummary s{};
     if (!orre_sms_gx_diagnostics_take(frame->yuyv, &s)) return;
-    [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
+    if (dispatch_semaphore_wait(_periodicSlot, DISPATCH_TIME_NOW)) {
+        _missedPeriodicSamples.fetch_add(1);
+        return;
+    }
+    const unsigned sampleSecond = (unsigned)(now - _startTime);
+    _lastPeriodicSecond.store(sampleSecond);
     NSMutableArray<NSString *> *summaries = [NSMutableArray arrayWithCapacity:4];
     NSString *lowestTiming = nil;
     NSString *latestAudio = nil;
@@ -941,6 +967,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             s.textured_scissor_tl, s.textured_scissor_br, s.textured_tev_order]];
     }
     OrreAudioMetrics audio{};
+    NSString *audioDepth = nil;
     if (orre_ai_take_metrics(&audio)) {
         const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
@@ -962,6 +989,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             audio.queue_rebuilds, audio.session_generation, audio.queue_status,
             double(audio.route_dispose_ns) / 1e6, double(audio.queue_prepare_ns) / 1e6,
             double(audio.queue_start_ns) / 1e6];
+        if (audio.target_buffers && audio.minimum_buffers >= 0)
+            audioDepth = [NSString stringWithFormat:
+                @"%u秒時点｜目標 %u ／ 実測最少 %d ／ 最新 %u ／ 目標を下回った回数 %u ／ 再充填完了 %u ／ 補充無音 %u",
+                sampleSecond, audio.target_buffers, audio.minimum_buffers, audio.queued,
+                audio.low_events, audio.recoveries, audio.silence_buffers];
         [summaries addObject:latestAudio];
         if (audio.window_ticks) {
             const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
@@ -984,8 +1016,19 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             }
         }
     }
-    [bootLog() recordVideoSummaries:summaries audio:latestAudio timing:latestTiming];
-    if (lowestTiming) [bootLog() recordTimingSummary:lowestTiming];
+    NSString *sample = [NSString stringWithFormat:
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u",
+        sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
+        double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
+        audio.queued, audio.target_buffers, audio.low_events, audio.recoveries];
+    dispatch_semaphore_t slot = _periodicSlot;
+    dispatch_async(_periodicWriter, ^{
+        [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
+        [bootLog() recordPeriodicSample:sample audioDepth:audioDepth];
+        [bootLog() recordVideoSummaries:summaries audio:latestAudio timing:latestTiming];
+        if (lowestTiming) [bootLog() recordTimingSummary:lowestTiming];
+        dispatch_semaphore_signal(slot);
+    });
 }
 
 - (void)captureFrame:(const OrreVideoFrame *)frame image:(CGImageRef)image reason:(NSString *)reason {

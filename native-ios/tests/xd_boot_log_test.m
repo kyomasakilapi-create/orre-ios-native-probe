@@ -135,7 +135,13 @@ int main(void) {
         CHECK([reopened.text containsString:@"合成出力 48000Hz"] &&
               ![reopened.text containsString:@"合成出力 44100Hz"]);
         [log finishWithState:@"実行中"];
+        for (unsigned i = 1; i <= 380; ++i)
+            [log recordPeriodicSample:[NSString stringWithFormat:@"%u秒 合成毎秒", i] audioDepth:@"目標6 最少0 回復2"];
         [log recordHeartbeat:@"合成稼働確認 映像12回"];
+        CHECK([reopened.text containsString:@"380秒 合成毎秒"] &&
+              [reopened.text containsString:@"以前の行を除いた数 20"] &&
+              ![reopened.text containsString:@"\n20秒 合成毎秒"]);
+        CHECK([reopened.text containsString:@"音声キューの全実行集計\n目標6 最少0 回復2"]);
         CHECK([reopened.text containsString:@"最終稼働確認"] && [reopened.text containsString:@"合成稼働確認 映像12回"]);
         for (unsigned i = 1; i <= 10; ++i)
             [log recordPhase:[NSString stringWithFormat:@"GX診断 %u/10", i]];

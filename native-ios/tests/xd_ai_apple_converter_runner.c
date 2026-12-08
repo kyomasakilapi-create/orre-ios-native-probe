@@ -1,5 +1,18 @@
 /* Exercise the production converter and output counters without opening an AudioQueue. */
+#include <AudioToolbox/AudioToolbox.h>
+
+static OSStatus mock_enqueue(AudioQueueRef queue, AudioQueueBufferRef buffer, UInt32 count,
+                             const AudioStreamPacketDescription *descriptions) {
+    (void)queue;
+    (void)buffer;
+    (void)count;
+    (void)descriptions;
+    return 0;
+}
+
+#define AudioQueueEnqueueBuffer mock_enqueue
 #include "../core/xd_ai_apple.c"
+#undef AudioQueueEnqueueBuffer
 #include <inttypes.h>
 #include <stdio.h>
 
@@ -70,16 +83,52 @@ static int check_rails(void) {
         !next.output_samples && !next.output_rail_positive && !next.output_rail_negative;
 }
 
+static int check_queue_refill(void) {
+    int16_t samples[BUFFERS][CHANNELS];
+    AudioQueueBuffer buffers[] = {
+        {.mAudioData = samples[0]}, {.mAudioData = samples[1]}, {.mAudioData = samples[2]},
+        {.mAudioData = samples[3]}, {.mAudioData = samples[4]}, {.mAudioData = samples[5]},
+        {.mAudioData = samples[6]}, {.mAudioData = samples[7]},
+    };
+    QueueCallbacks callbacks = {0};
+    atomic_store(&callbacks.available, ALL_BUFFERS);
+    atomic_store(&callbacks.accepting, true);
+    atomic_store(&callbacks.min_depth, BUFFERS + 1);
+    for (unsigned i = 0; i < BUFFERS; ++i) callbacks.buffers[i] = &buffers[i];
+
+    int16_t staged[CHANNELS] = {23, -27};
+    AppleAudio audio = {.queue_frames = 1, .staged = staged, .callbacks = &callbacks,
+                        .min_depth = BUFFERS + 1, .primed = 1};
+    for (unsigned i = 0; i < TARGET_BUFFERS; ++i)
+        if (!enqueue(&audio, false)) return 0;
+    if (queue_depth(&audio) != TARGET_BUFFERS || samples[0][0] != 23) return 0;
+    atomic_store(&callbacks.monitor_drain, true);
+    completed(&callbacks, NULL, &buffers[0]);
+    refill(&audio);
+    if (queue_depth(&audio) != TARGET_BUFFERS - 1 || audio.silence_buffers) return 0;
+    for (unsigned i = 1; i < TARGET_BUFFERS; ++i) completed(&callbacks, NULL, &buffers[i]);
+    refill(&audio);
+    OrreAudioMetrics result = {0};
+    metrics(&audio, &result);
+    for (unsigned i = 0; i < TARGET_BUFFERS; ++i)
+        if (samples[i][0] || samples[i][1]) return 0;
+    return queue_depth(&audio) == TARGET_BUFFERS && result.minimum_buffers == 0 &&
+        result.low_events == 1 && result.drained == 1 && result.recoveries == 1 &&
+        result.silence_buffers == TARGET_BUFFERS && staged[0] == 23 && staged[1] == -27;
+}
+
 int main(void) {
     OrreAudioMetrics sine = {0}, square = {0};
     const int sine_ok = check_signal(&sine, 0);
     const int square_ok = check_signal(&square, 1);
     const int rails_ok = check_rails();
+    const int refill_ok = check_queue_refill();
+    if (!refill_ok) fprintf(stderr, "AudioQueue depth recovery failed\n");
     printf("{\"input_hz\":32000,\"output_hz\":48000,\"signed_rail_check\":%s,"
            "\"sine\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "},"
            "\"square\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "}}\n",
            rails_ok ? "true" : "false",
            sine.output_samples, sine.output_rail_positive, sine.output_rail_negative,
            square.output_samples, square.output_rail_positive, square.output_rail_negative);
-    return !(sine_ok && square_ok && rails_ok);
+    return !(sine_ok && square_ok && rails_ok && refill_ok);
 }

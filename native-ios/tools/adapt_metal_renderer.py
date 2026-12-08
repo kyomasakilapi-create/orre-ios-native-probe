@@ -100,6 +100,16 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '        (reg >= BP_TEV_KSEL && reg < BP_TEV_KSEL + 8))\n'
                   '        orre_sms_gx_diagnostics_bp(1, 0, 0, 0);\n'
                   '    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) {')
+            # These registers are consumed at copy/palette execution, after its existing ordering barrier.
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    if (g.bp[reg] != data) {\n        onStateChange();',
+                  '    if (g.bp[reg] != data) {\n'
+                  '        switch (reg) {\n'
+                  '        case BP_COPY_SRC_TL: case BP_COPY_SRC_WH: case BP_COPY_DST:\n'
+                  '        case BP_COPY_STRIDE: case BP_COPY_YSCALE: case BP_LOADTLUT0:\n'
+                  '            orre_sms_gx_render_event(ORRE_COPY_SETUP_NO_FLUSH, 1, 0);\n'
+                  '            break;\n'
+                  '        default: onStateChange(); break;\n'
+                  '        }')
             patch('ext/sms_gx/src/gx_fifo.cpp', '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
                   '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));\n'
                   '        orre_sms_gx_diagnostics_bp(0, 1, data << 5, g.texImage[map] != nullptr);')

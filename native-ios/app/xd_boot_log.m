@@ -3,7 +3,8 @@
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
-       LatestDiagnosticLimit = 1800, CheckpointBytes = 384 * 1024, ReportBytes = 640 * 1024 };
+       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 220,
+       CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
     const dispatch_time_t start = dispatch_time(DISPATCH_TIME_NOW, 0);
@@ -82,6 +83,18 @@ static NSString *ReportText(NSDictionary *run) {
     NSString *latest = LatestDiagnostics(run);
     if (latest)
         text = [text stringByAppendingFormat:@"\n最新の音声・負荷計測\n%@\n", latest];
+    NSArray *periodic = run[@"periodic"];
+    if ([periodic isKindOfClass:NSArray.class] && periodic.count <= PeriodicLimit && periodic.count) {
+        NSMutableArray<NSString *> *valid = [NSMutableArray array];
+        for (id sample in periodic)
+            if ([sample isKindOfClass:NSString.class] && [sample length] <= PeriodicLength + 32)
+                [valid addObject:sample];
+        text = [text stringByAppendingFormat:@"\n直近の毎秒計測（以前の行を除いた数 %@）\n%@\n",
+                run[@"periodicRemoved"] ?: @0, [valid componentsJoinedByString:@"\n"]];
+    }
+    NSString *depth = run[@"audioDepth"];
+    if ([depth isKindOfClass:NSString.class] && depth.length <= SampleLimit)
+        text = [text stringByAppendingFormat:@"\n音声キューの全実行集計\n%@\n", depth];
     return failure && ![text containsString:failure] ?
         [text stringByAppendingFormat:@"\n%@\n", failure] : text;
 }
@@ -160,6 +173,7 @@ static NSString *EscapeHTML(NSString *value) {
                 {@"memoryWarning", @"前回のiOSメモリー警告"},
                 {@"timingSample", @"前回の動作時間計測"},
                 {@"heartbeat", @"前回の最終稼働確認"},
+                {@"audioDepth", @"前回の音声キュー集計"},
             };
             for (NSUInteger i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
                 id sample = previous[samples[i][0]];
@@ -228,6 +242,21 @@ static NSString *EscapeHTML(NSString *value) {
 
 - (void)appendPhase:(NSString *)phase {
     [self appendPhase:phase persist:YES];
+}
+
+- (void)recordPeriodicSample:(NSString *)sample audioDepth:(NSString *)audioDepth {
+    @synchronized (self) {
+        if (!_run || !sample.length || sample.length > PeriodicLength) return;
+        NSMutableArray *rows = _run[@"periodic"];
+        if (!rows) _run[@"periodic"] = rows = [NSMutableArray array];
+        if (rows.count == PeriodicLimit) {
+            [rows removeObjectAtIndex:0];
+            _run[@"periodicRemoved"] = @([_run[@"periodicRemoved"] unsignedLongLongValue] + 1);
+        }
+        [rows addObject:sample];
+        if (audioDepth.length && audioDepth.length <= SampleLimit) _run[@"audioDepth"] = audioDepth;
+        // The periodic writer commits this along with the full diagnostic snapshot.
+    }
 }
 
 - (void)recordHeartbeat:(NSString *)summary {

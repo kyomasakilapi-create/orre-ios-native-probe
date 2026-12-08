@@ -29,10 +29,11 @@ typedef struct {
     uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
     OrreWorkMetrics work;
     uint32_t peak, queued, returned, failures;
+    uint32_t target_buffers, low_events, recoveries, silence_buffers;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
     uint32_t mix_blocks, mix_limited_blocks;
     uint32_t device_rate, queue_rebuilds, session_generation, output_path;
-    int32_t queue_status;
+    int32_t queue_status, minimum_buffers;
     int running, dma_active;
 } OrreAudioMetrics;
 
