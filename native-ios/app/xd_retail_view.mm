@@ -1,6 +1,5 @@
 #include "xd_render_diagnostics.h"
 #import "xd_retail_view.h"
-#import "xd_touch_view.h"
 #import "xd_disc_open.h"
 #import "xd_boot_log.h"
 #import "expanded/xd_text_pack.h"
@@ -10,6 +9,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <mach/mach.h>
 #include "xd_bootstrap.h"
+#import "xd_touch_view.h"
 #include "xd_ai_apple.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
