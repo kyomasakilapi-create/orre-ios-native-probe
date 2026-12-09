@@ -884,5 +884,6 @@
 - Bluetooth音声 `3c0b5a6`。build 33のBluetooth 44.1kHzでは待機6前後に回復しても枯渇を繰り返した。A2DPは出力遅延とI/Oバッファー長から20ms単位で目標を7〜22に設定し、スピーカーは6を使う。出力が変わると新しい目標で先にPCMを溜める。補充無音はスピーカー、Bluetooth A2DP、その他について回数と初回・最終時刻を記録する。
 - 44.1kHzの20msは882フレームで、DMA1回の5msが端数になっても変換器の出力をバッファーへ連続して詰める。実機で安定した1秒の変換結果は88,200サンプル（左右を別に数えた値）。DMA通知は原作スレッドのポーリングで動き、ひとつのFIFO再生が詰まると通知も遅れる。約1秒の描画停止に対する実時間DMAは未解決。バッファーを深くする対策は短い揺れを対象にする。
 - 日本語 `3fc0fe0`。iOSの原文と描画のコード順はBEと確認済み。照合と描画へ渡す訳文を修正し、GC6J01の探索対象を拡張した。build 33で共有された不一致の具体的なIDは1件で、実機側のハッシュと制御位置は記録されていなかった。build 34に最大10件の照合診断を追加した。 [PC側と揃える照合規則](cloud/build34_原文照合_日本語.md)
-- 試験準備 `3c56989`。補助字形の相対位置のBE返却を `5f1c6f0` と `3b9366d` で確認・修正した。共通検査と合成字形・制御・行幅のローカル検査に合格。Mac検証と非公開IPA作成を実行中。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48287303938)
-- **次にやること**。配布検証を済ませ、入力テスト、スピーカー、Bluetooth切り替え、戦闘、セーブを一度に確認する。 [一括試験](cloud/実機再試験_日本語.md#build-34の一括試験)
+- 試験準備 `3c56989`。補助字形の相対位置のBE返却を `5f1c6f0` と `3b9366d` で確認・修正した。共通検査と合成字形・制御・行幅のローカル検査に合格。Macで原作552単位と固定Metalの厳格リンク未解決0件、無ディスク90秒、44.1kHz変換とキュー回復、合成字形・制御・行幅、XDパック65項目、起動報告65項目に合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48288194316)
+- 非公開配布先から再取得したIPAは4,671,483バイト。版、arm64、ZIP CRC、IPAと実行ファイルのハッシュを照合した。IPA SHA-256は `8c8d9d1efd9800abea842fa2e7605fa73cc52c9414aef3b59ee2d44505523314`。 [本人専用のbuild 34 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/a8896c2a9c9dc01e276367cf6728aaec587fba30/builds/expanded-retail/0.1.2-b34-6ec14d29d686-8c8d9d1efd98/OrreAssetFreeProbe-0.1.2-b34-unsigned.ipa)
+- **次にやること**。入力テスト、スピーカー、Bluetooth切り替え、戦闘、セーブを一度に確認する。 [一括試験](cloud/実機再試験_日本語.md#build-34の一括試験)
