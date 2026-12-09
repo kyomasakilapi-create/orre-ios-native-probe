@@ -91,7 +91,8 @@ void *orre_xd_japanese_glyph(uint32_t font, uint32_t code, uint32_t *entry_offse
         if (code < value) hi = mid;
         else if (code > value) lo = mid + 1;
         else {
-            *entry_offset = (uint32_t)(entry - bank);
+            // The AOT caller loads its 32-bit stack slot in guest byte order.
+            orre_write_be32(entry_offset, (uint32_t)(entry - bank));
             return bank;
         }
     }
