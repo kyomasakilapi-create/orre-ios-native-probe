@@ -18,6 +18,14 @@
 #include <cmath>
 #include <iterator>
 
+NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
+
+BOOL orre_configure_audio_category(BOOL playInSilentMode, NSError **error) {
+    NSString *category = playInSilentMode ? AVAudioSessionCategoryPlayback : AVAudioSessionCategorySoloAmbient;
+    AVAudioSessionCategoryOptions options = playInSilentMode ? AVAudioSessionCategoryOptionMixWithOthers : 0;
+    return [AVAudioSession.sharedInstance setCategory:category mode:AVAudioSessionModeDefault options:options error:error];
+}
+
 static NSURL *bootCache(void) {
     NSURL *cache = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
     return cache;
@@ -473,17 +481,21 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const uint32_t sampleRate = rate >= 1 && rate <= UINT32_MAX ? (uint32_t)std::lround(rate) : 0;
     const BOOL playable = _audioSessionActive && !_audioSessionInterrupted && !_audioServicesUnavailable && types.count != 0;
     const uint32_t generation = orre_ai_apple_session_changed(sampleRate, playable);
+    NSString *category = session.category;
+    if ([category isEqualToString:AVAudioSessionCategorySoloAmbient]) category = @"soloAmbient";
+    else if ([category isEqualToString:AVAudioSessionCategoryPlayback]) category = @"playback";
+    BOOL playInSilentMode = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
     [bootLog() recordPhase:[NSString stringWithFormat:
-        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld",
+        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld カテゴリ %@ マナーモードでも音を出す %@",
         reason, types.count ? [types componentsJoinedByString:@"＋"] : @"なし",
-        sampleRate, playable != NO, generation, (long)error.code]];
+        sampleRate, playable != NO, generation, (long)error.code, category, playInSilentMode ? @"オン" : @"オフ"]];
 }
 
 - (void)activateRetailAudioSession:(NSString *)reason configure:(BOOL)configure {
     AVAudioSession *session = AVAudioSession.sharedInstance;
     NSError *error = nil;
-    const BOOL configured = (!configure && !_audioNeedsConfiguration) || [session setCategory:AVAudioSessionCategoryPlayback
-        mode:AVAudioSessionModeDefault options:AVAudioSessionCategoryOptionMixWithOthers error:&error];
+    const BOOL playInSilentMode = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
+    const BOOL configured = (!configure && !_audioNeedsConfiguration) || orre_configure_audio_category(playInSilentMode, &error);
     _audioNeedsConfiguration = !configured;
     _audioSessionActive = configured && [session setActive:YES error:&error];
     if (_audioSessionActive) _audioSessionInterrupted = NO;

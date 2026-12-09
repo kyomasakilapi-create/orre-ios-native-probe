@@ -296,6 +296,16 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"原作起動の診断モード" stack:diagnosticsSetting];
     [diagnosticsSetting addArrangedSubview:diagnostics];
     [stack addArrangedSubview:diagnosticsSetting];
+    UISwitch *silentModeAudio = [UISwitch new];
+    silentModeAudio.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
+    silentModeAudio.accessibilityLabel = @"マナーモードでも音を出す";
+    [silentModeAudio addTarget:self action:@selector(changeSilentModeAudio:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *audioSetting = [UIStackView new];
+    audioSetting.spacing = 12;
+    audioSetting.alignment = UIStackViewAlignmentCenter;
+    [self label:@"マナーモードでも音を出す" stack:audioSetting];
+    [audioSetting addArrangedSubview:silentModeAudio];
+    [stack addArrangedSubview:audioSetting];
     [self label:@"タッチ操作" stack:stack];
     [self button:@"入力テスト" action:@selector(openInputTest) stack:stack];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{OrreTouchHapticsSetting: @YES}];
@@ -351,6 +361,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 - (void)changeXdJapanese:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreXdJapaneseRequested"];
     [self refreshJapaneseSource];
+}
+
+- (void)changeSilentModeAudio:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:OrreAudioInSilentModeSetting];
 }
 
 - (void)changeTouchHaptics:(UISwitch *)sender {
@@ -687,7 +701,13 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     memcpy(bytes+24,&rate,4); memcpy(bytes+28,&byteRate,4); memcpy(bytes+32,&alignment,2); memcpy(bytes+34,&bits,2);
     memcpy(bytes+36,"data",4); uint32_t dataSize = CFSwapInt32HostToLittle(payload); memcpy(bytes+40,&dataSize,4);
     for (uint32_t i=0;i<frames;++i) { float envelope = sinf((float)M_PI * (float)i / (float)frames); int16_t sample = (int16_t)(6000.0f * envelope * sinf(2.0f*(float)M_PI*440.0f*(float)i/44100.0f)); uint16_t encoded = CFSwapInt16HostToLittle((uint16_t)sample); memcpy(bytes+44+i*2,&encoded,2); }
-    NSError *error = nil; self.audioPlayer = [[AVAudioPlayer alloc] initWithData:wave fileTypeHint:AVFileTypeWAVE error:&error];
+    NSError *error = nil;
+    BOOL playInSilentMode = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
+    if (!orre_configure_audio_category(playInSilentMode, &error)) {
+        self.status.text = [NSString stringWithFormat:@"FAIL：音声設定 %@", error.localizedDescription];
+        return;
+    }
+    self.audioPlayer = [[AVAudioPlayer alloc] initWithData:wave fileTypeHint:AVFileTypeWAVE error:&error];
     BOOL played = self.audioPlayer && [self.audioPlayer play];
     self.status.text = played ? @"自作確認音を再生しました。消音設定・音量と、実際に聞こえることを確認してください。" : [NSString stringWithFormat:@"FAIL：音声 %@",error.localizedDescription ?: @"再生開始失敗"];
 }

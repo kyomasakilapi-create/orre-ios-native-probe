@@ -4,6 +4,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+extern NSString *const OrreAudioInSilentModeSetting;
+BOOL orre_configure_audio_category(BOOL playInSilentMode, NSError **error);
 UIViewController *orre_create_xd_retail_view(OrreDiscStore *store, BOOL diagnostics);
 NSString *orre_xd_last_boot_message(void);
 BOOL orre_xd_has_unfinished_boot(void);
