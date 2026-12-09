@@ -179,7 +179,20 @@ typedef NSDictionary<NSString *, NSString *> TranslationVariants;
 @property(nonatomic, readwrite) NSUInteger entryCount;
 @property(nonatomic, copy, readwrite) NSDictionary<NSNumber *, NSArray<NSNumber *> *> *codepointsByFont;
 @property(nonatomic, copy) NSDictionary<NSString *, TranslationVariants *> *translations;
+@property(nonatomic, copy) NSDictionary<NSNumber *, NSDictionary<NSString *, id> *> *liveTranslations;
 @end
+
+static NSString *SourceHash(NSData *original) {
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(original.bytes, (CC_LONG)original.length, digest);
+    static const char hex[] = "0123456789abcdef";
+    char hash[CC_SHA256_DIGEST_LENGTH * 2];
+    for (NSUInteger i = 0; i < sizeof(digest); i++) {
+        hash[i * 2] = hex[digest[i] >> 4];
+        hash[i * 2 + 1] = hex[digest[i] & 15];
+    }
+    return [[NSString alloc] initWithBytes:hash length:sizeof(hash) encoding:NSASCIIStringEncoding];
+}
 
 @implementation OrreXdTextPack
 
@@ -219,6 +232,7 @@ typedef NSDictionary<NSString *, NSString *> TranslationVariants;
         reason = @"XD翻訳パックの件数が範囲外です。";
         if (![records isKindOfClass:NSArray.class] || [records count] == 0 || [records count] > MaxEntries) break;
         NSMutableDictionary<NSString *, NSMutableDictionary<NSString *, NSString *> *> *table = [NSMutableDictionary dictionary];
+        NSMutableDictionary<NSNumber *, NSMutableDictionary<NSString *, id> *> *live = [NSMutableDictionary dictionary];
         NSUInteger selectorCount = 0;
         for (id record in records) {
             @autoreleasepool {
@@ -234,6 +248,12 @@ typedef NSDictionary<NSString *, NSString *> TranslationVariants;
                     [contexts count] > MaxSelectors - selectorCount) goto rejected;
                 selectorCount += [contexts count];
                 NSString *hash = record[@"source_sha256"];
+                NSNumber *liveKey = @(((((uint64_t)group << 20) | key) << 1) | font);
+                NSMutableDictionary<NSString *, id> *choices = live[liveKey];
+                if (!choices) live[liveKey] = choices = [NSMutableDictionary dictionary];
+                id previous = choices[hash];
+                if (!previous) choices[hash] = record[@"jp"];
+                else if (![previous isEqual:record[@"jp"]]) choices[hash] = NSNull.null;
                 for (id context in contexts) {
                     if (!IsContext(context)) goto rejected;
                     NSString *selector = Selector(context, group, font, key);
@@ -259,6 +279,7 @@ typedef NSDictionary<NSString *, NSString *> TranslationVariants;
         result.entryCount = [records count];
         result.codepointsByFont = codepoints;
         result.translations = (NSDictionary<NSString *, TranslationVariants *> *)table;
+        result.liveTranslations = (NSDictionary<NSNumber *, NSDictionary<NSString *, id> *> *)live;
         return result;
     } while (0);
 rejected:
@@ -272,16 +293,7 @@ rejected:
         !originalBytes || originalBytes.length > MaxOriginalBytes) return nil;
     TranslationVariants *variants = self.translations[Selector(context, group, font, key)];
     if (!variants) return nil;
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(originalBytes.bytes, (CC_LONG)originalBytes.length, digest);
-    static const char hex[] = "0123456789abcdef";
-    char hash[CC_SHA256_DIGEST_LENGTH * 2];
-    for (NSUInteger i = 0; i < sizeof(digest); i++) {
-        hash[i * 2] = hex[digest[i] >> 4];
-        hash[i * 2 + 1] = hex[digest[i] & 15];
-    }
-    NSString *encoded = [[NSString alloc] initWithBytes:hash length:sizeof(hash) encoding:NSASCIIStringEncoding];
-    return variants[encoded];
+    return variants[SourceHash(originalBytes)];
 }
 
 - (NSData *)guestTranslationForBank:(NSData *)bank context:(NSString *)context combinedKey:(uint32_t)key {
@@ -293,6 +305,24 @@ rejected:
     if (!translation) return nil;
     NSMutableData *encoded = [NSMutableData data];
     return TransformTranslation(translation, encoded) ? encoded : nil;
+}
+
+- (BOOL)hasGuestCandidateForKey:(uint32_t)key font:(unsigned)font {
+    return font <= 1 && self.liveTranslations[@(((uint64_t)key << 1) | font)] != nil;
+}
+
+- (NSData *)guestTranslationForKey:(uint32_t)key font:(unsigned)font
+                     originalBytes:(NSData *)original ambiguous:(BOOL *)ambiguous {
+    *ambiguous = NO;
+    if (font > 1 || !original.length || original.length > MaxOriginalBytes) return nil;
+    id value = self.liveTranslations[@(((uint64_t)key << 1) | font)][SourceHash(original)];
+    if (!value) return nil;
+    if (value == NSNull.null) {
+        *ambiguous = YES;
+        return nil;
+    }
+    NSMutableData *encoded = [NSMutableData data];
+    return TransformTranslation(value, encoded) ? encoded : nil;
 }
 
 @end

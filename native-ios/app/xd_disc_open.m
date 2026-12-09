@@ -37,9 +37,10 @@ NSString *OrreJapaneseSourceStatus(NSDictionary *receipt, NSError *error) {
 }
 
 NSString *OrreJapaneseDisplayStatus(BOOL requested, NSDictionary *receipt, NSError *error) {
+    if (requested && receipt && !error)
+        return @"XD日本語表示の希望 オン ／ 起動時にパックと字形を確認します。";
     NSString *reason=!requested ? @"日本語表示設定がオフ" :
-        error ? @"素材用ディスクの照合失敗" :
-        !receipt ? @"GC6J01 素材用ディスク未選択" : @"GC6J01 の字形読み込みと原作の文章表示が未接続";
+        error ? @"素材用ディスクの照合失敗" : @"GC6J01 素材用ディスク未選択";
     return [NSString stringWithFormat:@"XD日本語表示の希望 %@ ／ ゲーム内表示 英語（%@）",requested ? @"オン" : @"オフ",reason];
 }
 

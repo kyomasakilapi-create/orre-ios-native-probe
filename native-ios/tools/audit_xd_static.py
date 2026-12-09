@@ -13,6 +13,7 @@ import sys
 
 from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
 from xd_pcm_source import adapt_musyx_pcm
+from xd_japanese_source import adapt_japanese_lookup
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
@@ -84,6 +85,10 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                 if unit == 'port_musyx_dsp':
                     adapted = work / source.name
                     adapted.write_text(adapt_musyx_pcm(source.read_text(encoding='utf-8')), encoding='utf-8')
+                    source = adapted
+                if unit == 'game_pxdvs_GSAPI_GSmsg_GSmsg':
+                    adapted = work / source.name
+                    adapted.write_text(adapt_japanese_lookup(source.read_text(encoding='utf-8')), encoding='utf-8')
                     source = adapted
                 compiled = run(CLANG + flags + ['-S', '-emit-llvm', source, '-o', raw], mirror)
                 (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')

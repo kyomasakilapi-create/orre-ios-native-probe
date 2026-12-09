@@ -30,6 +30,11 @@ extern const NSUInteger OrreXdTextPackMaxBytes;
                                       context:(NSString *)context
                                   combinedKey:(uint32_t)key;
 
+// Live lookups have no archive identifier. Return only unanimous exact-source candidates.
+- (BOOL)hasGuestCandidateForKey:(uint32_t)key font:(unsigned)font;
+- (nullable NSData *)guestTranslationForKey:(uint32_t)key font:(unsigned)font
+                             originalBytes:(NSData *)original ambiguous:(BOOL *)ambiguous;
+
 @end
 
 NS_ASSUME_NONNULL_END

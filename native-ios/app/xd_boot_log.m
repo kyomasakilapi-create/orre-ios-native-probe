@@ -4,7 +4,7 @@
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
        LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 220,
-       CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
+       JapaneseLimit = 60000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
     const dispatch_time_t start = dispatch_time(DISPATCH_TIME_NOW, 0);
@@ -95,6 +95,9 @@ static NSString *ReportText(NSDictionary *run) {
     NSString *depth = run[@"audioDepth"];
     if ([depth isKindOfClass:NSString.class] && depth.length <= SampleLimit)
         text = [text stringByAppendingFormat:@"\n音声キューの全実行集計\n%@\n", depth];
+    NSString *japanese = run[@"japanese"];
+    if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit)
+        text = [text stringByAppendingFormat:@"\n日本語表示診断\n%@\n", japanese];
     return failure && ![text containsString:failure] ?
         [text stringByAppendingFormat:@"\n%@\n", failure] : text;
 }
@@ -263,6 +266,15 @@ static NSString *EscapeHTML(NSString *value) {
     @synchronized (self) {
         if (![_run[@"state"] isEqualToString:@"実行中"] || !summary.length || summary.length > SampleLimit - 32) return;
         _run[@"heartbeat"] = [NSString stringWithFormat:@"%.3f秒 %@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
+        [self checkpoint];
+    }
+}
+
+- (void)recordJapaneseSummary:(NSString *)summary {
+    @synchronized (self) {
+        if (!_run || !summary.length || summary.length > JapaneseLimit ||
+            [_run[@"japanese"] isEqualToString:summary]) return;
+        _run[@"japanese"] = summary;
         [self checkpoint];
     }
 }

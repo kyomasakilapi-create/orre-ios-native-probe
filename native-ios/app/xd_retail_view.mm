@@ -10,6 +10,7 @@
 #include <mach/mach.h>
 #include "xd_bootstrap.h"
 #import "xd_touch_view.h"
+#import "xd_japanese_session.h"
 #include "xd_ai_apple.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
@@ -232,6 +233,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     BOOL _missedAdvanceCheckpoint;
     nw_path_monitor_t _networkAtBoot;
     BOOL _diagnostics;
+    OrreXdJapaneseSession *_japanese;
     std::atomic_bool _warningTap;
     std::atomic_bool _warningFinished;
     BOOL _started;
@@ -326,6 +328,24 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     if (_started && !_finished) [self recordMemoryAt:@"iOSメモリー警告" kind:OrreBootMemoryWarning];
 }
 
+- (OrreXdJapaneseSession *)japaneseSession {
+    @synchronized (self) { return _japanese; }
+}
+
+- (void)updateJapaneseReport {
+    OrreXdJapaneseSession *session = [self japaneseSession];
+    if (session) [bootLog() recordJapaneseSummary:[session summaryWithItemIDs:YES]];
+}
+
+- (void)showJapaneseDiagnostics {
+    OrreXdJapaneseSession *session = [self japaneseSession];
+    UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"日本語表示診断"
+        message:[session summaryWithItemIDs:NO] ?: @"日本語表示は有効になっていません。起動報告に理由があります。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:notice animated:YES completion:nil];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"原作の起動";
@@ -345,6 +365,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _screen.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_status];
     if (_diagnostics) {
+        UIBarButtonItem *japanese = [[UIBarButtonItem alloc] initWithTitle:@"日本語診断"
+            style:UIBarButtonItemStylePlain target:self action:@selector(showJapaneseDiagnostics)];
+        self.navigationItem.rightBarButtonItems = @[self.navigationItem.rightBarButtonItem, japanese];
         self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"警告を進める"
             style:UIBarButtonItemStylePlain target:self action:@selector(queueWarningAdvance)];
         _screen.userInteractionEnabled = YES;
@@ -389,6 +412,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)shareLog {
+    [self updateJapaneseReport];
     [bootLog() recordPhase:[self touchReport]];
     __weak OrreRetailController *weakSelf = self;
     shareReport(self, self.navigationItem.rightBarButtonItem, ^(BOOL sharing) {
@@ -632,6 +656,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         }
         lastReportedSecond = now;
         producerStalled = stalled;
+        [controller updateJapaneseReport];
         [bootLog() recordHeartbeat:[NSString stringWithFormat:
             @"映像通知 %llu回 ／ UIKit反映 %llu回 ／ 最終計測 %u秒 ／ 保存待ちで省略 %u件%@ ／ %@",
             (unsigned long long)controller->_videoCallbacks.load(), (unsigned long long)controller->_uiFrames.load(),
@@ -655,7 +680,6 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             NSDictionary *source = [self->_store inspectLanguageSource:&sourceError];
             [bootLog() recordPhase:OrreJapaneseSourceStatus(source,sourceError)];
             BOOL requested = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"];
-            [bootLog() recordGameplayCheckpoint:OrreJapaneseDisplayStatus(requested,source,sourceError)];
             if (disc) {
                 const OrreDiscRevision revision = disc.revision;
                 OrreXdTextPackStore *packs = [[OrreXdTextPackStore alloc] initWithRoot:self->_store.root];
@@ -664,13 +688,25 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 NSString *packStatus = pack ? [NSString stringWithFormat:@"検証成功 版 %@ ／ %lu件",
                     pack.version, (unsigned long)pack.entryCount] : packError.localizedDescription ?: @"未取り込み";
                 [bootLog() recordGameplayCheckpoint:[@"XD日本語パック " stringByAppendingString:packStatus]];
+                OrreXdJapaneseSession *locale = requested && pack && source && !sourceError
+                    ? [[OrreXdJapaneseSession alloc] initWithPack:pack source:source] : nil;
+                if (locale) {
+                    @synchronized (self) { self->_japanese = locale; }
+                    [self updateJapaneseReport];
+                }
+                NSString *display = locale.core ? @"ゲーム内表示 日本語・英語（項目別）" :
+                    requested && pack && locale ? @"ゲーム内表示 英語（GC6J01の字形を読み込めません）" :
+                    requested && !pack ? @"ゲーム内表示 英語（日本語パック未読み込み）" :
+                    OrreJapaneseDisplayStatus(requested,source,sourceError);
+                [bootLog() recordGameplayCheckpoint:display];
                 OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure};
+                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core};
                 char detail[512] = {};
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
                 controls.physical.dispose(controls.physical.context);
+                [self updateJapaneseReport];
                 if (completed) message = @"原作が終了しました。";
                 else {
                     [bootLog() recordPhase:@"原作の起動処理が失敗しました。"];
@@ -912,6 +948,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)captureFrame:(const OrreVideoFrame *)frame image:(CGImageRef)image reason:(NSString *)reason {
+    if ([self japaneseSession].core) return;
     const NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startTime;
     if (_captureIndex >= std::size(OrreBootReportSeconds) || elapsed < OrreBootReportSeconds[_captureIndex]) return;
     // 中断から戻ったときは、経過済みの枠に現在の画面を遡って入れない。
