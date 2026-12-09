@@ -10,7 +10,7 @@ typedef struct {
 
 static int next_token(const uint8_t **data, size_t *remaining, Token *token) {
     if (*remaining < 2) return 0;
-    token->code = (unsigned)(*data)[0] | (unsigned)(*data)[1] << 8;
+    token->code = (unsigned)(*data)[0] << 8 | (*data)[1];
     token->size = 2;
     if (token->code == 0xffff) {
         if (*remaining < 3) return 0;
@@ -25,21 +25,11 @@ static int next_token(const uint8_t **data, size_t *remaining, Token *token) {
     return 1;
 }
 
-size_t orre_xd_japanese_canonical(const uint8_t *data, size_t size, uint8_t *be, size_t capacity) {
-    size_t used = 0;
+size_t orre_xd_japanese_payload_size(const uint8_t *data, size_t size) {
+    const uint8_t *start = data;
     Token token;
     while (next_token(&data, &size, &token)) {
-        if (!token.code) return used;
-        if (token.size > capacity - used) return 0;
-        if (token.code > 0xffff) {
-            be[used] = be[used+1] = 0xff;
-            be[used+2] = (uint8_t)token.code;
-            memcpy(be + used + 3, token.operands, token.size - 3);
-        } else {
-            be[used] = (uint8_t)(token.code >> 8);
-            be[used+1] = (uint8_t)token.code;
-        }
-        used += token.size;
+        if (!token.code) return (size_t)(data - start) - 2;
     }
     return 0;
 }

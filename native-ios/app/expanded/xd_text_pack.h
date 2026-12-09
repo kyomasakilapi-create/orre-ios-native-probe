@@ -32,6 +32,8 @@ extern const NSUInteger OrreXdTextPackMaxBytes;
 
 // Live lookups have no archive identifier. Return only unanimous exact-source candidates.
 - (BOOL)hasGuestCandidateForKey:(uint32_t)key font:(unsigned)font;
+- (NSString *)sourceComparisonForKey:(uint32_t)key font:(unsigned)font originalBytes:(NSData *)original;
+// The live iOS renderer consumes big-endian GameCube glyph words.
 - (nullable NSData *)guestTranslationForKey:(uint32_t)key font:(unsigned)font
                              originalBytes:(NSData *)original ambiguous:(BOOL *)ambiguous;
 

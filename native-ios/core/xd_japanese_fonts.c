@@ -4,7 +4,7 @@
 #include <string.h>
 #include <strings.h>
 
-enum { MinRawGlyphs = 16, BankHeader = 16, FontHeader = 8, EntryBytes = 8,
+enum { MinRawGlyphs = 4, BankHeader = 16, FontHeader = 8, EntryBytes = 8,
        MaxRead = 32 * 1024 * 1024, MaxMember = 4 * 1024 * 1024, MaxFontData = 64 * 1024 * 1024 };
 
 typedef struct {
@@ -21,8 +21,8 @@ static size_t scan_bank(FontScan *scan, const uint8_t *bank, size_t length, int 
     size_t count = be16(bank);
     size_t entries_end = BankHeader + count * EntryBytes;
     size_t data = orre_read_be32(bank + 4);
-    if (count < (font < 0 ? MinRawGlyphs : 1) || data < entries_end || data > length ||
-        data - entries_end > 64 || (data & 3)) return 0;
+    if (count < (font < 0 || font > 1 ? MinRawGlyphs : 1) || count > 20000 ||
+        data < entries_end || data > length) return 0;
 
     size_t end = data;
     unsigned previous = 0;
@@ -79,13 +79,13 @@ static void scan_dol(FontScan *scan, OrreDiscReader *reader) {
                 const size_t remaining = size - at;
                 int id = (int)be16(p);
                 size_t next = remaining >= FontHeader ? orre_read_be32(p + 4) : 0;
-                if (remaining >= FontHeader + BankHeader && id <= 1 && p[2] && p[2] <= 64 && p[3] && p[3] <= 64 &&
+                if (remaining >= FontHeader + BankHeader && id != UINT16_MAX && p[2] && p[2] <= 64 && p[3] && p[3] <= 64 &&
                     (!next || (next >= FontHeader + BankHeader && next <= remaining))) {
                     size_t used = scan_bank(scan, p + FontHeader, (next ? next : remaining) - FontHeader, id);
-                    if (used) { at += ((FontHeader + used + 3) & ~(size_t)3) - 4; continue; }
+                    if (used) { at += FontHeader + be16(p + FontHeader) * EntryBytes + BankHeader - 4; continue; }
                 }
                 size_t used = scan_bank(scan, p, remaining, -1);
-                if (used) at += ((used + 3) & ~(size_t)3) - 4;
+                if (used) at += be16(p) * EntryBytes + BankHeader - 4;
             }
         }
         free(bytes);
@@ -125,7 +125,7 @@ static void scan_member(FontScan *scan, const uint8_t *data, size_t size) {
         const uint8_t *block = data + offset;
         unsigned id = be16(block);
         size_t next = orre_read_be32(block + 4);
-        if (id > 1 || !block[2] || !block[3] || block[2] > 64 || block[3] > 64 ||
+        if (id == UINT16_MAX || !block[2] || !block[3] || block[2] > 64 || block[3] > 64 ||
             (next && (next < FontHeader + BankHeader || next > size - offset))) break;
         if (!scan_bank(scan, block + FontHeader, (next ? next : size - offset) - FontHeader, (int)id)) break;
         found = 1;
@@ -185,7 +185,7 @@ int orre_xd_japanese_fonts_read(OrreDiscReader *reader, const uint16_t *codes[2]
     }
     scan_dol(&scan, reader);
     for (unsigned pass = 0; pass < 2; ++pass) {
-        for (unsigned i = 1; i < layout.fst_entries && (scan.missing[0] || scan.missing[1]); ++i) {
+        for (unsigned i = 1; i < layout.fst_entries && scan.font_bytes < MaxFontData; ++i) {
             OrreDiscFile file;
             const char *name = orre_disc_reader_entry_name(reader, i);
             if (!name || !orre_disc_reader_entry(reader, i, &file) || file.directory) continue;

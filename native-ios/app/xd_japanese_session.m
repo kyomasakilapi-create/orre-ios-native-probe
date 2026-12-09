@@ -1,6 +1,7 @@
 #import "xd_japanese_session.h"
 #import "expanded/xd_text_pack.h"
 #include "xd_japanese_fonts.h"
+#include "xd_message_source.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -37,7 +38,7 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     OrreXdJapaneseFonts _fonts;
     OrreXdJapanese _core;
     NSMutableDictionary<NSData *, NSValue *> *_text;
-    NSMutableData *_canonicalScratch;
+    NSMutableDictionary<NSNumber *, NSString *> *_sourceComparisons;
     NSMutableIndexSet *_translated;
     NSMutableIndexSet *_unlisted;
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_fallback;
@@ -49,7 +50,7 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     if (!(self = [super init])) return nil;
     _pack = pack;
     _text = [NSMutableDictionary dictionary];
-    _canonicalScratch = [NSMutableData dataWithLength:65536];
+    _sourceComparisons = [NSMutableDictionary dictionary];
     _translated = [NSMutableIndexSet indexSet];
     _unlisted = [NSMutableIndexSet indexSet];
     _fallback = [NSMutableDictionary dictionary];
@@ -122,11 +123,12 @@ static NSString *itemLabel(NSUInteger index) {
         }
         return NULL;
     }
-    size_t length = orre_xd_japanese_canonical(source, extent, _canonicalScratch.mutableBytes, _canonicalScratch.length);
+    size_t length = orre_xd_japanese_payload_size(source, extent);
     NSNumber *reason = @(ORRE_XD_JP_FORMAT);
     void *out = NULL;
+    NSData *be = nil;
     if (length) {
-        NSData *be = [NSData dataWithBytesNoCopy:_canonicalScratch.mutableBytes length:length freeWhenDone:NO];
+        be = [NSData dataWithBytesNoCopy:(void *)source length:length freeWhenDone:NO];
         BOOL ambiguous = NO;
         NSData *bytes = [_pack guestTranslationForKey:key font:font originalBytes:be ambiguous:&ambiguous];
         if (!bytes) reason = ambiguous ? @5 : @6;
@@ -152,6 +154,23 @@ static NSString *itemLabel(NSUInteger index) {
             NSMutableIndexSet *items = _fallback[reason];
             if (!items) _fallback[reason] = items = [NSMutableIndexSet indexSet];
             [items addIndex:index];
+            if (reason.intValue == 6 && _sourceComparisons.count < 10 && !_sourceComparisons[@(index)]) {
+                NSMutableArray<NSString *> *controls = [NSMutableArray array];
+                unsigned count = 0;
+                for (size_t at = 0; at < length;) {
+                    if (source[at] == 0xff && source[at + 1] == 0xff) {
+                        uint8_t code = source[at + 2];
+                        if (++count <= 32) [controls addObject:[NSString stringWithFormat:@"%02X@%zu",code,at]];
+                        at += 3 + (size_t)orre_xd_message_control_payload(code);
+                    } else {
+                        at += 2;
+                    }
+                }
+                _sourceComparisons[@(index)] = [NSString stringWithFormat:
+                    @"%@ ／ %zuバイト（終端の位置 %zu） ／ 制御 %u個 %@ ／ %@",
+                    itemLabel(index),length,length,count,[controls componentsJoinedByString:@","],
+                    [_pack sourceComparisonForKey:key font:font originalBytes:be]];
+            }
             _lastFallback = [NSString stringWithFormat:@"%@（%@）",itemLabel(index),reasonLabel(reason)];
         }
     }
@@ -172,6 +191,11 @@ static NSString *itemLabel(NSUInteger index) {
         if (reasons.count) [summary appendFormat:@"\n理由別 %@",[reasons componentsJoinedByString:@" ／ "]];
         [summary appendFormat:@"\n最終差し替えID %@ ／ 最終復帰ID %@",_lastTranslation ?: @"なし",_lastFallback ?: @"なし"];
         if (includeIDs) {
+            if (_sourceComparisons.count) {
+                [summary appendString:@"\n原文照合の差分（先着10項目、位置は0始まり）"];
+                for (NSNumber *item in [[_sourceComparisons allKeys] sortedArrayUsingSelector:@selector(compare:)])
+                    [summary appendFormat:@"\n%@", _sourceComparisons[item]];
+            }
             NSIndexSet *widths = _fallback[@(ORRE_XD_JP_WIDTH)];
             if (widths.count) {
                 [summary appendString:@"\n行幅のため英語に戻したID"];

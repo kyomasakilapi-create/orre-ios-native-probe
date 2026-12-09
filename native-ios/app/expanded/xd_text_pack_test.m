@@ -65,6 +65,12 @@ int main(void) {
         const uint8_t expected[] = {0x08, 0x54, 0x10, 0x62, 0x42, 0x30, 0xff, 0xff, 2, 0, 0};
         NSData *translated = [pack guestTranslationForBank:bankData context:@"main.dol" combinedKey:combined];
         CHECK([translated isEqualToData:[NSData dataWithBytes:expected length:sizeof(expected)]]);
+        BOOL ambiguous = NO;
+        const uint8_t guest[] = {0x54, 0x08, 0x62, 0x10, 0x30, 0x46, 0xff, 0xff, 2, 0, 0};
+        NSData *live = [pack guestTranslationForKey:combined font:0 originalBytes:sourceB ambiguous:&ambiguous];
+        CHECK([live isEqualToData:[NSData dataWithBytes:guest length:sizeof(guest)]] && !ambiguous);
+        CHECK(![pack guestTranslationForKey:combined font:0 originalBytes:sourceA ambiguous:&ambiguous] && ambiguous);
+        CHECK([[pack sourceComparisonForKey:combined font:0 originalBytes:sourceB] containsString:SecondHash]);
         CHECK(![pack guestTranslationForBank:bankData context:@"common_rel" combinedKey:combined]);
         CHECK(![pack guestTranslationForBank:bankData context:@"main.dol" combinedKey:combined + 1]);
         NSData *truncated = [NSData dataWithBytes:bank length:sizeof(bank) - 1];

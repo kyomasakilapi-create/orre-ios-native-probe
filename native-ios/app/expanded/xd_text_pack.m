@@ -98,12 +98,13 @@ static int ReadControl(NSString *text, NSUInteger start, NSUInteger length, uint
     return code;
 }
 
-static void AppendCodeUnit(NSMutableData *output, uint16_t value) {
-    const uint8_t bytes[] = {(uint8_t)value, (uint8_t)(value >> 8)};
+static void AppendCodeUnit(NSMutableData *output, uint16_t value, BOOL bigEndian) {
+    const uint8_t high = value >> 8, low = (uint8_t)value;
+    const uint8_t bytes[] = {bigEndian ? high : low, bigEndian ? low : high};
     [output appendBytes:bytes length:sizeof bytes];
 }
 
-static BOOL TransformTranslation(id value, NSMutableData *output) {
+static BOOL TransformTranslation(id value, NSMutableData *output, BOOL bigEndian) {
     if (![value isKindOfClass:NSString.class]) return NO;
     NSString *text = value;
     NSUInteger length = text.length;
@@ -152,9 +153,9 @@ static BOOL TransformTranslation(id value, NSMutableData *output) {
         } else if (code == 4) rubyNext = 5;
         else if (code == 5 || code == 6) return NO;
         if (output) {
-            if (code < 0) AppendCodeUnit(output, c);
+            if (code < 0) AppendCodeUnit(output, c, bigEndian);
             else {
-                AppendCodeUnit(output, UINT16_MAX);
+                AppendCodeUnit(output, UINT16_MAX, bigEndian);
                 const uint8_t opcode = (uint8_t)code;
                 [output appendBytes:&opcode length:1];
                 const int payload = orre_xd_message_control_payload(opcode);
@@ -163,7 +164,7 @@ static BOOL TransformTranslation(id value, NSMutableData *output) {
         }
     }
     if (rubyNext != 0) return NO;
-    if (output) AppendCodeUnit(output, 0);
+    if (output) AppendCodeUnit(output, 0, bigEndian);
     return YES;
 }
 
@@ -242,7 +243,7 @@ static NSString *SourceHash(NSData *original) {
                     !Number(record[@"group"], MaxGroup, &group) || !Number(record[@"font"], 1, &font) ||
                     !Number(record[@"key"], MaxKey, &key) || (group == 0 && key == 0) ||
                     !Matches(record[@"source_sha256"], 64, @"\\A[0-9a-f]{64}\\z") ||
-                    !TransformTranslation(record[@"jp"], nil)) goto rejected;
+                    !TransformTranslation(record[@"jp"], nil, NO)) goto rejected;
                 id contexts = record[@"contexts"];
                 if (![contexts isKindOfClass:NSArray.class] || [contexts count] == 0 || [contexts count] > MaxContextsPerEntry ||
                     [contexts count] > MaxSelectors - selectorCount) goto rejected;
@@ -304,11 +305,18 @@ rejected:
                                                   key:source.key originalBytes:original];
     if (!translation) return nil;
     NSMutableData *encoded = [NSMutableData data];
-    return TransformTranslation(translation, encoded) ? encoded : nil;
+    return TransformTranslation(translation, encoded, NO) ? encoded : nil;
 }
 
 - (BOOL)hasGuestCandidateForKey:(uint32_t)key font:(unsigned)font {
     return font <= 1 && self.liveTranslations[@(((uint64_t)key << 1) | font)] != nil;
+}
+
+- (NSString *)sourceComparisonForKey:(uint32_t)key font:(unsigned)font originalBytes:(NSData *)original {
+    NSArray *hashes = [[self.liveTranslations[@(((uint64_t)key << 1) | font)] allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    NSArray *shown = [hashes subarrayWithRange:NSMakeRange(0, MIN(hashes.count, 4))];
+    return [NSString stringWithFormat:@"実機 SHA-256 %@ ／ パック候補 %lu件 %@",SourceHash(original),
+        (unsigned long)hashes.count,[shown componentsJoinedByString:@", "]];
 }
 
 - (NSData *)guestTranslationForKey:(uint32_t)key font:(unsigned)font
@@ -322,7 +330,7 @@ rejected:
         return nil;
     }
     NSMutableData *encoded = [NSMutableData data];
-    return TransformTranslation(value, encoded) ? encoded : nil;
+    return TransformTranslation(value, encoded, YES) ? encoded : nil;
 }
 
 @end

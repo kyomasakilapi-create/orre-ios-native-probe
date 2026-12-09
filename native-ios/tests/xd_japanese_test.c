@@ -39,15 +39,13 @@ static int width(unsigned font, unsigned code) {
 }
 
 int main(void) {
-    static const uint8_t en[] = {'X',0,'Y',0,0xff,0xff,0x20,'Z',0,'W',0,0,0};
-    static const uint8_t ja[] = {0x42,0x30,0xff,0xff,0x20,0x44,0x30,0,0};
-    static const uint8_t wide[] = {0x42,0x30,0x44,0x30,0xff,0xff,0x20,0,0};
-    static const uint8_t changed[] = {0x42,0x30,0xff,0xff,0x21,0x44,0x30,0,0};
-    static const uint8_t missing[] = {0x46,0x30,0xff,0xff,0x20,0x44,0x30,0,0};
-    uint8_t be[32];
-    assert(orre_xd_japanese_canonical(ja,sizeof ja,be,sizeof be) == sizeof ja - 2);
-    assert(be[0] == 0x30 && be[1] == 0x42 && be[4] == 0x20 && be[5] == 0x30 && be[6] == 0x44);
-    assert(!orre_xd_japanese_canonical(ja,sizeof ja-1,be,sizeof be));
+    static const uint8_t en[] = {0,'X',0,'Y',0xff,0xff,0x20,0,'Z',0,'W',0,0};
+    static const uint8_t ja[] = {0x30,0x42,0xff,0xff,0x20,0x30,0x44,0,0};
+    static const uint8_t wide[] = {0x30,0x42,0x30,0x44,0xff,0xff,0x20,0,0};
+    static const uint8_t changed[] = {0x30,0x42,0xff,0xff,0x21,0x30,0x44,0,0};
+    static const uint8_t missing[] = {0x30,0x46,0xff,0xff,0x20,0x30,0x44,0,0};
+    assert(orre_xd_japanese_payload_size(ja,sizeof ja) == sizeof ja - 2);
+    assert(!orre_xd_japanese_payload_size(ja,sizeof ja-1));
     assert(orre_xd_japanese_fit(en,sizeof en,ja,sizeof ja,0,width) == ORRE_XD_JP_OK);
     assert(orre_xd_japanese_fit(en,sizeof en,wide,sizeof wide,0,width) == ORRE_XD_JP_WIDTH);
     assert(orre_xd_japanese_fit(en,sizeof en,changed,sizeof changed,0,width) == ORRE_XD_JP_CONTROL);
@@ -55,8 +53,12 @@ int main(void) {
 
     OrreDiscReader disc = {0};
     static const uint8_t image[] = {0x11,0x23};
-    const OrreXdFontGlyph glyphs[] = {{0x3042, 2, 2, -1, image, sizeof image}, {0x3044, 2, 2, 0, image, sizeof image}};
-    const uint16_t keys[] = {0x3042, 0x3044};
+    const OrreXdFontGlyph glyphs[] = {
+        {0x3042, 2, 2, -1, image, sizeof image}, {0x3044, 2, 2, 0, image, sizeof image},
+        {0x3046, 2, 2, 0, image, sizeof image}, {0x3048, 2, 2, 0, image, sizeof image},
+        {0x304a, 2, 2, 0, image, sizeof image},
+    };
+    const uint16_t keys[] = {0x3042, 0x3044, 0x3046, 0x3048, 0x304a};
     OrreXdFontBank block = {0};
     OrreXdFontCell cell = {0,16,16};
     assert(orre_xd_font_bank_build(cell,keys,1,glyphs,2,&block) == ORRE_XD_FONT_BANK_OK);
@@ -67,9 +69,9 @@ int main(void) {
     OrreXdJapaneseFonts actual = {.bank = {block}};
     orre_xd_japanese_fonts_free(&actual);
 
-    cell.id = 1;
+    cell.id = 4;
     block = (OrreXdFontBank){0};
-    assert(orre_xd_font_bank_build(cell,keys+1,1,glyphs,2,&block) == ORRE_XD_FONT_BANK_OK);
+    assert(orre_xd_font_bank_build(cell,keys+1,4,glyphs,5,&block) == ORRE_XD_FONT_BANK_OK);
     memcpy(disc.fsys,"FSYS",4);
     orre_write_be32(disc.fsys+12,1);
     orre_write_be32(disc.fsys+24,0x40);
@@ -93,9 +95,9 @@ int main(void) {
     actual.bank[0] = block;
     orre_xd_japanese_fonts_free(&actual);
     const uint16_t *required[] = {keys,keys};
-    const size_t counts[] = {2,2};
+    const size_t counts[] = {5,5};
     assert(orre_xd_japanese_fonts_read(&disc,required,counts,&actual));
-    assert(actual.found[0] == 2 && actual.found[1] == 2);
+    assert(actual.found[0] == 5 && actual.found[1] == 5);
     assert(actual.bank[0].bytes[8+16+2] == 2 && actual.bank[0].bytes[8+16+4] == 0xff);
     orre_xd_japanese_fonts_free(&actual);
     puts("PASS: XD Japanese DOL/FSYS glyphs, control fidelity, and width fallback");

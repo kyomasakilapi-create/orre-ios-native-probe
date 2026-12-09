@@ -21,7 +21,8 @@ typedef enum {
     ORRE_XD_JP_OK, ORRE_XD_JP_FORMAT, ORRE_XD_JP_CONTROL, ORRE_XD_JP_GLYPH, ORRE_XD_JP_WIDTH
 } OrreXdJapaneseResult;
 
-size_t orre_xd_japanese_canonical(const uint8_t *native, size_t size, uint8_t *be, size_t capacity);
+/* Guest message bytes are big-endian. The SHA-256 payload excludes the terminator. */
+size_t orre_xd_japanese_payload_size(const uint8_t *guest, size_t size);
 OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width);
 void *orre_xd_japanese_text_alloc(const void *bytes, size_t size);
