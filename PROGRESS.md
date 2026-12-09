@@ -871,3 +871,10 @@
 - Linuxの合成試験ではDOLとLZSS圧縮FSYSの字形読み込み、原文ハッシュ用のバイト列への変換、差し込みの保持、行幅・制御コード差分・欠字による復帰を確認した。AddressSanitizerとUndefinedBehaviorSanitizerでも同じ試験に合格した。Macでは原作552単位と固定Metalの厳格リンクで未解決0件。無ディスク90秒、合成ディスク取り込み177項目、XDパック62項目、起動報告65項目、合成字形と制御・行幅、実機向けIPAの検査に合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48196615963)
 - 本人専用の非公開配布先から再取得したIPAは4,653,372バイト。版、arm64、ZIP CRCと実行ファイルのハッシュが配布記録と一致した。IPA SHA-256は `19cb1fa15b1bcd15ffda0d14bbdbf9bbbb78a01130b34ecdbe0f1e781df37487`。 [本人専用のbuild 32 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/6a42df5dbeb3aea6f2f94f99739674138ee23770/builds/expanded-retail/0.1.2-b32-4a221c5e7224-19cb1fa15b1b/OrreAssetFreeProbe-0.1.2-b32-unsigned.ipa)
 - **次にやること**。iPhoneでタイトル画面から最初のバトルまで1回で進め、字形の収録、表示と制御、英語に戻った項目IDを確認する。 [一括試験](cloud/実機再試験_日本語.md#build-32の日本語表示試験)
+
+## 2026年12月9日（日本時間） — XD build 33の消音スイッチ対応
+
+- `codex/xd-silent-mode` の `2b9c301`。build 32を基に、既定の音声カテゴリを `soloAmbient` に変更した。「マナーモードでも音を出す」をオンにすると `playback` と従来のミックス設定を使う。原作と自作確認音で同じ設定を参照する。
+- 音声経路の行に実際のカテゴリとアプリ内設定を記録する。出力先変更・割り込み・復帰は既存のセッション通知を使い、音声キューと戦闘切り替えの処理は既存の経路を通る。Macでは原作552単位と固定Metalの厳格リンクで未解決0件。合成音声キューの枯渇後の回復、無ディスク90秒、合成日本語、起動報告65項目、IPAの検査に合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48198507478)
+- 配布先から再取得したIPAは4,654,086バイト。版、arm64、ZIP CRC、実行ファイルのハッシュとIPA SHA-256 `13c316dc02bb2390e5242f2b51775eb6f3328c5c92851bb78dfd3a53c23e011d` を照合した。 [本人専用のbuild 33 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8efee8fe14a81085c4c6f79c0c64a643fec7b1fa/builds/expanded-retail/0.1.2-b33-2b9c3018361f-13c316dc02bb/OrreAssetFreeProbe-0.1.2-b33-unsigned.ipa)
+- **次にやること**。本人のiPhoneで消音時の実際の出力、Bluetooth切り替え、復帰、戦闘の音を日本語表示と同じ試験で確認する。 [一括試験](cloud/実機再試験_日本語.md#build-33の消音と日本語表示の試験)
