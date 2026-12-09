@@ -22,10 +22,10 @@ uint64_t orre_host_monotonic_ns(void *context) { (void)context; return 0; }
 void orre_xd_startup_checkpoint(uint32_t phase) { (void)phase; }
 OrreRuntime *orre_runtime_current(void) { return NULL; }
 
-static int check_signal(OrreAudioMetrics *result, int square) {
+static int check_signal(OrreAudioMetrics *result, int square, uint32_t rate) {
     static const int16_t sine[] = {0, 16970, 24000, 16970, 0, -16970, -24000, -16970};
-    AppleAudio audio = {.device_rate = DEVICE_RATE, .queue_frames = BUFFER_FRAMES, .measure_output = 1};
-    const AudioStreamBasicDescription output = pcm_format(DEVICE_RATE);
+    AppleAudio audio = {.device_rate = rate, .queue_frames = BUFFER_FRAMES, .measure_output = 1};
+    const AudioStreamBasicDescription output = pcm_format(rate);
     const OSStatus create = prepare_converter(&audio, &output);
     if (create) {
         fprintf(stderr, "AudioConverterNew: %" PRId32 "\n", (int32_t)create);
@@ -59,7 +59,7 @@ static int check_signal(OrreAudioMetrics *result, int square) {
     }
     metrics(&audio, result);
     stop(&audio);
-    const uint64_t expected = INPUT_FRAMES * DEVICE_RATE * (uint64_t)CHANNELS / ORRE_AI_RATE;
+    const uint64_t expected = INPUT_FRAMES * rate * (uint64_t)CHANNELS / ORRE_AI_RATE;
     return !result->output_rail_positive && !result->output_rail_negative &&
         result->output_samples <= expected && result->output_samples >= expected - 512 && peak >= 12000;
 }
@@ -84,21 +84,23 @@ static int check_rails(void) {
 }
 
 static int check_queue_refill(void) {
-    int16_t samples[BUFFERS][CHANNELS];
-    AudioQueueBuffer buffers[] = {
-        {.mAudioData = samples[0]}, {.mAudioData = samples[1]}, {.mAudioData = samples[2]},
-        {.mAudioData = samples[3]}, {.mAudioData = samples[4]}, {.mAudioData = samples[5]},
+    int16_t samples[TARGET_BUFFERS + 2][CHANNELS];
+    enum { capacity = TARGET_BUFFERS + 2 };
+    AudioQueueBuffer buffers[capacity] = {
+        {.mAudioData = samples[0]}, {.mAudioData = samples[1]},
+        {.mAudioData = samples[2]}, {.mAudioData = samples[3]},
+        {.mAudioData = samples[4]}, {.mAudioData = samples[5]},
         {.mAudioData = samples[6]}, {.mAudioData = samples[7]},
     };
-    QueueCallbacks callbacks = {0};
-    atomic_store(&callbacks.available, ALL_BUFFERS);
+    QueueCallbacks callbacks = {.capacity = capacity, .target = TARGET_BUFFERS};
+    atomic_store(&callbacks.available, (1u << capacity) - 1);
     atomic_store(&callbacks.accepting, true);
     atomic_store(&callbacks.min_depth, BUFFERS + 1);
-    for (unsigned i = 0; i < BUFFERS; ++i) callbacks.buffers[i] = &buffers[i];
+    for (unsigned i = 0; i < capacity; ++i) callbacks.buffers[i] = &buffers[i];
 
     int16_t staged[CHANNELS] = {23, -27};
     AppleAudio audio = {.queue_frames = 1, .staged = staged, .callbacks = &callbacks,
-                        .min_depth = BUFFERS + 1, .primed = 1};
+                        .min_depth = BUFFERS + 1, .primed = 1, .target = TARGET_BUFFERS, .output = ORRE_AUDIO_ROUTE_A2DP};
     for (unsigned i = 0; i < TARGET_BUFFERS; ++i)
         if (!enqueue(&audio, false)) return 0;
     if (queue_depth(&audio) != TARGET_BUFFERS || samples[0][0] != 23) return 0;
@@ -114,13 +116,18 @@ static int check_queue_refill(void) {
         if (samples[i][0] || samples[i][1]) return 0;
     return queue_depth(&audio) == TARGET_BUFFERS && result.minimum_buffers == 0 &&
         result.low_events == 1 && result.drained == 1 && result.recoveries == 1 &&
-        result.silence_buffers == TARGET_BUFFERS && staged[0] == 23 && staged[1] == -27;
+        result.silence_buffers == TARGET_BUFFERS && result.route_silence[ORRE_AUDIO_ROUTE_A2DP].count == TARGET_BUFFERS && staged[0] == 23 && staged[1] == -27;
 }
 
 int main(void) {
     OrreAudioMetrics sine = {0}, square = {0};
-    const int sine_ok = check_signal(&sine, 0);
-    const int square_ok = check_signal(&square, 1);
+    OrreAudioMetrics bluetooth = {0};
+    const int bluetooth_ok = check_signal(&bluetooth, 0, 44100) &&
+        target_for_route(ORRE_AUDIO_ROUTE_SPEAKER, 0.2, 0.01) == 6 &&
+        target_for_route(ORRE_AUDIO_ROUTE_A2DP, 0.2, 0.01) == 17 &&
+        target_for_route(ORRE_AUDIO_ROUTE_A2DP, 1, 0.01) == BUFFERS - 2;
+    const int sine_ok = check_signal(&sine, 0, DEVICE_RATE);
+    const int square_ok = check_signal(&square, 1, DEVICE_RATE);
     const int rails_ok = check_rails();
     const int refill_ok = check_queue_refill();
     if (!refill_ok) fprintf(stderr, "AudioQueue depth recovery failed\n");
@@ -130,5 +137,5 @@ int main(void) {
            rails_ok ? "true" : "false",
            sine.output_samples, sine.output_rail_positive, sine.output_rail_negative,
            square.output_samples, square.output_rail_positive, square.output_rail_negative);
-    return !(sine_ok && square_ok && rails_ok && refill_ok);
+    return !(sine_ok && square_ok && rails_ok && refill_ok && bluetooth_ok);
 }

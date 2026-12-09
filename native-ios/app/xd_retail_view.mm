@@ -480,7 +480,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const double rate = session.sampleRate;
     const uint32_t sampleRate = rate >= 1 && rate <= UINT32_MAX ? (uint32_t)std::lround(rate) : 0;
     const BOOL playable = _audioSessionActive && !_audioSessionInterrupted && !_audioServicesUnavailable && types.count != 0;
-    const uint32_t generation = orre_ai_apple_session_changed(sampleRate, playable);
+    const unsigned output = [types containsObject:AVAudioSessionPortBluetoothA2DP] ? ORRE_AUDIO_ROUTE_A2DP :
+        [types containsObject:AVAudioSessionPortBuiltInSpeaker] ? ORRE_AUDIO_ROUTE_SPEAKER : ORRE_AUDIO_ROUTE_OTHER;
+    const uint32_t generation = orre_ai_apple_session_changed(sampleRate, playable, output,
+                                                              session.outputLatency, session.IOBufferDuration);
     NSString *category = session.category;
     if ([category isEqualToString:AVAudioSessionCategorySoloAmbient]) category = @"soloAmbient";
     else if ([category isEqualToString:AVAudioSessionCategoryPlayback]) category = @"playback";
@@ -580,7 +583,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [events removeObserver:self name:name object:nil];
     if (_audioSessionActive) [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
     _audioSessionActive = NO;
-    orre_ai_apple_session_changed(0, 0);
+    orre_ai_apple_session_changed(0, 0, ORRE_AUDIO_ROUTE_OTHER, 0, 0);
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -922,6 +925,18 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 @"%u秒時点｜目標 %u ／ 実測最少 %d ／ 最新 %u ／ 目標を下回った回数 %u ／ 再充填完了 %u ／ 補充無音 %u",
                 sampleSecond, audio.target_buffers, audio.minimum_buffers, audio.queued,
                 audio.low_events, audio.recoveries, audio.silence_buffers];
+        if (audioDepth) {
+            NSMutableString *byOutput = [audioDepth mutableCopy];
+            NSString *const labels[] = {@"その他", @"スピーカー", @"Bluetooth A2DP"};
+            for (unsigned output = 0; output < ORRE_AUDIO_ROUTE_COUNT; ++output) {
+                const OrreAudioSilence &silence = audio.route_silence[output];
+                [byOutput appendFormat:@"\n%@ 補充無音 %u", labels[output], silence.count];
+                if (silence.count && silence.first_ns >= _inputStartNs)
+                    [byOutput appendFormat:@"（初回 %.3f秒、最終 %.3f秒）",
+                        double(silence.first_ns - _inputStartNs) / 1e9, double(silence.last_ns - _inputStartNs) / 1e9];
+            }
+            audioDepth = byOutput;
+        }
         [summaries addObject:latestAudio];
         if (audio.window_ticks) {
             const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };

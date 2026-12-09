@@ -3,6 +3,9 @@
 #include "runtime_core.h"
 
 enum { ORRE_AI_RATE = 32000, ORRE_AI_BLOCK = 160 };
+enum { ORRE_AUDIO_ROUTE_OTHER, ORRE_AUDIO_ROUTE_SPEAKER, ORRE_AUDIO_ROUTE_A2DP, ORRE_AUDIO_ROUTE_COUNT };
+typedef struct { uint32_t count; uint64_t first_ns, last_ns; } OrreAudioSilence;
+
 enum { ORRE_AUDIO_OUTPUT_UNAVAILABLE, ORRE_AUDIO_OUTPUT_DIRECT, ORRE_AUDIO_OUTPUT_CONVERTED };
 enum {
     ORRE_XD_AUDIO_AI_INIT = 181,
@@ -28,6 +31,7 @@ typedef struct {
     uint64_t output_samples, output_rail_positive, output_rail_negative;
     uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
     OrreWorkMetrics work;
+    OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
     uint32_t peak, queued, returned, failures;
     uint32_t target_buffers, low_events, recoveries, silence_buffers;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
