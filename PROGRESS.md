@@ -863,3 +863,11 @@
 - 合成試験ではXD・コロシアム実行用・比較用を登録した状態を作り、DiscInbox外のGXXE01と読取不可のイメージの拒否、GC6J01の登録と再読込、既存4参照とセーブのバイト一致を確認する。
 - build 31は原作552単位と固定Metalの厳格リンク未解決0件。Macではディスク取り込み177項目、起動用ディスク選択27項目、起動報告65項目とiPhone用IPAの検査に合格した。配布先から再取得した4,639,364バイトのIPAは、版、arm64、ZIP CRC、SHA-256 `9bbb9d7cdd50c0401118df11a722561f311d1450ea1bb4d4c509a36168149d8b` を確認した。 [本人専用のbuild 31 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/6b413e5c4b804e5faaa0b3d5efe14f4bc66ca144/builds/expanded-retail/0.1.2-b31-84ff051ed428-9bbb9d7cdd50/OrreAssetFreeProbe-0.1.2-b31-unsigned.ipa)
 - **次にやること**。ファイル選択画面と、素材用の登録結果・次回起動時の再読込を実機で確認する。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48091890026) [一括試験](cloud/実機再試験_日本語.md#build-31の素材用ディスク試験)
+
+## 2026年12月9日（日本時間） — XD build 32の日本語表示
+
+- 本人のiPhoneでbuild 31のGC6J01素材登録と日本語パック0.1.2・1,394件の検証が成功した。日本語表示専用ブランチ `codex/xd-japanese-display` の `4a221c5` で、素材用ディスクからの字形読み込みと原作の3つの文章検索を接続した。
+- 原作と同じ項目ID・フォント・原文ハッシュの訳文を使う。異なる訳文候補、字形不足、制御コード不一致、元文の行幅を超える訳文は英語に戻す。フォント切替03・04の保留16件は英語表示。起動報告にはフォント別の文字数と差し替え・復帰の件数を記録し、画面上部の「日本語診断」で最近の差し替え・復帰IDを確認できる。
+- Linuxの合成試験ではDOLとLZSS圧縮FSYSの字形読み込み、原文ハッシュ用のバイト列への変換、差し込みの保持、行幅・制御コード差分・欠字による復帰を確認した。AddressSanitizerとUndefinedBehaviorSanitizerでも同じ試験に合格した。Macでは原作552単位と固定Metalの厳格リンクで未解決0件。無ディスク90秒、合成ディスク取り込み177項目、XDパック62項目、起動報告65項目、合成字形と制御・行幅、実機向けIPAの検査に合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48196615963)
+- 本人専用の非公開配布先から再取得したIPAは4,653,372バイト。版、arm64、ZIP CRCと実行ファイルのハッシュが配布記録と一致した。IPA SHA-256は `19cb1fa15b1bcd15ffda0d14bbdbf9bbbb78a01130b34ecdbe0f1e781df37487`。 [本人専用のbuild 32 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/6a42df5dbeb3aea6f2f94f99739674138ee23770/builds/expanded-retail/0.1.2-b32-4a221c5e7224-19cb1fa15b1b/OrreAssetFreeProbe-0.1.2-b32-unsigned.ipa)
+- **次にやること**。iPhoneでタイトル画面から最初のバトルまで1回で進め、字形の収録、表示と制御、英語に戻った項目IDを確認する。 [一括試験](cloud/実機再試験_日本語.md#build-32の日本語表示試験)
