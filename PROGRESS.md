@@ -976,3 +976,9 @@
 
 - Linuxでも、割り込み禁止の描画待ちをホスト時計で模擬した。毎秒700〜900msの負荷4秒は2回とも毎秒200 DMA・32,000 PCMフレーム。実時間の連続14秒は2,789回と2,792回で、それぞれDMA間隔が最大62.3msと44.4ms、時刻再設定が1回だった。14秒の実時間では毎秒200回の安定を確認できていない。iPhoneの技前後と補充無音を再計測する。
 - 実機前の互換性点検はbuild 37のXD 552単位を再生成し、コロシアムの既存固定基準1,633単位と合わせて実施。MEM1別名、MMIO、バイト順・語幅、関数表を点検した。XDの77件のアドレス参照、89件の再配置、444件の変換時参照はすべて登録済み。Linuxでのシンボル接続の入力には従来の候補表と今回のFIFO入口を用い、厳格リンクの結果はMacの再検査で確認する。 [点検手順](cloud/実機前の互換性点検_日本語.md)
+
+## 2026年12月10日（日本時間） — build 37のMac検証と非公開配布
+
+- 修正後の `main` の `baccbd4` で、原作552単位と固定Metalの厳格リンクは未解決0件。合成入力、毎秒700〜900msの描画負荷4秒と連続14秒の停止を模擬したDMA・PCM、無ディスク90秒、合成ディスクでの日本語字形・行幅、起動報告68項目が合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48523042930)
+- 本人専用の非公開配布先からIPAを再取得し、版、arm64、縦固定、ZIP CRC、IPAと実行ファイルのSHA-256を照合した。4,696,555バイト、IPA SHA-256 `f9911ff46071fa78f0c92e8f28cccb8ec07c8fff9d2c2851f97304b6a3e5d6e0`。 [本人専用のbuild 37 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/059d1d070289e07bc9ef909d28591f39e72b49ad/builds/expanded-retail/0.1.2-b37-baccbd45454a-f9911ff46071/OrreAssetFreeProbe-0.1.2-b37-unsigned.ipa)
+- **次にやること**。同じ重い技をスピーカーとBluetoothで試し、経路別の補充無音、最小DMA/秒、フレームと入力遅延、停止診断を比較する。GP FIFOの別スレッド化と描画負荷の軽減、GC6J01の本来の字形資源の確定と全字形での行幅再計算は残っている。 [実機試験手順](cloud/実機再試験_日本語.md#build-37の一括試験)
