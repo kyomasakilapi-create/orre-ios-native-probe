@@ -253,7 +253,7 @@ static int test_touch_geometry(void) {
             if (!orre_touch_placement_fits(placements, i, placements[i])) return 0;
         if (orre_touch_placement_fits(placements, OrreTouchAIndex, placements[OrreTouchBIndex])) return 0;
         const OrreTouchPlacement a = placements[OrreTouchAIndex], b = placements[OrreTouchBIndex];
-        if (a.diameter <= b.diameter || b.x >= a.x || b.y <= a.y) return 0;
+        if (a.diameter != b.diameter || b.x >= a.x || b.y <= a.y) return 0;
     }
     const uint16_t expected[] = {ORRE_PAD_RIGHT, ORRE_PAD_RIGHT | ORRE_PAD_UP, ORRE_PAD_UP,
         ORRE_PAD_UP | ORRE_PAD_LEFT, ORRE_PAD_LEFT, ORRE_PAD_LEFT | ORRE_PAD_DOWN, ORRE_PAD_DOWN,
@@ -264,7 +264,7 @@ static int test_touch_geometry(void) {
             const double x = 32 * cos(angle), y = -32 * sin(angle);
             if (orre_touch_direction(x, y) != expected[i]) return 0;
             OrreTouchContact movement = {.origin_x = 100, .origin_y = 120};
-            orre_touch_move_floating_dpad(&movement, 100 + x, 120 + y);
+            orre_touch_move_dpad_axes(&movement, 100 + x, 120 + y);
             if (orre_touch_direction(movement.x, -movement.y) != expected[i]) return 0;
             if (hypot(movement.x, movement.y) < 125) return 0;
         }

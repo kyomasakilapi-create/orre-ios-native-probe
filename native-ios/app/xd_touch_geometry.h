@@ -22,12 +22,12 @@ static const uint16_t OrreTouchRegions[OrreTouchRegionCount] = {
 
 static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement placements[OrreTouchRegionCount]) {
     static const OrreTouchPlacement one[OrreTouchRegionCount] = {
-        {33, 28, 44}, {100, 28, 44}, {33, 85, 44}, {240, 28, 44}, {315, 28, 44},
-        {169, 28, 56}, {100, 85, 52}, {311, 155, 78}, {232, 182, 58}, {169, 85, 44}, {136, 163, 94}
+        {33, 28, 44}, {100, 28, 44}, {33, 79, 44}, {240, 28, 44}, {315, 28, 44},
+        {169, 28, 56}, {100, 79, 48}, {311, 139, 66}, {232, 167, 66}, {169, 79, 44}, {136, 163, 94}
     };
     static const OrreTouchPlacement two[OrreTouchRegionCount] = {
         {33, 28, 44}, {218, 28, 44}, {327, 28, 44}, {318, 96, 44}, {252, 96, 44},
-        {143, 28, 56}, {44, 88, 50}, {313, 163, 76}, {232, 182, 58}, {167, 104, 44}, {91, 165, 92}
+        {143, 28, 56}, {44, 88, 50}, {313, 158, 66}, {232, 174, 66}, {167, 104, 44}, {91, 165, 92}
     };
     for (unsigned i = 0; i < OrreTouchRegionCount; ++i) {
         placements[i] = layout == OrreTouchTwoHands ? two[i] : one[i];
@@ -64,14 +64,20 @@ typedef struct {
 } OrreTouchContact;
 typedef struct { OrreTouchContact contacts[OrreTouchCapacity]; } OrreTouchContacts;
 
+static inline int orre_touch_sector(double x, double y) {
+    if (hypot(x, y) < 9.0) return -1;
+    const double sector = atan2(-y, x) / 0.7853981633974483;
+    return ((int)floor(sector + 0.5) + 8) % 8;
+}
+
 static inline uint16_t orre_touch_direction(double x, double y) {
-    if (hypot(x, y) < 9.0) return 0;
+    const int sector = orre_touch_sector(x, y);
+    if (sector < 0) return 0;
     static const uint16_t directions[] = {
         ORRE_PAD_RIGHT, ORRE_PAD_RIGHT | ORRE_PAD_UP, ORRE_PAD_UP, ORRE_PAD_UP | ORRE_PAD_LEFT,
         ORRE_PAD_LEFT, ORRE_PAD_LEFT | ORRE_PAD_DOWN, ORRE_PAD_DOWN, ORRE_PAD_DOWN | ORRE_PAD_RIGHT
     };
-    const double sector = atan2(-y, x) / 0.7853981633974483;
-    return directions[((int)floor(sector + 0.5) + 8) % 8];
+    return directions[sector];
 }
 
 static inline void orre_touch_contact_move(OrreTouchContact *touch, double x, double y, int inside) {
@@ -87,7 +93,7 @@ static inline void orre_touch_contact_move(OrreTouchContact *touch, double x, do
     }
 }
 
-static inline void orre_touch_move_floating_dpad(OrreTouchContact *touch, double x, double y) {
+static inline void orre_touch_move_dpad_axes(OrreTouchContact *touch, double x, double y) {
     const uint16_t direction = orre_touch_direction(x - touch->origin_x, y - touch->origin_y);
     const bool horizontal = direction & (ORRE_PAD_LEFT | ORRE_PAD_RIGHT);
     const bool vertical = direction & (ORRE_PAD_UP | ORRE_PAD_DOWN);
