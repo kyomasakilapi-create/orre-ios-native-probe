@@ -124,6 +124,15 @@ int main(void) {
         CHECK([reopened.text containsString:@"合成負荷計測"]);
         [log recordTimingSummary:@"合成動作時間 40ms"];
         [log recordTimingSummary:@"合成動作時間 90ms"];
+        NSString *sample = [@"映像診断" stringByPaddingToLength:1800 withString:@"0" startingAtIndex:0];
+        for (unsigned i = 0; i < 72; ++i) [log recordVideoSummary:sample];
+        CHECK(reopened.text.length < 112000);
+        [log recordVideoSummaries:@[sample] audio:@"合成出力 44100Hz" timing:@"合成切替負荷 190ms"];
+        CHECK([reopened.text containsString:@"合成出力 44100Hz"] &&
+              [reopened.text containsString:@"合成切替負荷 190ms"]);
+        [log recordVideoSummaries:@[sample] audio:@"合成出力 48000Hz" timing:@"合成復帰負荷 10ms"];
+        CHECK([reopened.text containsString:@"合成出力 48000Hz"] &&
+              ![reopened.text containsString:@"合成出力 44100Hz"]);
         [log recordJapaneseSummary:@"GC6J01 字形 一部読込 ／ フォント0 2/3字\n"
                                    @"日本語差し替え 1件 ／ 英語へ戻した候補 1件\n"
                                    @"理由別 字形がなく測定不可（訳文） 1件\n字形採用元 合成"];
@@ -135,22 +144,13 @@ int main(void) {
                             events:@[@{@"first":@10.5, @"last":@10.51, @"label":@"合成補充無音"}] dropped:0];
         [log recordAudioWindowFrom:11 to:12.75 summary:@"技の直後 ARQ最大待ち1ms" events:@[] dropped:0];
         [log recordPeriodicSample:@"12秒 合成音声" audioDepth:nil];
+        [log recordVideoSummaries:@[@"合成音声の定期保存"]];
         CHECK([reopened.text containsString:@"10.250秒 合成技開始"] &&
               [reopened.text containsString:@"10.500秒 合成補充無音（最終 10.510秒）"] &&
               [reopened.text containsString:@"技の直前 FIFO 80ms DMA 200"] &&
               [reopened.text containsString:@"技の直後 ARQ最大待ち1ms"] &&
               [reopened.text containsString:@"省略されたイベント 1件"] &&
               ![reopened.text containsString:@"対象外"]);
-
-        NSString *sample = [@"映像診断" stringByPaddingToLength:1800 withString:@"0" startingAtIndex:0];
-        for (unsigned i = 0; i < 72; ++i) [log recordVideoSummary:sample];
-        CHECK(reopened.text.length < 112000);
-        [log recordVideoSummaries:@[sample] audio:@"合成出力 44100Hz" timing:@"合成切替負荷 190ms"];
-        CHECK([reopened.text containsString:@"合成出力 44100Hz"] &&
-              [reopened.text containsString:@"合成切替負荷 190ms"]);
-        [log recordVideoSummaries:@[sample] audio:@"合成出力 48000Hz" timing:@"合成復帰負荷 10ms"];
-        CHECK([reopened.text containsString:@"合成出力 48000Hz"] &&
-              ![reopened.text containsString:@"合成出力 44100Hz"]);
         [log finishWithState:@"実行中"];
         for (unsigned i = 1; i <= 380; ++i)
             [log recordPeriodicSample:[NSString stringWithFormat:@"%u秒 合成毎秒", i] audioDepth:@"目標6 最少0 回復2"];
