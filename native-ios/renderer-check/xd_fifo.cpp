@@ -1,3 +1,4 @@
+#include "xd_render_diagnostics.h"
 #include "xd_fifo.h"
 #include "renderer_namespace.h"
 #include "guest_bridge.h"
@@ -441,7 +442,11 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     uint32_t r=position(*b,b->consumed);
     size_t first=std::min<size_t>(bytes.size(),b->base+span(*b)-r);
     if(first)std::memcpy(bytes.data(),mem(s,r,first),first);if(first<bytes.size())std::memcpy(bytes.data()+first,mem(s,b->base,bytes.size()-first),bytes.size()-first);
-    s->running=true;uint32_t used=bytes.empty()?0:GXPC_FifoRun(bytes.data(),uint32_t(bytes.size()));s->running=false;
+    s->running = true;
+    orre_sms_gx_set_audio_service(orre_runtime_service_render_audio, s->runtime);
+    const uint32_t used = bytes.empty() ? 0 : GXPC_FifoRun(bytes.data(), uint32_t(bytes.size()));
+    orre_sms_gx_set_audio_service(nullptr, nullptr);
+    s->running = false;
     orre_runtime_work_end(s->runtime, ORRE_WORK_FIFO_REPLAY, measured);
     if(used>bytes.size())return fail(s,"FIFO解析長が要求範囲を超えました",true);
     b->consumed+=used;store(s,*b);

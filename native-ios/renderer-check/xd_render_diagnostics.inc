@@ -9,6 +9,18 @@ struct DiagnosticSubmission {
 static DiagnosticSubmission s_submissions[64];
 static std::atomic<void (*)(const char *, const void *)> s_reportFatal{nullptr};
 
+static thread_local OrreRenderAudioService s_audioService;
+static thread_local void *s_audioContext;
+
+extern "C" void orre_sms_gx_set_audio_service(OrreRenderAudioService service, void *context) {
+    s_audioContext = context;
+    s_audioService = service;
+}
+
+extern "C" uint64_t orre_sms_gx_service_audio(void) {
+    return s_audioService ? s_audioService(s_audioContext) : 0;
+}
+
 extern "C" int orre_sms_gx_render_measuring(void) { return s_diagnosticsEnabled; }
 
 static void recordDiagnosticDraw(uint32_t usedTextures) {

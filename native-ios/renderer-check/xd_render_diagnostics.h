@@ -50,6 +50,13 @@ typedef struct {
 } OrreXdRenderSummary;
 
 /* 呼び出しは既存のGX/VIの実行権内。画素は一時的に読み、件数のみを返す。 */
+typedef uint64_t (*OrreRenderAudioService)(void *context);
+void orre_sms_gx_set_audio_service(OrreRenderAudioService service, void *context);
+uint64_t orre_sms_gx_service_audio(void);
+static inline void orre_sms_gx_wait_with_audio(int (*wait)(void *, uint64_t), void *context) {
+    uint64_t timeout;
+    while ((timeout = orre_sms_gx_service_audio()) && !wait(context, timeout)) {}
+}
 void orre_sms_gx_diagnostics_enable(int enable);
 void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *));
 int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderSummary *summary);

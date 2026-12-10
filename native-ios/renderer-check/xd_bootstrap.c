@@ -604,6 +604,45 @@ int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t wid
     return scanned;
 }
 
+static int audio_test_wait_gpu(void *context, uint64_t ns) {
+    AudioFixture *fixture = context;
+    const uint64_t end = UINT64_C(1000000000);
+    fixture->ns = ns < end - fixture->ns ? fixture->ns + ns : end;
+    return fixture->ns == end;
+}
+
+static void audio_test_other_irq(void *value, int32_t result, uint32_t token) {
+    (void)result;
+    (void)token;
+    ++*(unsigned *)value;
+}
+
+static int audio_test_during_render_wait(OrreRuntime *runtime, AudioFixture *fixture) {
+    fixture->ns = fixture->submit_ns = fixture->submitted = 0;
+    runtime->start_ns = runtime->last_ns = 0;
+    unsigned pending_irq = 0;
+    if (!orre_runtime_enqueue(runtime, audio_test_other_irq, &pending_irq, 0, 0)) return 0;
+    AIInitDMA(0, ORRE_AI_BLOCK * 4);
+    AIStartDMA();
+    OrreAudioMetrics discarded, measured;
+    if (!orre_ai_take_metrics(&discarded)) return 0;
+    orre_sms_gx_set_audio_service(orre_runtime_service_render_audio, runtime);
+    const int old = OSDisableInterrupts();
+    const int masked = orre_sms_gx_service_audio() == 0 && fixture->submitted == 0;
+    runtime->interrupts = old;
+    orre_sms_gx_wait_with_audio(audio_test_wait_gpu, fixture);
+    orre_sms_gx_set_audio_service(NULL, NULL);
+    AIStopDMA();
+    const int ok = masked && orre_ai_take_metrics(&measured) &&
+        measured.dma_dispatches == 200 && measured.dma_frames == 32000 &&
+        measured.dma_max_gap_ticks == 202500 && measured.dma_rebases == 0 &&
+        fixture->submitted == 200 && !pending_irq && runtime->pending == 1;
+    if (orre_runtime_poll(runtime) != 1 || pending_irq != 1 || !ok) return 0;
+    printf("ORRE_XD_AUDIO_RENDER_STALL 1000ms %u DMA %llu PCM frames\n",
+           measured.dma_dispatches, (unsigned long long)measured.dma_frames);
+    return 1;
+}
+
 int orre_xd_boot_audio_selftest(void) {
     AudioFixture fixture = {.submit_ns = 2000};
     const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone, .diagnostic_mode = 1};
@@ -656,7 +695,8 @@ int orre_xd_boot_audio_selftest(void) {
             level.dma_frames == 32 && level.dma_max_late_ticks > 1620000;
         AIStopDMA();
         fixture.ns += 1000000;
-        ok = ok && orre_runtime_poll(&session.runtime) == 0 && audio_test_loud_mix(&session.runtime, &fixture);
+        ok = ok && orre_runtime_poll(&session.runtime) == 0 && audio_test_loud_mix(&session.runtime, &fixture) &&
+            audio_test_during_render_wait(&session.runtime, &fixture);
     }
     release(&session);
     return ok;

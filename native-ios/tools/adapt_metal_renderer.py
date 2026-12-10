@@ -65,6 +65,12 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '            flushBatch();\n            orreWaitDrawSync();\n            drawSyncCallback(g.drawSyncToken);')
             patch('ext/sms_gx/src/gx_fifo.cpp', '#include "gx_internal.h"',
                   '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    const uint8_t* end = p + n;\n    while (p < end) {\n        uint8_t op = p[0];',
+                  '    const uint8_t* end = p + n;\n    unsigned audioCommands = 0;\n    while (p < end) {\n'
+                  '        if ((audioCommands++ & 15u) == 0) orre_sms_gx_service_audio();\n'
+                  '        uint8_t op = p[0];')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '        for (DlRun& r : e.runs) {',
+                  '        for (DlRun& r : e.runs) {\n            orre_sms_gx_service_audio();')
             patch('ext/sms_gx/src/gx_fifo.cpp', '    primitiveEnd(opcode, kept);',
                   '    primitiveEnd(opcode, kept);\n'
                   '    orre_sms_gx_render_event(ORRE_PRIMITIVE, 1, 0);\n'
@@ -261,6 +267,17 @@ void GXAbortFrame(void) {}''')
                 patch(f'ext/sms_gx/src/mtl/{file}', '#include "glmtl_impl.h"',
                       '#include "glmtl_impl.h"\n#include "xd_render_diagnostics.h"')
             device = 'ext/sms_gx/src/mtl/glmtl_device.mm'
+            patch(device, '#include "xd_render_diagnostics.h"',
+                  '#include "xd_render_diagnostics.h"\n#include <dispatch/dispatch.h>')
+            patch(device, '            [f.cb waitUntilCompleted];', """            if (f.cb.status < MTLCommandBufferStatusCompleted && orre_sms_gx_service_audio()) {
+                dispatch_semaphore_t done = dispatch_semaphore_create(0);
+                [f.cb addCompletedHandler:^(id<MTLCommandBuffer>) { dispatch_semaphore_signal(done); }];
+                orre_sms_gx_wait_with_audio([](void *context, uint64_t ns) -> int {
+                    auto semaphore = (__bridge dispatch_semaphore_t)context;
+                    return dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, ns)) == 0;
+                }, (__bridge void *)done);
+            }
+            [f.cb waitUntilCompleted];""")
             patch(device, '        D.completed = f.serial;',
                   '        orre_sms_gx_render_event(st == MTLCommandBufferStatusError ? ORRE_METAL_ERROR : ORRE_METAL_COMPLETE, 1, f.serial);\n'
                   '        D.completed = f.serial;')
