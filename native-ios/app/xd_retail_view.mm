@@ -178,11 +178,26 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)reportPhase:(OrreXdBootPhase)phase;
 - (BOOL)takeWarningTap;
 - (void)presentFrame:(const OrreVideoFrame *)frame;
+- (void)showPendingFrame;
+- (void)startPresentation;
 - (void)startRetailAudioSession;
 - (void)stopRetailAudioSession;
 - (void)resumeRetailAudioSessionIfNeeded;
 - (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error;
 - (void)recordAudioRoute:(NSString *)reason error:(NSError *)error refreshRoute:(BOOL)refreshRoute;
+@end
+
+@interface OrrePresentationTick : NSObject
+@property(nonatomic, weak) OrreRetailController *controller;
+- (void)tick:(CADisplayLink *)link;
+@end
+
+@implementation OrrePresentationTick
+- (void)tick:(CADisplayLink *)link {
+    OrreRetailController *controller = self.controller;
+    if (controller) [controller showPendingFrame];
+    else [link invalidate];
+}
 @end
 
 static int startRenderer(void *) {
@@ -233,7 +248,14 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     BOOL _audioSessionInterrupted;
     BOOL _audioServicesUnavailable;
     BOOL _audioNeedsConfiguration;
-    std::atomic_bool _framePending;
+    std::atomic_bool _framePending, _presentationEnabled;
+    CADisplayLink *_presentationClock;
+    UIImage *_pendingImage;
+    uint64_t _pendingFrameID, _pendingInputAt, _lastSubmittedFrameID;
+    uint64_t _lastShownFrameNs, _inputFrameID, _sampledInputNs;
+    unsigned _previousDisplayedFrames;
+    double _previousDisplaySample;
+    std::atomic_uint_fast64_t _maxFrameIntervalNs, _maxInputDisplayNs;
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
     std::atomic_uint _lastRenderDraws;
@@ -283,6 +305,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)dealloc {
+    [_presentationClock invalidate];
     if (_reportHeartbeat) dispatch_source_cancel(_reportHeartbeat);
     orre_touch_pad_close(_touchPad);
 }
@@ -444,6 +467,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [bootLog() recordPhase:[self touchReport]];
     _wasBackgrounded = YES;
     _inBackground.store(true);
+    _lastShownFrameNs = 0;
     if (_observingAudioSession && _audioSessionActive) {
         NSError *error = nil;
         _audioSessionActive = NO;
@@ -619,6 +643,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
+    [self startPresentation];
     _inputVisible = YES;
     if (_started) {
         [self updateInputActivity];
@@ -799,6 +824,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)viewWillDisappear:(BOOL)animated {
     [super viewWillDisappear:animated];
+    _presentationEnabled.store(false);
+    [_presentationClock invalidate];
+    _presentationClock = nil;
+    _pendingImage = nil;
+    _lastShownFrameNs = 0;
+    _framePending.store(false);
     _inputVisible = NO;
     [self updateInputActivity];
 }
@@ -1057,11 +1088,23 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             [trace addObject:@{@"first":@(sinceBoot(event.first_ns)), @"last":@(sinceBoot(event.last_ns)), @"label":name}];
         }
     }
+    const unsigned displayed = _uiFrames.load();
+    const double frameWindow = _previousDisplaySample ? now - _previousDisplaySample : now - _startTime;
+    const double gameFPS = frameWindow > 0 ? s.frames / frameWindow : 0;
+    const double displayFPS = frameWindow > 0 ? (displayed - _previousDisplayedFrames) / frameWindow : 0;
+    _previousDisplayedFrames = displayed;
+    _previousDisplaySample = now;
+    const double maxGap = double(_maxFrameIntervalNs.exchange(0)) / 1e6;
+    const uint64_t touchNs = _maxInputDisplayNs.exchange(0);
+    NSString *touchTiming = touchNs ? [NSString stringWithFormat:@"%.0fms", double(touchNs) / 1e6] : @"—";
+    [summaries addObject:[NSString stringWithFormat:
+        @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@",
+        gameFPS, displayFPS, maxGap, touchTiming]];
     NSString *sample = [NSString stringWithFormat:
-        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u",
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
-        audio.queued, audio.target_buffers, audio.low_events, audio.recoveries];
+        audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming];
     const unsigned droppedAudioEvents = audio.trace_dropped;
     dispatch_semaphore_t slot = _periodicSlot;
     dispatch_async(_periodicWriter, ^{
@@ -1089,6 +1132,44 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         frame->retrace, frame->xfb_guest, jpeg ? @"画素採取" : (reason ?: @"縮小画像の生成に失敗")] jpeg:jpeg];
 }
 
+- (void)startPresentation {
+    if (_presentationClock) return;
+    OrrePresentationTick *target = [OrrePresentationTick new];
+    target.controller = self;
+    _presentationClock = [CADisplayLink displayLinkWithTarget:target selector:@selector(tick:)];
+    _presentationClock.preferredFramesPerSecond = 30;
+    _presentationEnabled.store(true);
+    [_presentationClock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
+
+- (void)showPendingFrame {
+    if (!_pendingImage) return;
+    _screen.image = _pendingImage;
+    _pendingImage = nil;
+    const uint64_t now = orre_host_monotonic_ns(nullptr);
+    // UI state has one writer. The game thread drains these samples for the boot report.
+    if (_lastShownFrameNs) {
+        const uint64_t gap = now - _lastShownFrameNs;
+        uint64_t high = _maxFrameIntervalNs.load();
+        while (gap > high && !_maxFrameIntervalNs.compare_exchange_weak(high, gap)) {}
+    }
+    _lastShownFrameNs = now;
+    if (_pendingInputAt && now >= _pendingInputAt) {
+        const uint64_t latency = now - _pendingInputAt;
+        uint64_t high = _maxInputDisplayNs.load();
+        while (latency > high && !_maxInputDisplayNs.compare_exchange_weak(high, latency)) {}
+    }
+    _uiFrameID.store(_pendingFrameID);
+    _uiFrames.fetch_add(1);
+    _lastUIPresentedAt = NSProcessInfo.processInfo.systemUptime;
+    if (!_firstFrame) {
+        _firstFrame = YES;
+        _status.text = @"原作の初回画面を受信しました。";
+        [bootLog() recordPhase:_status.text];
+    }
+    _framePending.store(false);
+}
+
 - (void)presentFrame:(const OrreVideoFrame *)frame {
     _videoCallbacks.fetch_add(1, std::memory_order_relaxed);
     @autoreleasepool {
@@ -1101,7 +1182,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             }
             return;
         }
-        if ((_submittedFrame && frame->retrace % 2) || _framePending.exchange(true)) return;
+        if (!_presentationEnabled.load()) return;
+        const uint64_t frameID = orre_sms_gx_displayed_frame(frame->yuyv);
+        if ((frameID && frameID == _lastSubmittedFrameID) || _framePending.exchange(true)) return;
         if (!_selectedXfb) {
             _selectedXfb = YES;
             [bootLog() recordPhase:@"映像出力が画面バッファーを選択しました。"];
@@ -1171,20 +1254,27 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             _framePending.store(false);
             return;
         }
-        const uint64_t frameID = orre_sms_gx_displayed_frame(frame->yuyv);
+        const uint64_t input = orre_touch_pad_snapshot(_touchPad).delivered_input_ns;
+        uint64_t inputAt = 0;
+        if (input && input != _sampledInputNs) {
+            _sampledInputNs = input;
+            _inputFrameID = frameID;
+        } else if (input && frameID > _inputFrameID && _inputFrameID != UINT64_MAX) {
+            inputAt = input;
+            _inputFrameID = UINT64_MAX;
+        }
+        _lastSubmittedFrameID = frameID;
         _submittedFrame = YES;
         dispatch_async(dispatch_get_main_queue(), ^{
-            self->_screen.image = [UIImage imageWithCGImage:image];
-            self->_uiFrameID.store(frameID);
-            self->_uiFrames.fetch_add(1);
-            self->_lastUIPresentedAt = NSProcessInfo.processInfo.systemUptime;
-            if (!self->_firstFrame) {
-                self->_firstFrame = YES;
-                self->_status.text = @"原作の初回画面を受信しました。";
-                [bootLog() recordPhase:self->_status.text];
+            if (self->_presentationClock) {
+                self->_pendingImage = [UIImage imageWithCGImage:image];
+                self->_pendingFrameID = frameID;
+                self->_pendingInputAt = inputAt;
+                if (!self->_pendingImage) self->_framePending.store(false);
+            } else {
+                self->_framePending.store(false);
             }
             CGImageRelease(image);
-            self->_framePending.store(false);
         });
     }
 }

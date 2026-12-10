@@ -42,7 +42,7 @@ void orre_touch_pad_latched(OrreTouchPad *pad);
 typedef struct {
     uint16_t buttons;
     int8_t x, y, cx, cy;
-    uint64_t last_delivery_ns;
+    uint64_t last_delivery_ns, delivered_input_ns;
     unsigned forced_releases;
     int stick_held, substick_held;
 } OrreTouchPadSnapshot;

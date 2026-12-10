@@ -20,7 +20,7 @@ struct OrreTouchPad {
     uint16_t held, pending, sampled;
     int8_t x, y, cx, cy;
     int active, wait_for_neutral, changed, stick_held, substick_held;
-    uint64_t last_delivery_ns;
+    uint64_t last_delivery_ns, changed_input_ns, delivered_input_ns;
     unsigned forced_releases;
 };
 
@@ -43,6 +43,8 @@ void orre_touch_pad_set_active(OrreTouchPad *pad, int active) {
     pthread_mutex_lock(&pad->mutex);
     pad->active = active;
     if (!active) {
+        pad->changed_input_ns = 0;
+        pad->delivered_input_ns = 0;
         if (pad->held || pad->stick_held || pad->substick_held) {
             ++pad->forced_releases;
             pad->changed = 1;
@@ -103,7 +105,10 @@ void orre_touch_pad_set_state(OrreTouchPad *pad, OrreTouchPadSnapshot state, int
         pad->sampled &= (uint16_t)~pressed;
         if (pad->held != buttons || pad->x != state.x || pad->y != state.y ||
             pad->cx != state.cx || pad->cy != state.cy || pad->stick_held != state.stick_held ||
-            pad->substick_held != state.substick_held) pad->changed = 1;
+            pad->substick_held != state.substick_held) {
+            pad->changed = 1;
+            pad->changed_input_ns = cancelled ? 0 : orre_host_monotonic_ns(NULL);
+        }
         pad->held = buttons;
         pad->stick_held = state.stick_held;
         pad->substick_held = state.substick_held;
@@ -121,7 +126,8 @@ OrreTouchPadSnapshot orre_touch_pad_snapshot(OrreTouchPad *pad) {
     pthread_mutex_lock(&pad->mutex);
     result = (OrreTouchPadSnapshot){
         .buttons = pad->held, .x = pad->x, .y = pad->y, .cx = pad->cx, .cy = pad->cy,
-        .last_delivery_ns = pad->last_delivery_ns, .forced_releases = pad->forced_releases,
+        .last_delivery_ns = pad->last_delivery_ns, .delivered_input_ns = pad->delivered_input_ns,
+        .forced_releases = pad->forced_releases,
         .stick_held = pad->stick_held, .substick_held = pad->substick_held
     };
     pthread_mutex_unlock(&pad->mutex);
@@ -142,6 +148,8 @@ OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *cont
     pthread_mutex_lock(&pad->mutex);
     if (polling && pad->changed) {
         pad->last_delivery_ns = orre_host_monotonic_ns(NULL);
+        pad->delivered_input_ns = pad->changed_input_ns;
+        pad->changed_input_ns = 0;
         pad->changed = 0;
     }
     if (pad->active) {
