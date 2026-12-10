@@ -2,6 +2,7 @@
 #define ORRE_XD_TOUCH_GEOMETRY_H
 
 #include <math.h>
+#include <stdbool.h>
 #include "xd_pad.h"
 
 enum { OrreTouchStick = 0x2000, OrreTouchDPad = 0x4000, OrreTouchCStick = 0x8000, OrreTouchCapacity = 16 };
@@ -22,15 +23,20 @@ static const uint16_t OrreTouchRegions[OrreTouchRegionCount] = {
 static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement placements[OrreTouchRegionCount]) {
     static const OrreTouchPlacement one[OrreTouchRegionCount] = {
         {33, 28, 44}, {100, 28, 44}, {33, 85, 44}, {240, 28, 44}, {315, 28, 44},
-        {169, 28, 56}, {100, 85, 52}, {311, 168, 78}, {232, 164, 58}, {169, 85, 44}, {136, 163, 94}
+        {169, 28, 56}, {100, 85, 52}, {311, 155, 78}, {232, 182, 58}, {169, 85, 44}, {136, 163, 94}
     };
     static const OrreTouchPlacement two[OrreTouchRegionCount] = {
         {33, 28, 44}, {218, 28, 44}, {327, 28, 44}, {318, 96, 44}, {252, 96, 44},
-        {143, 28, 56}, {44, 88, 50}, {313, 168, 76}, {232, 178, 58}, {167, 104, 44}, {91, 165, 92}
+        {143, 28, 56}, {44, 88, 50}, {313, 163, 76}, {232, 182, 58}, {167, 104, 44}, {91, 165, 92}
     };
     for (unsigned i = 0; i < OrreTouchRegionCount; ++i) {
         placements[i] = layout == OrreTouchTwoHands ? two[i] : one[i];
         if (layout == OrreTouchLeftHand) placements[i].x = OrreTouchLayoutWidth - placements[i].x;
+    }
+    if (layout == OrreTouchLeftHand) {
+        const double a = placements[OrreTouchAIndex].x;
+        placements[OrreTouchAIndex].x = placements[OrreTouchBIndex].x;
+        placements[OrreTouchBIndex].x = a;
     }
 }
 
@@ -79,6 +85,15 @@ static inline void orre_touch_contact_move(OrreTouchContact *touch, double x, do
     } else {
         touch->buttons = touch->region == OrreTouchDPad ? orre_touch_direction(dx, dy) : inside ? touch->region : 0;
     }
+}
+
+static inline void orre_touch_move_floating_dpad(OrreTouchContact *touch, double x, double y) {
+    const uint16_t direction = orre_touch_direction(x - touch->origin_x, y - touch->origin_y);
+    const bool horizontal = direction & (ORRE_PAD_LEFT | ORRE_PAD_RIGHT);
+    const bool vertical = direction & (ORRE_PAD_UP | ORRE_PAD_DOWN);
+    const int strength = horizontal && vertical ? 90 : 127;
+    touch->x = direction & ORRE_PAD_LEFT ? -strength : direction & ORRE_PAD_RIGHT ? strength : 0;
+    touch->y = direction & ORRE_PAD_DOWN ? -strength : direction & ORRE_PAD_UP ? strength : 0;
 }
 
 static inline OrreTouchContact *orre_touch_find_contact(OrreTouchContacts *touches, uintptr_t id) {

@@ -5,6 +5,14 @@
 NSString *const OrreTouchHapticsSetting = @"OrreTouchHaptics";
 static NSString *const LayoutSetting = @"OrreTouchLayout";
 static NSString *const OpacitySetting = @"OrreTouchOpacity";
+static NSString *const MovementSetting = @"OrreTouchMovementDPad";
+static BOOL useFloatingDPad(void) { return [NSUserDefaults.standardUserDefaults boolForKey:MovementSetting]; }
+static UISegmentedControl *movementPicker(void) {
+    UISegmentedControl *picker = [[UISegmentedControl alloc] initWithItems:@[@"スティック", @"十字キー"]];
+    picker.selectedSegmentIndex = useFloatingDPad();
+    picker.accessibilityLabel = @"移動操作";
+    return picker;
+}
 
 static NSArray<NSString *> *layoutNames(void) { return @[@"右手", @"左手", @"両手"]; }
 static NSArray<NSString *> *controlNames(void) {
@@ -23,6 +31,7 @@ static CGFloat controlOpacity(void) {
 
 @interface OrreTouchView ()
 @property(nonatomic) BOOL editingLayout;
+@property(nonatomic) BOOL floatingDPad;
 @property(nonatomic, copy) void (^selectionChanged)(NSInteger index, CGFloat diameter);
 - (void)loadLayout:(NSUInteger)layout;
 - (void)applyOpacity;
@@ -82,6 +91,7 @@ static NSString *directionName(uint16_t held) {
         knob.hidden = YES;
         [self addSubview:knob];
     }
+    _floatingDPad = useFloatingDPad();
     [self loadLayout:currentLayout()];
     [self applyOpacity];
     _feedback = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
@@ -181,6 +191,12 @@ static NSString *directionName(uint16_t held) {
     [NSUserDefaults.standardUserDefaults setObject:saved forKey:[self layoutKey]];
 }
 
+- (void)setFloatingDPad:(BOOL)floatingDPad {
+    if (_floatingDPad == floatingDPad) return;
+    _floatingDPad = floatingDPad;
+    [self resetInput];
+}
+
 - (void)applyOpacity {
     for (UILabel *cap in _caps) cap.alpha = controlOpacity();
     _knob.alpha = _cKnob.alpha = controlOpacity();
@@ -252,11 +268,15 @@ static NSString *directionName(uint16_t held) {
     base.layer.borderWidth = _editingLayout && index == _selected ? 2 : 1;
     base.layer.borderColor = (_editingLayout && index == _selected ? UIColor.systemBlueColor : UIColor.separatorColor).CGColor;
     if (index == OrreTouchCIndex) base.text = dragging ? @"" : @"C";
+    if (index == OrreTouchStickIndex) {
+        uint16_t sector = orre_touch_direction(x, -y);
+        base.text = _floatingDPad ? (sector ? directionName(sector) : @"✛") : @"";
+    }
     if (dragging) [self bringSubviewToFront:base];
     const CGFloat knobDiameter = MAX(0, diameter * 0.30);
     knob.bounds = CGRectMake(0, 0, knobDiameter, knobDiameter);
     knob.layer.cornerRadius = knobDiameter / 2;
-    knob.hidden = !dragging;
+    knob.hidden = !dragging || (index == OrreTouchStickIndex && _floatingDPad);
     knob.center = CGPointMake(center.x + x * diameter / 360, center.y - y * diameter / 360);
     if (dragging) [self bringSubviewToFront:knob];
 }
@@ -348,7 +368,10 @@ static NSString *directionName(uint16_t held) {
         CGPoint point = [touch locationInView:self];
         for (NSUInteger i = 0; i < OrreTouchRegionCount; ++i) {
             if (OrreTouchRegions[i] != contact->region) continue;
-            orre_touch_contact_move(contact, point.x, point.y, CGRectContainsPoint(_hits[i], point));
+            if (i == OrreTouchStickIndex && _floatingDPad)
+                orre_touch_move_floating_dpad(contact, point.x, point.y);
+            else
+                orre_touch_contact_move(contact, point.x, point.y, CGRectContainsPoint(_hits[i], point));
             break;
         }
     }
@@ -422,7 +445,9 @@ static NSString *directionName(uint16_t held) {
     [reset setTitle:@"初期配置に戻す" forState:UIControlStateNormal];
     [reset addTarget:self action:@selector(resetLayout) forControlEvents:UIControlEventTouchUpInside];
 
-    UIStackView *settings = [[UIStackView alloc] initWithArrangedSubviews:@[_mode,
+    UISegmentedControl *movement = movementPicker();
+    [movement addTarget:self action:@selector(changeMovement:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *settings = [[UIStackView alloc] initWithArrangedSubviews:@[_mode, movement,
         [self row:@"不透明度" slider:opacity], [self row:@"大きさ" slider:_size], reset]];
     settings.axis = UILayoutConstraintAxisVertical;
     settings.spacing = 8;
@@ -475,6 +500,11 @@ static NSString *directionName(uint16_t held) {
     [_preview loadLayout:currentLayout()];
 }
 
+- (void)changeMovement:(UISegmentedControl *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.selectedSegmentIndex == 1 forKey:MovementSetting];
+    _preview.floatingDPad = useFloatingDPad();
+}
+
 - (void)changeOpacity:(UISlider *)sender {
     [NSUserDefaults.standardUserDefaults setDouble:sender.value forKey:OpacitySetting];
     [_preview applyOpacity];
@@ -503,7 +533,7 @@ UIViewController *orre_create_xd_touch_settings_view(void) { return [OrreTouchSe
     OrreTouchView *_controls;
     OrreTouchPad *_input;
     UILabel *_values;
-    UISegmentedControl *_mode;
+    UISegmentedControl *_mode, *_movement;
     uint16_t _seen[OrreTouchLayoutCount], _seenStick[OrreTouchLayoutCount], _seenC[OrreTouchLayoutCount];
     BOOL _visible;
 }
@@ -531,6 +561,10 @@ UIViewController *orre_create_xd_touch_settings_view(void) { return [OrreTouchSe
     [_mode addTarget:self action:@selector(changeTestLayout) forControlEvents:UIControlEventValueChanged];
     _mode.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_mode];
+    _movement = movementPicker();
+    _movement.translatesAutoresizingMaskIntoConstraints = NO;
+    [_movement addTarget:self action:@selector(changeTestMovement) forControlEvents:UIControlEventValueChanged];
+    [self.view addSubview:_movement];
     _controls = [OrreTouchView new];
     _controls.input = _input;
     _controls.translatesAutoresizingMaskIntoConstraints = NO;
@@ -545,7 +579,10 @@ UIViewController *orre_create_xd_touch_settings_view(void) { return [OrreTouchSe
         [_mode.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
         [_mode.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [_mode.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
-        [_values.topAnchor constraintEqualToAnchor:_mode.bottomAnchor constant:8],
+        [_movement.topAnchor constraintEqualToAnchor:_mode.bottomAnchor constant:8],
+        [_movement.leadingAnchor constraintEqualToAnchor:_mode.leadingAnchor],
+        [_movement.trailingAnchor constraintEqualToAnchor:_mode.trailingAnchor],
+        [_values.topAnchor constraintEqualToAnchor:_movement.bottomAnchor constant:8],
         [_values.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:12],
         [_values.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
         [_values.bottomAnchor constraintLessThanOrEqualToAnchor:_controls.topAnchor],
@@ -566,6 +603,11 @@ UIViewController *orre_create_xd_touch_settings_view(void) { return [OrreTouchSe
 
 - (void)changeTestLayout {
     [_controls loadLayout:(NSUInteger)_mode.selectedSegmentIndex];
+}
+
+- (void)changeTestMovement {
+    _seenStick[_mode.selectedSegmentIndex] = 0;
+    _controls.floatingDPad = _movement.selectedSegmentIndex == 1;
 }
 
 - (void)showState:(OrreTouchPadSnapshot)state {
@@ -604,6 +646,8 @@ UIViewController *orre_create_xd_touch_settings_view(void) { return [OrreTouchSe
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     _mode.selectedSegmentIndex = currentLayout();
+    _movement.selectedSegmentIndex = useFloatingDPad();
+    _controls.floatingDPad = useFloatingDPad();
     [_controls loadLayout:currentLayout()];
     [_controls applyOpacity];
 }

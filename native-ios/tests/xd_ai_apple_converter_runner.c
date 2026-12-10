@@ -10,9 +10,20 @@ static OSStatus mock_enqueue(AudioQueueRef queue, AudioQueueBufferRef buffer, UI
     return 0;
 }
 
+static Float32 gain;
+static unsigned gain_calls;
+static OSStatus mock_set_gain(AudioQueueRef queue, AudioQueueParameterID parameter, AudioQueueParameterValue value) {
+    if (queue || parameter != kAudioQueueParam_Volume) return -1;
+    gain = value;
+    ++gain_calls;
+    return 0;
+}
+
+#define AudioQueueSetParameter mock_set_gain
 #define AudioQueueEnqueueBuffer mock_enqueue
 #include "../core/xd_ai_apple.c"
 #undef AudioQueueEnqueueBuffer
+#undef AudioQueueSetParameter
 #include <inttypes.h>
 #include <stdio.h>
 
@@ -127,6 +138,20 @@ static int check_queue_refill(void) {
         result.silence_buffers == 5 && result.route_silence[ORRE_AUDIO_ROUTE_A2DP].count == 5 && staged[0] == 23 && staged[1] == -27;
 }
 
+static int check_secondary_audio_gain(void) {
+    QueueCallbacks callbacks = {.capacity = 8};
+    atomic_store(&callbacks.available, 3);
+    AppleAudio audio = {.callbacks = &callbacks, .started = 1, .target = 6, .staged_frames = 30};
+    const uint64_t before = atomic_load(&session_snapshot);
+    orre_ai_apple_set_output_muted(1);
+    if (!update_output_gain(&audio) || !audio.applied_mute || gain != 0 || gain_calls != 1) return 0;
+    if (!update_output_gain(&audio) || gain_calls != 1) return 0;
+    orre_ai_apple_set_output_muted(0);
+    return update_output_gain(&audio) && !audio.applied_mute && gain == 1 && gain_calls == 2 &&
+        queue_depth(&audio) == 6 && audio.staged_frames == 30 && audio.started && !audio.queue_rebuilds &&
+        atomic_load(&session_snapshot) == before;
+}
+
 int main(void) {
     OrreAudioMetrics sine = {0}, square = {0};
     OrreAudioMetrics bluetooth = {0};
@@ -138,6 +163,8 @@ int main(void) {
     const int square_ok = check_signal(&square, 1, DEVICE_RATE);
     const int rails_ok = check_rails();
     const int refill_ok = check_queue_refill();
+    const int gain_ok = check_secondary_audio_gain();
+    if (!gain_ok) fprintf(stderr, "AudioQueue secondary audio gain failed\n");
     if (!refill_ok) fprintf(stderr, "AudioQueue depth recovery failed\n");
     printf("{\"input_hz\":32000,\"output_hz\":48000,\"signed_rail_check\":%s,"
            "\"sine\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "},"
@@ -145,5 +172,5 @@ int main(void) {
            rails_ok ? "true" : "false",
            sine.output_samples, sine.output_rail_positive, sine.output_rail_negative,
            square.output_samples, square.output_rail_positive, square.output_rail_negative);
-    return !(sine_ok && square_ok && rails_ok && refill_ok && bluetooth_ok);
+    return !(sine_ok && square_ok && rails_ok && refill_ok && gain_ok && bluetooth_ok);
 }

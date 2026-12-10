@@ -306,6 +306,16 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"マナーモードでも音を出す" stack:audioSetting];
     [audioSetting addArrangedSubview:silentModeAudio];
     [stack addArrangedSubview:audioSetting];
+    UISwitch *prioritizeAudio = [UISwitch new];
+    prioritizeAudio.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioPrioritizeOthersSetting];
+    prioritizeAudio.accessibilityLabel = @"ほかのアプリの音を優先する";
+    [prioritizeAudio addTarget:self action:@selector(changePrioritizeAudio:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *prioritySetting = [UIStackView new];
+    prioritySetting.spacing = 12;
+    prioritySetting.alignment = UIStackViewAlignmentCenter;
+    [self label:@"ほかのアプリの音を優先する" stack:prioritySetting];
+    [prioritySetting addArrangedSubview:prioritizeAudio];
+    [stack addArrangedSubview:prioritySetting];
     [self label:@"タッチ操作" stack:stack];
     [self button:@"入力テスト" action:@selector(openInputTest) stack:stack];
     [self button:@"操作の設定" action:@selector(openTouchSettings) stack:stack];
@@ -362,6 +372,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 - (void)changeXdJapanese:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreXdJapaneseRequested"];
     [self refreshJapaneseSource];
+}
+
+- (void)changePrioritizeAudio:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:OrreAudioPrioritizeOthersSetting];
 }
 
 - (void)changeSilentModeAudio:(UISwitch *)sender {
@@ -708,11 +722,13 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     for (uint32_t i=0;i<frames;++i) { float envelope = sinf((float)M_PI * (float)i / (float)frames); int16_t sample = (int16_t)(6000.0f * envelope * sinf(2.0f*(float)M_PI*440.0f*(float)i/44100.0f)); uint16_t encoded = CFSwapInt16HostToLittle((uint16_t)sample); memcpy(bytes+44+i*2,&encoded,2); }
     NSError *error = nil;
     BOOL playInSilentMode = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
-    if (!orre_configure_audio_category(playInSilentMode, &error)) {
+    BOOL prioritizeOthers = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioPrioritizeOthersSetting];
+    if (!orre_configure_audio_category(playInSilentMode, prioritizeOthers, &error)) {
         self.status.text = [NSString stringWithFormat:@"FAIL：音声設定 %@", error.localizedDescription];
         return;
     }
     self.audioPlayer = [[AVAudioPlayer alloc] initWithData:wave fileTypeHint:AVFileTypeWAVE error:&error];
+    self.audioPlayer.volume = prioritizeOthers && AVAudioSession.sharedInstance.secondaryAudioShouldBeSilencedHint ? 0 : 1;
     BOOL played = self.audioPlayer && [self.audioPlayer play];
     self.status.text = played ? @"自作確認音を再生しました。消音設定・音量と、実際に聞こえることを確認してください。" : [NSString stringWithFormat:@"FAIL：音声 %@",error.localizedDescription ?: @"再生開始失敗"];
 }

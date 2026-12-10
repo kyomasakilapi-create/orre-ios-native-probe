@@ -19,9 +19,11 @@
 #include <iterator>
 
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
+NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
 
-BOOL orre_configure_audio_category(BOOL playInSilentMode, NSError **error) {
-    NSString *category = playInSilentMode ? AVAudioSessionCategoryPlayback : AVAudioSessionCategorySoloAmbient;
+BOOL orre_configure_audio_category(BOOL playInSilentMode, BOOL prioritizeOthers, NSError **error) {
+    NSString *category = playInSilentMode ? AVAudioSessionCategoryPlayback :
+        prioritizeOthers ? AVAudioSessionCategoryAmbient : AVAudioSessionCategorySoloAmbient;
     AVAudioSessionCategoryOptions options = playInSilentMode ? AVAudioSessionCategoryOptionMixWithOthers : 0;
     return [AVAudioSession.sharedInstance setCategory:category mode:AVAudioSessionModeDefault options:options error:error];
 }
@@ -180,6 +182,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)stopRetailAudioSession;
 - (void)resumeRetailAudioSessionIfNeeded;
 - (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error;
+- (void)recordAudioRoute:(NSString *)reason error:(NSError *)error refreshRoute:(BOOL)refreshRoute;
 @end
 
 static int startRenderer(void *) {
@@ -224,7 +227,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     uint64_t _inputStartNs;
     BOOL _inputVisible;
     BOOL _sharingReport;
-    BOOL _observingAudioSession;
+    BOOL _observingAudioSession, _secondaryAudio;
+    uint32_t _audioPublishedGeneration;
     BOOL _audioSessionActive;
     BOOL _audioSessionInterrupted;
     BOOL _audioServicesUnavailable;
@@ -474,6 +478,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 }
 
 - (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error {
+    [self recordAudioRoute:reason error:error refreshRoute:YES];
+}
+
+- (void)recordAudioRoute:(NSString *)reason error:(NSError *)error refreshRoute:(BOOL)refreshRoute {
     AVAudioSession *session = AVAudioSession.sharedInstance;
     NSMutableArray<NSString *> *types = [NSMutableArray array];
     for (AVAudioSessionPortDescription *port in session.currentRoute.outputs)
@@ -483,23 +491,30 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const BOOL playable = _audioSessionActive && !_audioSessionInterrupted && !_audioServicesUnavailable && types.count != 0;
     const unsigned output = [types containsObject:AVAudioSessionPortBluetoothA2DP] ? ORRE_AUDIO_ROUTE_A2DP :
         [types containsObject:AVAudioSessionPortBuiltInSpeaker] ? ORRE_AUDIO_ROUTE_SPEAKER : ORRE_AUDIO_ROUTE_OTHER;
-    const uint32_t generation = orre_ai_apple_session_changed(sampleRate, playable, output,
-                                                              session.outputLatency, session.IOBufferDuration);
+    if (refreshRoute) _secondaryAudio = session.secondaryAudioShouldBeSilencedHint;
+    BOOL prioritizeOthers = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioPrioritizeOthersSetting];
+    orre_ai_apple_set_output_muted(prioritizeOthers && _secondaryAudio);
+    if (refreshRoute)
+        _audioPublishedGeneration = orre_ai_apple_session_changed(sampleRate, playable, output,
+                                                                 session.outputLatency, session.IOBufferDuration);
     NSString *category = session.category;
     if ([category isEqualToString:AVAudioSessionCategorySoloAmbient]) category = @"soloAmbient";
     else if ([category isEqualToString:AVAudioSessionCategoryPlayback]) category = @"playback";
+    else if ([category isEqualToString:AVAudioSessionCategoryAmbient]) category = @"ambient";
     BOOL playInSilentMode = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
     [bootLog() recordPhase:[NSString stringWithFormat:
-        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld カテゴリ %@ マナーモードでも音を出す %@",
+        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld カテゴリ %@ マナーモードでも音を出す %@ ほかのアプリの音を優先 %@ ほかのアプリの音 %@",
         reason, types.count ? [types componentsJoinedByString:@"＋"] : @"なし",
-        sampleRate, playable != NO, generation, (long)error.code, category, playInSilentMode ? @"オン" : @"オフ"]];
+        sampleRate, playable != NO, _audioPublishedGeneration, (long)error.code, category, playInSilentMode ? @"オン" : @"オフ",
+        prioritizeOthers ? @"オン" : @"オフ", _secondaryAudio ? @"あり" : @"なし"]];
 }
 
 - (void)activateRetailAudioSession:(NSString *)reason configure:(BOOL)configure {
     AVAudioSession *session = AVAudioSession.sharedInstance;
     NSError *error = nil;
     const BOOL playInSilentMode = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
-    const BOOL configured = (!configure && !_audioNeedsConfiguration) || orre_configure_audio_category(playInSilentMode, &error);
+    const BOOL configured = (!configure && !_audioNeedsConfiguration) || orre_configure_audio_category(playInSilentMode,
+        [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioPrioritizeOthersSetting], &error);
     _audioNeedsConfiguration = !configured;
     _audioSessionActive = configured && [session setActive:YES error:&error];
     if (_audioSessionActive) _audioSessionInterrupted = NO;
@@ -519,7 +534,15 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         if (!self->_observingAudioSession) return;
         NSDictionary *values = notification.userInfo;
         NSString *name = notification.name;
-        if ([name isEqualToString:AVAudioSessionInterruptionNotification]) {
+        if ([name isEqualToString:AVAudioSessionSilenceSecondaryAudioHintNotification]) {
+            NSNumber *type = values[AVAudioSessionSilenceSecondaryAudioHintTypeKey];
+            BOOL secondary = type ? type.unsignedIntegerValue == AVAudioSessionSilenceSecondaryAudioHintTypeBegin :
+                AVAudioSession.sharedInstance.secondaryAudioShouldBeSilencedHint;
+            if (secondary != self->_secondaryAudio) {
+                self->_secondaryAudio = secondary;
+                [self recordAudioRoute:@"ほかのアプリの音の変化" error:nil refreshRoute:NO];
+            }
+        } else if ([name isEqualToString:AVAudioSessionInterruptionNotification]) {
             NSNumber *type = values[AVAudioSessionInterruptionTypeKey];
             if (!type) return;
             const NSUInteger interruption = type.unsignedIntegerValue;
@@ -568,7 +591,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _observingAudioSession = YES;
     NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
     for (NSString *name in @[AVAudioSessionRouteChangeNotification, AVAudioSessionInterruptionNotification,
-         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification]) {
+         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification,
+         AVAudioSessionSilenceSecondaryAudioHintNotification]) {
         [events addObserver:self selector:@selector(handleRetailAudioSessionNotification:)
                        name:name object:nil];
     }
@@ -580,10 +604,12 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     NSNotificationCenter *events = NSNotificationCenter.defaultCenter;
     AVAudioSession *session = AVAudioSession.sharedInstance;
     for (NSString *name in @[AVAudioSessionRouteChangeNotification, AVAudioSessionInterruptionNotification,
-         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification])
+         AVAudioSessionMediaServicesWereLostNotification, AVAudioSessionMediaServicesWereResetNotification,
+         AVAudioSessionSilenceSecondaryAudioHintNotification])
         [events removeObserver:self name:name object:nil];
     if (_audioSessionActive) [session setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
     _audioSessionActive = NO;
+    orre_ai_apple_set_output_muted(0);
     orre_ai_apple_session_changed(0, 0, ORRE_AUDIO_ROUTE_OTHER, 0, 0);
 }
 

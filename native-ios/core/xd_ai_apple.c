@@ -14,6 +14,11 @@ enum {
 static const uint32_t session_playable = UINT32_C(1) << 31;
 static const uint64_t retry_interval = UINT64_C(250000000);
 static atomic_uint_fast64_t session_snapshot;
+static atomic_bool output_muted;
+
+void orre_ai_apple_set_output_muted(int muted) {
+    atomic_store_explicit(&output_muted, muted != 0, memory_order_release);
+}
 
 typedef struct {
     AudioQueueBufferRef buffers[BUFFERS];
@@ -33,7 +38,7 @@ typedef struct {
     uint32_t device_rate, queue_frames, staged_frames;
     uint32_t queue_rebuilds, dropped_frames, failures, returned, drained;
     uint32_t low_events, recovered, silence_buffers, min_depth;
-    bool refilling;
+    bool refilling, applied_mute;
     unsigned target, output;
     OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
     uint64_t output_samples, output_rail_positive, output_rail_negative;
@@ -132,6 +137,7 @@ static void stop(void *context) {
     audio->dropped_frames += audio->staged_frames;
     audio->staged_frames = 0;
     audio->started = 0;
+    audio->applied_mute = false;
     audio->refilling = false;
     audio->primed = 0;
     audio->retry_at = audio->running_check_at = 0;
@@ -341,6 +347,16 @@ static void refill(AppleAudio *audio) {
     }
 }
 
+static bool update_output_gain(AppleAudio *audio) {
+    const bool mute = atomic_load_explicit(&output_muted, memory_order_acquire);
+    if (mute == audio->applied_mute) return true;
+    // This gain also applies to PCM enqueued before the notification.
+    const OSStatus error = AudioQueueSetParameter(audio->queue, kAudioQueueParam_Volume, mute ? 0.0f : 1.0f);
+    if (!error) audio->applied_mute = mute;
+    else if (audio->queue_status != error) report_error(audio, error);
+    return !error;
+}
+
 static void submit(void *context, const int16_t *samples, size_t frames) {
     AppleAudio *audio = context;
     if (!frames || frames > ORRE_AI_BLOCK || !sync_session(audio)) return;
@@ -354,6 +370,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
             return;
         }
     }
+    const bool mute_ready = update_output_gain(audio);
     if (!audio->reported_pcm && atomic_load_explicit(&audio->callbacks->played_pcm, memory_order_acquire)) {
         audio->reported_pcm = 1;
         orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_PLAYED_PCM);
@@ -392,7 +409,8 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
 
     // Prefill the current route with PCM before playback.
     refill(audio);
-    if (!audio->started && queue_depth(audio) >= audio->target && now >= audio->retry_at) {
+    if (!audio->started && mute_ready &&
+        queue_depth(audio) >= audio->target && now >= audio->retry_at) {
         const uint64_t started = audio->measure_output ? orre_host_monotonic_ns(NULL) : 0;
         atomic_store_explicit(&audio->callbacks->monitor_drain, true, memory_order_relaxed);
         const OSStatus error = AudioQueueStart(audio->queue, NULL);
