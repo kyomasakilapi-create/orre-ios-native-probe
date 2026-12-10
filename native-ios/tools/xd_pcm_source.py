@@ -55,7 +55,7 @@ def adapt_musyx_pcm(source):
 
 def adapt_battle_audio_trace(source):
     signature = 'void fightSeqWazaExec(void* floor, u16 wazaId) {'
-    call = '    fightSeq_CallWazaSeqCustom(floor, WazaEffectTbl[seq], 1);'
+    call = '    fightSeq_CallWazaSeqCustom(floor, colo_effect_script(seq), 1);'
     if source.count(signature) != 1:
         raise ValueError('固定版の技実行入口が一致しません')
     start = source.index(signature)
