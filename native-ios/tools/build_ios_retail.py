@@ -218,7 +218,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
                                      '材質クラスの継承初期化', '描画FIFOの連続転送',
                                      '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し',
                                      '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA', 'ADPCM予測値のバッファー読み取り',
-                                     '合成MusyX混合の計測', '描画停止1秒の音声DMA200回', 'AudioConverterの32kHzから48kHzへの合成PCM変換',
+                                     '合成MusyX混合の計測', '描画負荷4秒と停止14秒の音声DMA毎秒200回', 'AudioConverterの32kHzから48kHzへの合成PCM変換',
                                      '描画レイヤーのFIFO解放と再利用', 'FIFO診断の安全な継続と停止',
                                      'EFB・XFB・VIの画素診断', 'TEV設定とテクスチャ変換の診断', '警告画面のA入力',
                                      '原作形式のテクスチャ記述子と描画', '合成照明のBP・XFとMetalの画素',

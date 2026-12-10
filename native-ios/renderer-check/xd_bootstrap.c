@@ -610,11 +610,20 @@ int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t wid
     return scanned;
 }
 
+typedef struct {
+    AudioFixture *fixture;
+    uint64_t end;
+    int missed;
+} AudioGpuWait;
+
 static int audio_test_wait_gpu(void *context, uint64_t ns) {
-    AudioFixture *fixture = context;
-    const uint64_t end = UINT64_C(1000000000);
-    fixture->ns = ns < end - fixture->ns ? fixture->ns + ns : end;
-    return fixture->ns == end;
+    AudioGpuWait *wait = context;
+    AudioFixture *fixture = wait->fixture;
+    const uint64_t before = fixture->ns;
+    fixture->ns += ns < wait->end - before ? ns : wait->end - before;
+    const uint64_t second = fixture->ns / UINT64_C(1000000000);
+    if (second != before / UINT64_C(1000000000) && fixture->submitted != second * 200) wait->missed = 1;
+    return fixture->ns == wait->end;
 }
 
 static void audio_test_other_irq(void *value, int32_t result, uint32_t token) {
@@ -635,17 +644,38 @@ static int audio_test_during_render_wait(OrreRuntime *runtime, AudioFixture *fix
     orre_sms_gx_set_audio_service(orre_runtime_service_render_audio, runtime);
     const int old = OSDisableInterrupts();
     const int masked = orre_sms_gx_service_audio() == 0 && fixture->submitted == 0;
+    AudioGpuWait wait = {.fixture = fixture};
+    const unsigned load_ms[] = {700, 900, 800, 850};
+    for (unsigned i = 0; i < sizeof load_ms / sizeof load_ms[0]; ++i) {
+        // The actual game submits most frame blocks from a masked GX completion callback.
+        runtime->polling = 1;
+        orre_sms_gx_set_audio_service(orre_runtime_service_frame_audio, runtime);
+        wait.end = fixture->ns + load_ms[i] * UINT64_C(1000000);
+        orre_sms_gx_wait_with_audio(audio_test_wait_gpu, &wait);
+        if (!runtime->polling || runtime->interrupts || pending_irq) wait.missed = 1;
+        // The game resumes between draws. The synthetic wait keeps advancing the same PCM clock.
+        runtime->polling = 0;
+        runtime->interrupts = old;
+        orre_sms_gx_set_audio_service(orre_runtime_service_render_audio, runtime);
+        wait.end += (1000 - load_ms[i]) * UINT64_C(1000000);
+        orre_sms_gx_wait_with_audio(audio_test_wait_gpu, &wait);
+        runtime->interrupts = 0;
+    }
+    runtime->polling = 1;
+    orre_sms_gx_set_audio_service(orre_runtime_service_frame_audio, runtime);
+    wait.end += UINT64_C(14000000000);
+    orre_sms_gx_wait_with_audio(audio_test_wait_gpu, &wait);
+    if (!runtime->polling || runtime->interrupts || pending_irq) wait.missed = 1;
+    runtime->polling = 0;
     runtime->interrupts = old;
-    orre_sms_gx_wait_with_audio(audio_test_wait_gpu, fixture);
     orre_sms_gx_set_audio_service(NULL, NULL);
     AIStopDMA();
-    const int ok = masked && orre_ai_take_metrics(&measured) &&
-        measured.dma_dispatches == 200 && measured.dma_frames == 32000 &&
+    const int ok = masked && !wait.missed && orre_ai_take_metrics(&measured) &&
+        measured.dma_dispatches == 3600 && measured.dma_frames == 576000 &&
         measured.dma_max_gap_ticks == 202500 && measured.dma_rebases == 0 &&
-        fixture->submitted == 200 && !pending_irq && runtime->pending == 1;
+        fixture->submitted == 3600 && !pending_irq && runtime->pending == 1;
     if (orre_runtime_poll(runtime) != 1 || pending_irq != 1 || !ok) return 0;
-    printf("ORRE_XD_AUDIO_RENDER_STALL 1000ms %u DMA %llu PCM frames\n",
-           measured.dma_dispatches, (unsigned long long)measured.dma_frames);
+    printf("ORRE_XD_AUDIO_RENDER_STALL 4s 700-900ms + 14s 200 DMA/s 32000 PCM frames/s\n");
     return 1;
 }
 

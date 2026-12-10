@@ -65,3 +65,12 @@ def adapt_battle_audio_trace(source):
         raise ValueError('固定版の技の演出開始箇所が一致しません')
     hook = 'extern "C" void orre_xd_audio_move(unsigned move, unsigned sequence);\n'
     return source[:start] + hook + function.replace(call, '    orre_xd_audio_move(wazaId, seq);\n' + call) + source[end:]
+
+
+def adapt_frame_fifo_submit(source):
+    signature = 'void GSgfxGPUProcessBlock(GSgfx_GCFifoObj* old, void* buffer, void* ptr) {'
+    call = 'GXEnableBreakPt(ptr); GXSetGPFifo((GXFifoObj*)f); OSRestoreInterrupts(irq);'
+    if source.count(signature) != 1 or source.count(call) != 1:
+        raise ValueError('固定版のフレームFIFO確定位置が一致しません')
+    return source.replace(signature, 'extern "C" void orre_xd_GXSubmitFrameFifo(void*, u32);\n' + signature).replace(
+        call, 'GXEnableBreakPt(ptr); orre_xd_GXSubmitFrameFifo(f, irq);')

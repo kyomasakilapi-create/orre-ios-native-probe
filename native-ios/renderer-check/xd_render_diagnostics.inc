@@ -19,13 +19,28 @@ extern "C" void orre_sms_gx_set_audio_service(OrreRenderAudioService service, vo
 
 static thread_local int s_stage = -1;
 static thread_local uint64_t s_stageStarted;
+static std::atomic<uint64_t> s_activeRenderStage;
+
+static uint64_t renderClock() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+extern "C" unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms) {
+    const uint64_t state = s_activeRenderStage.load(std::memory_order_relaxed);
+    const uint64_t now = renderClock() / 1000000;
+    const uint64_t started = state >> 8;
+    *elapsed_ms = state && now >= started ? now - started : 0;
+    return state & 0xff;
+}
 
 static void updateRenderStage(int stage) {
-    const uint64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const uint64_t now = renderClock();
     if (s_stage >= 0) s_diagnostics.time_ns[s_stage] += now - s_stageStarted;
     s_stageStarted = now;
     s_stage = stage;
+    s_activeRenderStage.store(stage < 0 ? 0 :
+        (now / 1000000 << 8) | static_cast<unsigned>(stage + 1), std::memory_order_relaxed);
 }
 
 extern "C" int orre_sms_gx_begin_stage(OrreRenderStage stage) {

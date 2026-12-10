@@ -84,15 +84,18 @@ int orre_runtime_enqueue_first(OrreRuntime *r, OrreEventFunction fn, void *conte
     return 1;
 }
 static size_t dispatch_audio(OrreRuntime *r, uint64_t now) {
+    const int interrupts = r->interrupts;
     r->interrupts = 0;
+    r->audio_dispatching = 1;
     const size_t count = r->audio.dispatch(r->audio.context, now);
-    r->interrupts = 1;
+    r->audio_dispatching = 0;
+    r->interrupts = interrupts;
     return count;
 }
 
-uint64_t orre_runtime_service_render_audio(void *context) {
-    OrreRuntime *r = context;
-    if (!orre_runtime_active(r) || !r->interrupts || r->polling || !r->audio.deadline) return 0;
+static uint64_t service_render_audio(OrreRuntime *r, int frame_submission) {
+    if (!orre_runtime_active(r) || r->audio_dispatching || !r->audio.deadline ||
+        (!frame_submission && (!r->interrupts || r->polling))) return 0;
 
     for (unsigned block = 0; block < 8; ++block) {
         const uint64_t due = r->audio.deadline(r->audio.context);
@@ -102,12 +105,21 @@ uint64_t orre_runtime_service_render_audio(void *context) {
             const uint64_t delta = due - now;
             return delta >= 202500 ? 5000000 : (delta * 1000000000 + 40499999) / 40500000;
         }
+        const int polling = r->polling;
         r->polling = 1;
         const size_t count = dispatch_audio(r, now);
-        r->polling = 0;
+        r->polling = polling;
         if (!count) return 0;
     }
     return 1; // There may be more work due. Recheck on the next timed wait.
+}
+
+uint64_t orre_runtime_service_render_audio(void *context) {
+    return service_render_audio(context, 0);
+}
+
+uint64_t orre_runtime_service_frame_audio(void *context) {
+    return service_render_audio(context, 1);
 }
 
 size_t orre_runtime_poll(OrreRuntime *r) {

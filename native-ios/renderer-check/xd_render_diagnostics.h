@@ -30,7 +30,7 @@ typedef struct {
 
 typedef enum {
     ORRE_RENDER_FIFO, ORRE_RENDER_VERTEX, ORRE_RENDER_TEV, ORRE_RENDER_TEXTURE,
-    ORRE_RENDER_METAL, ORRE_RENDER_WAIT, ORRE_RENDER_AUDIO, ORRE_RENDER_STAGE_COUNT
+    ORRE_RENDER_METAL, ORRE_RENDER_WAIT, ORRE_RENDER_AUDIO, ORRE_RENDER_SHADER, ORRE_RENDER_PIPELINE, ORRE_RENDER_STAGE_COUNT
 } OrreRenderStage;
 
 typedef struct {
@@ -62,6 +62,8 @@ static inline void orre_sms_gx_wait_with_audio(int (*wait)(void *, uint64_t), vo
     uint64_t timeout;
     while ((timeout = orre_sms_gx_service_audio()) && !wait(context, timeout)) {}
 }
+/* 独立した診断スレッドから読める。戻り値は現在処理中の区分+1、0はFIFO外。 */
+unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms);
 int orre_sms_gx_begin_stage(OrreRenderStage stage);
 void orre_sms_gx_end_stage(int previous);
 void orre_sms_gx_diagnostics_enable(int enable);

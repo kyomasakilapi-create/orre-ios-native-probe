@@ -121,7 +121,7 @@ def build(root, zstd, renderer_source):
     warning_ready = 'ORRE_XD_START warning-timeout-ready' in milestones
     fade_ready = 'ORRE_XD_START logo-fade-ready' in milestones
     audio_ready = 'ORRE_XD_START audio-dma-ready' in milestones
-    audio_render_stall = 'ORRE_XD_AUDIO_RENDER_STALL 1000ms 200 DMA 32000 PCM frames' in milestones
+    audio_render_stall = 'ORRE_XD_AUDIO_RENDER_STALL 4s 700-900ms + 14s 200 DMA/s 32000 PCM frames/s' in milestones
     audio_mix = next((line.removeprefix('ORRE_XD_AUDIO_MIX ') for line in milestones
                       if line.startswith('ORRE_XD_AUDIO_MIX ')), None)
     color_lighting = next((line.removeprefix('GX guest color words: ') for line in milestones
@@ -172,7 +172,7 @@ def build(root, zstd, renderer_source):
               '材質クラスの継承初期化': material_ready,
               '警告画面の時間切れ': warning_ready, 'ロゴのフェード進行': fade_ready,
               '合成PCMの音声DMA': audio_ready, '合成MusyX混合の計測': audio_mix,
-              '描画停止1秒の音声DMA200回': audio_render_stall,
+              '描画負荷4秒と停止14秒の音声DMA毎秒200回': audio_render_stall,
               'ADPCM予測値のバッファー読み取り': stream_ready,
               'FIFO診断の安全な継続と停止': fifo_diagnostics,
               'EFB・XFB・VIの画素診断': pixel_ready,

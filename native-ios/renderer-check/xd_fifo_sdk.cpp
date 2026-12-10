@@ -278,6 +278,15 @@ extern "C" void orre_xd_GXSetGPFifo(void *o) {
     if(!(ownsDispatch ? orre_xd_fifo_submit(fifo,o) : orre_xd_fifo_gpu(fifo,o)))
         rejected_fifo(site,fifo);
 }
+extern "C" void orre_xd_GXSubmitFrameFifo(void *object, uint32_t restore) {
+    const Site site = GX_SITE(object);
+    auto *fifo = state(site);
+    // GSgfxGPUProcessBlock has finished its guest descriptor updates. The GX completion
+    // callback may submit its next block with interrupts masked by the host dispatcher.
+    if (!ownsDispatch || !orre_xd_fifo_submit_frame(fifo, object, restore != 0 || notifying))
+        rejected_fifo(site, fifo);
+    OSRestoreInterrupts(restore != 0);
+}
 extern "C" void *orre_xd_GXGetCPUFifo(void) {return bound(GX_SITE(nullptr),0);}
 extern "C" void *orre_xd_GXGetGPFifo(void) {return bound(GX_SITE(nullptr),1);}
 extern "C" void orre_xd_GXGetFifoPtrs(void *o,void *read,void *write) {

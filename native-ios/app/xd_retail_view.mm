@@ -242,6 +242,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     NSTimeInterval _lastUIPresentedAt;
     uint64_t _lastCheckpointFrame;
     BOOL _wasBackgrounded;
+    std::atomic_bool _inBackground;
+    double _minimumDmaRate;
     BOOL _missedAdvanceCheckpoint;
     nw_path_monitor_t _networkAtBoot;
     BOOL _diagnostics;
@@ -441,6 +443,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [_controls setInputActive:NO];
     [bootLog() recordPhase:[self touchReport]];
     _wasBackgrounded = YES;
+    _inBackground.store(true);
     if (_observingAudioSession && _audioSessionActive) {
         NSError *error = nil;
         _audioSessionActive = NO;
@@ -453,6 +456,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)reportForeground:(NSNotification *)notification {
     (void)notification;
+    _inBackground.store(false);
     if (!_finished) [bootLog() finishWithState:@"実行中"];
 }
 
@@ -683,21 +687,38 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _missedPeriodicSamples.store(0);
     _reportHeartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _periodicWriter);
     __block unsigned lastReportedSecond = 0;
+    __block unsigned previousStage = 0;
     __block BOOL producerStalled = NO;
-    dispatch_source_set_timer(_reportHeartbeat, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
-                              5 * NSEC_PER_SEC, NSEC_PER_SEC / 2);
+    _minimumDmaRate = -1;
+    dispatch_source_set_timer(_reportHeartbeat, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
+                              NSEC_PER_SEC, NSEC_PER_SEC / 10);
     dispatch_source_set_event_handler(_reportHeartbeat, ^{
         OrreRetailController *controller = weakSelf;
         if (!controller) return;
         const unsigned now = (unsigned)(NSProcessInfo.processInfo.systemUptime - controller->_startTime);
         const unsigned producer = controller->_lastPeriodicSecond.load();
         const BOOL stalled = now > producer + 5;
-        if ((lastReportedSecond && now - lastReportedSecond > 8) || (stalled && !producerStalled)) {
+        uint64_t stageMs = 0;
+        const unsigned stage = controller->_diagnostics ? orre_sms_gx_active_stage(&stageMs) : 0;
+        const BOOL background = controller->_inBackground.load();
+        if (controller->_diagnostics && !background && (stageMs >= 1000 || stalled) &&
+            (!producerStalled || stage != previousStage)) {
+            NSString *const stages[] = {@"FIFO外", @"FIFO命令", @"頂点", @"TEV", @"テクスチャ",
+                @"Metal発行", @"GPU完了待ち", @"音声", @"シェーダー", @"パイプライン作成"};
             [bootLog() recordPhase:[NSString stringWithFormat:
-                @"毎秒計測の中断｜独立記録の間隔 %u秒 ／ 最終計測 %u秒", now - lastReportedSecond, producer]];
+                @"停止診断｜%u秒 処理 %@ 継続 %llums ／ 前回の計測 %u秒 ／ 映像通知 %u",
+                now, stage < std::size(stages) ? stages[stage] : @"不明",
+                static_cast<unsigned long long>(stageMs), producer, controller->_videoCallbacks.load()]];
+            [controller recordMemoryAt:@"描画停止中" kind:OrreBootMemoryPeriodic];
         }
+        previousStage = stage;
+        producerStalled = stalled || stageMs >= 1000;
+        if (lastReportedSecond && now - lastReportedSecond < 5) return;
+        if (lastReportedSecond && now - lastReportedSecond > 8)
+            [bootLog() recordPhase:[NSString stringWithFormat:
+                @"毎秒計測の中断｜独立記録の間隔 %u秒 ／ 最終計測 %u秒 ／ バックグラウンド %d",
+                now - lastReportedSecond, producer, background != NO]];
         lastReportedSecond = now;
-        producerStalled = stalled;
         [controller updateJapaneseReport];
         [bootLog() recordHeartbeat:[NSString stringWithFormat:
             @"映像通知 %llu回 ／ UIKit反映 %llu回 ／ 最終計測 %u秒 ／ 保存待ちで省略 %u件%@ ／ %@",
@@ -917,7 +938,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     if (s.events[ORRE_FIFO_PLAYED_BYTES])
         [summaries addObject:[NSString stringWithFormat:
             @"GP FIFO内訳｜命令・バッチ準備 %.1fms ／ 頂点 %.1fms ／ TEV設定 %.1fms ／ テクスチャ %.1fms"
-             " ／ Metal命令発行 %.1fms ／ GPU待ち %.1fms ／ 音声期限の処理 %.1fms",
+             " ／ Metal命令発行 %.1fms ／ GPU待ち %.1fms ／ 音声期限の処理 %.1fms"
+             " ／ シェーダー %.1fms ／ パイプライン %.1fms",
             renderMS(ORRE_RENDER_FIFO), renderMS(ORRE_RENDER_VERTEX), renderMS(ORRE_RENDER_TEV),
             renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT), renderMS(ORRE_RENDER_AUDIO)]];
     if (s.events[ORRE_DRAW_TEXTURED]) {
@@ -974,16 +996,22 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [summaries addObject:latestAudio];
         if (audio.window_ticks) {
             const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
+            const double dmaRate = audio.dma_dispatches * 40500000.0 / double(audio.window_ticks);
+            if (audio.dma_active && audio.window_ticks >= 40500000 / 2 &&
+                (_minimumDmaRate < 0 || dmaRate < _minimumDmaRate))
+                _minimumDmaRate = dmaRate;
             const double pcmCoverage = double(audio.dma_frames) * 40500000.0 / (ORRE_AI_RATE * double(audio.window_ticks));
             NSString *timing = [NSString stringWithFormat:
                 @"負荷計測｜区間 %.1fms DMA %u回/%lluフレーム 供給 %.1f%% 時刻再設定 %u"
                  "｜最大遅れ %.2fms 最大間隔 %.2fms｜PCM送信 %.2fms 原作DMA通知 %.2fms"
-                 " 描画前更新 %.2fms GP FIFO再生 %.2fms DVD読込 %.2fms VI提示 %.2fms",
+                 " 描画前更新 %.2fms GP FIFO再生 %.2fms DVD読込 %.2fms VI提示 %.2fms"
+                 "｜DMA %.1f回/秒 最小 %.1f回/秒%@",
                 ms(audio.window_ticks), audio.dma_dispatches, serial(audio.dma_frames), 100.0 * pcmCoverage, audio.dma_rebases,
                 ms(audio.dma_max_late_ticks), ms(audio.dma_max_gap_ticks), ms(audio.dma_submit_ticks), ms(audio.dma_callback_ticks),
                 ms(audio.work.ticks[ORRE_WORK_RENDER_PRE_UPDATE]), ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]),
                 ms(audio.work.ticks[ORRE_WORK_DVD_READ]),
-                ms(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT])];
+                ms(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT]), dmaRate, _minimumDmaRate,
+                audio.window_ticks >= UINT64_C(14) * 40500000 ? @" ／ 14秒以上の計測間隔" : @""];
             latestTiming = timing;
             if (now < _transitionDiagnosticsUntil && audio.dma_active && pcmCoverage < _lowestTransitionPcmCoverage) {
                 _lowestTransitionPcmCoverage = pcmCoverage;

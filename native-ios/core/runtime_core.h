@@ -43,7 +43,7 @@ typedef struct {
     void *clock_context;
     OrreRuntimeEvent events[ORRE_EVENT_LIMIT];
     size_t head, pending, dependents;
-    int interrupts, polling, initialized, sound_mode, progressive_mode;
+    int interrupts, polling, audio_dispatching, initialized, sound_mode, progressive_mode;
     uint32_t heap_log_failures;
     void (*xd_startup_checkpoint)(void *context, uint32_t step);
     void (*xd_startup_diagnostic)(void *context, const char *message);
@@ -100,6 +100,7 @@ int orre_runtime_enqueue_first(OrreRuntime *runtime, OrreEventFunction function,
 size_t orre_runtime_poll(OrreRuntime *runtime);
 /* 原作実行権内のGX処理からAIだけを進め、次の確認までのnsを返す。0は無効。 */
 uint64_t orre_runtime_service_render_audio(void *runtime);
+uint64_t orre_runtime_service_frame_audio(void *runtime);
 size_t orre_runtime_remove_events(OrreRuntime *runtime, OrreEventFunction function, void *context);
 int orre_runtime_clear_events(OrreRuntime *runtime);
 OrreRuntime *orre_runtime_current(void);

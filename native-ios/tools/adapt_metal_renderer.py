@@ -297,6 +297,64 @@ void GXAbortFrame(void) {}''')
                   '                [mainCmd() presentDrawable:drawable];\n'
                   '                orre_sms_gx_render_event(ORRE_METAL_PRESENT, 1, currentSerial());')
             draw = 'ext/sms_gx/src/mtl/glmtl_draw.mm'
+            patch(draw, '#include "xd_render_diagnostics.h"',
+                  '#include "xd_render_diagnostics.h"\n#include <dispatch/dispatch.h>')
+            patch(draw, 'id<MTLRenderPipelineState> createPipeline(Program* p, const VertexLayout* vl, const PipeKey& k) {',
+                  """static id<MTLRenderPipelineState> orreCreatePipeline(MTLRenderPipelineDescriptor *descriptor,
+                                                       NSError **error) {
+    OrreRenderTimer timing(ORRE_RENDER_PIPELINE);
+    if (!orre_sms_gx_service_audio())
+        return [D.dev newRenderPipelineStateWithDescriptor:descriptor error:error];
+
+    dispatch_semaphore_t finished = dispatch_semaphore_create(0);
+    __block id<MTLRenderPipelineState> pipeline = nil;
+    __block NSError *failure = nil;
+    [D.dev newRenderPipelineStateWithDescriptor:descriptor
+                              completionHandler:^(id<MTLRenderPipelineState> result, NSError *err) {
+        pipeline = result;
+        failure = err;
+        dispatch_semaphore_signal(finished);
+    }];
+    for (;;) {
+        const uint64_t ns = orre_sms_gx_service_audio();
+        if (dispatch_semaphore_wait(finished, ns ? dispatch_time(DISPATCH_TIME_NOW, ns) : DISPATCH_TIME_FOREVER) == 0)
+            break;
+    }
+    *error = failure;
+    return pipeline;
+}
+
+id<MTLRenderPipelineState> createPipeline(Program* p, const VertexLayout* vl, const PipeKey& k) {""")
+            patch(draw, '    id<MTLRenderPipelineState> pipe = [D.dev newRenderPipelineStateWithDescriptor:d error:&err];\n'
+                        '    g_stats.pipelineSeconds += now() - t0;',
+                  '    id<MTLRenderPipelineState> pipe = orreCreatePipeline(d, &err);\n'
+                  '    g_stats.pipelineSeconds += now() - t0;')
+            shader = 'ext/sms_gx/src/mtl/glmtl_shader.mm'
+            patch(shader, '#include "glmtl_impl.h"',
+                  '#include "glmtl_impl.h"\n#include "xd_render_diagnostics.h"\n#include <chrono>')
+            patch(shader, """    int waiting = 0;
+    if (j->state.compare_exchange_strong(waiting, 1)) {
+        runJob(*j);  // not started yet: compile it here rather than wait for a thread
+    } else {
+        std::unique_lock<std::mutex> lk(j->m);
+        j->cv.wait(lk, [&] { return j->state.load() == 2; });
+    }""", """    OrreRenderTimer timing(ORRE_RENDER_SHADER);
+    int waiting = 0;
+    // When AI is active, leave an enqueued compile job on the existing shader workers.
+    if ((!orre_sms_gx_service_audio() || s_threads <= 0) &&
+        j->state.compare_exchange_strong(waiting, 1)) {
+        runJob(*j);
+    } else {
+        std::unique_lock<std::mutex> lk(j->m);
+        const auto completed = [&] { return j->state.load() == 2; };
+        while (!completed()) {
+            lk.unlock();
+            const uint64_t ns = orre_sms_gx_service_audio();
+            lk.lock();
+            if (ns) j->cv.wait_for(lk, std::chrono::nanoseconds(ns), completed);
+            else j->cv.wait(lk, completed);
+        }
+    }""")
             patch(draw, '    Program* p = g_programs.get(S.program);\n    if (!p) return false;\n    finishLink(p);\n    if (!p->linked) return false;',
                   '    Program* p = g_programs.get(S.program);\n'
                   '    if (!p) { orre_sms_gx_render_event(ORRE_METAL_NO_PROGRAM, 1, 0); return false; }\n'

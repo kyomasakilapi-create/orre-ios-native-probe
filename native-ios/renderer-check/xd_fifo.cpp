@@ -420,7 +420,7 @@ extern "C" int orre_xd_fifo_discard_gp(OrreXdFifo *s) {
     s->error="";
     return 1;
 }
-extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
+static int run_fifo(OrreXdFifo *s, OrreRenderAudioService audio_service) {
     if(!ready(s) || !s->gpu)return 0;Buffer *b=find(s,s->gpu);if(!b)return fail(s,"GP FIFO記述子が不一致です",true);
     uint64_t available=b->committed-b->consumed,amount=available;
     if(s->armed) {
@@ -443,7 +443,7 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     size_t first=std::min<size_t>(bytes.size(),b->base+span(*b)-r);
     if(first)std::memcpy(bytes.data(),mem(s,r,first),first);if(first<bytes.size())std::memcpy(bytes.data()+first,mem(s,b->base,bytes.size()-first),bytes.size()-first);
     s->running = true;
-    orre_sms_gx_set_audio_service(orre_runtime_service_render_audio, s->runtime);
+    orre_sms_gx_set_audio_service(audio_service, s->runtime);
     uint32_t used = 0;
     if (!bytes.empty()) {
         const OrreRenderTimer parse(ORRE_RENDER_FIFO);
@@ -458,6 +458,15 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     if(s->armed){s->hit=true;if(s->callback){s->pending=true;s->pendingSequence=++s->sequence;if(!orre_runtime_enqueue(s->runtime,notification,s,0,s->pendingSequence))return fail(s,"完了通知の登録に失敗しました",true);}}
     return 1;
 }
+extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
+    return run_fifo(s, orre_runtime_service_render_audio);
+}
+
+extern "C" int orre_xd_fifo_submit_frame(OrreXdFifo *s, void *object, int allow_audio) {
+    return set_gpu(s, object, true) && (!object || run_fifo(s,
+        allow_audio ? orre_runtime_service_frame_audio : orre_runtime_service_render_audio));
+}
+
 extern "C" uint32_t orre_xd_fifo_pi_write(const OrreXdFifo *s) {return active(s)?s->pi:0;}
 extern "C" int orre_xd_fifo_fault(const OrreXdFifo *s) {return active(s)?int(s->poison):1;}
 extern "C" const char *orre_xd_fifo_error(const OrreXdFifo *s) {return active(s)?s->error:"FIFOの所有・寿命が不正です";}

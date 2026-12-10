@@ -34,6 +34,7 @@ int orre_xd_fifo_cpu(OrreXdFifo *state,void *object);
 int orre_xd_fifo_gpu(OrreXdFifo *state,void *object);
 /* 原作はGP接続で直ちに読取りを始める。CPUと同じリングの確定済み区間も同期実行する。 */
 int orre_xd_fifo_submit(OrreXdFifo *state,void *object);
+int orre_xd_fifo_submit_frame(OrreXdFifo *state, void *object, int allow_audio);
 int orre_xd_fifo_flush(OrreXdFifo *state);
 int orre_xd_fifo_breakpoint(OrreXdFifo *state,void *pointer,OrreEventFunction callback,void *context,uint32_t token);
 int orre_xd_fifo_run(OrreXdFifo *state);
