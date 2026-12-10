@@ -971,3 +971,5 @@
 
 
 - **優先5の準備**。build 37の試験を同じセーブ・場所・技によるスピーカーとBluetoothの比較にした。非公開配布とMac検査の結果は完了後に追記する。 [実機試験手順](cloud/実機再試験_日本語.md#build-37の一括試験)
+
+- 優先1の作業ブランチはMacで552単位の厳格リンク（未解決0件）、描画負荷4秒と停止14秒の合成音声試験、無ディスク90秒を通過した。統合後の最初のMac検査では片手配置のSTARTとCのタッチ領域が規定の間隔を満たさず、合成入力で停止した。Cを4座標分下げ、片手右・片手左・両手の配置と8方向の幾何試験を再実行した。統合後のMac検査をやり直す。 [音声変更のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48520693314) [最初の統合検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48521308824)
