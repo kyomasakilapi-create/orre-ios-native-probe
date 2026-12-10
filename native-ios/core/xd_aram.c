@@ -47,6 +47,7 @@ void ARStartDMA(uint32_t direction, uint32_t main_address, uint32_t aram_offset,
     if (length > ARAM_SIZE - aram_offset) length = ARAM_SIZE - aram_offset;
     void *main = orre_guest_pointer(runtime->window, main_address, length);
     if (!main) abort();
+    const int measured = orre_runtime_work_begin(runtime, ORRE_WORK_ARAM_COPY);
     unsigned char *aux = aram(runtime) + aram_offset;
     if (direction == 0) {
         memmove(aux, main, length);
@@ -54,6 +55,8 @@ void ARStartDMA(uint32_t direction, uint32_t main_address, uint32_t aram_offset,
         memmove(main, aux, length);
         DCFlushRangeNoSync(main, length);
     }
+    if (measured) ++runtime->work_metrics.aram_copies;
+    orre_runtime_work_end(runtime, ORRE_WORK_ARAM_COPY, measured);
 }
 
 void ARQInit(void) {

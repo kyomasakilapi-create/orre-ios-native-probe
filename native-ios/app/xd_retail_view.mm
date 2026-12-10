@@ -960,14 +960,51 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             }
         }
     }
+    const uint64_t measuredAt = orre_host_monotonic_ns(nullptr);
+    const uint64_t bootNs = _inputStartNs;
+    const auto sinceBoot = [bootNs](uint64_t ns) {
+        return ns >= bootNs ? double(ns - bootNs) / 1e9 : 0.0;
+    };
+    const double audioEnd = sinceBoot(measuredAt);
+    const double audioWindow = double(audio.window_ticks) / 40500000.0;
+    const double audioStart = MAX(0.0, audioEnd - audioWindow);
+    NSString *audioWindowSummary = nil;
+    NSMutableArray<NSDictionary *> *trace = [NSMutableArray arrayWithCapacity:audio.trace_count];
+    if (audio.window_ticks && _diagnostics) {
+        const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
+        NSString *voices = audio.voice_samples ? [NSString stringWithFormat:
+            @"%u–%u（音楽系%u–%u・効果音系%u–%u）", audio.voices_min, audio.voices_max,
+            audio.music_min, audio.music_max, audio.effects_min, audio.effects_max]
+            : @"未計測";
+        audioWindowSummary = [NSString stringWithFormat:
+            @"FIFO %.1fms ／ DMA %u（最大間隔 %.1fms） ／ DSPボイス %@ ／ DVD %.1fms"
+             " ／ ARAM %u回 %.1fms ／ ARQ通知 %u回 最大待ち %.1fms ／ 待機 %u/%u%@",
+            ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]), audio.dma_dispatches, ms(audio.dma_max_gap_ticks),
+            voices, ms(audio.work.ticks[ORRE_WORK_DVD_READ]), audio.work.aram_copies,
+            ms(audio.work.ticks[ORRE_WORK_ARAM_COPY]), audio.work.arq_completions,
+            ms(audio.work.max_arq_delay_ticks), audio.queued, audio.target_buffers,
+            audioWindow > 2.0 ? @" ／ 2秒超の計測区間（中断等を含む）" : @""];
+        NSArray<NSString *> *routes = @[@"その他", @"スピーカー", @"Bluetooth A2DP"];
+        for (unsigned i = 0; i < audio.trace_count; ++i) {
+            const OrreAudioTraceEvent &event = audio.trace[i];
+            NSString *name = event.kind == ORRE_AUDIO_TRACE_MOVE
+                ? [NSString stringWithFormat:@"技ID %u 演出 %u 開始", event.value, event.detail]
+                : [NSString stringWithFormat:@"%@ 補充無音 %uバッファー", routes[event.value < routes.count ? event.value : ORRE_AUDIO_ROUTE_OTHER], event.detail];
+            [trace addObject:@{@"first":@(sinceBoot(event.first_ns)), @"last":@(sinceBoot(event.last_ns)), @"label":name}];
+        }
+    }
     NSString *sample = [NSString stringWithFormat:
         @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
         audio.queued, audio.target_buffers, audio.low_events, audio.recoveries];
+    const unsigned droppedAudioEvents = audio.trace_dropped;
     dispatch_semaphore_t slot = _periodicSlot;
     dispatch_async(_periodicWriter, ^{
         [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
+        if (audioWindowSummary)
+            [bootLog() recordAudioWindowFrom:audioStart to:audioEnd summary:audioWindowSummary
+                                      events:trace dropped:droppedAudioEvents];
         [bootLog() recordPeriodicSample:sample audioDepth:audioDepth];
         [bootLog() recordVideoSummaries:summaries audio:latestAudio timing:latestTiming];
         if (lowestTiming) [bootLog() recordTimingSummary:lowestTiming];

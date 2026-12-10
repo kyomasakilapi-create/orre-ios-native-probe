@@ -312,18 +312,29 @@ static unsigned queue_depth(const AppleAudio *audio) {
 }
 
 static void refill(AppleAudio *audio) {
-    if (!audio->refilling && queue_depth(audio) >= audio->target - 2) return;
+    // A temporarily shallow queue still has real PCM to play. Pad only near starvation.
+    const unsigned playing_minimum = audio->output == ORRE_AUDIO_ROUTE_A2DP ? 4 : 3;
+    const unsigned minimum = audio->started ? playing_minimum : audio->target;
+    const unsigned recovery = audio->started ? minimum + 1 : audio->target;
+    if (queue_depth(audio) >= minimum) return;
     audio->refilling = true;
+    unsigned inserted = 0;
+    uint64_t first_ns = 0, last_ns = 0;
     // The consumer can return a buffer during refill. Limit work per DMA call.
-    for (unsigned i = 0; i < audio->target && queue_depth(audio) < audio->target; ++i) {
-        if (!enqueue(audio, true)) break;
-        ++audio->silence_buffers;
-        OrreAudioSilence *route = &audio->route_silence[audio->output];
-        const uint64_t now = orre_host_monotonic_ns(NULL);
-        if (!route->count++) route->first_ns = now;
-        route->last_ns = now;
+    while (inserted < recovery && queue_depth(audio) < recovery && enqueue(audio, true)) {
+        last_ns = orre_host_monotonic_ns(NULL);
+        if (!inserted) first_ns = last_ns;
+        ++inserted;
     }
-    if (queue_depth(audio) >= audio->target) {
+    if (inserted) {
+        audio->silence_buffers += inserted;
+        OrreAudioSilence *route = &audio->route_silence[audio->output];
+        if (!route->count) route->first_ns = first_ns;
+        route->last_ns = last_ns;
+        route->count += inserted;
+        orre_ai_trace_silence(audio->output, inserted, first_ns, last_ns);
+    }
+    if (queue_depth(audio) >= recovery) {
         audio->refilling = false;
         ++audio->recovered;
     }

@@ -73,12 +73,13 @@ int orre_runtime_unbind(OrreRuntime *r) {
 int orre_runtime_enqueue(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {
     if (!orre_runtime_active(r) || !fn || r->pending==ORRE_EVENT_LIMIT) return 0;
     size_t tail=(r->head+r->pending)%ORRE_EVENT_LIMIT;
-    r->events[tail]=(OrreRuntimeEvent){fn,context,result,token}; ++r->pending; return 1;
+    r->events[tail]=(OrreRuntimeEvent){fn,context,result,token,0}; ++r->pending; return 1;
 }
 int orre_runtime_enqueue_first(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {
     if (!orre_runtime_active(r) || !fn || r->pending == ORRE_EVENT_LIMIT) return 0;
     r->head = (r->head + ORRE_EVENT_LIMIT - 1) % ORRE_EVENT_LIMIT;
-    r->events[r->head] = (OrreRuntimeEvent){fn, context, result, token};
+    const uint64_t queued_at = r->xd_diagnostic_mode ? orre_runtime_ticks(r) : 0;
+    r->events[r->head] = (OrreRuntimeEvent){fn, context, result, token, queued_at};
     ++r->pending;
     return 1;
 }
@@ -97,6 +98,11 @@ size_t orre_runtime_poll(OrreRuntime *r) {
     }
     while (budget-- && r->pending) {
         OrreRuntimeEvent event=r->events[r->head]; r->head=(r->head+1)%ORRE_EVENT_LIMIT; --r->pending;
+        if (event.queued_at) {
+            const uint64_t delay = orre_runtime_ticks(r) - event.queued_at;
+            if (delay > r->work_metrics.max_arq_delay_ticks) r->work_metrics.max_arq_delay_ticks = delay;
+            ++r->work_metrics.arq_completions;
+        }
         r->interrupts=0; event.function(event.context,event.result,event.token); r->interrupts=1; ++count;
     }
     r->polling=0; return count;

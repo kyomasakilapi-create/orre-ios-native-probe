@@ -26,6 +26,8 @@ typedef NS_ENUM(NSUInteger, OrreBootMemorySampleKind) {
 - (BOOL)hasUnfinishedRunForBuild:(NSString *)build;
 - (void)finishWithState:(NSString *)state;
 - (void)recordPeriodicSample:(NSString *)sample audioDepth:(nullable NSString *)audioDepth;
+- (void)recordAudioWindowFrom:(NSTimeInterval)start to:(NSTimeInterval)end summary:(NSString *)summary
+                       events:(NSArray<NSDictionary *> *)events dropped:(NSUInteger)dropped;
 - (void)recordHeartbeat:(NSString *)summary;
 - (void)recordJapaneseSummary:(NSString *)summary;
 - (void)recordPhase:(NSString *)phase;

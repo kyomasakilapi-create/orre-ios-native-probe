@@ -12,6 +12,43 @@ typedef struct {
     OrreAudioMetrics metrics;
 } AudioInterface;
 
+static OrreAudioMetrics *trace_metrics(void) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime || !runtime->xd_diagnostic_mode || !runtime->audio.context) return NULL;
+    AudioInterface *ai = runtime->audio.context;
+    return &ai->metrics;
+}
+
+static void trace_event(OrreAudioMetrics *metrics, OrreAudioTraceEvent event) {
+    if (!metrics) return;
+    if (metrics->trace_count == ORRE_AUDIO_TRACE_CAPACITY) ++metrics->trace_dropped;
+    else metrics->trace[metrics->trace_count++] = event;
+}
+
+void orre_xd_audio_move(unsigned move, unsigned sequence) {
+    OrreAudioMetrics *metrics = trace_metrics();
+    if (!metrics) return;
+    const uint64_t now = orre_host_monotonic_ns(NULL);
+    trace_event(metrics, (OrreAudioTraceEvent){now, now, ORRE_AUDIO_TRACE_MOVE, move, sequence});
+}
+
+void orre_ai_trace_silence(unsigned output, unsigned count, uint64_t first_ns, uint64_t last_ns) {
+    trace_event(trace_metrics(), (OrreAudioTraceEvent){first_ns, last_ns, ORRE_AUDIO_TRACE_SILENCE, output, count});
+}
+
+void orre_xd_musyx_voices(unsigned music, unsigned effects) {
+    OrreAudioMetrics *metrics = trace_metrics();
+    if (!metrics) return;
+    const unsigned total = music + effects;
+    if (!metrics->voice_samples || total < metrics->voices_min) metrics->voices_min = total;
+    if (total > metrics->voices_max) metrics->voices_max = total;
+    if (!metrics->voice_samples || music < metrics->music_min) metrics->music_min = music;
+    if (music > metrics->music_max) metrics->music_max = music;
+    if (!metrics->voice_samples || effects < metrics->effects_min) metrics->effects_min = effects;
+    if (effects > metrics->effects_max) metrics->effects_max = effects;
+    ++metrics->voice_samples;
+}
+
 int colo_volume_master(void);
 
 // 40 ms at the 40.5 MHz guest timer rate.

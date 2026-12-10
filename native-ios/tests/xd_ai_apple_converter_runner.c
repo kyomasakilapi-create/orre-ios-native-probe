@@ -20,6 +20,9 @@ enum { DEVICE_RATE = 48000, INPUT_FRAMES = 120 * ORRE_AI_BLOCK, BUFFER_FRAMES = 
 
 uint64_t orre_host_monotonic_ns(void *context) { (void)context; return 0; }
 void orre_xd_startup_checkpoint(uint32_t phase) { (void)phase; }
+void orre_ai_trace_silence(unsigned output, unsigned count, uint64_t first, uint64_t last) {
+    (void)output; (void)count; (void)first; (void)last;
+}
 OrreRuntime *orre_runtime_current(void) { return NULL; }
 
 static int check_signal(OrreAudioMetrics *result, int square, uint32_t rate) {
@@ -108,15 +111,20 @@ static int check_queue_refill(void) {
     completed(&callbacks, NULL, &buffers[0]);
     refill(&audio);
     if (queue_depth(&audio) != TARGET_BUFFERS - 1 || audio.silence_buffers) return 0;
-    for (unsigned i = 1; i < TARGET_BUFFERS; ++i) completed(&callbacks, NULL, &buffers[i]);
+    audio.started = 1;
+    audio.target = 17;
+    completed(&callbacks, NULL, &buffers[1]);
+    refill(&audio);
+    if (queue_depth(&audio) != 4 || audio.silence_buffers) return 0;
+    for (unsigned i = 2; i < TARGET_BUFFERS; ++i) completed(&callbacks, NULL, &buffers[i]);
     refill(&audio);
     OrreAudioMetrics result = {0};
     metrics(&audio, &result);
-    for (unsigned i = 0; i < TARGET_BUFFERS; ++i)
+    for (unsigned i = 0; i < 5; ++i)
         if (samples[i][0] || samples[i][1]) return 0;
-    return queue_depth(&audio) == TARGET_BUFFERS && result.minimum_buffers == 0 &&
+    return queue_depth(&audio) == 5 && result.minimum_buffers == 0 &&
         result.low_events == 1 && result.drained == 1 && result.recoveries == 1 &&
-        result.silence_buffers == TARGET_BUFFERS && result.route_silence[ORRE_AUDIO_ROUTE_A2DP].count == TARGET_BUFFERS && staged[0] == 23 && staged[1] == -27;
+        result.silence_buffers == 5 && result.route_silence[ORRE_AUDIO_ROUTE_A2DP].count == 5 && staged[0] == 23 && staged[1] == -27;
 }
 
 int main(void) {

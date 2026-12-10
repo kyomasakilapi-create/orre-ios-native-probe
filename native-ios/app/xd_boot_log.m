@@ -4,6 +4,7 @@
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
        LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 220,
+       AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 300,
        JapaneseLimit = 60000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
@@ -74,6 +75,40 @@ static NSString *LatestDiagnostics(NSDictionary *run) {
     return [sample isKindOfClass:NSString.class] && [sample length] <= LatestDiagnosticLimit ? sample : nil;
 }
 
+static NSString *AudioWindows(NSDictionary *run) {
+    NSArray *events = run[@"audioEvents"], *windows = run[@"audioWindows"];
+    if (![events isKindOfClass:NSArray.class] || events.count > AudioEventLimit ||
+        ![windows isKindOfClass:NSArray.class] || windows.count > AudioWindowLimit || !events.count) return nil;
+    NSMutableString *text = [NSMutableString stringWithFormat:
+        @"\n技の開始・補充無音の前後2秒（省略されたイベント %@件）\n", run[@"audioEventsDropped"] ?: @0];
+    for (NSDictionary *event in events) {
+        if (![event isKindOfClass:NSDictionary.class]) continue;
+        double first = [event[@"first"] doubleValue], last = [event[@"last"] doubleValue];
+        NSString *label = event[@"label"];
+        if (![label isKindOfClass:NSString.class] || label.length > AudioLineLimit) continue;
+        [text appendFormat:@"%.3f秒 %@", first, label];
+        if (last > first) [text appendFormat:@"（最終 %.3f秒）", last];
+        [text appendString:@"\n"];
+        double earliest = NSNotFound, covered = 0;
+        for (NSDictionary *window in windows) {
+            if (![window isKindOfClass:NSDictionary.class]) continue;
+            double start = [window[@"start"] doubleValue], end = [window[@"end"] doubleValue];
+            if (end <= first - 2 || start >= last + 2) continue;
+            NSString *line = window[@"summary"];
+            if (![line isKindOfClass:NSString.class] || line.length > AudioLineLimit) continue;
+            earliest = MIN(earliest, start);
+            covered = MAX(covered, end);
+            [text appendFormat:@"  %.3f–%.3f秒 %@\n", start, end, line];
+        }
+        if (!covered) [text appendString:@"  この区間の計測なし\n"];
+        else {
+            if (earliest > first - 2) [text appendString:@"  イベント前2秒分の一部は記録なし\n"];
+            if (covered < last + 2) [text appendString:@"  イベント後2秒分の一部は未計測\n"];
+        }
+    }
+    return text;
+}
+
 static NSString *ReportText(NSDictionary *run) {
     NSString *text = run[@"text"];
     NSString *failure = CallFailure(run);
@@ -95,6 +130,8 @@ static NSString *ReportText(NSDictionary *run) {
     NSString *depth = run[@"audioDepth"];
     if ([depth isKindOfClass:NSString.class] && depth.length <= SampleLimit)
         text = [text stringByAppendingFormat:@"\n音声キューの全実行集計\n%@\n", depth];
+    NSString *windows = AudioWindows(run);
+    if (windows) text = [text stringByAppendingString:windows];
     NSString *japanese = run[@"japanese"];
     if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit)
         text = [text stringByAppendingFormat:@"\n日本語表示診断\n%@\n", japanese];
@@ -267,6 +304,28 @@ static NSString *EscapeHTML(NSString *value) {
         [rows addObject:sample];
         if (audioDepth.length && audioDepth.length <= SampleLimit) _run[@"audioDepth"] = audioDepth;
         // The periodic writer commits this along with the full diagnostic snapshot.
+    }
+}
+
+- (void)recordAudioWindowFrom:(NSTimeInterval)start to:(NSTimeInterval)end summary:(NSString *)summary
+                       events:(NSArray<NSDictionary *> *)events dropped:(NSUInteger)dropped {
+    @synchronized (self) {
+        if (!_run || end < start || !summary.length || summary.length > AudioLineLimit) return;
+        NSMutableArray *windows = _run[@"audioWindows"];
+        if (!windows) _run[@"audioWindows"] = windows = [NSMutableArray array];
+        if (windows.count == AudioWindowLimit) [windows removeObjectAtIndex:0];
+        [windows addObject:@{@"start":@(start), @"end":@(end), @"summary":summary}];
+
+        NSMutableArray *markers = _run[@"audioEvents"];
+        if (!markers) _run[@"audioEvents"] = markers = [NSMutableArray array];
+        [markers addObjectsFromArray:events];
+        if (markers.count > AudioEventLimit) {
+            NSUInteger overflow = markers.count - AudioEventLimit;
+            [markers removeObjectsInRange:NSMakeRange(0, overflow)];
+            dropped += overflow;
+        }
+        if (dropped) _run[@"audioEventsDropped"] = @([_run[@"audioEventsDropped"] unsignedIntegerValue] + dropped);
+        // The periodic report checkpoints this data together with the frame and audio totals.
     }
 }
 

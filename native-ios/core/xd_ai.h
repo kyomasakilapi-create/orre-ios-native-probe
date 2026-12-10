@@ -5,6 +5,11 @@
 enum { ORRE_AI_RATE = 32000, ORRE_AI_BLOCK = 160 };
 enum { ORRE_AUDIO_ROUTE_OTHER, ORRE_AUDIO_ROUTE_SPEAKER, ORRE_AUDIO_ROUTE_A2DP, ORRE_AUDIO_ROUTE_COUNT };
 typedef struct { uint32_t count; uint64_t first_ns, last_ns; } OrreAudioSilence;
+enum { ORRE_AUDIO_TRACE_MOVE, ORRE_AUDIO_TRACE_SILENCE, ORRE_AUDIO_TRACE_CAPACITY = 64 };
+typedef struct {
+    uint64_t first_ns, last_ns;
+    uint32_t kind, value, detail;
+} OrreAudioTraceEvent;
 
 enum { ORRE_AUDIO_OUTPUT_UNAVAILABLE, ORRE_AUDIO_OUTPUT_DIRECT, ORRE_AUDIO_OUTPUT_CONVERTED };
 enum {
@@ -32,6 +37,9 @@ typedef struct {
     uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
     OrreWorkMetrics work;
     OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
+    OrreAudioTraceEvent trace[ORRE_AUDIO_TRACE_CAPACITY];
+    uint32_t trace_count, trace_dropped;
+    uint32_t voice_samples, voices_min, voices_max, music_min, music_max, effects_min, effects_max;
     uint32_t peak, queued, returned, failures;
     uint32_t target_buffers, low_events, recoveries, silence_buffers;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
@@ -52,6 +60,9 @@ typedef struct {
 int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output);
 OrreAudioOutput orre_ai_apple_output(void);
 int orre_ai_take_metrics(OrreAudioMetrics *summary);
+void orre_ai_trace_silence(unsigned output, unsigned count, uint64_t first_ns, uint64_t last_ns);
+void orre_xd_audio_move(unsigned move, unsigned sequence);
+void orre_xd_musyx_voices(unsigned music, unsigned effects);
 void orre_xd_musyx_output(void *destination, const void *left, const void *right);
 void AIInit(void *stack);
 void AIInitDMA(uint32_t address, uint32_t length);

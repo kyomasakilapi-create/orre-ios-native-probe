@@ -11,7 +11,8 @@ def adapt_musyx_pcm(source):
 
     replace('static s32 mixL[FRAME], mixR[FRAME];',
             'static s64 mixL[FRAME], mixR[FRAME];\n'
-            'extern void orre_xd_musyx_output(void *destination, const void *left, const void *right);')
+            'extern void orre_xd_musyx_output(void *destination, const void *left, const void *right);\n'
+            'extern void orre_xd_musyx_voices(unsigned music, unsigned effects);')
     # ADPCMの予測値の飽和はデコーダーの仕様。飽和判定に至るまで符号を保つ。
     replace('s = ((nib * scale) << 11) + c1 * (s16)pb->adpcm.yn1 + c2 * (s16)pb->adpcm.yn2;',
             's64 prediction = (s64)nib * scale * 2048 + (s64)c1 * (s16)pb->adpcm.yn1'
@@ -30,4 +31,37 @@ def adapt_musyx_pcm(source):
             '        dest[i * 2 + 1] = clamp16(mixR[i]);\n'
             '    }',
             '    orre_xd_musyx_output(dest, mixL, mixR);')
+    replace('static s32 voice_volume(DSPvoice* v)', 'static int voice_is_music(DSPvoice* v)')
+    replace('return colo_volume_group(0);', 'return 0;')
+    replace('return colo_volume_group(!lbl_8047AF48[i].fxFlag || lbl_8047AF48[i].block);',
+            'return !lbl_8047AF48[i].fxFlag || lbl_8047AF48[i].block;')
+    replace('static void mix_voice(DSPvoice* v, const u8* aram, s32* auxA, s32* auxB)\n'
+            '{\n    const s32 volume = voice_volume(v);',
+            'static void mix_voice(DSPvoice* v, const u8* aram, s32* auxA, s32* auxB, s32 volume)\n{')
+    replace('    DSPvoice* v;\n\n    for (i = 0; i < FRAME; i++) mixL[i] = mixR[i] = 0;',
+            '    DSPvoice* v;\n    unsigned music = 0, effects = 0;\n\n'
+            '    for (i = 0; i < FRAME; i++) mixL[i] = mixR[i] = 0;')
+    replace('            if (v->state != 0 && v->pb != NULL) mix_voice(v, aram, auxA, auxB);',
+            '            if (v->state != 0 && v->pb != NULL) {\n'
+            '                const int is_music = voice_is_music(v);\n'
+            '                music += is_music;\n'
+            '                effects += !is_music;\n'
+            '                mix_voice(v, aram, auxA, auxB, colo_volume_group(is_music));\n'
+            '            }')
+    replace('    orre_xd_musyx_output(dest, mixL, mixR);',
+            '    orre_xd_musyx_voices(music, effects);\n    orre_xd_musyx_output(dest, mixL, mixR);')
     return source
+
+
+def adapt_battle_audio_trace(source):
+    signature = 'void fightSeqWazaExec(void* floor, u16 wazaId) {'
+    call = '    fightSeq_CallWazaSeqCustom(floor, WazaEffectTbl[seq], 1);'
+    if source.count(signature) != 1:
+        raise ValueError('固定版の技実行入口が一致しません')
+    start = source.index(signature)
+    end = source.index('\nvoid fightSeqCallExec(', start)
+    function = source[start:end]
+    if function.count(call) != 1:
+        raise ValueError('固定版の技の演出開始箇所が一致しません')
+    hook = 'extern "C" void orre_xd_audio_move(unsigned move, unsigned sequence);\n'
+    return source[:start] + hook + function.replace(call, '    orre_xd_audio_move(wazaId, seq);\n' + call) + source[end:]

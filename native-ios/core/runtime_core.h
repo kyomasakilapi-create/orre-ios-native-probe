@@ -14,7 +14,13 @@ typedef struct {
     size_t (*dispatch)(void *context,uint64_t ticks);
 } OrreRuntimeSource;
 typedef void (*OrreEventFunction)(void *context, int32_t result, uint32_t token);
-typedef struct { OrreEventFunction function; void *context; int32_t result; uint32_t token; } OrreRuntimeEvent;
+typedef struct {
+    OrreEventFunction function;
+    void *context;
+    int32_t result;
+    uint32_t token;
+    uint64_t queued_at;
+} OrreRuntimeEvent;
 typedef struct { uint32_t mode, code; int force_menu; } OrreResetRequest;
 typedef struct {
     uint32_t vsync, previous_vsync, retrace, console_step;
@@ -24,10 +30,11 @@ typedef struct {
     int fast_forward_held, fast_forward_latched;
 } OrreXdFrameTiming;
 typedef enum {
-    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_COUNT
+    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_ARAM_COPY, ORRE_WORK_COUNT
 } OrreWorkKind;
 typedef struct {
-    uint64_t ticks[ORRE_WORK_COUNT];
+    uint64_t ticks[ORRE_WORK_COUNT], max_arq_delay_ticks;
+    uint32_t aram_copies, arq_completions;
 } OrreWorkMetrics;
 typedef struct {
     OrreGuestWindow *window;

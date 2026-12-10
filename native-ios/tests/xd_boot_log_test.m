@@ -125,9 +125,22 @@ int main(void) {
         [log recordTimingSummary:@"合成動作時間 40ms"];
         [log recordTimingSummary:@"合成動作時間 90ms"];
         [log recordJapaneseSummary:@"GC6J01 字形 一部読込 ／ フォント0 2/3字\n"
-                                     "日本語差し替え 1件 ／ 英語へ戻した候補 1件\n"
-                                     "理由別 字形がなく測定不可（訳文） 1件\n字形採用元 合成"];
+                                   @"日本語差し替え 1件 ／ 英語へ戻した候補 1件\n"
+                                   @"理由別 字形がなく測定不可（訳文） 1件\n字形採用元 合成"];
         CHECK([reopened.text containsString:@"字形採用元 合成"]);
+        [log recordAudioWindowFrom:2 to:3 summary:@"対象外" events:@[] dropped:0];
+        [log recordAudioWindowFrom:9 to:10 summary:@"技の直前 FIFO 80ms DMA 200"
+                            events:@[@{@"first":@10.25, @"last":@10.25, @"label":@"合成技開始"}] dropped:1];
+        [log recordAudioWindowFrom:10 to:11 summary:@"技の最中 DSPボイス2–4"
+                            events:@[@{@"first":@10.5, @"last":@10.51, @"label":@"合成補充無音"}] dropped:0];
+        [log recordAudioWindowFrom:11 to:12.75 summary:@"技の直後 ARQ最大待ち1ms" events:@[] dropped:0];
+        [log recordPeriodicSample:@"12秒 合成音声" audioDepth:nil];
+        CHECK([reopened.text containsString:@"10.250秒 合成技開始"] &&
+              [reopened.text containsString:@"10.500秒 合成補充無音（最終 10.510秒）"] &&
+              [reopened.text containsString:@"技の直前 FIFO 80ms DMA 200"] &&
+              [reopened.text containsString:@"技の直後 ARQ最大待ち1ms"] &&
+              [reopened.text containsString:@"省略されたイベント 1件"] &&
+              ![reopened.text containsString:@"対象外"]);
 
         NSString *sample = [@"映像診断" stringByPaddingToLength:1800 withString:@"0" startingAtIndex:0];
         for (unsigned i = 0; i < 72; ++i) [log recordVideoSummary:sample];
@@ -143,7 +156,7 @@ int main(void) {
             [log recordPeriodicSample:[NSString stringWithFormat:@"%u秒 合成毎秒", i] audioDepth:@"目標6 最少0 回復2"];
         [log recordHeartbeat:@"合成稼働確認 映像12回"];
         CHECK([reopened.text containsString:@"380秒 合成毎秒"] &&
-              [reopened.text containsString:@"以前の行を除いた数 20"] &&
+              [reopened.text containsString:@"以前の行を除いた数 21"] &&
               ![reopened.text containsString:@"\n20秒 合成毎秒"]);
         CHECK([reopened.text containsString:@"音声キューの全実行集計\n目標6 最少0 回復2"]);
         CHECK([reopened.text containsString:@"最終稼働確認"] && [reopened.text containsString:@"合成稼働確認 映像12回"]);
