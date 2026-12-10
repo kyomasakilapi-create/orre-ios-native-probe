@@ -2,6 +2,8 @@
 
 旧 `origin/main` の `e786ded` から `codex/xd-build34-device` の `96972df` へファストフォワードした。配布済み IPA のソース `6ec14d2` との差分は進捗と実機試験手順の文書。今回の取り込みに伴うコード変更は0件。
 
+取り込み後の `main`（`52eba72`）で、Mac の厳格リンク（原作552単位、未解決0件）、無ディスク90秒、合成の日本語・起動報告の検査が成功した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48466613642)
+
 build 34 時点のローカルと origin の先端を照合した。「履歴に含む」は Git の祖先関係で確認した。「同等パッチを収録」はコミットのハッシュが異なる同じ変更を `git cherry` で確認した。ブランチはすべて保持した。
 
 | ブランチ | ローカル | origin |
