@@ -943,3 +943,11 @@
 - 描画完了を1秒待つ合成試験でDMA200回とPCM 32,000フレームを確認した。 [音声変更のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48485554314)
 - 0.1.6のパック導入、8方向の入力、スピーカーとBluetooth、音楽・PiP、保存直後の報告を試験手順に記録した。
 - **次にやること**。統合後のmainでMac検査と非公開IPAの照合を行う。 [実機試験](cloud/実機再試験_日本語.md#build-36の一括試験)
+
+## 2026年12月10日（日本時間） — build 36のMac検証と非公開配布
+
+- `main` の `b3cc0fc` から生成した。原作552単位と固定Metalの厳格リンクは未解決0件。合成の描画停止1秒でDMA200回とPCM 32,000フレーム、AudioQueueのゲイン切替、無ディスク90秒、合成入力と日本語、起動報告68項目が合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48486820517)
+- Linuxの実時間1秒の合成GPU待ちで200回のDMAとDSPコールバックを確認した。別の通知は描画待ち中に実行せず、通常のポーリングで処理した。
+- XD 552単位とコロシアムの固定基準1,633単位について、MEM1の別名、MMIO、エンディアンと整数幅、関数登録を再点検した。既存の固定版の生成IRを用いた。XDの関数アドレス参照77件、再配置89件、変換で作る関数参照444件はすべて登録済み。 [点検範囲](cloud/実機前の互換性点検_日本語.md)
+- 非公開配布先からIPAを再取得して版、縦固定、arm64、ZIP CRC、IPAと実行ファイルのハッシュを照合した。4,691,936バイト、IPA SHA-256 `34e960b05bd11c4fd217da13d14c7e7b74f15b23d128b0c3b30ce330cbaad35b`。 [本人専用のbuild 36 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/a9b9a7d393cae720c83b7993a0cf74e379e89ea9/builds/expanded-retail/0.1.2-b36-b3cc0fcd5475-34e960b05bd1/OrreAssetFreeProbe-0.1.2-b36-unsigned.ipa)
+- **次にやること**。iPhoneで0.1.6パック、新しい移動方式、日本語の字形と行幅、同じ技でのスピーカーとBluetoothの音、音楽・PiPのオン／オフ、復帰とセーブを一度の試験で確認する。 [実機試験](cloud/実機再試験_日本語.md#build-36の一括試験)
