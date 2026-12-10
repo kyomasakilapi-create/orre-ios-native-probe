@@ -15,7 +15,7 @@ typedef struct {
     uint16_t buttons;
     int8_t stick_x, stick_y, substick_x, substick_y;
     uint8_t left, right, analog_a, analog_b;
-    int connected, rumble, touch_stick;
+    int connected, rumble, touch_stick, touch_substick;
 } OrrePadSample;
 
 typedef struct {
@@ -39,14 +39,14 @@ void orre_touch_pad_button(OrreTouchPad *pad, uint16_t buttons, int pressed);
 void orre_touch_pad_stick(OrreTouchPad *pad, int8_t x, int8_t y);
 OrrePadSample orre_touch_pad_sample(OrreTouchPad *pad, const OrrePadSample *controller, int polling);
 void orre_touch_pad_latched(OrreTouchPad *pad);
-void orre_touch_pad_set_state(OrreTouchPad *pad, uint16_t buttons, int8_t x, int8_t y, int stick_held, int cancelled);
 typedef struct {
     uint16_t buttons;
-    int8_t x, y;
+    int8_t x, y, cx, cy;
     uint64_t last_delivery_ns;
     unsigned forced_releases;
-    int stick_held;
+    int stick_held, substick_held;
 } OrreTouchPadSnapshot;
+void orre_touch_pad_set_state(OrreTouchPad *pad, OrreTouchPadSnapshot state, int cancelled);
 OrreTouchPadSnapshot orre_touch_pad_snapshot(OrreTouchPad *pad);
 #ifdef __cplusplus
 }

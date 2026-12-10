@@ -11,3 +11,4 @@ FOUNDATION_EXPORT NSString *const OrreTouchHapticsSetting;
 @end
 
 FOUNDATION_EXPORT UIViewController *orre_create_xd_input_test_view(void);
+FOUNDATION_EXPORT UIViewController *orre_create_xd_touch_settings_view(void);

@@ -308,6 +308,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [stack addArrangedSubview:audioSetting];
     [self label:@"タッチ操作" stack:stack];
     [self button:@"入力テスト" action:@selector(openInputTest) stack:stack];
+    [self button:@"操作の設定" action:@selector(openTouchSettings) stack:stack];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{OrreTouchHapticsSetting: @YES}];
     UISwitch *haptics = [UISwitch new];
     haptics.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreTouchHapticsSetting];
@@ -369,6 +370,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 
 - (void)changeTouchHaptics:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:OrreTouchHapticsSetting];
+}
+
+- (void)openTouchSettings {
+    [self.navigationController pushViewController:orre_create_xd_touch_settings_view() animated:YES];
 }
 
 - (void)openInputTest {

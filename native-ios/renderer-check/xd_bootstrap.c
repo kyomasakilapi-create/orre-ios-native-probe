@@ -246,6 +246,14 @@ int orre_xd_boot_memory_selftest(void) {
 #include "../app/xd_touch_geometry.h"
 
 static int test_touch_geometry(void) {
+    for (unsigned layout = 0; layout < OrreTouchLayoutCount; ++layout) {
+        OrreTouchPlacement placements[OrreTouchRegionCount];
+        orre_touch_default_layout(layout, placements);
+        for (unsigned i = 0; i < OrreTouchRegionCount; ++i)
+            if (!orre_touch_placement_fits(placements, i, placements[i])) return 0;
+        if (orre_touch_placement_fits(placements, OrreTouchAIndex, placements[OrreTouchBIndex])) return 0;
+        if (placements[OrreTouchAIndex].diameter <= placements[OrreTouchBIndex].diameter) return 0;
+    }
     const uint16_t expected[] = {ORRE_PAD_RIGHT, ORRE_PAD_RIGHT | ORRE_PAD_UP, ORRE_PAD_UP,
         ORRE_PAD_UP | ORRE_PAD_LEFT, ORRE_PAD_LEFT, ORRE_PAD_LEFT | ORRE_PAD_DOWN, ORRE_PAD_DOWN,
         ORRE_PAD_DOWN | ORRE_PAD_RIGHT};
@@ -262,7 +270,9 @@ static int test_touch_geometry(void) {
     OrreTouchContact *a = orre_touch_begin_contact(&touches, 2, ORRE_PAD_A, 280, 200);
     OrreTouchContact *second_a = orre_touch_begin_contact(&touches, 3, ORRE_PAD_A, 284, 200);
     OrreTouchContact *dpad = orre_touch_begin_contact(&touches, 4, OrreTouchDPad, 260, 50);
-    if (!stick || !a || !second_a || !dpad ||
+    OrreTouchContact *c = orre_touch_begin_contact(&touches, 6, OrreTouchCStick, 170, 50);
+    if (!stick || !a || !second_a || !dpad || !c ||
+        orre_touch_begin_contact(&touches, 7, OrreTouchCStick, 164, 52) ||
         orre_touch_begin_contact(&touches, 5, OrreTouchStick, 40, 240)) return 0;
     OrreTouchPadSnapshot state = orre_touch_contacts_state(&touches);
     if (!state.stick_held || state.x || state.y || state.buttons != ORRE_PAD_A) return 0;
@@ -270,18 +280,21 @@ static int test_touch_geometry(void) {
     state = orre_touch_contacts_state(&touches);
     if (state.x || state.y) return 0;
     orre_touch_contact_move(stick, 70, 128, 0);
+    orre_touch_contact_move(c, 210, 50, 0);
     orre_touch_contact_move(dpad, 282, 72, 1);
     *a = (OrreTouchContact){0};
     state = orre_touch_contacts_state(&touches);
-    if (state.x || state.y != 127 || state.buttons != (ORRE_PAD_A | ORRE_PAD_DOWN | ORRE_PAD_RIGHT)) return 0;
+    if (state.x || state.y != 127 || !state.substick_held || state.cx != 127 || state.cy ||
+        state.buttons != (ORRE_PAD_A | ORRE_PAD_DOWN | ORRE_PAD_RIGHT)) return 0;
     orre_touch_contact_move(second_a, 350, 205, 0);
     *dpad = (OrreTouchContact){0};
     orre_touch_contact_move(stick, -10, 200, 0);
     state = orre_touch_contacts_state(&touches);
     if (state.x != -127 || state.y || state.buttons) return 0;
     *stick = (OrreTouchContact){0};
+    *c = (OrreTouchContact){0};
     state = orre_touch_contacts_state(&touches);
-    return !state.stick_held && !state.x && !state.y && !state.buttons;
+    return !state.stick_held && !state.x && !state.y && !state.substick_held && !state.cx && !state.cy && !state.buttons;
 }
 
 typedef struct {
@@ -370,17 +383,21 @@ int orre_xd_boot_pad_selftest(void) {
         fixture.controller = NULL;
         PADRead(status);
         ok = ok && test_pad_buttons(status) == 0 && status[10] == 0;
-        orre_touch_pad_set_state(fixture.touch, ORRE_PAD_A | ORRE_PAD_UP | ORRE_PAD_RIGHT, 18, 126, 1, 0);
-        orre_touch_pad_set_state(fixture.touch, ORRE_PAD_A | ORRE_PAD_DOWN, 18, 126, 1, 0);
+        OrreTouchPadSnapshot input = {.buttons = ORRE_PAD_A | ORRE_PAD_UP | ORRE_PAD_RIGHT,
+                                     .x = 18, .y = 126, .stick_held = 1};
+        orre_touch_pad_set_state(fixture.touch, input, 0);
+        input.buttons = ORRE_PAD_A | ORRE_PAD_DOWN;
+        orre_touch_pad_set_state(fixture.touch, input, 0);
         PADRead(status);
         ok = ok && test_pad_buttons(status) == (ORRE_PAD_A | ORRE_PAD_DOWN) &&
             status[2] == 18 && status[3] == 126 && !status[4] && !status[5];
-        orre_touch_pad_set_state(fixture.touch, ORRE_PAD_A, 18, 126, 1, 1);
+        input.buttons = ORRE_PAD_A;
+        orre_touch_pad_set_state(fixture.touch, input, 1);
         PADRead(status);
         ok = ok && test_pad_buttons(status) == ORRE_PAD_A;
         const OrreTouchPadSnapshot measured = orre_touch_pad_snapshot(fixture.touch);
         ok = ok && measured.last_delivery_ns && measured.forced_releases == 2;
-        orre_touch_pad_set_state(fixture.touch, 0, 0, 0, 0, 1);
+        orre_touch_pad_set_state(fixture.touch, (OrreTouchPadSnapshot){0}, 1);
         PADRead(status);
         ok = ok && test_pad_buttons(status) == 0 && !status[2] && !status[3];
 
@@ -388,12 +405,17 @@ int orre_xd_boot_pad_selftest(void) {
         controller = (OrrePadSample){.connected = 1, .stick_x = 20, .stick_y = -10, .substick_x = 50};
         PADRecalibrate(UINT32_C(0x80000000));
         controller.substick_x = 70;
-        orre_touch_pad_set_state(fixture.touch, 0, 0, 0, 1, 0);
+        orre_touch_pad_set_state(fixture.touch, (OrreTouchPadSnapshot){.stick_held = 1}, 0);
         PADRead(status);
         ok = ok && !status[2] && !status[3] && status[4] == 20;
-        orre_touch_pad_set_state(fixture.touch, 0, -127, 50, 1, 0);
+        input = (OrreTouchPadSnapshot){.x = -127, .y = 50, .cx = 75, .cy = -35,
+                                       .stick_held = 1, .substick_held = 1};
+        orre_touch_pad_set_state(fixture.touch, input, 0);
         PADRead(status);
-        ok = ok && (int8_t)status[2] == -127 && status[3] == 50 && status[4] == 20;
+        ok = ok && (int8_t)status[2] == -127 && status[3] == 50 && status[4] == 75 && (int8_t)status[5] == -35;
+        orre_touch_pad_set_state(fixture.touch, (OrreTouchPadSnapshot){0}, 1);
+        PADRead(status);
+        ok = ok && !status[2] && !status[3] && status[4] == 20 && !status[5];
 
     }
     if (orre_runtime_active(&session.runtime) && !orre_runtime_unbind(&session.runtime)) ok = 0;

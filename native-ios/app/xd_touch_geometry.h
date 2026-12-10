@@ -4,7 +4,52 @@
 #include <math.h>
 #include "xd_pad.h"
 
-enum { OrreTouchStick = 0x2000, OrreTouchDPad = 0x4000, OrreTouchCapacity = 16 };
+enum { OrreTouchStick = 0x2000, OrreTouchDPad = 0x4000, OrreTouchCStick = 0x8000, OrreTouchCapacity = 16 };
+enum {
+    OrreTouchLIndex, OrreTouchZIndex, OrreTouchRIndex, OrreTouchXIndex, OrreTouchYIndex,
+    OrreTouchStartIndex, OrreTouchDPadIndex, OrreTouchAIndex, OrreTouchBIndex, OrreTouchCIndex,
+    OrreTouchStickIndex, OrreTouchRegionCount
+};
+enum { OrreTouchRightHand, OrreTouchLeftHand, OrreTouchTwoHands, OrreTouchLayoutCount };
+enum { OrreTouchLayoutWidth = 360, OrreTouchLayoutHeight = 226 };
+typedef struct { double x, y, diameter; } OrreTouchPlacement;
+
+static const uint16_t OrreTouchRegions[OrreTouchRegionCount] = {
+    ORRE_PAD_L, ORRE_PAD_Z, ORRE_PAD_R, ORRE_PAD_X, ORRE_PAD_Y, ORRE_PAD_START,
+    OrreTouchDPad, ORRE_PAD_A, ORRE_PAD_B, OrreTouchCStick, OrreTouchStick
+};
+
+static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement placements[OrreTouchRegionCount]) {
+    static const OrreTouchPlacement one[OrreTouchRegionCount] = {
+        {33, 28, 44}, {100, 28, 44}, {33, 85, 44}, {240, 28, 44}, {315, 28, 44},
+        {169, 28, 56}, {100, 85, 52}, {311, 168, 78}, {232, 164, 58}, {169, 85, 44}, {136, 163, 94}
+    };
+    static const OrreTouchPlacement two[OrreTouchRegionCount] = {
+        {33, 28, 44}, {218, 28, 44}, {327, 28, 44}, {318, 96, 44}, {252, 96, 44},
+        {143, 28, 56}, {44, 88, 50}, {313, 168, 76}, {232, 178, 58}, {167, 104, 44}, {91, 165, 92}
+    };
+    for (unsigned i = 0; i < OrreTouchRegionCount; ++i) {
+        placements[i] = layout == OrreTouchTwoHands ? two[i] : one[i];
+        if (layout == OrreTouchLeftHand) placements[i].x = OrreTouchLayoutWidth - placements[i].x;
+    }
+}
+
+static inline int orre_touch_placement_fits(const OrreTouchPlacement placements[OrreTouchRegionCount],
+                                             unsigned index, OrreTouchPlacement proposed) {
+    const double radius = proposed.diameter / 2;
+    if (!isfinite(proposed.x) || !isfinite(proposed.y) || !isfinite(proposed.diameter) ||
+        proposed.diameter < 36 || proposed.diameter > 126 ||
+        proposed.x < radius || proposed.x > OrreTouchLayoutWidth - radius ||
+        proposed.y < radius || proposed.y > OrreTouchLayoutHeight - radius) return 0;
+    for (unsigned i = 0; i < OrreTouchRegionCount; ++i) {
+        if (i == index) continue;
+        const OrreTouchPlacement other = placements[i];
+        const double spacing = radius + other.diameter / 2 + 4;
+        if (fabs(other.x - proposed.x) < spacing && fabs(other.y - proposed.y) < spacing) return 0;
+    }
+    return 1;
+}
+
 typedef struct {
     uintptr_t id;
     uint16_t region, buttons;
@@ -25,9 +70,10 @@ static inline uint16_t orre_touch_direction(double x, double y) {
 
 static inline void orre_touch_contact_move(OrreTouchContact *touch, double x, double y, int inside) {
     const double dx = x - touch->origin_x, dy = y - touch->origin_y;
-    if (touch->region == OrreTouchStick) {
+    if (touch->region == OrreTouchStick || touch->region == OrreTouchCStick) {
         const double length = hypot(dx, dy);
-        const double scale = length > 6.0 ? 127.0 * fmin(1.0, (length - 6.0) / 48.0) / length : 0;
+        const double travel = touch->region == OrreTouchCStick ? 25.0 : 48.0;
+        const double scale = length > 6.0 ? 127.0 * fmin(1.0, (length - 6.0) / travel) / length : 0;
         touch->x = (int8_t)lround(dx * scale);
         touch->y = (int8_t)lround(-dy * scale);
     } else {
@@ -48,7 +94,8 @@ static inline OrreTouchContact *orre_touch_begin_contact(OrreTouchContacts *touc
     for (unsigned i = 0; i < OrreTouchCapacity; ++i) {
         OrreTouchContact *contact = &touches->contacts[i];
         if (!contact->id && !empty) empty = contact;
-        if (contact->id && contact->region == region && (region == OrreTouchStick || region == OrreTouchDPad))
+        if (contact->id && contact->region == region &&
+            (region == OrreTouchStick || region == OrreTouchCStick || region == OrreTouchDPad))
             return NULL;
     }
     if (empty) {
@@ -68,6 +115,10 @@ static inline OrreTouchPadSnapshot orre_touch_contacts_state(const OrreTouchCont
             state.stick_held = 1;
             state.x = touch->x;
             state.y = touch->y;
+        } else if (touch->region == OrreTouchCStick) {
+            state.substick_held = 1;
+            state.cx = touch->x;
+            state.cy = touch->y;
         }
     }
     return state;
