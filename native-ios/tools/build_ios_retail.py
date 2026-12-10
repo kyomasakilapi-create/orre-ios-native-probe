@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '36'
+BUILD = '37'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -146,7 +146,7 @@ def compile_app(app, work, root, renderer_source):
     args[args.index('-o') + 1] = str(app / EXECUTABLE)
     run(*xcrun, 'ld', *args, '-no_adhoc_codesign', *objects,
         '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation', '-framework', 'Network',
-        '-framework', 'CoreGraphics', '-framework', 'ImageIO')
+        '-framework', 'CoreGraphics', '-framework', 'ImageIO', '-framework', 'QuartzCore')
     shader = work / 'probe.air'
     run(*xcrun, 'metal', '-std=ios-metal2.3', '-mios-version-min=17.4',
         '-c', EXPANDED / 'preview.metal', '-o', shader)
