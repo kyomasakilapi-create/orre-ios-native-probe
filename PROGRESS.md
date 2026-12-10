@@ -1,5 +1,7 @@
 # Orre iPhone 移植の進捗
 
+**現在の `main` は 0.1.2 / build 34 に対応。** 配布済み IPA のソースは `6ec14d2`。build 34 の検証記録まで `96972df` で取り込んだ。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+
 ## 2026年12月1日（日本時間）
 
 - コミット `985f4aa070a81b709cc9aadf58087cf9bcfb0163`
