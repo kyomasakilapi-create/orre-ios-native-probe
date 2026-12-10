@@ -18,7 +18,7 @@ typedef struct {
 typedef int (*OrreXdGlyphWidth)(unsigned font, unsigned code);
 
 typedef enum {
-    ORRE_XD_JP_OK, ORRE_XD_JP_FORMAT, ORRE_XD_JP_CONTROL, ORRE_XD_JP_GLYPH, ORRE_XD_JP_WIDTH
+    ORRE_XD_JP_OK, ORRE_XD_JP_FORMAT, ORRE_XD_JP_CONTROL, ORRE_XD_JP_GLYPH, ORRE_XD_JP_WIDTH, ORRE_XD_JP_ORIGINAL_GLYPH
 } OrreXdJapaneseResult;
 
 /* Guest message bytes are big-endian. The SHA-256 payload excludes the terminator. */

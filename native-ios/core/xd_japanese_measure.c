@@ -63,7 +63,7 @@ static OrreXdJapaneseResult segment(Measure *m, Token *control, unsigned *advanc
             return ORRE_XD_JP_OK;
         }
         int measured = width(m->font, code);
-        if (measured < 0) return translated ? ORRE_XD_JP_GLYPH : ORRE_XD_JP_WIDTH;
+        if (measured < 0) return translated ? ORRE_XD_JP_GLYPH : ORRE_XD_JP_ORIGINAL_GLYPH;
         unsigned pixels = (unsigned)measured;
         // A Japanese opening quote can add an indent in the native renderer.
         if (translated && code == 0x300c) pixels += 32;

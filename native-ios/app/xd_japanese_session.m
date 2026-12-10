@@ -97,16 +97,76 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
         _fonts.found[0], _fonts.wanted[0], _fonts.found[1], _fonts.wanted[1]];
 }
 
+static NSUInteger glyphClass(uint16_t code) {
+    if (code >= 0x3040 && code <= 0x309f) return 0;
+    if ((code >= 0x30a0 && code <= 0x30ff) || (code >= 0x31f0 && code <= 0x31ff) ||
+        (code >= 0xff66 && code <= 0xff9f)) return 1;
+    if ((code >= 0x3400 && code <= 0x4dbf) || (code >= 0x4e00 && code <= 0x9fff) ||
+        (code >= 0xf900 && code <= 0xfaff)) return 2;
+    if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) ||
+        (code >= 0x30 && code <= 0x39)) return 3;
+    return 4;
+}
+
+- (void)appendFontDiagnostics:(NSMutableString *)summary {
+    [summary appendString:@"\n字形を採用したファイル・バンク"];
+    if (!_fonts.found[0] && !_fonts.found[1]) [summary appendString:@" なし"];
+    for (size_t i = 0; i < _fonts.source_count; ++i) {
+        const OrreXdFontSource *source = &_fonts.sources[i];
+        if (!source->used[0] && !source->used[1]) continue;
+        NSString *file = [NSString stringWithUTF8String:source->file] ?:
+            [NSString stringWithCString:source->file encoding:NSShiftJISStringEncoding] ?: @"名前の復号不可";
+        [summary appendFormat:@"\n%@", file];
+        if (source->member >= 0) [summary appendFormat:@" FST %u メンバー %d", source->entry, source->member];
+        if (source->section >= 0) [summary appendFormat:@" セクション %d", source->section];
+        if (source->bank >= 0) [summary appendFormat:@" バンク %d", source->bank];
+        else [summary appendString:@" バンク番号なし"];
+        [summary appendFormat:@" +0x%X ／ f0 %zu・f1 %zu", source->offset, source->used[0], source->used[1]];
+    }
+    if (_fonts.untracked[0] || _fonts.untracked[1])
+        [summary appendFormat:@"\n出所の記録上限を超えた字形 f0 %zu・f1 %zu", _fonts.untracked[0], _fonts.untracked[1]];
+    NSArray<NSString *> *categories = @[@"ひらがな", @"カタカナ", @"漢字", @"英数字", @"記号・その他"];
+    for (unsigned f = 0; f < 2; ++f) {
+        size_t counts[5] = {0};
+        for (size_t i = 0; i < _fonts.missing_count[f]; ++i)
+            ++counts[glyphClass(_fonts.missing_codes[f][i])];
+        if (!_fonts.missing_count[f]) {
+            [summary appendFormat:@"\nf%u 未取得の字形 %@", f,
+                _fonts.wanted[f] == _fonts.found[f] ? @"なし" : @"コード未計測"];
+            continue;
+        }
+        [summary appendFormat:@"\nf%u 未取得の字形", f];
+        for (NSUInteger cat = 0; cat < categories.count; ++cat)
+            [summary appendFormat:@" %@ %zu", categories[cat], counts[cat]];
+        [summary appendString:@" ／"];
+        const uint16_t *codes = _fonts.missing_codes[f];
+        for (size_t i = 0; i < _fonts.missing_count[f];) {
+            const unsigned first = codes[i++];
+            unsigned last = first;
+            while (i < _fonts.missing_count[f] && codes[i] == last + 1) last = codes[i++];
+            [summary appendFormat:@" %04X", first];
+            if (last != first) [summary appendFormat:@"–%04X", last];
+        }
+    }
+}
+
 - (void)dealloc { orre_xd_japanese_fonts_free(&_fonts); }
+
+enum {
+    AmbiguousSource = ORRE_XD_JP_ORIGINAL_GLYPH + 1,
+    SourceMismatch,
+    TextAllocationFailed
+};
 
 static NSString *reasonLabel(NSNumber *reason) {
     switch (reason.intValue) {
         case ORRE_XD_JP_FORMAT: return @"原文形式";
         case ORRE_XD_JP_CONTROL: return @"制御コード差分";
-        case ORRE_XD_JP_GLYPH: return @"字形不足";
-        case ORRE_XD_JP_WIDTH: return @"行幅超過または測定不可";
-        case 5: return @"訳文候補が複数";
-        case 6: return @"原文照合不一致";
+        case ORRE_XD_JP_GLYPH: return @"字形がなく測定不可（訳文）";
+        case ORRE_XD_JP_ORIGINAL_GLYPH: return @"字形がなく測定不可（原文）";
+        case ORRE_XD_JP_WIDTH: return @"行幅超過";
+        case AmbiguousSource: return @"訳文候補が複数";
+        case SourceMismatch: return @"原文照合不一致";
         default: return @"メモリー";
     }
 }
@@ -131,7 +191,7 @@ static NSString *itemLabel(NSUInteger index) {
         be = [NSData dataWithBytesNoCopy:(void *)source length:length freeWhenDone:NO];
         BOOL ambiguous = NO;
         NSData *bytes = [_pack guestTranslationForKey:key font:font originalBytes:be ambiguous:&ambiguous];
-        if (!bytes) reason = ambiguous ? @5 : @6;
+        if (!bytes) reason = @(ambiguous ? AmbiguousSource : SourceMismatch);
         else {
             OrreXdJapaneseResult fit = orre_xd_japanese_fit(source, length+2, bytes.bytes, bytes.length, font,
                                                           orre_xd_native_glyph_width);
@@ -142,7 +202,7 @@ static NSString *itemLabel(NSUInteger index) {
                     out = orre_xd_japanese_text_alloc(bytes.bytes, bytes.length);
                     if (out) _text[bytes] = [NSValue valueWithPointer:out];
                 }
-                if (!out) reason = @7;
+                if (!out) reason = @(TextAllocationFailed);
             }
         }
     }
@@ -154,7 +214,7 @@ static NSString *itemLabel(NSUInteger index) {
             NSMutableIndexSet *items = _fallback[reason];
             if (!items) _fallback[reason] = items = [NSMutableIndexSet indexSet];
             [items addIndex:index];
-            if (reason.intValue == 6 && _sourceComparisons.count < 10 && !_sourceComparisons[@(index)]) {
+            if (reason.intValue == SourceMismatch && _sourceComparisons.count < 10 && !_sourceComparisons[@(index)]) {
                 NSMutableArray<NSString *> *controls = [NSMutableArray array];
                 unsigned count = 0;
                 for (size_t at = 0; at < length;) {
@@ -191,17 +251,28 @@ static NSString *itemLabel(NSUInteger index) {
         if (reasons.count) [summary appendFormat:@"\n理由別 %@",[reasons componentsJoinedByString:@" ／ "]];
         [summary appendFormat:@"\n最終差し替えID %@ ／ 最終復帰ID %@",_lastTranslation ?: @"なし",_lastFallback ?: @"なし"];
         if (includeIDs) {
+            [self appendFontDiagnostics:summary];
             if (_sourceComparisons.count) {
                 [summary appendString:@"\n原文照合の差分（先着10項目、位置は0始まり）"];
                 for (NSNumber *item in [[_sourceComparisons allKeys] sortedArrayUsingSelector:@selector(compare:)])
                     [summary appendFormat:@"\n%@", _sourceComparisons[item]];
             }
-            NSIndexSet *widths = _fallback[@(ORRE_XD_JP_WIDTH)];
-            if (widths.count) {
-                [summary appendString:@"\n行幅のため英語に戻したID"];
-                [widths enumerateIndexesUsingBlock:^(NSUInteger item, BOOL *stop) {
-                    if (summary.length > 58000) { *stop = YES; return; }
-                    [summary appendFormat:@" %@",itemLabel(item)];
+            NSArray<NSNumber *> *fitReasons = @[@(ORRE_XD_JP_ORIGINAL_GLYPH), @(ORRE_XD_JP_GLYPH), @(ORRE_XD_JP_WIDTH)];
+            for (NSNumber *reason in fitReasons) {
+                NSIndexSet *items = _fallback[reason];
+                if (!items.count) continue;
+                [summary appendFormat:@"\n%@で英語に戻したID", reasonLabel(reason)];
+                [items enumerateIndexesUsingBlock:^(NSUInteger item, BOOL *stop) {
+                    if (summary.length > 54000) { *stop = YES; return; }
+                    [summary appendFormat:@" %@", itemLabel(item)];
+                }];
+            }
+            if (_unlisted.count) {
+                [summary appendString:@"\n訳文なしのID（最大128件）"];
+                __block unsigned recorded = 0;
+                [_unlisted enumerateIndexesUsingBlock:^(NSUInteger item, BOOL *stop) {
+                    if (recorded++ == 128) { *stop = YES; return; }
+                    [summary appendFormat:@" %@", itemLabel(item)];
                 }];
             }
         }

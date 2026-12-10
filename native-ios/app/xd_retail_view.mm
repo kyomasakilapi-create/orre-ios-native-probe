@@ -433,6 +433,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)reportBackground:(NSNotification *)notification {
     (void)notification;
+    [self updateJapaneseReport];
     [_controls setInputActive:NO];
     [bootLog() recordPhase:[self touchReport]];
     _wasBackgrounded = YES;

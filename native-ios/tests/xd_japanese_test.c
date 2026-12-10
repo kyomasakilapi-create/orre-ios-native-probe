@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-struct OrreDiscReader { uint8_t disk[4096], fsys[512]; };
+struct OrreDiscReader { uint8_t disk[4096], fsys[512]; int common; };
 
 int orre_disc_reader_inspect(OrreDiscReader *r, OrreDiscLayout *layout) {
     (void)r;
@@ -24,8 +24,7 @@ int orre_disc_reader_entry(OrreDiscReader *r, uint32_t entry, OrreDiscFile *file
     return 1;
 }
 const char *orre_disc_reader_entry_name(OrreDiscReader *r, uint32_t entry) {
-    (void)r;
-    return entry == 1 ? "fixture_font.fsys" : NULL;
+    return entry == 1 ? (r->common ? "common.fsys" : "fixture_font.fsys") : NULL;
 }
 int orre_disc_reader_read_file(OrreDiscReader *r, uint32_t entry, uint64_t off, void *to, size_t size) {
     if (entry != 1 || off > sizeof r->fsys || size > sizeof r->fsys - off) return 0;
@@ -50,6 +49,7 @@ int main(void) {
     assert(orre_xd_japanese_fit(en,sizeof en,wide,sizeof wide,0,width) == ORRE_XD_JP_WIDTH);
     assert(orre_xd_japanese_fit(en,sizeof en,changed,sizeof changed,0,width) == ORRE_XD_JP_CONTROL);
     assert(orre_xd_japanese_fit(en,sizeof en,missing,sizeof missing,0,width) == ORRE_XD_JP_GLYPH);
+    assert(orre_xd_japanese_fit(missing,sizeof missing,ja,sizeof ja,0,width) == ORRE_XD_JP_ORIGINAL_GLYPH);
 
     OrreDiscReader disc = {0};
     static const uint8_t image[] = {0x11,0x23};
@@ -100,5 +100,38 @@ int main(void) {
     assert(actual.found[0] == 5 && actual.found[1] == 5);
     assert(actual.bank[0].bytes[8+16+2] == 2 && actual.bank[0].bytes[8+16+4] == 0xff);
     orre_xd_japanese_fonts_free(&actual);
-    puts("PASS: XD Japanese DOL/FSYS glyphs, control fidelity, and width fallback");
+    disc.common = 1;
+    memset(payload, 0, sizeof disc.fsys - 0x80);
+    block = (OrreXdFontBank){0};
+    cell.id = 1;
+    assert(orre_xd_font_bank_build(cell,keys+1,3,glyphs,5,&block) == ORRE_XD_FONT_BANK_OK);
+    // A shared REL bank in a data section, separate from type-6 font resources.
+    orre_write_be32(payload, 123);
+    orre_write_be32(payload+0x0c, 2);
+    orre_write_be32(payload+0x10, 0x40);
+    orre_write_be32(payload+0x1c, 1);
+    orre_write_be32(payload+0x48, 0x50);
+    orre_write_be32(payload+0x4c, (uint32_t)(4+block.size));
+    memcpy(payload+0x54, block.bytes, block.size);
+    orre_write_be32(disc.fsys+0x48+8, (uint32_t)(0x54+block.size));
+    orre_write_be32(disc.fsys+0x48+12, 0);
+    orre_write_be32(disc.fsys+0x48+32, 0);
+    actual.bank[0] = block;
+    orre_xd_japanese_fonts_free(&actual);
+    assert(orre_xd_japanese_fonts_read(&disc,required,counts,&actual));
+    assert(actual.found[0] == 4 && actual.found[1] == 4);
+    assert(actual.missing_count[0] == 1 && actual.missing_codes[0][0] == keys[4]);
+    assert(actual.missing_count[1] == 1 && actual.missing_codes[1][0] == keys[4]);
+    assert(actual.source_count == 2);
+    const OrreXdFontSource *shared = &actual.sources[1];
+    assert(!strcmp(shared->file,"common.fsys") && shared->entry == 1 && shared->member == 0);
+    assert(shared->section == 1 && shared->offset == 4 && shared->bank == 1);
+    assert(shared->used[0] == 3 && shared->used[1] == 3);
+    orre_xd_japanese_fonts_free(&actual);
+    orre_write_be32(payload+0x4c, (uint32_t)sizeof disc.fsys);
+    assert(orre_xd_japanese_fonts_read(&disc,required,counts,&actual));
+    assert(actual.found[0] == 1 && actual.found[1] == 1 && actual.source_count == 1);
+    assert(actual.missing_count[0] == 4 && actual.missing_count[1] == 4);
+    orre_xd_japanese_fonts_free(&actual);
+    puts("PASS: XD Japanese DOL/FSYS/REL glyphs, coverage, control fidelity, and width fallback");
 }

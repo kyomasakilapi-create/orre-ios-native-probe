@@ -183,6 +183,14 @@ static NSString *EscapeHTML(NSString *value) {
                 if ([sample isKindOfClass:NSString.class] && [sample length] <= SampleLimit + 32)
                     summary = [summary stringByAppendingFormat:@"%@　%@\n", samples[i][1], sample];
             }
+            NSString *japanese = previous[@"japanese"];
+            if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit) {
+                for (NSString *line in [japanese componentsSeparatedByString:@"\n"]) {
+                    if (line.length <= SampleLimit && ([line hasPrefix:@"GC6J01 字形"] ||
+                        [line hasPrefix:@"日本語差し替え"] || [line hasPrefix:@"理由別 "]))
+                        summary = [summary stringByAppendingFormat:@"前回の日本語表示診断　%@\n", line];
+                }
+            }
             NSString *latest = LatestDiagnostics(previous);
             if (latest)
                 summary = [summary stringByAppendingFormat:@"前回の最新の音声・負荷計測　%@\n", latest];

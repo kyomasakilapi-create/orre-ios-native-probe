@@ -124,6 +124,10 @@ int main(void) {
         CHECK([reopened.text containsString:@"合成負荷計測"]);
         [log recordTimingSummary:@"合成動作時間 40ms"];
         [log recordTimingSummary:@"合成動作時間 90ms"];
+        [log recordJapaneseSummary:@"GC6J01 字形 一部読込 ／ フォント0 2/3字\n"
+                                     "日本語差し替え 1件 ／ 英語へ戻した候補 1件\n"
+                                     "理由別 字形がなく測定不可（訳文） 1件\n字形採用元 合成"];
+        CHECK([reopened.text containsString:@"字形採用元 合成"]);
 
         NSString *sample = [@"映像診断" stringByPaddingToLength:1800 withString:@"0" startingAtIndex:0];
         for (unsigned i = 0; i < 72; ++i) [log recordVideoSummary:sample];
@@ -150,6 +154,10 @@ int main(void) {
         html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
         CHECK([[html componentsSeparatedByString:@"GX診断 "] count] == 11);
         CHECK([log beginWithVersion:@"0.1.2" build:@"21"]);
+        CHECK([reopened.text containsString:@"前回の日本語表示診断　GC6J01 字形 一部読込"] &&
+              [reopened.text containsString:@"前回の日本語表示診断　日本語差し替え 1件"] &&
+              [reopened.text containsString:@"前回の日本語表示診断　理由別 字形がなく測定不可"] &&
+              ![reopened.text containsString:@"字形採用元 合成"]);
         CHECK([reopened.text containsString:@"前回の最終稼働確認"] && [reopened.text containsString:@"合成稼働確認 映像12回"]);
         CHECK([reopened.text containsString:@"前回の最新の音声・負荷計測"] &&
               [reopened.text containsString:@"合成出力 48000Hz\n合成復帰負荷 10ms"] &&
