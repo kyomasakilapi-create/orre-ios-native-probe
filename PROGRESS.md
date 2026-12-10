@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 35 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 36 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## 2026年12月1日（日本時間）
 
@@ -937,3 +937,9 @@
 
 - 命令・頂点・TEV・素材・Metal・待ち・音声期限の区分を追加した。Metalで未使用テクスチャースロットの走査を省く。実機の内訳と見た目の照合は次回確認する。 [計測範囲](docs/build36-render-timing.md)
 - **次にやること**。試験手順と版番号を更新し、mainに統合してMac検査を通す。
+
+## 2026年12月10日（日本時間） — build 36の試験準備
+
+- 描画完了を1秒待つ合成試験でDMA200回とPCM 32,000フレームを確認した。 [音声変更のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48485554314)
+- 0.1.6のパック導入、8方向の入力、スピーカーとBluetooth、音楽・PiP、保存直後の報告を試験手順に記録した。
+- **次にやること**。統合後のmainでMac検査と非公開IPAの照合を行う。 [実機試験](cloud/実機再試験_日本語.md#build-36の一括試験)
