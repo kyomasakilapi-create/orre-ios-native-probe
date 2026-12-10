@@ -39,7 +39,7 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '#ifndef SMS_GX_HAVE_SDL2\n    gx::gamePanelRender(winW, winH);\n#endif\n'
                   '    memset(&s_stats, 0, sizeof(s_stats));')
             patch('ext/sms_gx/src/gx_render.cpp', '#include "gx_game_panel.h"',
-                  '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <cstdarg>\n#include <cstdio>\n#include <cstdlib>')
+                  '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <chrono>\n#include <cstdarg>\n#include <cstdio>\n#include <cstdlib>')
             patch('ext/sms_gx/src/gx_render.cpp', 'void primitiveEnd(uint8_t op, uint32_t n) {\n    if (!s_ready || n == 0) return;',
                   'void primitiveEnd(uint8_t op, uint32_t n) {\n    if (!s_ready || n == 0) {\n'
                   '        orre_sms_gx_render_event(ORRE_PRIMITIVE_EMPTY, 1, 0); return;\n    }')
@@ -71,6 +71,16 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '        uint8_t op = p[0];')
             patch('ext/sms_gx/src/gx_fifo.cpp', '        for (DlRun& r : e.runs) {',
                   '        for (DlRun& r : e.runs) {\n            orre_sms_gx_service_audio();')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '            g_traceLastVat = op & 7;',
+                  '            g_traceLastVat = op & 7;\n            OrreRenderTimer vertex(ORRE_RENDER_VERTEX);')
+            patch('ext/sms_gx/src/gx_render.cpp',
+                  '    const ShaderProgram* sp = shaderForCurrentState(false, s_bclass == PRIM_LINES);',
+                  '    const ShaderProgram* sp;\n    {\n        OrreRenderTimer tev(ORRE_RENDER_TEV);\n'
+                  '        sp = shaderForCurrentState(false, s_bclass == PRIM_LINES);\n    }')
+            patch('ext/sms_gx/src/gx_render.cpp', '        GxTimer tt(&s_texSeconds);',
+                  '        OrreRenderTimer texture(ORRE_RENDER_TEXTURE);\n        GxTimer tt(&s_texSeconds);')
+            patch('ext/sms_gx/src/gx_render.cpp', '    uploadUniforms(sp, texW, texH);',
+                  '    {\n        OrreRenderTimer tev(ORRE_RENDER_TEV);\n        uploadUniforms(sp, texW, texH);\n    }')
             patch('ext/sms_gx/src/gx_fifo.cpp', '    primitiveEnd(opcode, kept);',
                   '    primitiveEnd(opcode, kept);\n'
                   '    orre_sms_gx_render_event(ORRE_PRIMITIVE, 1, 0);\n'
@@ -269,7 +279,8 @@ void GXAbortFrame(void) {}''')
             device = 'ext/sms_gx/src/mtl/glmtl_device.mm'
             patch(device, '#include "xd_render_diagnostics.h"',
                   '#include "xd_render_diagnostics.h"\n#include <dispatch/dispatch.h>')
-            patch(device, '            [f.cb waitUntilCompleted];', """            if (f.cb.status < MTLCommandBufferStatusCompleted && orre_sms_gx_service_audio()) {
+            patch(device, '            [f.cb waitUntilCompleted];', """            OrreRenderTimer waiting(ORRE_RENDER_WAIT);
+            if (f.cb.status < MTLCommandBufferStatusCompleted && orre_sms_gx_service_audio()) {
                 dispatch_semaphore_t done = dispatch_semaphore_create(0);
                 [f.cb addCompletedHandler:^(id<MTLCommandBuffer>) { dispatch_semaphore_signal(done); }];
                 orre_sms_gx_wait_with_audio([](void *context, uint64_t ns) -> int {
@@ -303,9 +314,15 @@ void GXAbortFrame(void) {}''')
             patch(draw, '    return bindVertexInput(vl);',
                   '    const bool bound = bindVertexInput(vl);\n'
                   '    if (!bound) orre_sms_gx_render_event(ORRE_METAL_VERTEX, 1, 0);\n    return bound;')
+            patch(draw, 'bool prepareDraw(GLenum mode) {',
+                  'bool prepareDraw(GLenum mode) {\n    OrreRenderTimer encoding(ORRE_RENDER_METAL);')
+            patch(draw, '    for (uint32_t slot = 0; slot < kSamplerArrayMax + B_SAMPLER_COUNT; slot++) {\n'
+                        '        if (!(s_bind.used & (1u << slot))) continue;',
+                  '    for (uint32_t remaining = s_bind.used; remaining; remaining &= remaining - 1) {\n'
+                  '        const uint32_t slot = uint32_t(__builtin_ctz(remaining));')
             for empty in ('count <= 0', 'drawcount <= 0'):
                 patch(draw, f'    if ({empty} || !prepareDraw(mode)) return;\n    id<MTLBuffer> ib = indexBuffer();\n    if (!ib) return;',
-                      f'    if ({empty} || !prepareDraw(mode)) return;\n    id<MTLBuffer> ib = indexBuffer();\n'
+                      f'    if ({empty} || !prepareDraw(mode)) return;\n    OrreRenderTimer encoding(ORRE_RENDER_METAL);\n    id<MTLBuffer> ib = indexBuffer();\n'
                       '    if (!ib) { orre_sms_gx_render_event(ORRE_METAL_INDEX, 1, 0); return; }')
             for suffix in ('\n}\n\n// ------------------------------------------------------------------ glmtl', '\n}\nGLAPI_FN(void, x_glDrawElements)', '\n        }\n}\n\n// shaders'):
                 patch(draw, 'g_stats.draws++;' + suffix,

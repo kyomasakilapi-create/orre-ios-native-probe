@@ -28,6 +28,11 @@ typedef struct {
     unsigned sampled, nonblack, nonzero_alpha;
 } OrreXdTexturePixels;
 
+typedef enum {
+    ORRE_RENDER_FIFO, ORRE_RENDER_VERTEX, ORRE_RENDER_TEV, ORRE_RENDER_TEXTURE,
+    ORRE_RENDER_METAL, ORRE_RENDER_WAIT, ORRE_RENDER_AUDIO, ORRE_RENDER_STAGE_COUNT
+} OrreRenderStage;
+
 typedef struct {
     unsigned frames, draws, min_draws, max_draws;
     unsigned tev_writes, texture_loads, texture_unmapped, texture_uploads;
@@ -46,7 +51,7 @@ typedef struct {
     uint32_t textured_scissor_tl, textured_scissor_br, textured_tev_order;
     unsigned last_texture_format, last_texture_width, last_texture_height;
     OrreXdTexturePixels texture_pixels;
-    uint64_t events[ORRE_TRACE_COUNT];
+    uint64_t events[ORRE_TRACE_COUNT], time_ns[ORRE_RENDER_STAGE_COUNT];
 } OrreXdRenderSummary;
 
 /* 呼び出しは既存のGX/VIの実行権内。画素は一時的に読み、件数のみを返す。 */
@@ -57,6 +62,8 @@ static inline void orre_sms_gx_wait_with_audio(int (*wait)(void *, uint64_t), vo
     uint64_t timeout;
     while ((timeout = orre_sms_gx_service_audio()) && !wait(context, timeout)) {}
 }
+int orre_sms_gx_begin_stage(OrreRenderStage stage);
+void orre_sms_gx_end_stage(int previous);
 void orre_sms_gx_diagnostics_enable(int enable);
 void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *));
 int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderSummary *summary);
@@ -66,5 +73,14 @@ int orre_sms_gx_render_measuring(void);
 void orre_sms_gx_texture_probe(unsigned format, unsigned width, unsigned height, const OrreXdTexturePixels *pixels);
 #ifdef __cplusplus
 }
+
+class OrreRenderTimer {
+    int previous_;
+public:
+    explicit OrreRenderTimer(OrreRenderStage stage) : previous_(orre_sms_gx_begin_stage(stage)) {}
+    ~OrreRenderTimer() { orre_sms_gx_end_stage(previous_); }
+    OrreRenderTimer(const OrreRenderTimer &) = delete;
+    OrreRenderTimer &operator=(const OrreRenderTimer &) = delete;
+};
 #endif
 #endif

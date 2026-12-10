@@ -913,6 +913,13 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         s.width, s.height, s.copied_xfb.nonblack, s.copied_xfb.total, s.sampled_xfb, s.last_xfb,
         s.copies_without_destination, frame->xfb_guest, frame->width, frame->height, frame->stride,
         frame->black, s.displayed_xfb_exists, s.displayed_xfb.nonblack, s.displayed_xfb.total]];
+    const auto renderMS = [&](OrreRenderStage stage) { return double(s.time_ns[stage]) / 1e6; };
+    if (s.events[ORRE_FIFO_PLAYED_BYTES])
+        [summaries addObject:[NSString stringWithFormat:
+            @"GP FIFO内訳｜命令・バッチ準備 %.1fms ／ 頂点 %.1fms ／ TEV設定 %.1fms ／ テクスチャ %.1fms"
+             " ／ Metal命令発行 %.1fms ／ GPU待ち %.1fms ／ 音声期限の処理 %.1fms",
+            renderMS(ORRE_RENDER_FIFO), renderMS(ORRE_RENDER_VERTEX), renderMS(ORRE_RENDER_TEV),
+            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT), renderMS(ORRE_RENDER_AUDIO)]];
     if (s.events[ORRE_DRAW_TEXTURED]) {
         [summaries addObject:[NSString stringWithFormat:
             @"描画入力｜テクスチャ使用バッチ %llu 色書込無効 %llu｜テクスチャ参照 %llu 標本α全0 %llu 標本RGB全0 %llu "
@@ -1004,12 +1011,15 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             : @"未計測";
         audioWindowSummary = [NSString stringWithFormat:
             @"FIFO %.1fms ／ DMA %u（最大間隔 %.1fms） ／ DSPボイス %@ ／ DVD %.1fms"
-             " ／ ARAM %u回 %.1fms ／ ARQ通知 %u回 最大待ち %.1fms ／ 待機 %u/%u%@",
+             " ／ ARAM %u回 %.1fms ／ ARQ通知 %u回 最大待ち %.1fms ／ 待機 %u/%u%@"
+             " ／ 描画ms 命令%.1f 頂点%.1f TEV%.1f 素材%.1f Metal%.1f 待ち%.1f",
             ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]), audio.dma_dispatches, ms(audio.dma_max_gap_ticks),
             voices, ms(audio.work.ticks[ORRE_WORK_DVD_READ]), audio.work.aram_copies,
             ms(audio.work.ticks[ORRE_WORK_ARAM_COPY]), audio.work.arq_completions,
             ms(audio.work.max_arq_delay_ticks), audio.queued, audio.target_buffers,
-            audioWindow > 2.0 ? @" ／ 2秒超の計測区間（中断等を含む）" : @""];
+            audioWindow > 2.0 ? @" ／ 2秒超の計測区間（中断等を含む）" : @"",
+            renderMS(ORRE_RENDER_FIFO), renderMS(ORRE_RENDER_VERTEX), renderMS(ORRE_RENDER_TEV),
+            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT)];
         NSArray<NSString *> *routes = @[@"その他", @"スピーカー", @"Bluetooth A2DP"];
         for (unsigned i = 0; i < audio.trace_count; ++i) {
             const OrreAudioTraceEvent &event = audio.trace[i];

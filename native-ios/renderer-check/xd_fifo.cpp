@@ -444,7 +444,11 @@ extern "C" int orre_xd_fifo_run(OrreXdFifo *s) {
     if(first)std::memcpy(bytes.data(),mem(s,r,first),first);if(first<bytes.size())std::memcpy(bytes.data()+first,mem(s,b->base,bytes.size()-first),bytes.size()-first);
     s->running = true;
     orre_sms_gx_set_audio_service(orre_runtime_service_render_audio, s->runtime);
-    const uint32_t used = bytes.empty() ? 0 : GXPC_FifoRun(bytes.data(), uint32_t(bytes.size()));
+    uint32_t used = 0;
+    if (!bytes.empty()) {
+        const OrreRenderTimer parse(ORRE_RENDER_FIFO);
+        used = GXPC_FifoRun(bytes.data(), uint32_t(bytes.size()));
+    }
     orre_sms_gx_set_audio_service(nullptr, nullptr);
     s->running = false;
     orre_runtime_work_end(s->runtime, ORRE_WORK_FIFO_REPLAY, measured);

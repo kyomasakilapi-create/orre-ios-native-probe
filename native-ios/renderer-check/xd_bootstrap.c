@@ -934,9 +934,13 @@ static int video_handoff_selftest(BootSession *session) {
         0x61, 0x94, 0x10, 0, 0, // 0x02000000、ゲスト領域外
         0x61, 0x94, 0x02, 0x88, 0, // 0x00510000、ゲスト領域内
     };
-    if (GXPC_FifoRun(diagnostic_bp, sizeof diagnostic_bp) != sizeof diagnostic_bp) return 0;
+    const int stage = orre_sms_gx_begin_stage(ORRE_RENDER_FIFO);
+    const unsigned used = GXPC_FifoRun(diagnostic_bp, sizeof diagnostic_bp);
+    orre_sms_gx_end_stage(stage);
+    if (used != sizeof diagnostic_bp) return 0;
     OrreXdRenderSummary diagnostic;
     if (!orre_sms_gx_diagnostics_take(NULL, &diagnostic) || diagnostic.frames ||
+        !diagnostic.time_ns[ORRE_RENDER_FIFO] ||
         diagnostic.tev_writes != 1 || diagnostic.texture_loads != 2 ||
         diagnostic.texture_unmapped != 1 || diagnostic.last_texture_physical != 0x00510000) return 0;
     puts("ORRE_XD_START texture-tev-diagnostics-ready");

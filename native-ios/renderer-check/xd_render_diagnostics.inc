@@ -17,8 +17,32 @@ extern "C" void orre_sms_gx_set_audio_service(OrreRenderAudioService service, vo
     s_audioService = service;
 }
 
+static thread_local int s_stage = -1;
+static thread_local uint64_t s_stageStarted;
+
+static void updateRenderStage(int stage) {
+    const uint64_t now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (s_stage >= 0) s_diagnostics.time_ns[s_stage] += now - s_stageStarted;
+    s_stageStarted = now;
+    s_stage = stage;
+}
+
+extern "C" int orre_sms_gx_begin_stage(OrreRenderStage stage) {
+    if (!s_diagnosticsEnabled || (s_stage < 0 && stage != ORRE_RENDER_FIFO)) return -2;
+    const int previous = s_stage;
+    updateRenderStage(stage);
+    return previous;
+}
+
+extern "C" void orre_sms_gx_end_stage(int previous) {
+    if (previous != -2) updateRenderStage(previous);
+}
+
 extern "C" uint64_t orre_sms_gx_service_audio(void) {
-    return s_audioService ? s_audioService(s_audioContext) : 0;
+    if (!s_audioService) return 0;
+    OrreRenderTimer measured(ORRE_RENDER_AUDIO);
+    return s_audioService(s_audioContext);
 }
 
 extern "C" int orre_sms_gx_render_measuring(void) { return s_diagnosticsEnabled; }
