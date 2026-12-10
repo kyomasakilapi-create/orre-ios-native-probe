@@ -46,7 +46,9 @@ int main(void) {
     assert(orre_xd_japanese_payload_size(ja,sizeof ja) == sizeof ja - 2);
     assert(!orre_xd_japanese_payload_size(ja,sizeof ja-1));
     assert(orre_xd_japanese_fit(en,sizeof en,ja,sizeof ja,0,width) == ORRE_XD_JP_OK);
-    assert(orre_xd_japanese_fit(en,sizeof en,wide,sizeof wide,0,width) == ORRE_XD_JP_WIDTH);
+    OrreXdJapaneseWidths widths;
+    assert(orre_xd_japanese_measure(en,sizeof en,wide,sizeof wide,0,width,&widths) == ORRE_XD_JP_WIDTH);
+    assert(widths.original == 24 && widths.translated == 20 && !widths.line_over && widths.control_over == 8);
     assert(orre_xd_japanese_fit(en,sizeof en,changed,sizeof changed,0,width) == ORRE_XD_JP_CONTROL);
     assert(orre_xd_japanese_fit(en,sizeof en,missing,sizeof missing,0,width) == ORRE_XD_JP_GLYPH);
     assert(orre_xd_japanese_fit(missing,sizeof missing,ja,sizeof ja,0,width) == ORRE_XD_JP_ORIGINAL_GLYPH);
@@ -132,6 +134,25 @@ int main(void) {
     assert(orre_xd_japanese_fonts_read(&disc,required,counts,&actual));
     assert(actual.found[0] == 1 && actual.found[1] == 1 && actual.source_count == 1);
     assert(actual.missing_count[0] == 4 && actual.missing_count[1] == 4);
+    orre_xd_japanese_fonts_free(&actual);
+    // Named Japanese retail resource can live after another member. Bit 1 is a REL file-offset flag.
+    const size_t rel_size = orre_read_be32(disc.fsys+0x48+8);
+    orre_write_be32(payload+0x48, 0x52);
+    orre_write_be32(payload+0x4c, (uint32_t)(rel_size-0x50));
+    memmove(disc.fsys+0xc0, payload, rel_size);
+    memset(disc.fsys+0x40, 0, 0x80);
+    orre_write_be32(disc.fsys+12,2);
+    orre_write_be32(disc.fsys+0x40,0x60);
+    orre_write_be32(disc.fsys+0x60,0x68);
+    orre_write_be32(disc.fsys+0x64,0x90);
+    orre_write_be32(disc.fsys+0x90+4,0xc0);
+    orre_write_be32(disc.fsys+0x90+8,(uint32_t)rel_size);
+    orre_write_be32(disc.fsys+0x90+0x24,0x1d0);
+    memcpy(disc.fsys+0x1d0,"common_rel",11);
+    assert(orre_xd_japanese_fonts_read(&disc,required,counts,&actual));
+    assert(actual.shared_rel_named && actual.shared_rel_member == 1);
+    assert(actual.found[1] == 4 && actual.sources[1].member == 1);
+    assert(actual.registered_entries[1] == 3);
     orre_xd_japanese_fonts_free(&actual);
     puts("PASS: XD Japanese DOL/FSYS/REL glyphs, coverage, control fidelity, and width fallback");
 }

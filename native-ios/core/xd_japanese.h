@@ -23,6 +23,12 @@ typedef enum {
 
 /* Guest message bytes are big-endian. The SHA-256 payload excludes the terminator. */
 size_t orre_xd_japanese_payload_size(const uint8_t *guest, size_t size);
+typedef struct {
+    unsigned original, translated, line_over, control_over;
+} OrreXdJapaneseWidths;
+OrreXdJapaneseResult orre_xd_japanese_measure(const uint8_t *original, size_t original_size,
+    const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdJapaneseWidths *widths);
 OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width);
 void *orre_xd_japanese_text_alloc(const void *bytes, size_t size);

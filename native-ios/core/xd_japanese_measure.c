@@ -74,11 +74,14 @@ static OrreXdJapaneseResult segment(Measure *m, Token *control, unsigned *advanc
     return ORRE_XD_JP_FORMAT;
 }
 
-OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,
-    const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width) {
+OrreXdJapaneseResult orre_xd_japanese_measure(const uint8_t *original, size_t original_size,
+    const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdJapaneseWidths *widths) {
+    if (widths) *widths = (OrreXdJapaneseWidths){0};
     Measure a = {original, original_size, font, 0, 0}, b = {translation, translation_size, font, 0, 0};
     unsigned prefix_a = 0, prefix_b = 0;
-    int constrained = 0, wider_segment = 0;
+    int constrained = 0;
+    unsigned constrained_over = 0;
     for (;;) {
         Token original_control = {0}, new_control = {0};
         unsigned x, y;
@@ -92,7 +95,9 @@ OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t origin
             return ORRE_XD_JP_CONTROL;
         prefix_a += x;
         prefix_b += y;
-        if (y > x || prefix_b > prefix_a || b.line > a.line) wider_segment = 1;
+        if (y > x && y - x > constrained_over) constrained_over = y - x;
+        if (prefix_b > prefix_a && prefix_b - prefix_a > constrained_over) constrained_over = prefix_b - prefix_a;
+        if (b.line > a.line && b.line - a.line > constrained_over) constrained_over = b.line - a.line;
         if (!new_control.code) break;
         // Colour and font selection do not insert text or move the cursor.
         if (new_control.code != 0x10007 && new_control.code != 0x10008 && new_control.code != 0x10009)
@@ -100,5 +105,13 @@ OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t origin
     }
     if (a.line > a.widest) a.widest = a.line;
     if (b.line > b.widest) b.widest = b.line;
-    return b.widest > a.widest || (constrained && wider_segment) ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
+    const unsigned line_over = b.widest > a.widest ? b.widest - a.widest : 0;
+    const unsigned segment_over = constrained ? constrained_over : 0;
+    if (widths) *widths = (OrreXdJapaneseWidths){a.widest, b.widest, line_over, segment_over};
+    return line_over || segment_over ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
+}
+
+OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,
+    const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width) {
+    return orre_xd_japanese_measure(original, original_size, translation, translation_size, font, width, NULL);
 }

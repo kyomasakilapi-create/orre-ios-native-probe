@@ -14,7 +14,8 @@ typedef struct {
 typedef struct {
     OrreXdFontBank bank[2];
     size_t found[2];
-    size_t wanted[2];
+    size_t wanted[2], registered_entries[2];
+    int shared_rel_member, shared_rel_named;
     OrreXdFontSource sources[OrreXdFontSourceCapacity];
     size_t source_count;
     uint16_t *missing_codes[2];

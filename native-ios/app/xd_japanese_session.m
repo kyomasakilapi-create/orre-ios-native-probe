@@ -39,6 +39,7 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     OrreXdJapanese _core;
     NSMutableDictionary<NSData *, NSValue *> *_text;
     NSMutableDictionary<NSNumber *, NSString *> *_sourceComparisons;
+    NSMutableDictionary<NSNumber *, NSString *> *_widthComparisons;
     NSMutableIndexSet *_translated;
     NSMutableIndexSet *_unlisted;
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_fallback;
@@ -51,6 +52,8 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     _pack = pack;
     _text = [NSMutableDictionary dictionary];
     _sourceComparisons = [NSMutableDictionary dictionary];
+    _widthComparisons = [NSMutableDictionary dictionary];
+    _fonts.shared_rel_member = -1;
     _translated = [NSMutableIndexSet indexSet];
     _unlisted = [NSMutableIndexSet indexSet];
     _fallback = [NSMutableDictionary dictionary];
@@ -109,6 +112,13 @@ static NSUInteger glyphClass(uint16_t code) {
 }
 
 - (void)appendFontDiagnostics:(NSMutableString *)summary {
+    [summary appendFormat:@"\n読込で認識したフォント列の総エントリー数（重複を含む） f0 %zu ／ f1 %zu",
+        _fonts.registered_entries[0], _fonts.registered_entries[1]];
+    if (_fonts.shared_rel_member >= 0)
+        [summary appendFormat:@"\n共有REL common.fsys メンバー %d（%@）", _fonts.shared_rel_member,
+            _fonts.shared_rel_named ? @"資源名で照合" : @"先頭資源"];
+    else
+        [summary appendString:@"\n共有REL common.fsys 読込不可"];
     [summary appendString:@"\n字形を採用したファイル・バンク"];
     if (!_fonts.found[0] && !_fonts.found[1]) [summary appendString:@" なし"];
     for (size_t i = 0; i < _fonts.source_count; ++i) {
@@ -187,14 +197,15 @@ static NSString *itemLabel(NSUInteger index) {
     NSNumber *reason = @(ORRE_XD_JP_FORMAT);
     void *out = NULL;
     NSData *be = nil;
+    OrreXdJapaneseWidths widths = {0};
     if (length) {
         be = [NSData dataWithBytesNoCopy:(void *)source length:length freeWhenDone:NO];
         BOOL ambiguous = NO;
         NSData *bytes = [_pack guestTranslationForKey:key font:font originalBytes:be ambiguous:&ambiguous];
         if (!bytes) reason = @(ambiguous ? AmbiguousSource : SourceMismatch);
         else {
-            OrreXdJapaneseResult fit = orre_xd_japanese_fit(source, length+2, bytes.bytes, bytes.length, font,
-                                                          orre_xd_native_glyph_width);
+            OrreXdJapaneseResult fit = orre_xd_japanese_measure(source, length+2, bytes.bytes, bytes.length, font,
+                                                              orre_xd_native_glyph_width, &widths);
             if (fit != ORRE_XD_JP_OK) reason = @(fit);
             else {
                 out = [_text[bytes] pointerValue];
@@ -214,6 +225,11 @@ static NSString *itemLabel(NSUInteger index) {
             NSMutableIndexSet *items = _fallback[reason];
             if (!items) _fallback[reason] = items = [NSMutableIndexSet indexSet];
             [items addIndex:index];
+            if (reason.intValue == ORRE_XD_JP_WIDTH && _widthComparisons.count < 128 &&
+                !_widthComparisons[@(index)] && (widths.line_over || widths.control_over))
+                _widthComparisons[@(index)] = [NSString stringWithFormat:
+                    @"%@ 原文 %u px ／ 訳文 %u px ／ 行幅超過 %u px ／ 制御区間超過 %u px",
+                    itemLabel(index), widths.original, widths.translated, widths.line_over, widths.control_over];
             if (reason.intValue == SourceMismatch && _sourceComparisons.count < 10 && !_sourceComparisons[@(index)]) {
                 NSMutableArray<NSString *> *controls = [NSMutableArray array];
                 unsigned count = 0;
@@ -256,6 +272,11 @@ static NSString *itemLabel(NSUInteger index) {
                 [summary appendString:@"\n原文照合の差分（先着10項目、位置は0始まり）"];
                 for (NSNumber *item in [[_sourceComparisons allKeys] sortedArrayUsingSelector:@selector(compare:)])
                     [summary appendFormat:@"\n%@", _sourceComparisons[item]];
+            }
+            if (_widthComparisons.count) {
+                [summary appendString:@"\n実測行幅（最大128項目）"];
+                for (NSNumber *item in [[_widthComparisons allKeys] sortedArrayUsingSelector:@selector(compare:)])
+                    [summary appendFormat:@"\n%@", _widthComparisons[item]];
             }
             NSArray<NSNumber *> *fitReasons = @[@(ORRE_XD_JP_ORIGINAL_GLYPH), @(ORRE_XD_JP_GLYPH), @(ORRE_XD_JP_WIDTH)];
             for (NSNumber *reason in fitReasons) {

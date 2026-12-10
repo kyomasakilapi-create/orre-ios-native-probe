@@ -5,7 +5,7 @@
 #include <strings.h>
 
 enum { MinRawGlyphs = 4, BankHeader = 16, FontHeader = 8, EntryBytes = 8,
-       MaxRead = 32 * 1024 * 1024, MaxMember = 4 * 1024 * 1024, MaxFontData = 64 * 1024 * 1024 };
+       MaxRead = 32 * 1024 * 1024, MaxMember = 4 * 1024 * 1024, MaxSharedRel = 16 * 1024 * 1024, MaxFontData = 64 * 1024 * 1024 };
 
 typedef struct {
     OrreXdFontGlyph *glyphs[2];  /* indexed by character code */
@@ -13,6 +13,7 @@ typedef struct {
     OrreXdJapaneseFonts *out;
     size_t missing[2];
     size_t font_bytes;
+    int named_shared_rel;
 } FontScan;
 
 static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
@@ -40,6 +41,7 @@ static size_t scan_bank(FontScan *scan, const uint8_t *bank, size_t length, Orre
         previous = code;
     }
 
+    if (source.bank >= 0 && source.bank <= 1) scan->out->registered_entries[source.bank] += count;
     size_t origin = scan->out->source_count;
     int used = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -119,7 +121,7 @@ static void scan_rel(FontScan *scan, const uint8_t *data, size_t size, OrreXdFon
         table > size || count > (size - table) / 8) return;
     for (size_t i = 0; i < count; ++i) {
         const uint8_t *entry = data + table + i * 8;
-        const size_t offset = orre_read_be32(entry) & ~1u;
+        const size_t offset = orre_read_be32(entry) & ~3u;
         const size_t length = orre_read_be32(entry + 4);
         if (offset && (offset < table + count * 8 || offset > size || length > size - offset)) return;
     }
@@ -129,7 +131,7 @@ static void scan_rel(FontScan *scan, const uint8_t *data, size_t size, OrreXdFon
         const size_t length = orre_read_be32(entry + 4);
         if (!offset || (offset & 1) || !length) continue;
         source.section = (int)i;
-        scan_section(scan, data + offset, length, source);
+        scan_section(scan, data + (offset & ~3u), length, source);
     }
 }
 
@@ -177,6 +179,14 @@ static void scan_member(FontScan *scan, const uint8_t *data, size_t size, OrreXd
     if (!found) scan_section(scan, data, size, source);
 }
 
+static int shared_rel_member(OrreDiscReader *reader, const OrreDiscFile *file, const uint8_t *entry) {
+    const uint32_t offset = orre_read_be32(entry + 0x24);
+    char name[12] = {0};
+    return offset && offset <= file->size && sizeof name <= file->size - offset &&
+        orre_disc_reader_read_file(reader, file->entry, offset, name, sizeof name) &&
+        memchr(name, 0, sizeof name) && (!strcasecmp(name, "common_rel") || !strcasecmp(name, "common.rel"));
+}
+
 static void scan_fsys(FontScan *scan, OrreDiscReader *reader, const OrreDiscFile *file, const char *name) {
     uint8_t header[0x40], pointer[4];
     if (!orre_disc_reader_read_file(reader, file->entry, 0, header, sizeof header) || memcmp(header, "FSYS", 4)) return;
@@ -186,17 +196,33 @@ static void scan_fsys(FontScan *scan, OrreDiscReader *reader, const OrreDiscFile
     uint8_t *table = malloc(4 * count);
     if (!table) return;
     if (orre_disc_reader_read_file(reader, file->entry, orre_read_be32(pointer), table, 4 * count)) {
-        for (size_t i = 0; i < count && scan->font_bytes < MaxFontData; ++i) {
+        const int common = !strcasecmp(name, "common.fsys");
+        size_t rel_index = 0;
+        if (common) {
+            for (size_t i = 0; i < count; ++i) {
+                uint8_t entry[0x28];
+                if (orre_disc_reader_read_file(reader, file->entry, orre_read_be32(table + i * 4), entry, sizeof entry) &&
+                    shared_rel_member(reader, file, entry)) {
+                    rel_index = i;
+                    scan->named_shared_rel = 1;
+                    break;
+                }
+            }
+        }
+        for (size_t pass = 0; pass < count + (unsigned)common && scan->font_bytes < MaxFontData; ++pass) {
+            const size_t i = common && !pass ? rel_index : pass - (unsigned)common;
+            if (common && pass && i == rel_index) continue;
             uint8_t entry[0x28];
             if (!orre_disc_reader_read_file(reader, file->entry, orre_read_be32(table + i * 4), entry, sizeof entry)) continue;
             const int direct = orre_read_be32(entry + 0x20) == 6;
             // The shared font in Colosseum is registered from a resource inside common_rel.
-            const int shared_rel = i == 0 && !strcasecmp(name, "common.fsys");
+            const int shared_rel = common && i == rel_index;
             if (!direct && !shared_rel) continue;
             const size_t size = orre_read_be32(entry + 8);
             const int compressed = (orre_read_be32(entry + 0x0c) >> 31) != 0;
             const size_t stored = compressed ? orre_read_be32(entry + 0x14) : size;
-            if (!stored || !size || stored > MaxMember || size > MaxMember || size > MaxFontData - scan->font_bytes) continue;
+            const size_t max_size = shared_rel ? MaxSharedRel : MaxMember;
+            if (!stored || !size || stored > max_size || size > max_size || size > MaxFontData - scan->font_bytes) continue;
             scan->font_bytes += size;
             uint8_t *raw = malloc(stored);
             if (!raw) continue;
@@ -205,7 +231,11 @@ static void scan_fsys(FontScan *scan, OrreDiscReader *reader, const OrreDiscFile
                 if (font && (!compressed || uncompress_font(raw, stored, font, size))) {
                     OrreXdFontSource source = {.member = (int)i, .section = -1, .entry = file->entry};
                     strncpy(source.file, name, sizeof source.file - 1);
-                    if (shared_rel) scan_rel(scan, font, size, source);
+                    if (shared_rel) {
+                        scan->out->shared_rel_member = (int)i;
+                        scan->out->shared_rel_named = scan->named_shared_rel;
+                        scan_rel(scan, font, size, source);
+                    }
                     if (direct) scan_member(scan, font, size, source);
                 }
                 if (compressed) free(font);
@@ -220,6 +250,7 @@ int orre_xd_japanese_fonts_read(OrreDiscReader *reader, const uint16_t *codes[2]
                                const size_t counts[2], OrreXdJapaneseFonts *out) {
     OrreDiscLayout layout;
     if (!out || !reader || !orre_disc_reader_inspect(reader, &layout) || strcmp(layout.game_id, "GC6J01")) return 0;
+    out->shared_rel_member = -1;
     FontScan scan = {.out = out};
     int result = 0;
     for (unsigned f = 0; f < 2; ++f) {
