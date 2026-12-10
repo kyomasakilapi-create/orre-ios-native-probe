@@ -909,3 +909,10 @@
 - 起動と切替時は経路に応じたPCMを先に溜め、再生中はキューが空に近い場合だけ補充無音を入れる。実機上の効果は未確認。
 - build 34 に技の時刻とボイス数がないため、音切れとの因果関係は未確定。描画が長時間止まったときの DMA の独立は未解決。 [実機報告の比較と計測方法](docs/build35-audio-timing.md)
 - **次にやること**。build 35 を main に取り込み、Mac 検査を経て本人専用の IPA を生成する。
+
+## 2026年12月10日（日本時間） — build 35のMac検証と非公開配布
+
+- `main` の `d9b4adc` から build 35 を生成した。Mac で原作552単位と固定MetalのiPhone向け厳格リンクは未解決0件。無ディスク90秒、合成PAD・音声キュー、カード保存・再読込、合成の日本語字形と行幅、起動報告68項目が合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48471735532)
+- build 35のXD 552単位とコロシアムの固定基準1,633単位の実機前点検を実施した。XDの固定関数アドレス77件、データ再配置89件、変換で生成した関数参照444件はすべて登録済み。両作品のiOS向け生成IRで定数i32ポインターによる直接読書きは0箇所。 [点検範囲](cloud/実機前の互換性点検_日本語.md)
+- 非公開配布先からIPAを再取得し、版、arm64、署名なし、ZIP CRC、IPAと実行ファイルのハッシュを照合した。4,686,019バイト、IPA SHA-256 `9aa35866d998e80cc650e92603b7a3537d114685dc5b9c3f84d05faa52c7b3b2`。 [本人専用のbuild 35 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/fd0a9db5d02231a83a0d7f28260a1543a9e2d38c/builds/expanded-retail/0.1.2-b35-d9b4adcd6aaa-9aa35866d998/OrreAssetFreeProbe-0.1.2-b35-unsigned.ipa)
+- **次にやること**。iPhoneで片手と両手の入力テストから始め、スピーカーで日本語表示と技の音を確認する。Bluetoothに切り替えて戦闘を2〜3回行い、セーブ直後に起動報告を共有する。GC6J01実ディスクでの字形の全数と復帰3件の理由、実機音切れと技の時刻の対応は未確認。 [一括試験](cloud/実機再試験_日本語.md#build-35の一括試験)
