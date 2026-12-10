@@ -312,6 +312,7 @@ static unsigned queue_depth(const AppleAudio *audio) {
 }
 
 static void refill(AppleAudio *audio) {
+    if (!audio->started && !audio->refilling) return;
     // A temporarily shallow queue still has real PCM to play. Pad only near starvation.
     const unsigned playing_minimum = audio->output == ORRE_AUDIO_ROUTE_A2DP ? 4 : 3;
     const unsigned minimum = audio->started ? playing_minimum : audio->target;
@@ -390,7 +391,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     }
 
     // Prefill the current route with PCM before playback.
-    if (audio->started || audio->refilling) refill(audio);
+    refill(audio);
     if (!audio->started && queue_depth(audio) >= audio->target && now >= audio->retry_at) {
         const uint64_t started = audio->measure_output ? orre_host_monotonic_ns(NULL) : 0;
         atomic_store_explicit(&audio->callbacks->monitor_drain, true, memory_order_relaxed);
