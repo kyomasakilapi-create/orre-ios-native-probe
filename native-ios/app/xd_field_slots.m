@@ -2,19 +2,20 @@
 #import <CommonCrypto/CommonDigest.h>
 #include "guest_access.h"
 #include <string.h>
+#include <math.h>
 
-enum { HeaderSize = 64, Format = 1 };
+enum { HeaderSize = 92, Format = 2 };
 
 @interface OrreXdFieldSlot ()
-- (instancetype)initWithState:(NSData *)state floor:(uint32_t)floor seed:(uint32_t)seed;
+- (instancetype)initWithState:(NSData *)state observation:(OrreXdFieldState)observation;
 @end
 
 @implementation OrreXdFieldSlot
-- (instancetype)initWithState:(NSData *)state floor:(uint32_t)floor seed:(uint32_t)seed {
+- (instancetype)initWithState:(NSData *)state observation:(OrreXdFieldState)observation {
     if ((self = [super init])) {
         _state = state;
-        _floorID = floor;
-        _seed = seed;
+        _floorID = observation.floor;
+        _observation = observation;
     }
     return self;
 }
@@ -45,9 +46,11 @@ static void failure(NSError **error, NSString *message) {
 }
 
 BOOL OrreXdFieldSlotWrite(NSURL *root, NSUInteger slot, const OrreDiscRevision *disc, uint32_t build,
-                          uint32_t floorID, uint32_t seed, NSData *state, NSError **error) {
+                          OrreXdFieldState observation, NSData *state, NSError **error) {
     NSURL *url = OrreXdFieldSlotURL(root, slot);
-    if (!url || !disc || !build || !floorID || state.length != ORRE_XD_FIELD_SAVE_BYTES) {
+    if (!url || !disc || !build || !observation.floor ||
+        !isfinite(observation.x) || !isfinite(observation.y) || !isfinite(observation.z) || !isfinite(observation.yaw) ||
+        state.length != ORRE_XD_FIELD_SAVE_BYTES) {
         failure(error, @"フィールドの保存データを作成できませんでした。");
         return NO;
     }
@@ -57,8 +60,17 @@ BOOL OrreXdFieldSlotWrite(NSURL *root, NSUInteger slot, const OrreDiscRevision *
         ![folder setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:error]) return NO;
     unsigned char bytes[HeaderSize], digest[CC_SHA256_DIGEST_LENGTH];
     header(bytes, disc, build);
-    orre_write_be32(bytes + 52, floorID);
-    orre_write_be32(bytes + 56, seed);
+    orre_write_be32(bytes + 52, observation.floor);
+    orre_write_be32(bytes + 56, observation.seed);
+    orre_write_be32(bytes + 64, observation.party);
+    orre_write_be32(bytes + 68, observation.items);
+    orre_write_be32(bytes + 72, observation.flags);
+    const float pose[] = {observation.x, observation.y, observation.z, observation.yaw};
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t bits;
+        memcpy(&bits, &pose[i], sizeof bits);
+        orre_write_be32(bytes + 76 + i * 4, bits);
+    }
     NSMutableData *file = [NSMutableData dataWithBytes:bytes length:sizeof bytes];
     [file appendData:state];
     CC_SHA256(file.bytes, (CC_LONG)file.length, digest);
@@ -77,7 +89,9 @@ OrreXdFieldSlot *OrreXdFieldSlotRead(NSURL *root, NSUInteger slot, const OrreDis
     NSNumber *fileSize;
     if (![url getResourceValue:&fileSize forKey:NSURLFileSizeKey error:error]) return nil;
     if (fileSize.unsignedLongLongValue != size + CC_SHA256_DIGEST_LENGTH) {
-        failure(error, @"保存枠のサイズが一致しません。");
+        failure(error, fileSize.unsignedLongLongValue == 64 + ORRE_XD_FIELD_SAVE_BYTES + CC_SHA256_DIGEST_LENGTH
+            ? @"build 40の枠には照合用の記録がありません。通常セーブから起動し、新しい枠に保存してください。"
+            : @"保存枠のサイズが一致しません。");
         return nil;
     }
     NSData *file = [NSData dataWithContentsOfURL:url options:0 error:error];
@@ -99,6 +113,17 @@ OrreXdFieldSlot *OrreXdFieldSlotRead(NSURL *root, NSUInteger slot, const OrreDis
         failure(error, @"保存枠の内容を確認できませんでした。");
         return nil;
     }
+    float pose[4];
+    for (unsigned i = 0; i < 4; ++i) {
+        const uint32_t bits = orre_read_be32(bytes + 76 + i * 4);
+        memcpy(&pose[i], &bits, sizeof bits);
+        if (!isfinite(pose[i])) {
+            failure(error, @"保存枠の座標を確認できませんでした。");
+            return nil;
+        }
+    }
+    const OrreXdFieldState observation = {floor, orre_read_be32(bytes + 56), orre_read_be32(bytes + 64),
+        orre_read_be32(bytes + 68), orre_read_be32(bytes + 72), pose[0], pose[1], pose[2], pose[3]};
     return [[OrreXdFieldSlot alloc] initWithState:[file subdataWithRange:NSMakeRange(HeaderSize, ORRE_XD_FIELD_SAVE_BYTES)]
-                                            floor:floor seed:orre_read_be32(bytes + 56)];
+                                      observation:observation];
 }

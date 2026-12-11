@@ -11,6 +11,7 @@ enum { Build = 40, Map = 77, Seed = 0x12345678, Position = 0x20, Party = 0x40, F
 @property(nonatomic) NSUInteger slot;
 @property(nonatomic, strong) OrreXdFieldSlot *restore;
 @property(nonatomic) BOOL requested;
+@property(nonatomic) unsigned verified;
 @end
 @implementation FieldFixture
 @end
@@ -20,10 +21,10 @@ static uint64_t fixtureClock(void *context) { (void)context; return 1; }
 
 static uint32_t ready(void *context) { return [(__bridge FieldFixture *)context requested]; }
 
-static void capture(void *context, const void *data, uint32_t floor, uint32_t seed) {
+static void capture(void *context, const void *data, const OrreXdFieldState *observation) {
     FieldFixture *fixture = (__bridge FieldFixture *)context;
     NSData *state = [NSData dataWithBytes:data length:ORRE_XD_FIELD_SAVE_BYTES];
-    assert(OrreXdFieldSlotWrite(fixture.root, fixture.slot, &disc, Build, floor, seed, state, NULL));
+    assert(OrreXdFieldSlotWrite(fixture.root, fixture.slot, &disc, Build, *observation, state, NULL));
 }
 
 static uint32_t load(void *context, void *data) {
@@ -32,13 +33,35 @@ static uint32_t load(void *context, void *data) {
     return restore.floorID;
 }
 
-static uint32_t seed(void *context) { return [(__bridge FieldFixture *)context restore].seed; }
+static const OrreXdFieldState *expected(void *context) {
+    FieldFixture *fixture = (__bridge FieldFixture *)context;
+    // The host exposes the on-disk values to the guest after validation.
+    static OrreXdFieldState observation;
+    observation = fixture.restore.observation;
+    return &observation;
+}
+
+static void verified(void *context, const OrreXdFieldState *actual) {
+    FieldFixture *fixture = (__bridge FieldFixture *)context;
+    const OrreXdFieldState saved = fixture.restore.observation;
+    assert(orre_xd_field_differences(&saved, actual) == 0);
+    OrreXdFieldState changed = *actual;
+    changed.yaw += 1;
+    changed.x += 10;
+    changed.party ^= 1;
+    changed.items ^= 1;
+    changed.flags ^= 1;
+    changed.seed ^= 1;
+    assert(orre_xd_field_differences(&saved, &changed) ==
+           (ORRE_FIELD_POSITION | ORRE_FIELD_YAW | ORRE_FIELD_PARTY | ORRE_FIELD_ITEMS | ORRE_FIELD_FLAGS | ORRE_FIELD_RNG));
+    ++fixture.verified;
+}
 
 static void original_session(FieldFixture *fixture, BOOL save) {
     OrreGuestWindow window = {0};
     OrreRuntime runtime = {0};
     const OrreDiscBoot boot = {.arena_low = 0x80500000, .arena_high = 0x81700000};
-    const OrreXdFieldSave host = {(__bridge void *)fixture, ready, capture, load, seed, NULL};
+    const OrreXdFieldSave host = {(__bridge void *)fixture, ready, capture, load, expected, NULL, verified};
     assert(orre_guest_window_open(&window));
     assert(orre_runtime_bind(&runtime, &window, &boot, fixtureClock, NULL));
     runtime.xd_field_save = &host;
@@ -53,14 +76,26 @@ static void original_session(FieldFixture *fixture, BOOL save) {
         guest[Flags] = (unsigned char)fixture.slot;
         fixture.requested = YES;
         assert(orre_xd_field_ready());
-        orre_xd_field_captured(guest, (uint32_t)(Map + fixture.slot), Seed);
+        orre_xd_field_observe(guest, guest, (uint32_t)(Map + fixture.slot), Seed, 919, 19, 37, 83, 1.25f);
         fixture.requested = NO;
         memset(guest, 0xba, ORRE_XD_FIELD_SAVE_BYTES);
     } else {
         fixture.restore = OrreXdFieldSlotRead(fixture.root, fixture.slot, &disc, Build, NULL);
         assert(fixture.restore);
         assert(orre_xd_field_load(NULL) == Map + fixture.slot);
+        assert(!orre_xd_field_load(guest));
+        assert(orre_xd_field_phase(ORRE_FIELD_TITLE) == ORRE_FIELD_TITLE);
+        memset(guest, 0xcd, ORRE_XD_FIELD_SAVE_BYTES); // Normal card data arrives before the title menu.
+        assert(orre_xd_field_phase(ORRE_FIELD_MENU) == ORRE_FIELD_TITLE);
+        assert(orre_xd_field_phase(ORRE_FIELD_CARD) == ORRE_FIELD_CARD);
+        assert(!orre_xd_field_load(guest));
+        assert(orre_xd_field_phase(ORRE_FIELD_MENU) == ORRE_FIELD_MENU);
         assert(orre_xd_field_load(guest) == Map + fixture.slot);
+        assert(orre_xd_field_phase(ORRE_FIELD_ENTRY) == ORRE_FIELD_ENTRY);
+        const unsigned verifies = fixture.verified;
+        orre_xd_field_observe(NULL, guest, (uint32_t)(Map + fixture.slot), orre_xd_field_seed(), 919,
+                              orre_xd_field_pose(0), orre_xd_field_pose(1), orre_xd_field_pose(2), orre_xd_field_pose(3));
+        assert(fixture.verified == verifies + 1);
         assert(orre_xd_field_seed() == Seed);
         assert(!memcmp(guest + Position, position, sizeof position));
         assert(!memcmp(guest + Party, party, sizeof party));

@@ -333,8 +333,9 @@ def build(native,zstd,output,fifo_headers=None,gameplay_audit=None,matrix=False,
             audit_sources[native/'core/xd_card_bridge.c'] = []
             audit_symbols.update(CARD_FUNCTIONS)
             audit_sources[native/'core/xd_field_save.c'] = []
-            audit_symbols.update(('orre_xd_field_ready', 'orre_xd_field_captured',
-                                  'orre_xd_field_load', 'orre_xd_field_seed', 'orre_xd_field_status'))
+            audit_symbols.update(('orre_xd_field_ready', 'orre_xd_field_observe',
+                                  'orre_xd_field_load', 'orre_xd_field_seed', 'orre_xd_field_status',
+                                  'orre_xd_field_pose', 'orre_xd_field_phase'))
             audit_sources[native/'core/xd_locked_cache.c'] = []
             audit_symbols.update(LOCKED_CACHE_FUNCTIONS)
             audit_sources[native/'core/xd_gs_threads.c'] = []

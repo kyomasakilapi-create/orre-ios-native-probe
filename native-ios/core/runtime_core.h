@@ -53,6 +53,7 @@ typedef struct {
     void *xd_startup_context;
     OrreXdJapanese *xd_japanese;
     const OrreXdFieldSave *xd_field_save;
+    unsigned xd_field_phase;
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
     int (*xd_take_warning_a)(void *context);

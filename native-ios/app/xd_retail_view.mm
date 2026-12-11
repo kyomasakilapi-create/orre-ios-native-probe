@@ -188,9 +188,10 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error;
 - (void)recordAudioRoute:(NSString *)reason error:(NSError *)error refreshRoute:(BOOL)refreshRoute;
 - (uint32_t)fieldBoundary;
-- (void)fieldCaptured:(const void *)data floor:(uint32_t)floor seed:(uint32_t)seed;
+- (void)fieldCaptured:(const void *)data observation:(const OrreXdFieldState *)state;
 - (uint32_t)fieldRestoreTo:(void *)data;
-- (uint32_t)fieldSeed;
+- (const OrreXdFieldState *)fieldExpected;
+- (void)fieldVerified:(const OrreXdFieldState *)actual;
 - (void)fieldRestoreStatus:(uint32_t)status;
 @end
 
@@ -248,16 +249,25 @@ static uint32_t fieldBoundary(void *context) {
     return [(__bridge OrreRetailController *)context fieldBoundary];
 }
 
-static void fieldCaptured(void *context, const void *data, uint32_t floor, uint32_t seed) {
-    [(__bridge OrreRetailController *)context fieldCaptured:data floor:floor seed:seed];
+static void fieldCaptured(void *context, const void *data, const OrreXdFieldState *state) {
+    [(__bridge OrreRetailController *)context fieldCaptured:data observation:state];
 }
 
 static uint32_t fieldRestore(void *context, void *data) {
     return [(__bridge OrreRetailController *)context fieldRestoreTo:data];
 }
 
-static uint32_t fieldSeed(void *context) {
-    return [(__bridge OrreRetailController *)context fieldSeed];
+static const OrreXdFieldState *fieldExpected(void *context) {
+    return [(__bridge OrreRetailController *)context fieldExpected];
+}
+
+static void fieldVerified(void *context, const OrreXdFieldState *actual) {
+    [(__bridge OrreRetailController *)context fieldVerified:actual];
+}
+
+static NSString *fieldObservation(const OrreXdFieldState &state) {
+    return [NSString stringWithFormat:@"地点 %u XYZ=(%.3f, %.3f, %.3f) 向き %.4f rad 手持ち %08X 持ち物 %08X 進行フラグ %08X 乱数 %08X",
+        state.floor, state.x, state.y, state.z, state.yaw, state.party, state.items, state.flags, state.seed];
 }
 
 static void fieldRestoreStatus(void *context, uint32_t status) {
@@ -304,6 +314,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     BOOL _diagnostics;
     NSUInteger _requestedLoadSlot;
     OrreXdFieldSlot *_fieldLoad;
+    OrreXdFieldState _fieldExpectation;
     OrreDiscRevision _fieldDisc;
     uint32_t _fieldBuild;
     std::atomic<uint64_t> _fieldReadyAt, _fieldSaveRequest;
@@ -539,17 +550,19 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     return _fieldWritingSlot != 0;
 }
 
-- (void)fieldCaptured:(const void *)data floor:(uint32_t)floor seed:(uint32_t)seed {
+- (void)fieldCaptured:(const void *)data observation:(const OrreXdFieldState *)input {
     const NSUInteger slot = _fieldWritingSlot;
     _fieldWritingSlot = 0;
     if (!slot) return;
     NSData *state = data ? [NSData dataWithBytes:data length:ORRE_XD_FIELD_SAVE_BYTES] : nil;
+    const OrreXdFieldState observation = input ? *input : OrreXdFieldState{};
     OrreDiscRevision disc = _fieldDisc;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *error = nil;
-        BOOL ok = OrreXdFieldSlotWrite(self->_store.root, slot, &disc, self->_fieldBuild, floor, seed, state, &error);
-        NSString *message = ok ? [NSString stringWithFormat:@"枠 %lu・地点 %u", (unsigned long)slot, floor] : error.localizedDescription;
+        BOOL ok = OrreXdFieldSlotWrite(self->_store.root, slot, &disc, self->_fieldBuild, observation, state, &error);
+        NSString *message = ok ? [NSString stringWithFormat:@"枠 %lu・地点 %u", (unsigned long)slot, observation.floor] : error.localizedDescription;
         [bootLog() recordGameplayCheckpoint:[NSString stringWithFormat:@"その場セーブ %@　%@", ok ? @"完了" : @"失敗", message]];
+        if (ok) [bootLog() recordPhase:[@"その場セーブ　保存時　" stringByAppendingString:fieldObservation(observation)]];
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_fieldSaveBusy = NO;
             [self fieldNotice:ok ? @"保存しました" : @"保存できませんでした" message:message];
@@ -563,12 +576,27 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     return _fieldLoad.floorID;
 }
 
-- (uint32_t)fieldSeed { return _fieldLoad.seed; }
+- (const OrreXdFieldState *)fieldExpected { return _fieldLoad ? &_fieldExpectation : nullptr; }
+
+- (void)fieldVerified:(const OrreXdFieldState *)actual {
+    if (!_fieldLoad || !actual) return;
+    const uint32_t differences = orre_xd_field_differences(&_fieldExpectation, actual);
+    NSMutableArray<NSString *> *fields = [NSMutableArray array];
+    NSArray<NSString *> *labels = @[@"地点", @"座標", @"向き", @"手持ち", @"持ち物", @"進行フラグ", @"乱数"];
+    for (NSUInteger i = 0; i < labels.count; ++i)
+        if (differences & (1u << i)) [fields addObject:labels[i]];
+    NSString *result = differences ? [fields componentsJoinedByString:@"・"] : @"すべて一致";
+    [bootLog() recordGameplayCheckpoint:[NSString stringWithFormat:@"その場セーブ　枠 %lu　保存時 [%@] ／ 再入場後 [%@] ／ %@%@",
+        (unsigned long)_requestedLoadSlot, fieldObservation(_fieldExpectation), fieldObservation(*actual),
+        differences ? @"不一致 " : @"", result]];
+    [self fieldRestoreStatus:differences ? ORRE_FIELD_INVALID : ORRE_FIELD_RESTORED];
+}
 
 - (void)fieldRestoreStatus:(uint32_t)status {
+    if (!_fieldLoad) return;
     NSString *message = status == ORRE_FIELD_RESTORED
         ? [NSString stringWithFormat:@"その場セーブ　読込完了　枠 %lu・地点 %u", (unsigned long)_requestedLoadSlot, _fieldLoad.floorID]
-        : @"その場セーブ　フィールドの再入場を確認できませんでした。";
+        : @"その場セーブ　保存時との一致を確認できませんでした。起動報告を確認してください。";
     _fieldLoad = nil;
     [bootLog() recordGameplayCheckpoint:message];
     if (status != ORRE_FIELD_RESTORED) dispatch_async(dispatch_get_main_queue(), ^{
@@ -924,6 +952,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
                     NSError *slotError = nil;
                     self->_fieldLoad = OrreXdFieldSlotRead(self->_store.root, self->_requestedLoadSlot,
                         &revision, self->_fieldBuild, &slotError);
+                    self->_fieldExpectation = self->_fieldLoad.observation;
                     if (!self->_fieldLoad) {
                         NSString *reason = slotError.localizedDescription;
                         [bootLog() recordGameplayCheckpoint:[@"その場セーブ　読込拒否　" stringByAppendingString:reason ?: @""]];
@@ -950,7 +979,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
                 OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreXdFieldSave saves{(__bridge void *)self, fieldBoundary, fieldCaptured,
-                    fieldRestore, fieldSeed, fieldRestoreStatus};
+                    fieldRestore, fieldExpected, fieldRestoreStatus, fieldVerified};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
                     reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core, &saves};
                 char detail[512] = {};

@@ -11,19 +11,19 @@ def adapt_field_manager(source):
     before = 'u32 FloorModuleList::getPushStateSize() const {'
     source = insert(source, before, '''extern "C" {
 u32 orre_xd_field_ready();
-void orre_xd_field_captured(const void*, u32, u32);
+void orre_xd_field_observe(const void*, const void*, u32, u32, u32, f32, f32, f32, f32);
+void orre_xd_field_sample(const void*, const void*, u32, u32);
+u32 orre_xd_field_phase(u32);
+void orre_xd_field_entry_pose(u32, u32);
 u32 orre_xd_field_load(void*);
-u32 orre_xd_field_seed();
 void orre_xd_field_status(u32);
 void gamedatasaveSetStatus(void*, u32, u32);
 u32 floorGetPrevFloorID();
-void floorClearReturnPoint();
-void floorReturnSavePoint();
 void heroMoveSyncWithHero();
 void pokecoloStartCountPlayTime(u8);
 extern u32* __hsd_rand_seed_hold;
 
-enum { ORRE_FIELD_INVALID = 2, ORRE_FIELD_RESTORED = 3 };
+enum { ORRE_FIELD_INVALID = 2, ORRE_FIELD_HANDOFF = 4, ORRE_FIELD_ENTRY = 5 };
 
 void orre_xd_field_player_boundary() {
     if (_floorManager->getFloorState() != FLOOR_STATE_5 || _floorManager->m_changing ||
@@ -33,7 +33,12 @@ void orre_xd_field_player_boundary() {
     }
     const u32 floor = _floorManager->getCurrentFloorID();
     auto* desc = (GSfloor_dd_*)floorDataBiosGetPtr(floor);
-    if (!desc || floorDataBiosGetFloorKind(desc) != 1 || !orre_xd_field_ready()) return;
+    if (!desc || floorDataBiosGetFloorKind(desc) != 1) return;
+    if (orre_xd_field_phase(0) == ORRE_FIELD_ENTRY) {
+        orre_xd_field_sample(0, savedataGetStatus(0, 0), floor, *__hsd_rand_seed_hold);
+        return;
+    }
+    if (!orre_xd_field_ready()) return;
 
     const u32 saveSize = 0x27fd0;
     u8* live = (u8*)savedataGetStatus(0, 0);
@@ -55,7 +60,7 @@ void orre_xd_field_player_boundary() {
             gamedatasaveSetStatus(snapshot + 0xa0, 5, floor);
             gamedatasaveSetStatus(snapshot + 0xa0, 7, floorGetPrevFloorID());
             memcpy(snapshot + 0x140, hero, heroSize);
-            orre_xd_field_captured(snapshot, floor, seed);
+            orre_xd_field_sample(snapshot, live, floor, seed);
             saved = true;
         }
         // Preserve the live hero's original restart position.
@@ -64,7 +69,7 @@ void orre_xd_field_player_boundary() {
     }
     if (floorData) GSmemFree(floorData);
     if (snapshot) GSmemFree(snapshot);
-    if (!saved) orre_xd_field_captured(0, 0, 0);
+    if (!saved) orre_xd_field_observe(0, 0, 0, 0, 0, 0, 0, 0, 0);
 }
 
 u32 orre_xd_field_try_resume() {
@@ -78,8 +83,12 @@ u32 orre_xd_field_try_resume() {
     }
     heroMoveSyncWithHero();
     floorSetContinueMode(1);
-    floorClearReturnPoint();
-    floorReturnSavePoint();
+    orre_xd_field_entry_pose(target, gamedatasaveGetStatus(0, 7));
+    if (!floorChange(target)) {
+        floorSetContinueMode(0);
+        orre_xd_field_status(ORRE_FIELD_INVALID);
+        return 0;
+    }
     pokecoloStartCountPlayTime(1);
     return 1;
 }
@@ -88,9 +97,11 @@ u32 orre_xd_field_try_resume() {
 ''' + before)
     anchor = '    floorExecFadeIn();\n}\n\nvoid FloorManager::execPostFunction'
     return insert(source, anchor, '''    floorExecFadeIn();
-    if (mode == FLOOR_ENTER_MODE_3 && orre_xd_field_load(0) == stack->getFloorID()) {
-        if (restored) *__hsd_rand_seed_hold = orre_xd_field_seed();
-        orre_xd_field_status(restored ? ORRE_FIELD_RESTORED : ORRE_FIELD_INVALID);
+    if (orre_xd_field_phase(0) == ORRE_FIELD_HANDOFF) {
+        if (mode == FLOOR_ENTER_MODE_3 && restored && orre_xd_field_load(0) == stack->getFloorID())
+            orre_xd_field_phase(ORRE_FIELD_ENTRY);
+        else
+            orre_xd_field_status(ORRE_FIELD_INVALID);
     }
 }
 
@@ -99,6 +110,51 @@ void FloorManager::execPostFunction''')
 
 def adapt_field_player(source):
     anchor = '    f32 moved = moveLeader(heroMoveGetLeader());'
+    source = insert(source, 'static void updateAnimation(f32 rate, HEROMOVE_MEMBER member) {', '''extern "C" {
+void orre_xd_field_observe(const void*, const void*, u32, u32, u32, f32, f32, f32, f32);
+u32 orre_xd_field_load(void*);
+u32 orre_xd_field_seed();
+f32 orre_xd_field_pose(u32);
+Pokemon* heroBiosGetPokemonPtr(Hero*, u16);
+extern u32* __hsd_rand_seed_hold;
+
+void orre_xd_field_sample(const void* snapshot, const void* live, u32 floor, u32 seed) {
+    const auto leader = heroMoveGetLeader();
+    if (!live || !getModel(leader)) {
+        if (snapshot) orre_xd_field_observe(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        return;
+    }
+    GSvec pos, rot;
+    if (!snapshot && floor == orre_xd_field_load(0)) {
+        pos.x = orre_xd_field_pose(0);
+        pos.y = orre_xd_field_pose(1);
+        pos.z = orre_xd_field_pose(2);
+        rot.x = 0;
+        rot.y = orre_xd_field_pose(3);
+        rot.z = 0;
+        setPos(leader, &pos);
+        setRot(leader, &rot);
+        initLeaderLog();
+        seed = orre_xd_field_seed();
+        *__hsd_rand_seed_hold = seed;
+    }
+    getPos(&pos, leader);
+    getRot(&rot, leader);
+    u32 party = 2166136261u;
+    Hero* hero = (Hero*)((u8*)live + 0x140);
+    for (u16 i = 0; i < 6; ++i) {
+        Pokemon* pokemon = heroBiosGetPokemonPtr(hero, i);
+        const bool valid = pokemonCheckValid(pokemon);
+        const u32 species = valid ? pokemonGetStatus(pokemon, 0, 0x6e, 0) : 0;
+        const u32 hp = valid ? pokemonGetStatus(pokemon, 0, 0x83, 0) : 0;
+        party = (party ^ species) * 16777619u;
+        party = (party ^ hp) * 16777619u;
+    }
+    orre_xd_field_observe(snapshot, live, floor, seed, party, pos.x, pos.y, pos.z, rot.y);
+}
+}
+
+static void updateAnimation(f32 rate, HEROMOVE_MEMBER member) {''')
     return '''extern "C" void orre_xd_field_player_boundary();
 extern "C" int winMsgCheck();
 extern "C" signed char fadeCheck(bool);
@@ -111,7 +167,8 @@ extern "C" signed char fadeCheck(bool);
 
 def adapt_field_title(source):
     anchor = '    _menuTopWork.battleMode = 0;\n    do {\n        switch (state) {'
-    return 'extern "C" unsigned orre_xd_field_try_resume();\n' + insert(source, anchor, '''    _menuTopWork.battleMode = 0;
+    return 'extern "C" unsigned orre_xd_field_try_resume();\nextern "C" unsigned orre_xd_field_phase(unsigned);\n' + insert(source, anchor, '''    _menuTopWork.battleMode = 0;
+    orre_xd_field_phase(3);
     if (orre_xd_field_try_resume()) {
         cursorBiosInit();
         menuTitleBattleSelectFree();
@@ -122,8 +179,31 @@ def adapt_field_title(source):
         switch (state) {''')
 
 
+def adapt_field_card(source):
+    anchor = '            if (var_r3 == -1) {'
+    return 'extern "C" unsigned orre_xd_field_phase(unsigned);\n' + insert(
+        source, anchor, '            if (var_r3 != -1) orre_xd_field_phase(2);\n' + anchor)
+
+
+def adapt_field_entry(source):
+    anchor = 'void floorLink(u32 floorID, u32 posIndex) {'
+    return insert(source, anchor, '''extern "C" f32 orre_xd_field_pose(u32);
+extern "C" void orre_xd_field_entry_pose(u32 floorID, u32 previous) {
+    _floorChangeInfo.prevFloorID = previous;
+    _floorChangeInfo.nextFloorID = floorID;
+    _floorChangeInfo.retValid = 0;
+    _floorChangeInfo.usePos = 0;
+    _floorChangeInfo.pos.set(orre_xd_field_pose(0), orre_xd_field_pose(1), orre_xd_field_pose(2));
+    _floorChangeInfo.rot.set(0.0f, orre_xd_field_pose(3), 0.0f);
+}
+
+''' + anchor)
+
+
 FIELD_SAVE_ADAPTERS = {
     'game_pxdvs_app_floor_floorManager': adapt_field_manager,
     'game_pxdvs_app_hero_heroMove': adapt_field_player,
     'game_menuTop': adapt_field_title,
+    'game_menuTitle': adapt_field_card,
+    'game_pxdvs_app_floor_floor': adapt_field_entry,
 }

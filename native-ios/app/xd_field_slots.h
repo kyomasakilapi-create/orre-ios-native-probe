@@ -9,12 +9,12 @@ extern "C" {
 @interface OrreXdFieldSlot : NSObject
 @property(nonatomic, readonly) NSData *state;
 @property(nonatomic, readonly) uint32_t floorID;
-@property(nonatomic, readonly) uint32_t seed;
+@property(nonatomic, readonly) OrreXdFieldState observation;
 @end
 
 NSURL *OrreXdFieldSlotURL(NSURL *root, NSUInteger slot);
 BOOL OrreXdFieldSlotWrite(NSURL *root, NSUInteger slot, const OrreDiscRevision *disc, uint32_t build,
-                          uint32_t floorID, uint32_t seed, NSData *state, NSError **error);
+                          OrreXdFieldState observation, NSData *state, NSError **error);
 OrreXdFieldSlot *OrreXdFieldSlotRead(NSURL *root, NSUInteger slot, const OrreDiscRevision *disc,
                                     uint32_t build, NSError **error);
 

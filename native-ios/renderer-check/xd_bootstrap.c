@@ -54,6 +54,7 @@ static void startup_checkpoint(void *context, uint32_t step) {
         if (session->recorded_steps & flag) return;
         session->recorded_steps |= flag;
     }
+    if (step == ORRE_XD_TITLE) orre_xd_field_phase(ORRE_FIELD_TITLE);
     phase(session, (OrreXdBootPhase)step);
 }
 static void startup_diagnostic(void *context, const char *message) {
