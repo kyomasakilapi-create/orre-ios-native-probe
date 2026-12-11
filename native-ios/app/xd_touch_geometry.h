@@ -38,6 +38,13 @@ static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement
         placements[OrreTouchAIndex].x = placements[OrreTouchBIndex].x;
         placements[OrreTouchBIndex].x = a;
     }
+    OrreTouchPlacement *movement = &placements[OrreTouchStickIndex];
+    double leftEdge = movement->diameter / 2;
+    if (layout == OrreTouchLeftHand) {
+        const OrreTouchPlacement a = placements[OrreTouchAIndex];
+        leftEdge += a.x + a.diameter / 2 + 4;
+    }
+    movement->x = fmax(leftEdge, movement->x - 32);
 }
 
 static inline int orre_touch_placement_fits(const OrreTouchPlacement placements[OrreTouchRegionCount],
