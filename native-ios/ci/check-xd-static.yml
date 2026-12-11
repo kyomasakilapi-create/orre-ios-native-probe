@@ -311,7 +311,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 native-ios/tools/publish_device_build.py --expanded-retail \
-            --ipa "$RUNNER_TEMP/xd-device-boot/OrreAssetFreeProbe-0.1.2-b40-unsigned.ipa" \
+            --ipa "$RUNNER_TEMP/xd-device-boot/OrreAssetFreeProbe-0.1.2-b41-unsigned.ipa" \
             --report "$RUNNER_TEMP/xd-audit/reports/native-ios-xd-device-boot.json"
       - name: 診断JSONを保存
         if: always()

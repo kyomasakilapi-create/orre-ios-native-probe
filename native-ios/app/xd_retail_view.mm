@@ -957,8 +957,8 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
                     NSError *slotError = nil;
                     self->_fieldLoad = OrreXdFieldSlotRead(self->_store.root, self->_requestedLoadSlot,
                         &revision, self->_fieldBuild, &slotError);
-                    self->_fieldExpectation = self->_fieldLoad.observation;
-                    if (!self->_fieldLoad) {
+                    if (self->_fieldLoad) self->_fieldExpectation = self->_fieldLoad.observation;
+                    else {
                         NSString *reason = slotError.localizedDescription;
                         [bootLog() recordGameplayCheckpoint:[@"その場セーブ　読込拒否　" stringByAppendingString:reason ?: @""]];
                         dispatch_async(dispatch_get_main_queue(), ^{ [self fieldNotice:@"読込できませんでした" message:reason]; });

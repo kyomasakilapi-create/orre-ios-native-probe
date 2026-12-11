@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { Build = 40, Map = 77, Seed = 0x12345678, Position = 0x20, Party = 0x40, Flags = 0x80 };
+enum { Build = 41, Map = 77, Seed = 0x12345678, Position = 0x20, Party = 0x40, Flags = 0x80 };
 
 @interface FieldFixture : NSObject
 @property(nonatomic, strong) NSURL *root;
