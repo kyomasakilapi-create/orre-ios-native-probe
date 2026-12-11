@@ -46,6 +46,7 @@ typedef struct {
     uint32_t mix_blocks, mix_limited_blocks;
     uint32_t synth_callbacks, pcm_jumps, pcm_boundary_jumps;
     uint32_t stream_checks, stream_short_checks, stream_max_gap, stream_max_short;
+    uint32_t bgm_wait_checks, bgm_max_late_samples;
     double stream_max_short_ms;
     uint32_t device_rate, queue_rebuilds, session_generation, output_path;
     int32_t queue_status, minimum_buffers;

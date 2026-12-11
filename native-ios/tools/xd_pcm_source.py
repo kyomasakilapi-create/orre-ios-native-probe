@@ -10,6 +10,25 @@ def adapt_musyx_callback(source):
         call, '  orre_xd_audio_synth_callback();\n' + call)
 
 
+def adapt_bgm_refill_trace(source):
+    start = source.index('u32 _sndStreamCallback(void* buf1')
+    callback = source[start:]
+    gate = ('    if (len1 + len2 < s->x18 / 2) {\n'
+            '        return 0;\n'
+            '    }\n'
+            '    if (master->ch[0].busy[master->half] == 1 && master->ch[1].busy[other->half] == 1) {')
+    if callback.count(gate) != 1:
+        raise ValueError('固定版BGMの半バッファー補充条件が一致しません')
+    marker = '    if (master->ch[0].busy'
+    trace = '''    if (master->updated[s->right] != 1 &&
+        (master->ch[0].busy[master->half] != 1 || master->ch[1].busy[other->half] != 1)) {
+        orre_xd_audio_bgm_refill_wait(len1 + len2 - s->x18 / 2);
+    }
+'''
+    return ('extern "C" void orre_xd_audio_bgm_refill_wait(unsigned);\n'
+            + source[:start] + callback.replace(gate, gate.replace(marker, trace + marker)))
+
+
 def adapt_musyx_stream(source):
     sample = '      if (si->last != cpos) {'
     next_function = '\nvoid streamCorrectLoops()'

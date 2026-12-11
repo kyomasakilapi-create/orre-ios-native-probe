@@ -26,6 +26,13 @@ void orre_xd_audio_synth_callback(void) {
     if (metrics) ++metrics->synth_callbacks;
 }
 
+void orre_xd_audio_bgm_refill_wait(uint32_t late_samples) {
+    OrreAudioMetrics *metrics = trace_metrics();
+    if (!metrics) return;
+    ++metrics->bgm_wait_checks;
+    if (late_samples > metrics->bgm_max_late_samples) metrics->bgm_max_late_samples = late_samples;
+}
+
 void orre_xd_audio_stream_backlog(uint32_t before, uint32_t after, uint32_t size, uint32_t rate) {
     OrreAudioMetrics *metrics = trace_metrics();
     if (!metrics || !size || before >= size || after >= size) return;

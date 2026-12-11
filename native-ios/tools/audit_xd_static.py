@@ -12,7 +12,8 @@ import subprocess
 import sys
 
 from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
-from xd_pcm_source import adapt_battle_audio_trace, adapt_frame_fifo_submit, adapt_musyx_callback, adapt_musyx_pcm, adapt_musyx_stream
+from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_frame_fifo_submit,
+                           adapt_musyx_callback, adapt_musyx_pcm, adapt_musyx_stream)
 from xd_japanese_source import adapt_japanese_lookup
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
@@ -87,7 +88,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     adapted.write_text(adapt_musyx_pcm(source.read_text(encoding='utf-8')), encoding='utf-8')
                     source = adapted
                 audio_adapter = {'musyx_runtime_hw_dolphin': adapt_musyx_callback,
-                                 'musyx_runtime_stream': adapt_musyx_stream}.get(unit)
+                                 'musyx_runtime_stream': adapt_musyx_stream,
+                                 'game_pxdvs_GSAPI_GSsnd_sndStream': adapt_bgm_refill_trace}.get(unit)
                 if audio_adapter:
                     adapted = work / source.name
                     adapted.write_text(audio_adapter(source.read_text(encoding='utf-8')), encoding='utf-8')
@@ -117,7 +119,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                 raise ValueError('再利用する検証済みIRがありません: ' + unit)
             text = arm.read_text(encoding='utf-8')
             audio_hook = {'musyx_runtime_hw_dolphin': 'orre_xd_audio_synth_callback',
-                          'musyx_runtime_stream': 'orre_xd_audio_stream_backlog'}.get(unit)
+                          'musyx_runtime_stream': 'orre_xd_audio_stream_backlog',
+                          'game_pxdvs_GSAPI_GSsnd_sndStream': 'orre_xd_audio_bgm_refill_wait'}.get(unit)
             if audio_hook and f'call void @{audio_hook}(' not in text:
                 raise ValueError('音声計測の既存IRを再生成してください: ' + unit)
             if unit == 'port_musyx_dsp' and any(f'call void @{name}(' not in text

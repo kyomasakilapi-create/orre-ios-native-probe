@@ -1126,6 +1126,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const OrreRuntime *runtime = orre_runtime_current();
     const double gameRetraces = runtime ? runtime->xd_frame.game_retraces : _previousGameRetraces;
     const double gameTimeRate = frameWindow > 0 ? (gameRetraces - _previousGameRetraces) / (frameWindow * (60000.0 / 1001)) : 0;
+    const unsigned consoleStep = runtime ? runtime->xd_frame.console_step : 0;
     _previousGameRetraces = gameRetraces;
     _previousDisplayedFrames = displayed;
     _previousDisplaySample = now;
@@ -1133,15 +1134,16 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const uint64_t touchNs = _maxInputDisplayNs.exchange(0);
     NSString *touchTiming = touchNs ? [NSString stringWithFormat:@"%.0fms", double(touchNs) / 1e6] : @"—";
     [summaries addObject:[NSString stringWithFormat:
-        @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@ ／ ゲーム時計 %.1f%%",
-        gameFPS, displayFPS, maxGap, touchTiming, 100.0 * gameTimeRate]];
+        @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@ ／ ゲーム時計 %.1f%% ／ 原作ロック間隔 %uリトレース",
+        gameFPS, displayFPS, maxGap, touchTiming, 100.0 * gameTimeRate, consoleStep]];
     NSString *sample = [NSString stringWithFormat:
-        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム差 最大%u標本 未補充 %u/%u回 最大%u標本(%.1fms) ／ MusyX %u/%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム差 最大%u標本 補充残 %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
         audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming,
-        100.0 * gameTimeRate, renderMS(ORRE_RENDER_WAIT), v(ORRE_METAL_COMMIT), v(ORRE_FIFO_SYNC_TOKENS), v(ORRE_FIFO_SYNC_WAITS),
+        100.0 * gameTimeRate, consoleStep, renderMS(ORRE_RENDER_WAIT), v(ORRE_METAL_COMMIT), v(ORRE_FIFO_SYNC_TOKENS), v(ORRE_FIFO_SYNC_WAITS),
         audio.stream_max_gap, audio.stream_short_checks, audio.stream_checks, audio.stream_max_short, audio.stream_max_short_ms,
+        audio.bgm_wait_checks, 1000.0 * audio.bgm_max_late_samples / ORRE_AI_RATE,
         audio.synth_callbacks, audio.dma_dispatches, audio.pcm_jumps, audio.pcm_boundary_jumps,
         audio.mix_limited_blocks, audio.mix_blocks];
     const unsigned droppedAudioEvents = audio.trace_dropped;
