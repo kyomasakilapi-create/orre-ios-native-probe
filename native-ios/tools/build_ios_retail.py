@@ -105,7 +105,7 @@ def test_mac_disc(work, zstd):
     print(records['XD日本語の字形読込・制御・行幅'], flush=True)
     slots = work / 'host-xd-field-slots'
     run(*clang, '-DORRE_RUNTIME_BUILD', NATIVE / 'tests/xd_field_slots_test.m', APP / 'xd_field_slots.m',
-        *(NATIVE / 'core' / f'{name}.c' for name in ('xd_field_save', 'guest_window', 'guest_access', 'runtime_core')),
+        *(NATIVE / 'core' / f'{name}.c' for name in ('xd_field_save', 'guest_window', 'guest_access', 'runtime_core', 'host_clock')),
         '-framework', 'Foundation', '-o', slots)
     records['XDフィールドの保存枠と再起動後の復元'] = run(slots)
     print(records['XDフィールドの保存枠と再起動後の復元'], flush=True)

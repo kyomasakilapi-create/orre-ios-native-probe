@@ -7,9 +7,9 @@
 enum { Build = 40, Map = 77, Seed = 0x12345678, Position = 0x20, Party = 0x40, Flags = 0x80 };
 
 @interface FieldFixture : NSObject
-@property(nonatomic) NSURL *root;
+@property(nonatomic, strong) NSURL *root;
 @property(nonatomic) NSUInteger slot;
-@property(nonatomic) OrreXdFieldSlot *restore;
+@property(nonatomic, strong) OrreXdFieldSlot *restore;
 @property(nonatomic) BOOL requested;
 @end
 @implementation FieldFixture
