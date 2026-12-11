@@ -79,6 +79,7 @@ float colo_xd_frame_time(float retraces) {
     if (rounded < 0.0f) rounded = 0.0f;
     frame->carry = fmaxf(-0.5f * step, fminf(0.5f * step, measured - rounded));
     frame->measured_length = rounded;
+    if (orre_runtime_current()->xd_diagnostic_mode) frame->game_retraces += rounded;
     return rounded;
 }
 

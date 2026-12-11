@@ -59,10 +59,30 @@ def adapt(source,pins,bridge=False,fifo=False):
             patch('ext/sms_gx/src/gx_render.cpp', 'static bool s_xfDirty = true;',
                   'void orreWaitDrawSync() { glFinish(); }\nstatic bool s_xfDirty = true;')
             patch('ext/sms_gx/src/gx_fifo.cpp', 'void (*drawSyncCallback)(uint16_t) = nullptr;',
-                  'void (*drawSyncCallback)(uint16_t) = nullptr;\nvoid orreWaitDrawSync();')
+                  '''void (*drawSyncCallback)(uint16_t) = nullptr;
+void orreWaitDrawSync();
+static bool s_batchFifoSync;
+static std::vector<uint16_t> s_fifoSyncTokens;
+extern "C" void orre_sms_gx_begin_fifo_sync_batch() {
+    s_batchFifoSync = true;
+}
+extern "C" void orre_sms_gx_end_fifo_sync_batch() {
+    s_batchFifoSync = false;
+    if (s_fifoSyncTokens.empty()) return;
+    orre_sms_gx_render_event(ORRE_FIFO_SYNC_TOKENS, static_cast<uint32_t>(s_fifoSyncTokens.size()), 0);
+    orre_sms_gx_render_event(ORRE_FIFO_SYNC_WAITS, 1, 0);
+    orreWaitDrawSync();
+    for (uint16_t token : s_fifoSyncTokens) drawSyncCallback(token);
+    s_fifoSyncTokens.clear();
+}''')
             patch('ext/sms_gx/src/gx_fifo.cpp',
                   '            flushBatch();\n            drawSyncCallback(g.drawSyncToken);',
-                  '            flushBatch();\n            orreWaitDrawSync();\n            drawSyncCallback(g.drawSyncToken);')
+                  '''            flushBatch();
+            if (s_batchFifoSync) s_fifoSyncTokens.push_back(g.drawSyncToken);
+            else {
+                orreWaitDrawSync();
+                drawSyncCallback(g.drawSyncToken);
+            }''')
             patch('ext/sms_gx/src/gx_fifo.cpp', '#include "gx_internal.h"',
                   '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
             patch('ext/sms_gx/src/gx_fifo.cpp', '    const uint8_t* end = p + n;\n    while (p < end) {\n        uint8_t op = p[0];',

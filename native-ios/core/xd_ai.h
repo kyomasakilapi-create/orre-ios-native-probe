@@ -44,6 +44,9 @@ typedef struct {
     uint32_t target_buffers, low_events, recoveries, silence_buffers;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
     uint32_t mix_blocks, mix_limited_blocks;
+    uint32_t synth_callbacks, pcm_jumps, pcm_boundary_jumps;
+    uint32_t stream_checks, stream_short_checks, stream_max_gap, stream_max_short;
+    double stream_max_short_ms;
     uint32_t device_rate, queue_rebuilds, session_generation, output_path;
     int32_t queue_status, minimum_buffers;
     int running, dma_active;

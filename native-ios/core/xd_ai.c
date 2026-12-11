@@ -9,6 +9,8 @@ typedef struct {
     uint64_t due, last_dma, window_start, mix_gain;
     uint32_t address, length, callback;
     int running, heard_pcm;
+    int16_t previous_pcm[2];
+    int have_previous_pcm;
     OrreAudioMetrics metrics;
 } AudioInterface;
 
@@ -17,6 +19,22 @@ static OrreAudioMetrics *trace_metrics(void) {
     if (!runtime || !runtime->xd_diagnostic_mode || !runtime->audio.context) return NULL;
     AudioInterface *ai = runtime->audio.context;
     return &ai->metrics;
+}
+
+void orre_xd_audio_synth_callback(void) {
+    OrreAudioMetrics *metrics = trace_metrics();
+    if (metrics) ++metrics->synth_callbacks;
+}
+
+void orre_xd_audio_stream_backlog(uint32_t before, uint32_t after, uint32_t size, uint32_t rate) {
+    OrreAudioMetrics *metrics = trace_metrics();
+    if (!metrics || !size || before >= size || after >= size) return;
+    ++metrics->stream_checks;
+    metrics->stream_short_checks += after != 0;
+    if (before > metrics->stream_max_gap) metrics->stream_max_gap = before;
+    if (after > metrics->stream_max_short) metrics->stream_max_short = after;
+    const double ms = rate ? 1000.0 * after / rate : 0;
+    if (ms > metrics->stream_max_short_ms) metrics->stream_max_short_ms = ms;
 }
 
 static void trace_event(OrreAudioMetrics *metrics, OrreAudioTraceEvent event) {
@@ -146,6 +164,19 @@ static void submit_pcm(AudioInterface *ai, const unsigned char *bytes, size_t fr
             if (magnitude > ai->metrics.peak) ai->metrics.peak = magnitude;
         }
         ai->metrics.samples += n * 2;
+        if (ai->runtime->xd_diagnostic_mode) {
+            for (size_t i = 0; i < n; ++i) {
+                const int l = host[2 * i], r = host[2 * i + 1];
+                // A half-scale adjacent-frame step is a candidate, including across DMA blocks.
+                const int jump = ai->have_previous_pcm &&
+                    (abs(l - ai->previous_pcm[0]) >= 16384 || abs(r - ai->previous_pcm[1]) >= 16384);
+                ai->metrics.pcm_jumps += jump;
+                ai->metrics.pcm_boundary_jumps += jump && i == 0;
+                ai->previous_pcm[0] = l;
+                ai->previous_pcm[1] = r;
+                ai->have_previous_pcm = 1;
+            }
+        }
         if (!ai->heard_pcm) {
             for (size_t i = 0; i < n * 2; ++i) {
                 if (!host[i]) continue;
@@ -188,6 +219,7 @@ static size_t dma_completed(void *context, uint64_t now) {
     if (lateness > MAX_RECOVERY_DELAY_TICKS) {
         ai->due = now + period;
         ++ai->metrics.dma_rebases;
+        ai->have_previous_pcm = 0;
     } else {
         ai->due += period;
     }
@@ -285,6 +317,7 @@ void AIStopDMA(void) {
     AudioInterface *ai = interface();
     if (!ai->running) return;
     ai->running = 0;
+    ai->have_previous_pcm = 0;
     ai->mix_gain = UNITY_GAIN;
     if (ai->output.stop) ai->output.stop(ai->output.context);
 }

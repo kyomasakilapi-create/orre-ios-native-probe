@@ -3,7 +3,7 @@
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
-       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 220,
+       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 400,
        AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 300,
        JapaneseLimit = 60000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 

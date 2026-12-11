@@ -23,11 +23,11 @@ static const uint16_t OrreTouchRegions[OrreTouchRegionCount] = {
 static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement placements[OrreTouchRegionCount]) {
     static const OrreTouchPlacement one[OrreTouchRegionCount] = {
         {33, 28, 44}, {100, 28, 44}, {33, 79, 44}, {240, 28, 44}, {315, 28, 44},
-        {169, 28, 56}, {100, 79, 48}, {311, 139, 66}, {232, 167, 66}, {169, 83, 44}, {136, 163, 94}
+        {169, 28, 56}, {100, 79, 48}, {311, 139, 66}, {232, 167, 66}, {169, 83, 44}, {136, 163, 108}
     };
     static const OrreTouchPlacement two[OrreTouchRegionCount] = {
         {33, 28, 44}, {218, 28, 44}, {327, 28, 44}, {318, 96, 44}, {252, 96, 44},
-        {143, 28, 56}, {44, 88, 50}, {313, 158, 66}, {232, 174, 66}, {167, 104, 44}, {91, 165, 92}
+        {143, 28, 56}, {44, 82, 50}, {313, 158, 66}, {232, 174, 66}, {172, 104, 44}, {91, 165, 106}
     };
     for (unsigned i = 0; i < OrreTouchRegionCount; ++i) {
         placements[i] = layout == OrreTouchTwoHands ? two[i] : one[i];

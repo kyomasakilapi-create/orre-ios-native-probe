@@ -1167,7 +1167,7 @@ static void fifo_wait_pcm(void *context, const int16_t *samples, size_t frames) 
 
 static void fifo_wait_token(uint16_t token) {
     FifoWaitFixture *fixture = fifo_wait_fixture;
-    fixture->valid &= token == 0x107 && fixture->pcm >= 2;
+    fixture->valid &= token == 0x107 + fixture->draw_syncs && fixture->pcm >= 2;
     ++fixture->draw_syncs;
 }
 
@@ -1185,7 +1185,7 @@ static void fifo_wait_breakpoint(void) {
     // Submit the second block from the original breakpoint callback, with interrupts masked.
     test_process_block(fixture->object, fixture->ring + 32, fixture->ring + 64);
     AIStopDMA();
-    fixture->valid &= runtime->polling && !runtime->interrupts && fixture->draw_syncs == 1;
+    fixture->valid &= runtime->polling && !runtime->interrupts && fixture->draw_syncs == 2;
 }
 
 static void *fifo_wait_on_guest_stack(void *context) {
@@ -1236,11 +1236,17 @@ int orre_xd_boot_fifo_wait_selftest(const OrreXdBootHost *host, int (*hold)(void
     memset(fixture.ring, 0, 64);
     fixture.ring[32] = 0x61;
     orre_write_be32(fixture.ring + 33, 0x48000107); // BP_PE_TOKEN_INT
+    fixture.ring[37] = 0x61;
+    orre_write_be32(fixture.ring + 38, 0x48000108);
+    orre_sms_gx_diagnostics_enable(1);
     fifo_wait_fixture = &fixture;
     void *returned = NULL;
     ready = orre_guest_stack_call(&session.memory, fifo_wait_on_guest_stack, &fixture, &returned, NULL, 0) &&
         returned == &fixture;
     fifo_wait_fixture = NULL;
+    OrreXdRenderSummary sync;
+    ready = ready && orre_sms_gx_diagnostics_take(NULL, &sync) &&
+        sync.events[ORRE_FIFO_SYNC_TOKENS] == 2 && sync.events[ORRE_FIFO_SYNC_WAITS] == 1;
 done:
     release(&session);
     return ready;

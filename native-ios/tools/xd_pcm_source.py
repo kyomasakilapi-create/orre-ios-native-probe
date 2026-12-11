@@ -2,6 +2,35 @@
 import re
 
 
+def adapt_musyx_callback(source):
+    call = '  userCallback();'
+    if source.count(call) != 1:
+        raise ValueError('固定版MusyXのフレームコールバックが一致しません')
+    return 'extern void orre_xd_audio_synth_callback(void);\n' + source.replace(
+        call, '  orre_xd_audio_synth_callback();\n' + call)
+
+
+def adapt_musyx_stream(source):
+    sample = '      if (si->last != cpos) {'
+    next_function = '\nvoid streamCorrectLoops()'
+    tail = '\n    } break;'
+    start = source.index('    case 2: {\n      cpos = hwGetPos(si->voice);')
+    end = source.index(next_function, start)
+    handler = source[start:end]
+    if handler.count(sample) != 1 or handler.count(tail) != 1:
+        raise ValueError('固定版MusyXのストリーム位置が一致しません')
+    handler = handler.replace(sample, '      const u32 readPos = cpos, before = si->last;\n' + sample)
+    handler = handler.replace(tail, '''
+      if (si->state == 2 && si->size && readPos < si->size &&
+          before < si->size && si->last < si->size) {
+        const u32 gap = (readPos + si->size - before) % si->size;
+        const u32 remaining = (readPos + si->size - si->last) % si->size;
+        if (remaining <= gap) orre_xd_audio_stream_backlog(gap, remaining, si->size, si->frq);
+      }''' + tail)
+    return ('extern void orre_xd_audio_stream_backlog(unsigned, unsigned, unsigned, unsigned);\n'
+            + source[:start] + handler + source[end:])
+
+
 def adapt_musyx_pcm(source):
     def replace(old, new):
         nonlocal source

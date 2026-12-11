@@ -260,6 +260,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     uint64_t _lastShownFrameNs, _inputFrameID, _sampledInputNs;
     unsigned _previousDisplayedFrames;
     double _previousDisplaySample;
+    double _previousGameRetraces;
     std::atomic_uint_fast64_t _maxFrameIntervalNs, _maxInputDisplayNs;
     std::atomic_uint _videoCallbacks;
     std::atomic_uint _rgbaReads;
@@ -270,6 +271,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     uint64_t _lastCheckpointFrame;
     BOOL _wasBackgrounded;
     std::atomic_bool _inBackground;
+    std::atomic<unsigned> _backgroundGeneration;
     double _minimumDmaRate;
     BOOL _missedAdvanceCheckpoint;
     nw_path_monitor_t _networkAtBoot;
@@ -474,6 +476,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [bootLog() recordPhase:[self touchReport]];
     _wasBackgrounded = YES;
     _inBackground.store(true);
+    _backgroundGeneration.fetch_add(1);
     _lastShownFrameNs = 0;
     if (_observingAudioSession && _audioSessionActive) {
         NSError *error = nil;
@@ -720,6 +723,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _reportHeartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, _periodicWriter);
     __block unsigned lastReportedSecond = 0;
     __block unsigned previousStage = 0;
+    __block unsigned lastReportedBackground = _backgroundGeneration.load();
     __block BOOL producerStalled = NO;
     _minimumDmaRate = -1;
     dispatch_source_set_timer(_reportHeartbeat, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC),
@@ -733,7 +737,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         uint64_t stageMs = 0;
         const unsigned stage = controller->_diagnostics ? orre_sms_gx_active_stage(&stageMs) : 0;
         const BOOL background = controller->_inBackground.load();
-        if (controller->_diagnostics && !background && (stageMs >= 1000 || stalled) &&
+        const unsigned backgroundGeneration = controller->_backgroundGeneration.load();
+        const BOOL crossedBackground = background || backgroundGeneration != lastReportedBackground;
+        if (controller->_diagnostics && !crossedBackground && (stageMs >= 1000 || stalled) &&
             (!producerStalled || stage != previousStage)) {
             NSString *const stages[] = {@"FIFO外", @"FIFO命令", @"頂点", @"TEV", @"テクスチャ",
                 @"Metal発行", @"GPU完了待ち", @"音声", @"シェーダー", @"パイプライン作成"};
@@ -748,9 +754,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         if (lastReportedSecond && now - lastReportedSecond < 5) return;
         if (lastReportedSecond && now - lastReportedSecond > 8)
             [bootLog() recordPhase:[NSString stringWithFormat:
-                @"毎秒計測の中断｜独立記録の間隔 %u秒 ／ 最終計測 %u秒 ／ バックグラウンド %d",
-                now - lastReportedSecond, producer, background != NO]];
+                @"毎秒計測の中断｜独立記録の間隔 %u秒 ／ 最終計測 %u秒 ／ %@",
+                now - lastReportedSecond, producer, crossedBackground ? @"バックグラウンドを含む" : @"フォアグラウンド"]];
         lastReportedSecond = now;
+        lastReportedBackground = backgroundGeneration;
         [controller updateJapaneseReport];
         [bootLog() recordHeartbeat:[NSString stringWithFormat:
             @"映像通知 %llu回 ／ UIKit反映 %llu回 ／ 最終計測 %u秒 ／ 保存待ちで省略 %u件%@ ／ %@",
@@ -993,9 +1000,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [summaries addObject:[NSString stringWithFormat:
             @"GP FIFO内訳｜命令・バッチ準備 %.1fms ／ 頂点 %.1fms ／ TEV設定 %.1fms ／ テクスチャ %.1fms"
              " ／ Metal命令発行 %.1fms ／ GPU待ち %.1fms ／ 音声期限の処理 %.1fms"
-             " ／ シェーダー %.1fms ／ パイプライン %.1fms",
+             " ／ シェーダー %.1fms ／ パイプライン %.1fms ／ 同期トークン %llu→%llu待ち",
             renderMS(ORRE_RENDER_FIFO), renderMS(ORRE_RENDER_VERTEX), renderMS(ORRE_RENDER_TEV),
-            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT), renderMS(ORRE_RENDER_AUDIO)]];
+            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT), renderMS(ORRE_RENDER_AUDIO),
+            renderMS(ORRE_RENDER_SHADER), renderMS(ORRE_RENDER_PIPELINE), v(ORRE_FIFO_SYNC_TOKENS), v(ORRE_FIFO_SYNC_WAITS)]];
     if (s.events[ORRE_DRAW_TEXTURED]) {
         [summaries addObject:[NSString stringWithFormat:
             @"描画入力｜テクスチャ使用バッチ %llu 色書込無効 %llu｜テクスチャ参照 %llu 標本α全0 %llu 標本RGB全0 %llu "
@@ -1115,19 +1123,27 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     const double frameWindow = _previousDisplaySample ? now - _previousDisplaySample : now - _startTime;
     const double gameFPS = frameWindow > 0 ? s.frames / frameWindow : 0;
     const double displayFPS = frameWindow > 0 ? (displayed - _previousDisplayedFrames) / frameWindow : 0;
+    const OrreRuntime *runtime = orre_runtime_current();
+    const double gameRetraces = runtime ? runtime->xd_frame.game_retraces : _previousGameRetraces;
+    const double gameTimeRate = frameWindow > 0 ? (gameRetraces - _previousGameRetraces) / (frameWindow * (60000.0 / 1001)) : 0;
+    _previousGameRetraces = gameRetraces;
     _previousDisplayedFrames = displayed;
     _previousDisplaySample = now;
     const double maxGap = double(_maxFrameIntervalNs.exchange(0)) / 1e6;
     const uint64_t touchNs = _maxInputDisplayNs.exchange(0);
     NSString *touchTiming = touchNs ? [NSString stringWithFormat:@"%.0fms", double(touchNs) / 1e6] : @"—";
     [summaries addObject:[NSString stringWithFormat:
-        @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@",
-        gameFPS, displayFPS, maxGap, touchTiming]];
+        @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@ ／ ゲーム時計 %.1f%%",
+        gameFPS, displayFPS, maxGap, touchTiming, 100.0 * gameTimeRate]];
     NSString *sample = [NSString stringWithFormat:
-        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@",
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム差 最大%u標本 未補充 %u/%u回 最大%u標本(%.1fms) ／ MusyX %u/%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
-        audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming];
+        audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming,
+        100.0 * gameTimeRate, renderMS(ORRE_RENDER_WAIT), v(ORRE_METAL_COMMIT), v(ORRE_FIFO_SYNC_TOKENS), v(ORRE_FIFO_SYNC_WAITS),
+        audio.stream_max_gap, audio.stream_short_checks, audio.stream_checks, audio.stream_max_short, audio.stream_max_short_ms,
+        audio.synth_callbacks, audio.dma_dispatches, audio.pcm_jumps, audio.pcm_boundary_jumps,
+        audio.mix_limited_blocks, audio.mix_blocks];
     const unsigned droppedAudioEvents = audio.trace_dropped;
     dispatch_semaphore_t slot = _periodicSlot;
     dispatch_async(_periodicWriter, ^{

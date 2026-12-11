@@ -25,6 +25,7 @@ typedef struct { uint32_t mode, code; int force_menu; } OrreResetRequest;
 typedef struct {
     uint32_t vsync, previous_vsync, retrace, console_step;
     uint32_t whole_retraces;
+    double game_retraces;
     float carry, measured_length, frame_length;
     int fps, between_retraces;
     int fast_forward_held, fast_forward_latched;

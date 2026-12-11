@@ -21,7 +21,7 @@ typedef enum {
     ORRE_METAL_DRAW, ORRE_METAL_COMMIT, ORRE_METAL_COMPLETE, ORRE_METAL_ERROR,
     ORRE_METAL_NO_PROGRAM, ORRE_METAL_LINK, ORRE_METAL_CULL, ORRE_METAL_TARGET,
     ORRE_METAL_PIPELINE, ORRE_METAL_SCISSOR, ORRE_METAL_VERTEX, ORRE_METAL_INDEX,
-    ORRE_METAL_PRESENT, ORRE_TRACE_COUNT
+    ORRE_METAL_PRESENT, ORRE_FIFO_SYNC_TOKENS, ORRE_FIFO_SYNC_WAITS, ORRE_TRACE_COUNT
 } OrreXdRenderEvent;
 
 typedef struct {
@@ -60,6 +60,8 @@ void orre_sms_gx_set_audio_service(OrreRenderAudioService service, void *context
 uint64_t orre_sms_gx_service_audio(void);
 void orre_sms_gx_set_wait_checkpoint(void (*checkpoint)(void *, const char *), void *context);
 void orre_sms_gx_wait_checkpoint(const char *function);
+void orre_sms_gx_begin_fifo_sync_batch(void);
+void orre_sms_gx_end_fifo_sync_batch(void);
 static inline void orre_sms_gx_wait_with_audio(int (*wait)(void *, uint64_t), void *context) {
     uint64_t timeout;
     while ((timeout = orre_sms_gx_service_audio()) && !wait(context, timeout)) {}

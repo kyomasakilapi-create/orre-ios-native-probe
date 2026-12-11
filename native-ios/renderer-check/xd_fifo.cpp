@@ -447,7 +447,9 @@ static int run_fifo(OrreXdFifo *s, OrreRenderAudioService audio_service) {
     uint32_t used = 0;
     if (!bytes.empty()) {
         const OrreRenderTimer parse(ORRE_RENDER_FIFO);
+        orre_sms_gx_begin_fifo_sync_batch();
         used = GXPC_FifoRun(bytes.data(), uint32_t(bytes.size()));
+        orre_sms_gx_end_fifo_sync_batch();
     }
     orre_sms_gx_set_audio_service(nullptr, nullptr);
     s->running = false;
