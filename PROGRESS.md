@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 40 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 41 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## 2026年12月1日（日本時間）
 
@@ -1040,3 +1040,5 @@
 - GC6J01の場所の記録を、iPhone上の小さなJSONで受け付ける。DOLまたはFSYS・RELの指定位置でバンクIDと字形数を照合し、登録順に優先する。合成RELで正しい字形数の記録だけが一致し、既存探索も使えることを確認。本人のPCからの実リストはまだ未着。 [場所の記録形式](docs/gc6j01-font-locations.md)
 - 戦闘のターン区切りの保存は本人決定どおりbuild 42へ移す。先にbuild 41で通常SAVEと別の地点・向きから復元し、状態の一致判定をiPhoneで確認する。戦闘の設計には「コマンド確定前または演出後の空の状態で採取」「戦闘開始用の個体と現在の状態を別に復元」「乱数の再設定後、演出再構築が乱数を消費する場合はゲーム進行の乱数列から切り離す」「確認画面から再入場するまで通常カードは読取りのみ」を追記する。
 - 実機再試験は、配布準備時点の最新0.1.56（4,339件）、通常SAVEと別の地点・向き、枠と通常の「つづきから」の比較、日本語の旧・新判定、復帰後15秒の音声を案内する。build 40の参考値はPCM跳び14回、制限240ブロック、FIFO平均427ms・最大852ms、ゲーム時計95〜105%が348/360秒。 [実機再試験手順](cloud/実機再試験_日本語.md#build-41の実機試験)
+- 作業ブランチの `bde0bf54d1f6409d1fc9baeff79b84733c9914b2` で、iPhone arm64の原作552単位と固定Metalの厳格リンク（未解決0）、Macの無ディスク90秒、FIFO再入・AI期限、合成保存枠の再起動・状態照合、日本語の字形と行幅、起動報告70項目が合格した。同じコミットを `main` へ取り込んだ。 [作業ブランチのMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48760374401)
+- `main` で同じMac検査が合格し、未署名のbuild 41 IPAを本人専用の非公開リポジトリに保存した。配布先から読み直したIPAは4,714,420バイト。ZIP CRC、iPhone arm64、バンドルの版と署名がないことを照合した。SHA-256は `24b0d1187ab69da17889434750a52405430983dd226059ca6664d0251b5ddf9d`。 [配布用Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48762469837) · [本人専用のbuild 41 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/6187f75e2fc8b9dcc0428e5274c29b66bcedf6b3/builds/expanded-retail/0.1.2-b41-bde0bf54d1f6-24b0d1187ab6/OrreAssetFreeProbe-0.1.2-b41-unsigned.ipa)
