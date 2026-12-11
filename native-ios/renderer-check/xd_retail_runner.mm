@@ -13,7 +13,11 @@
 
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *));
 extern "C" bool orre_xd_test_runtime_soak(int (*start)(void *), void (*stop)(void *), bool metal);
-namespace glmtl { id<MTLCommandBuffer> mainCmd(); }
+namespace glmtl {
+id<MTLCommandBuffer> mainCmd();
+void beforeSubmit();
+void endMainBlit();
+}
 
 namespace {
 int readAt(void *context, uint64_t offset, void *destination, size_t bytes) {
@@ -43,6 +47,9 @@ struct MetalWaitGate {
 
 int holdMetalWait(void *context) {
     auto *gate = static_cast<MetalWaitGate *>(context);
+    // Metal encodes a shared-event wait between encoders, like a submission boundary.
+    glmtl::beforeSubmit();
+    glmtl::endMainBlit();
     gate->buffer = glmtl::mainCmd();
     gate->event = [gate->buffer.device newSharedEvent];
     if (!gate->event) return 0;

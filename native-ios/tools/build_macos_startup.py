@@ -106,7 +106,8 @@ def build(root, zstd, renderer_source):
     run([clangpp, '@' + str(response)])
     metal_wait = subprocess.run([app, '--host-metal-fifo-wait'], capture_output=True, text=True, timeout=30,
                                 env={**os.environ, 'MTL_DEBUG_LAYER': '1', 'MTL_DEBUG_LAYER_ERROR_MODE': 'assert'})
-    metal_wait_ready = metal_wait.returncode == 0 and (
+    metal_wait_ready = (metal_wait.returncode == 0 and
+        'Metal API Validation Enabled' in metal_wait.stdout + metal_wait.stderr and
         'ORRE_XD_START masked-breakpoint-metal-wait-with-pcm-ready' in metal_wait.stdout.splitlines())
     if not metal_wait_ready:
         print((metal_wait.stdout + metal_wait.stderr)[-3000:], flush=True)
