@@ -19,7 +19,10 @@ void orre_xd_field_observe(const void *snapshot, const void *live, uint32_t floo
     if (!save) return;
     const uint8_t *data = orre_guest_checked(runtime->window, live, ORRE_XD_FIELD_SAVE_BYTES, NULL);
     if (!data || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw)) {
-        if (save->captured) save->captured(save->context, NULL, NULL);
+        if (runtime->xd_field_phase == ORRE_FIELD_ENTRY) {
+            orre_xd_startup_diagnostic("その場セーブ　再入場後の座標または状態を読み取れません。");
+            orre_xd_field_status(ORRE_FIELD_INVALID);
+        } else if (save->captured) save->captured(save->context, NULL, NULL);
         return;
     }
     const uint32_t basis = UINT32_C(2166136261);
@@ -45,7 +48,10 @@ uint32_t orre_xd_field_load(void *data) {
     if (runtime->xd_field_phase != ORRE_FIELD_MENU) return 0;
     data = orre_guest_checked(runtime->window, data, ORRE_XD_FIELD_SAVE_BYTES, NULL);
     const uint32_t floor = data ? save->load(save->context, data) : 0;
-    if (floor) runtime->xd_field_phase = ORRE_FIELD_HANDOFF;
+    if (floor) {
+        runtime->xd_field_phase = ORRE_FIELD_HANDOFF;
+        orre_xd_startup_diagnostic("その場セーブ　タイトル・カード処理・タイトルメニューを通過し、枠を受け渡しました。");
+    }
     return floor;
 }
 
@@ -71,7 +77,11 @@ uint32_t orre_xd_field_phase(uint32_t phase) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) return 0;
     if (phase == ORRE_FIELD_TITLE || (phase != ORRE_FIELD_HANDOFF && phase <= ORRE_FIELD_ENTRY &&
-                                      phase == runtime->xd_field_phase + 1)) runtime->xd_field_phase = phase;
+                                      phase == runtime->xd_field_phase + 1)) {
+        runtime->xd_field_phase = phase;
+        if (phase == ORRE_FIELD_ENTRY)
+            orre_xd_startup_diagnostic("その場セーブ　フィールドの再入場処理が戻りました。主人公を操作できる時点で照合します。");
+    }
     return runtime->xd_field_phase;
 }
 

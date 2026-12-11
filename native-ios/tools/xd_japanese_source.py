@@ -14,6 +14,9 @@ def adapt_japanese_lookup(text):
     text = insert(text, '    t = &Task;\n    text = msgFind(msg, &bank);', '''    t = &Task;
     orre_xd_japanese_box(msg, h > 0 && h <= 32 ? 3 : 2, w > 0 ? w : 0, h > 0 ? h : 0);
     text = msgFind(msg, &bank);''')
+    text = insert(text, '    s16 rw = (s16)(GSmsgGetRect(msg) >> 16);', '''    orre_xd_japanese_box(
+        msg, h > 0 && h <= 32 ? 3 : 2, w > 0 ? w : 0, h > 0 ? h : 0);
+    s16 rw = (s16)(GSmsgGetRect(msg) >> 16);''')
     text = text.replace(anchor, '''extern "C" u8* orre_xd_japanese_message(u32 key, u32 font, u8* original);
 extern "C" void orre_xd_japanese_box(u32, u32, u32, u32);
 extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
