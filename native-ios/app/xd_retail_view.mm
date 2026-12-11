@@ -1329,15 +1329,15 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
         audio.synth_callbacks, audio.dma_dispatches, audio.pcm_jumps, audio.pcm_boundary_jumps,
         audio.mix_limited_blocks, audio.mix_blocks];
     const uint64_t resumed = _foregroundAudioNs.load();
-    const uint64_t now = orre_host_monotonic_ns(NULL);
-    if (resumed && now >= resumed && now - resumed <= 15 * NSEC_PER_SEC) {
+    const uint64_t monotonicNow = orre_host_monotonic_ns(NULL);
+    if (resumed && monotonicNow >= resumed && monotonicNow - resumed <= 15 * NSEC_PER_SEC) {
         auto since = [resumed](uint64_t tick) -> NSString * {
             return tick >= resumed ? [NSString stringWithFormat:@"+%.3fs", double(tick - resumed) / 1e9] : @"—";
         };
         NSString *minimum = audio.window_minimum_buffers >= 0 ?
             [NSString stringWithFormat:@"%d", audio.window_minimum_buffers] : @"—";
         sample = [sample stringByAppendingFormat:@" ／ 復帰後 %@ 世代 %u キュー稼働 %d 最少 %@ PCM登録 %@ 再生開始 %@ 補充開始 %@ 無音 %u 充填中 %u",
-            since(now), audio.session_generation, audio.running, minimum, since(audio.queue_first_pcm_ns),
+            since(monotonicNow), audio.session_generation, audio.running, minimum, since(audio.queue_first_pcm_ns),
             since(audio.queue_play_ns), since(audio.refill_first_ns), audio.refill_silence, audio.refilling];
     }
     const unsigned droppedAudioEvents = audio.trace_dropped;
