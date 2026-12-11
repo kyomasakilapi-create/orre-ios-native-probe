@@ -991,3 +991,10 @@
 - `waitSerial` に入る前に、最後に届いた起動段階番号・スレッド名・関数名を保存する。音声の段階が待ち中に進んだ場合も更新し、同じ段階の連続待ちで書き込みを繰り返さない。再起動後の報告で前回の事前記録を確認できる。
 - 初回のMac実行では、API Validationが有効になったことと厳格リンク未解決0件を確認した。試験の共有イベントを挿入する前に既存エンコーダーを閉じる必要があり、そこで回帰試験が停止した。試験側で描画とblitのエンコーダーを閉じてから待ちを挿入する。 [最初のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48694969826)
 - **次にやること**。`main` のMac検査と非公開配布を確認し、iPhoneのスピーカーとBluetoothでロゴ後の音まで起動することを確かめる。 [実機試験手順](cloud/実機再試験_日本語.md#build-38の起動再試験)
+
+## 2026年12月11日（日本時間） — build 38のMac検証と非公開配布
+
+- `main` の `eebea5f` で、552単位と固定Metalの厳格リンクは未解決0件。Metal API Validation有効の回帰試験で、ブレークポイントからのFIFO再入、コミット済みバッファーを待つ間のPCM供給、描画同期と次の通知まで確認した。高負荷・14秒停止の合成音声試験、無ディスク90秒、合成入力・日本語、起動報告70項目も合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48696033839)
+- XD 552単位とコロシアム1,633単位の固定IRで、MEM1別名・MMIO・エンディアンと語幅・関数表を再確認した。変更はホスト描画・記録側で、XDの関数参照77件・再配置89件・変換時参照444件はすべて登録済み。コロシアム側の未登録1件は従来の可変引数コールバック。 [点検手順](cloud/実機前の互換性点検_日本語.md)
+- 非公開配布先から未署名IPAを再取得し、版、arm64、縦固定、ZIP CRC、IPAと実行ファイルのSHA-256を照合した。4,697,819バイト、IPA SHA-256 `4659f02aafe907cefb4d761dad1db952a449b6520253ef5717de801899b0e5f2`。 [本人専用のbuild 38 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/2e10feaf0d08dc0806e97c6719ce006664d2c675/builds/expanded-retail/0.1.2-b38-eebea5f64496-4659f02aafe9/OrreAssetFreeProbe-0.1.2-b38-unsigned.ipa)
+- **次にやること**。iPhoneでスピーカー・Bluetoothの両方で別々に起動し、ロゴ後の音まで確認する。両方で通過したら同じ技での音切れ比較、固定十字キーとA・Bの試験に進む。 [実機試験手順](cloud/実機再試験_日本語.md#build-38の起動再試験)
