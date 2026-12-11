@@ -24,7 +24,7 @@ typedef struct {
     AudioQueueBufferRef buffers[BUFFERS];
     unsigned capacity, target;
     atomic_uint available, audible;
-    atomic_uint returned, drained, low_events, min_depth;
+    atomic_uint returned, drained, low_events, min_depth, window_min_depth;
     atomic_bool accepting, played_pcm, monitor_drain;
 } QueueCallbacks;
 
@@ -43,6 +43,8 @@ typedef struct {
     OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
     uint64_t output_samples, output_rail_positive, output_rail_negative;
     uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
+    uint64_t first_pcm_ns, play_ns, refill_first_ns;
+    uint32_t refill_silence;
     int32_t queue_status;
     uint64_t route, retry_at, running_check_at;
     int started, primed, reported_pcm, prepared_before, measure_output;
@@ -89,6 +91,9 @@ static void completed(void *context, AudioQueueRef queue, AudioQueueBufferRef bu
                 unsigned minimum = atomic_load_explicit(&callbacks->min_depth, memory_order_relaxed);
                 while (depth < minimum && !atomic_compare_exchange_weak_explicit(
                     &callbacks->min_depth, &minimum, depth, memory_order_relaxed, memory_order_relaxed)) {}
+                minimum = atomic_load_explicit(&callbacks->window_min_depth, memory_order_relaxed);
+                while (depth < minimum && !atomic_compare_exchange_weak_explicit(
+                    &callbacks->window_min_depth, &minimum, depth, memory_order_relaxed, memory_order_relaxed)) {}
             }
             atomic_fetch_add_explicit(&callbacks->returned, 1, memory_order_relaxed);
             return;
@@ -157,6 +162,7 @@ static int sync_session(AppleAudio *audio) {
         stop(audio);
         if (started) audio->route_dispose_ns += orre_host_monotonic_ns(NULL) - started;
         audio->route = route;
+        audio->first_pcm_ns = audio->play_ns = 0;
         audio->device_rate = (uint32_t)route & RATE_MASK;
         audio->target = ((uint32_t)route >> TARGET_SHIFT) & 31u;
         audio->output = ((uint32_t)route >> OUTPUT_SHIFT) & 3u;
@@ -204,6 +210,7 @@ static OSStatus prepare(AppleAudio *audio) {
     atomic_init(&callbacks->drained, 0);
     atomic_init(&callbacks->low_events, 0);
     atomic_init(&callbacks->min_depth, BUFFERS + 1);
+    atomic_init(&callbacks->window_min_depth, BUFFERS + 1);
     atomic_init(&callbacks->accepting, false);
     atomic_init(&callbacks->played_pcm, false);
     atomic_init(&callbacks->monitor_drain, false);
@@ -251,6 +258,7 @@ static bool enqueue(AppleAudio *audio, bool silence) {
     }
     if (!audio->primed && !silence) {
         audio->primed = 1;
+        if (audio->measure_output) audio->first_pcm_ns = orre_host_monotonic_ns(NULL);
         orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_ENQUEUED);
     }
     return true;
@@ -335,6 +343,8 @@ static void refill(AppleAudio *audio) {
     }
     if (inserted) {
         audio->silence_buffers += inserted;
+        if (!audio->refill_first_ns) audio->refill_first_ns = first_ns;
+        audio->refill_silence += inserted;
         OrreAudioSilence *route = &audio->route_silence[audio->output];
         if (!route->count) route->first_ns = first_ns;
         route->last_ns = last_ns;
@@ -419,6 +429,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
             retry_queue(audio, error, now);
         } else {
             audio->started = 1;
+            if (audio->measure_output) audio->play_ns = orre_host_monotonic_ns(NULL);
             audio->running_check_at = now + retry_interval;
             orre_xd_startup_checkpoint(ORRE_XD_AUDIO_QUEUE_STARTED);
         }
@@ -444,6 +455,16 @@ static void metrics(void *context, OrreAudioMetrics *summary) {
     summary->minimum_buffers = minimum <= BUFFERS ? (int32_t)minimum : -1;
     summary->recoveries = audio->recovered;
     summary->silence_buffers = audio->silence_buffers;
+    unsigned window_minimum = audio->callbacks ?
+        atomic_exchange_explicit(&audio->callbacks->window_min_depth, BUFFERS + 1, memory_order_relaxed) : BUFFERS + 1;
+    summary->window_minimum_buffers = window_minimum <= BUFFERS ? (int32_t)window_minimum : -1;
+    summary->queue_first_pcm_ns = audio->first_pcm_ns;
+    summary->queue_play_ns = audio->play_ns;
+    summary->refill_first_ns = audio->refill_first_ns;
+    summary->refill_silence = audio->refill_silence;
+    summary->refilling = audio->refilling;
+    audio->refill_first_ns = 0;
+    audio->refill_silence = 0;
     summary->returned = audio->returned;
     summary->drained = audio->drained;
     if (audio->callbacks) {
