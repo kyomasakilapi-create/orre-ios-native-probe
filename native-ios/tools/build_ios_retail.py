@@ -103,6 +103,12 @@ def test_mac_disc(work, zstd):
         *(NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c')), '-o', japanese)
     records['XD日本語の字形読込・制御・行幅'] = run(japanese)
     print(records['XD日本語の字形読込・制御・行幅'], flush=True)
+    slots = work / 'host-xd-field-slots'
+    run(*clang, '-DORRE_RUNTIME_BUILD', NATIVE / 'tests/xd_field_slots_test.m', APP / 'xd_field_slots.m',
+        *(NATIVE / 'core' / f'{name}.c' for name in ('xd_field_save', 'guest_window', 'guest_access', 'runtime_core')),
+        '-framework', 'Foundation', '-o', slots)
+    records['XDフィールドの保存枠と再起動後の復元'] = run(slots)
+    print(records['XDフィールドの保存枠と再起動後の復元'], flush=True)
     print(result, flush=True)
     return records
 
@@ -129,7 +135,7 @@ def compile_app(app, work, root, renderer_source):
         flags.extend(('-I', include))
     objects = []
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
-    sources += XD_TEXT_PACK_SOURCES + [XD_MESSAGE_SOURCE, APP / 'xd_japanese_session.m']
+    sources += XD_TEXT_PACK_SOURCES + [XD_MESSAGE_SOURCE, APP / 'xd_japanese_session.m', APP / 'xd_field_slots.m']
     sources += [NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c')]
     sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', APP / 'xd_touch_view.m', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:

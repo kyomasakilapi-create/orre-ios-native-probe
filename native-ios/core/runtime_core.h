@@ -3,6 +3,7 @@
 #include "disc_reader.h"
 #include "guest_access.h"
 #include "xd_battle_random.h"
+#include "xd_field_save.h"
 #include "xd_japanese.h"
 #define ORRE_EVENT_LIMIT 128
 #define ORRE_SOURCE_LIMIT 4
@@ -51,6 +52,7 @@ typedef struct {
     void (*xd_startup_call_failure)(void *context, const char *message);
     void *xd_startup_context;
     OrreXdJapanese *xd_japanese;
+    const OrreXdFieldSave *xd_field_save;
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
     int (*xd_take_warning_a)(void *context);

@@ -10,6 +10,7 @@
 #import "disc_import.h"
 #import "xd_disc_open.h"
 #import "xd_retail_view.h"
+#import "xd_field_slots.h"
 #import "xd_touch_view.h"
 #import "xd_text_pack.h"
 #import "xd_text_pack_store.h"
@@ -331,6 +332,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [touchSetting addArrangedSubview:haptics];
     [stack addArrangedSubview:touchSetting];
     self.retailButton = [self button:@"原作を起動" action:@selector(startRetail) stack:stack];
+    [self button:@"その場セーブを読み込む" action:@selector(openFieldSlots) stack:stack];
     self.lastRetailStatus = [self label:@"" stack:stack];
     [self button:@"原作起動報告" action:@selector(openBootLog) stack:stack];
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
@@ -406,6 +408,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     }
     if (![NSUserDefaults.standardUserDefaults boolForKey:@"OrreTouchSetupOpened"]) return;
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"] && !self.japaneseSourceReady) return;
+    for (NSUInteger slot = 1; slot <= ORRE_XD_FIELD_SAVE_SLOTS; ++slot)
+        if ([NSFileManager.defaultManager fileExistsAtPath:OrreXdFieldSlotURL(self.discStore.root, slot).path]) return;
     NSDictionary *current = [self.discStore selectedRuntime:NULL];
     if ([current[@"pinned_xd"] boolValue]) [self startRetail];
 }
@@ -420,6 +424,35 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"OrreTouchSetupOpened"];
     [self.navigationController pushViewController:orre_create_xd_retail_view(self.discStore,
         [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"]) animated:YES];
+}
+- (void)openFieldSlots {
+    if (self.discProgress || self.xdTextPackProgress || self.xdTextPackPicker || self.languageSourcePicker) return;
+    NSDictionary *runtime = [self.discStore selectedRuntime:NULL];
+    BOOL canLoad = [runtime[@"pinned_xd"] boolValue];
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"その場セーブを読み込む"
+        message:canLoad ? nil : @"北米版XDの固定ディスクを選択してください。" preferredStyle:UIAlertControllerStyleAlert];
+    for (NSUInteger slot = 1; slot <= ORRE_XD_FIELD_SAVE_SLOTS; ++slot) {
+        NSURL *url = OrreXdFieldSlotURL(self.discStore.root, slot);
+        BOOL used = [NSFileManager.defaultManager fileExistsAtPath:url.path];
+        NSString *title = [NSString stringWithFormat:@"枠 %lu%@", (unsigned long)slot, used ? @"" : @"（空）"];
+        UIAlertAction *action = [UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault
+            handler:^(__unused UIAlertAction *action) { [self confirmFieldLoad:slot]; }];
+        action.enabled = canLoad && used;
+        [menu addAction:action];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:menu animated:YES completion:nil];
+}
+- (void)confirmFieldLoad:(NSUInteger)slot {
+    UIAlertController *confirm = [UIAlertController alertControllerWithTitle:@"この地点から再開しますか？"
+        message:[NSString stringWithFormat:@"枠 %lu のフィールドを読み込みます。原作のタイトル画面で A を押してください。", (unsigned long)slot]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"キャンセル" style:UIAlertActionStyleCancel handler:nil]];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"読み込む" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+        [self.navigationController pushViewController:orre_load_xd_field_slot(self.discStore,
+            [NSUserDefaults.standardUserDefaults boolForKey:@"OrreDiagnostics"], slot) animated:YES];
+    }]];
+    [self presentViewController:confirm animated:YES completion:nil];
 }
 - (void)openBootLog {
     [self.navigationController pushViewController:orre_create_xd_boot_log_view() animated:YES];

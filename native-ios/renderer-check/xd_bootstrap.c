@@ -83,6 +83,7 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     session->runtime.xd_startup_call_failure = startup_call_failure;
     session->runtime.xd_startup_context = session;
     session->runtime.xd_japanese = session->host->japanese;
+    session->runtime.xd_field_save = session->host->field_save;
     session->runtime.xd_diagnostic_mode = session->host->diagnostic_mode;
     session->runtime.xd_take_warning_a = take_warning_a;
     if (session->host->pad_backend && !orre_pad_bind(&session->runtime, session->host->pad_backend))

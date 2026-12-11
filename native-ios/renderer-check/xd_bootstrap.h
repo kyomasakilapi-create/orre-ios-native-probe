@@ -46,6 +46,7 @@ typedef struct {
     const OrrePadBackend *pad_backend;
     void (*call_failure)(void *context, const char *message);
     OrreXdJapanese *japanese;
+    const OrreXdFieldSave *field_save;
 } OrreXdBootHost;
 
 /* 呼出側が保持するreaderから固定版のディスクを照合し、静的生成した原作の入口を実行する。 */

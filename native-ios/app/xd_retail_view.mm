@@ -11,6 +11,7 @@
 #include "xd_bootstrap.h"
 #import "xd_touch_view.h"
 #import "xd_japanese_session.h"
+#import "xd_field_slots.h"
 #include "xd_ai_apple.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
@@ -174,7 +175,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 }
 
 @interface OrreRetailController : UIViewController
-- (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics;
+- (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics loadSlot:(NSUInteger)slot;
 - (void)reportPhase:(OrreXdBootPhase)phase;
 - (void)recordMetalWait:(const char *)function;
 - (BOOL)takeWarningTap;
@@ -186,6 +187,11 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)resumeRetailAudioSessionIfNeeded;
 - (void)publishRetailAudioSession:(NSString *)reason error:(NSError *)error;
 - (void)recordAudioRoute:(NSString *)reason error:(NSError *)error refreshRoute:(BOOL)refreshRoute;
+- (uint32_t)fieldBoundary;
+- (void)fieldCaptured:(const void *)data floor:(uint32_t)floor seed:(uint32_t)seed;
+- (uint32_t)fieldRestoreTo:(void *)data;
+- (uint32_t)fieldSeed;
+- (void)fieldRestoreStatus:(uint32_t)status;
 @end
 
 @interface OrrePresentationTick : NSObject
@@ -238,6 +244,26 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     [(__bridge OrreRetailController *)context presentFrame:frame];
 }
 
+static uint32_t fieldBoundary(void *context) {
+    return [(__bridge OrreRetailController *)context fieldBoundary];
+}
+
+static void fieldCaptured(void *context, const void *data, uint32_t floor, uint32_t seed) {
+    [(__bridge OrreRetailController *)context fieldCaptured:data floor:floor seed:seed];
+}
+
+static uint32_t fieldRestore(void *context, void *data) {
+    return [(__bridge OrreRetailController *)context fieldRestoreTo:data];
+}
+
+static uint32_t fieldSeed(void *context) {
+    return [(__bridge OrreRetailController *)context fieldSeed];
+}
+
+static void fieldRestoreStatus(void *context, uint32_t status) {
+    [(__bridge OrreRetailController *)context fieldRestoreStatus:status];
+}
+
 @implementation OrreRetailController {
     OrreDiscStore *_store;
     UILabel *_status;
@@ -276,6 +302,14 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     BOOL _missedAdvanceCheckpoint;
     nw_path_monitor_t _networkAtBoot;
     BOOL _diagnostics;
+    NSUInteger _requestedLoadSlot;
+    OrreXdFieldSlot *_fieldLoad;
+    OrreDiscRevision _fieldDisc;
+    uint32_t _fieldBuild;
+    std::atomic<uint64_t> _fieldReadyAt, _fieldSaveRequest;
+    uint64_t _fieldRequestNumber;
+    NSUInteger _fieldWritingSlot;
+    BOOL _fieldSaveBusy;
     OrreXdJapaneseSession *_japanese;
     std::atomic_bool _warningTap;
     std::atomic_bool _warningFinished;
@@ -303,10 +337,14 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     NSUInteger _captureIndex;
 }
 
-- (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics {
+- (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics loadSlot:(NSUInteger)slot {
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _store = store;
         _diagnostics = diagnostics;
+        _requestedLoadSlot = slot;
+        _fieldBuild = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue];
+        _fieldReadyAt.store(0);
+        _fieldSaveRequest.store(0);
         _warningTap.store(false);
         _warningFinished.store(false);
     }
@@ -418,7 +456,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             style:UIBarButtonItemStylePlain target:self action:@selector(queueWarningAdvance)];
         _screen.userInteractionEnabled = YES;
         [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
-    }
+    } else [self showFieldMenuButton];
     [self.view addSubview:_screen];
     _controls = [OrreTouchView new];
     _controls.translatesAutoresizingMaskIntoConstraints = NO;
@@ -439,6 +477,103 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         [_controls.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
         [_controls.heightAnchor constraintGreaterThanOrEqualToConstant:148], half
     ]];
+}
+
+- (void)showFieldMenuButton {
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"保存枠"
+        style:UIBarButtonItemStylePlain target:self action:@selector(showFieldMenu)];
+}
+
+- (void)fieldNotice:(NSString *)title message:(NSString *)message {
+    UIAlertController *notice = [UIAlertController alertControllerWithTitle:title message:message
+        preferredStyle:UIAlertControllerStyleAlert];
+    [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+    if (self.view.window && !self.presentedViewController) [self presentViewController:notice animated:YES completion:nil];
+}
+
+- (BOOL)canSaveField {
+    const uint64_t tick = _fieldReadyAt.load();
+    return !_fieldSaveBusy && tick && orre_host_monotonic_ns(NULL) - tick <= 250 * NSEC_PER_MSEC;
+}
+
+- (void)showFieldMenu {
+    const BOOL canSave = [self canSaveField];
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"その場セーブ"
+        message:canSave ? nil : @"今はセーブできません。戦闘・会話・演出・画面の切り替えが終わり、フィールドを歩ける状態で開いてください。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    for (NSUInteger slot = 1; slot <= ORRE_XD_FIELD_SAVE_SLOTS; ++slot) {
+        NSURL *url = OrreXdFieldSlotURL(_store.root, slot);
+        BOOL used = [NSFileManager.defaultManager fileExistsAtPath:url.path];
+        NSString *title = [NSString stringWithFormat:@"枠 %lu に%@", (unsigned long)slot, used ? @"上書き" : @"保存"];
+        UIAlertAction *action = [UIAlertAction actionWithTitle:title
+            style:used ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault
+            handler:^(__unused UIAlertAction *action) { [self queueFieldSave:slot]; }];
+        action.enabled = canSave;
+        [menu addAction:action];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)queueFieldSave:(NSUInteger)slot {
+    if (![self canSaveField]) {
+        [self fieldNotice:@"今はセーブできません" message:@"フィールドを歩ける状態でもう一度開いてください。"];
+        return;
+    }
+    _fieldSaveBusy = YES;
+    const uint64_t request = (++_fieldRequestNumber << 8) | slot;
+    _fieldSaveRequest.store(request);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        uint64_t expected = request;
+        if (self->_fieldSaveRequest.compare_exchange_strong(expected, 0)) {
+            self->_fieldSaveBusy = NO;
+            [self fieldNotice:@"今はセーブできません" message:@"フィールドを歩ける状態でもう一度開いてください。"];
+        }
+    });
+}
+
+- (uint32_t)fieldBoundary {
+    _fieldReadyAt.store(orre_host_monotonic_ns(NULL));
+    if (!_fieldSaveRequest.load()) return 0;
+    _fieldWritingSlot = _fieldSaveRequest.exchange(0) & 0xff;
+    return _fieldWritingSlot != 0;
+}
+
+- (void)fieldCaptured:(const void *)data floor:(uint32_t)floor seed:(uint32_t)seed {
+    const NSUInteger slot = _fieldWritingSlot;
+    _fieldWritingSlot = 0;
+    if (!slot) return;
+    NSData *state = data ? [NSData dataWithBytes:data length:ORRE_XD_FIELD_SAVE_BYTES] : nil;
+    OrreDiscRevision disc = _fieldDisc;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSError *error = nil;
+        BOOL ok = OrreXdFieldSlotWrite(self->_store.root, slot, &disc, self->_fieldBuild, floor, seed, state, &error);
+        NSString *message = ok ? [NSString stringWithFormat:@"枠 %lu・地点 %u", (unsigned long)slot, floor] : error.localizedDescription;
+        [bootLog() recordGameplayCheckpoint:[NSString stringWithFormat:@"その場セーブ %@　%@", ok ? @"完了" : @"失敗", message]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_fieldSaveBusy = NO;
+            [self fieldNotice:ok ? @"保存しました" : @"保存できませんでした" message:message];
+        });
+    });
+}
+
+- (uint32_t)fieldRestoreTo:(void *)data {
+    if (!_fieldLoad) return 0;
+    if (data) memcpy(data, _fieldLoad.state.bytes, ORRE_XD_FIELD_SAVE_BYTES);
+    return _fieldLoad.floorID;
+}
+
+- (uint32_t)fieldSeed { return _fieldLoad.seed; }
+
+- (void)fieldRestoreStatus:(uint32_t)status {
+    NSString *message = status == ORRE_FIELD_RESTORED
+        ? [NSString stringWithFormat:@"その場セーブ　読込完了　枠 %lu・地点 %u", (unsigned long)_requestedLoadSlot, _fieldLoad.floorID]
+        : @"その場セーブ　フィールドの再入場を確認できませんでした。";
+    _fieldLoad = nil;
+    [bootLog() recordGameplayCheckpoint:message];
+    if (status != ORRE_FIELD_RESTORED) dispatch_async(dispatch_get_main_queue(), ^{
+        [self fieldNotice:@"読込を確認できませんでした" message:message];
+    });
 }
 
 - (void)queueWarningTap:(UITapGestureRecognizer *)gesture {
@@ -784,6 +919,17 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
             BOOL requested = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"];
             if (disc) {
                 const OrreDiscRevision revision = disc.revision;
+                self->_fieldDisc = revision;
+                if (self->_requestedLoadSlot) {
+                    NSError *slotError = nil;
+                    self->_fieldLoad = OrreXdFieldSlotRead(self->_store.root, self->_requestedLoadSlot,
+                        &revision, self->_fieldBuild, &slotError);
+                    if (!self->_fieldLoad) {
+                        NSString *reason = slotError.localizedDescription;
+                        [bootLog() recordGameplayCheckpoint:[@"その場セーブ　読込拒否　" stringByAppendingString:reason ?: @""]];
+                        dispatch_async(dispatch_get_main_queue(), ^{ [self fieldNotice:@"読込できませんでした" message:reason]; });
+                    }
+                }
                 OrreXdTextPackStore *packs = [[OrreXdTextPackStore alloc] initWithRoot:self->_store.root];
                 NSError *packError = nil;
                 OrreXdTextPack *pack = [packs activeForRevision:&revision error:&packError];
@@ -803,8 +949,10 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 [bootLog() recordGameplayCheckpoint:display];
                 OrreRetailPad controls{_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
+                const OrreXdFieldSave saves{(__bridge void *)self, fieldBoundary, fieldCaptured,
+                    fieldRestore, fieldSeed, fieldRestoreStatus};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core};
+                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core, &saves};
                 char detail[512] = {};
                 _originalStage.store(0, std::memory_order_relaxed);
                 _lastMetalWaitStage = ~0u;
@@ -912,7 +1060,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _originalStage.store(step, std::memory_order_relaxed);
     if (step == 165) {
         _warningFinished.store(true);
-        dispatch_async(dispatch_get_main_queue(), ^{ self.navigationItem.leftBarButtonItem = nil; });
+        dispatch_async(dispatch_get_main_queue(), ^{ [self showFieldMenuButton]; });
     }
     const bool audio = (step >= 168 && step <= ORRE_XD_AUDIO_SAMPLE_READY) ||
         (step >= ORRE_XD_AUDIO_BGM && step <= ORRE_XD_AUDIO_STREAM) ||
@@ -1322,5 +1470,9 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 @end
 
 UIViewController *orre_create_xd_retail_view(OrreDiscStore *store, BOOL diagnostics) {
-    return [[OrreRetailController alloc] initWithStore:store diagnostics:diagnostics];
+    return [[OrreRetailController alloc] initWithStore:store diagnostics:diagnostics loadSlot:0];
+}
+
+UIViewController *orre_load_xd_field_slot(OrreDiscStore *store, BOOL diagnostics, NSUInteger slot) {
+    return [[OrreRetailController alloc] initWithStore:store diagnostics:diagnostics loadSlot:slot];
 }
