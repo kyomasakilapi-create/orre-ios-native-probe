@@ -490,7 +490,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
 
 - (void)reportForeground:(NSNotification *)notification {
     (void)notification;
-    _inBackground.store(false);
+    if (_inBackground.exchange(false)) _backgroundGeneration.fetch_add(1);
     if (!_finished) [bootLog() finishWithState:@"実行中"];
 }
 

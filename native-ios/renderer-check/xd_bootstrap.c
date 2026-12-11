@@ -641,6 +641,12 @@ static int audio_test_during_render_wait(OrreRuntime *runtime, AudioFixture *fix
     AIStartDMA();
     OrreAudioMetrics discarded, measured;
     if (!orre_ai_take_metrics(&discarded)) return 0;
+    extern void orre_xd_audio_synth_callback(void);
+    extern void orre_xd_audio_bgm_refill_wait(uint32_t);
+    extern void orre_xd_audio_stream_backlog(uint32_t, uint32_t, uint32_t, uint32_t);
+    orre_xd_audio_synth_callback();
+    orre_xd_audio_bgm_refill_wait(320);
+    orre_xd_audio_stream_backlog(320, 160, 1024, 32000);
     orre_sms_gx_set_audio_service(orre_runtime_service_render_audio, runtime);
     const int old = OSDisableInterrupts();
     const int masked = orre_sms_gx_service_audio() == 0 && fixture->submitted == 0;
@@ -673,6 +679,10 @@ static int audio_test_during_render_wait(OrreRuntime *runtime, AudioFixture *fix
     const int ok = masked && !wait.missed && orre_ai_take_metrics(&measured) &&
         measured.dma_dispatches == 3600 && measured.dma_frames == 576000 &&
         measured.dma_max_gap_ticks == 202500 && measured.dma_rebases == 0 &&
+        measured.synth_callbacks == 1 && measured.bgm_wait_checks == 1 &&
+        measured.bgm_max_late_samples == 320 && measured.stream_checks == 1 &&
+        measured.stream_max_gap == 320 && measured.stream_max_short == 160 &&
+        measured.stream_max_short_ms == 5.0 && !measured.pcm_jumps &&
         fixture->submitted == 3600 && !pending_irq && runtime->pending == 1;
     if (orre_runtime_poll(runtime) != 1 || pending_irq != 1 || !ok) return 0;
     printf("ORRE_XD_AUDIO_RENDER_STALL 4s 700-900ms + 14s 200 DMA/s 32000 PCM frames/s\n");
