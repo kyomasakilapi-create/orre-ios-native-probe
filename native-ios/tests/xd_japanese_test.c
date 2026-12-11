@@ -179,7 +179,7 @@ int main(void) {
     assert(actual.registered_entries[1] == 3);
     orre_xd_japanese_fonts_free(&actual);
     const OrreXdFontLocation locations[] = {
-        {.source = {.file = "common.fsys", .member = 1, .section = 1, .bank = 1, .offset = 4}, .glyphs = 4},
+        {.source = {.file = "common.fsys", .member = 1, .section = 1, .bank = 1, .offset = 4}, .glyphs = 3},
         {.source = {.file = "common.fsys", .member = 1, .section = 1, .bank = 1, .offset = 4}, .glyphs = 6},
     };
     assert(orre_xd_japanese_fonts_read_locations(&disc, required, counts, locations, 2, &actual));
