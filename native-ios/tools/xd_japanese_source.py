@@ -6,7 +6,16 @@ def adapt_japanese_lookup(text):
     original = 'return (u8*)bank + entries[mid].offset;'
     if text.count(anchor) != 1 or text.count(original) != 3:
         raise ValueError('固定XDの3つの文章検索入口が一致しません')
+    from xd_field_save_source import insert
+    text = insert(text, '    text = msgFind(key, &bank);\n    if (text == 0) {\n        GSlogWrite', '''    orre_xd_japanese_box(key, 1, 0, 0);
+    text = msgFind(key, &bank);
+    if (text == 0) {
+        GSlogWrite''')
+    text = insert(text, '    t = &Task;\n    text = msgFind(msg, &bank);', '''    t = &Task;
+    orre_xd_japanese_box(msg, h > 0 && h <= 32 ? 3 : 2, w > 0 ? w : 0, h > 0 ? h : 0);
+    text = msgFind(msg, &bank);''')
     text = text.replace(anchor, '''extern "C" u8* orre_xd_japanese_message(u32 key, u32 font, u8* original);
+extern "C" void orre_xd_japanese_box(u32, u32, u32, u32);
 extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
 
 '''+anchor)
@@ -24,6 +33,19 @@ extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
     return (FontEntry*)((u8*)supplementalBank + entryOffset);
 }
 
+extern "C" u32 orre_xd_native_text_lines(u32 font, u32 height)
+{
+    if (!_pMw || font > 1 || !height) return 0;
+    for (s32 i = 0; i < _pMw->fontCount; ++i) {
+        FontSlot* slot = &_pMw->fonts[i];
+        if (slot->id == font && slot->info) {
+            const u32 spacing = font ? 6 : pokecoloGetLanguage() == 1 ? 15 : 11;
+            return (height + spacing) / (slot->height + spacing);
+        }
+    }
+    return 0;
+}
+
 extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
 {
     if (!_pMw || font > 1 || code > 0xFFFF) return -1;
@@ -39,3 +61,24 @@ extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
     return -1;
 }''')
     return text[:begin] + search + text[end:]
+
+
+def adapt_japanese_dialogue(text):
+    from xd_field_save_source import insert
+    text = insert(text, 'struct tagWINDOW_WORK {', 'struct tagSPRITE_WORK;\n\nstruct tagWINDOW_WORK {')
+    text = insert(text, '    void* slot24;', '    tagSPRITE_WORK* itemSprites;')
+    text = insert(text, 'struct tagSPRITE_WORK {\n    void* slot0;', 'struct tagSPRITE_WORK {\n    tagSPRITE_WORK* next;')
+    text = insert(text, 'extern "C" {\n\ns32 winMsgDraw', '''extern "C" void orre_xd_japanese_box(u32, u32, u32, u32);
+
+extern "C" {
+
+s32 winMsgDraw''')
+    return insert(text, '            GSmsgExec(fw->msg, layer, fw->b5);', '''            if (w->menuID != 0x53) {
+                for (tagSPRITE_WORK* item = w->itemSprites; item; item = item->next) {
+                    if (item->slot48 == (void*)winMsgDraw && item->w > 0 && item->h > 0) {
+                        orre_xd_japanese_box(GC_ADDR32((void*)fw->msg), 1, item->w, item->h);
+                        break;
+                    }
+                }
+            }
+            GSmsgExec(fw->msg, layer, fw->b5);''')

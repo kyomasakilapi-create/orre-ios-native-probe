@@ -41,7 +41,55 @@ typedef struct {
 } Measure;
 
 static int line_break(unsigned code) {
-    return code == 0x10000 || code == 0x10002 || code == 0x10003 || code == 0x1006d || code == 0x1006e;
+    return code == 0x10000 || code == 0x10001 || code == 0x10002 || code == 0x10003 ||
+           code == 0x1006d || code == 0x1006e;
+}
+
+static unsigned substitution_cells(unsigned code) {
+    if (code >= 0x0d && code <= 0x14) {
+        if (code == 0x0d || code == 0x0e) return 32;
+        return 11;
+    }
+    if (code >= 0x15 && code <= 0x27) return code == 0x24 ? 32 : 16;
+    if (code >= 0x28 && code <= 0x37) return code == 0x31 || code == 0x37 ? 32 : 16;
+    if (code == 0x39) return 16;
+    if (code >= 0x41 && code <= 0x51) return 16;
+    if (code >= 0x55 && code <= 0x59) return 32;
+    if ((code >= 0x5f && code <= 0x69) || code == 0x6b || code == 0x6c) return 16;
+    return 0;
+}
+
+static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsigned font, OrreXdGlyphWidth width,
+                                     unsigned *plain, unsigned *estimated, unsigned *lines) {
+    unsigned line = 0, reserves = 0, rows = 1;
+    *plain = 0;
+    *estimated = 0;
+    *lines = 1;
+    Token token;
+    while (next_token(&bytes, &size, &token)) {
+        const unsigned code = token.code;
+        if (!code || line_break(code)) {
+            if (line > *plain) *plain = line;
+            if (line + reserves > *estimated) *estimated = line + reserves;
+            if (rows > *lines) *lines = rows;
+            if (!code) return ORRE_XD_JP_OK;
+            if (code == 0x10000 || code == 0x10001) ++rows;
+            else rows = 1;
+            line = 0;
+            reserves = 0;
+        } else if (code <= 0xffff) {
+            int pixels = width(font, code);
+            if (pixels < 0) return ORRE_XD_JP_GLYPH;
+            if (pixels > 1024 || line > 32768) return ORRE_XD_JP_WIDTH;
+            line += (unsigned)pixels + (code == 0x300c ? 32 : 0);
+        } else if (code == 0x10007) {
+            if (token.operands[0] > 1) return ORRE_XD_JP_CONTROL;
+            font = token.operands[0];
+        } else {
+            reserves += substitution_cells(code & 0xff) * (font ? 12 : 16);
+        }
+    }
+    return ORRE_XD_JP_FORMAT;
 }
 
 static OrreXdJapaneseResult segment(Measure *m, Token *control, unsigned *advance, OrreXdGlyphWidth width,
@@ -107,8 +155,32 @@ OrreXdJapaneseResult orre_xd_japanese_measure(const uint8_t *original, size_t or
     if (b.line > b.widest) b.widest = b.line;
     const unsigned line_over = b.widest > a.widest ? b.widest - a.widest : 0;
     const unsigned segment_over = constrained ? constrained_over : 0;
-    if (widths) *widths = (OrreXdJapaneseWidths){a.widest, b.widest, line_over, segment_over};
+    if (widths) *widths = (OrreXdJapaneseWidths){.original = a.widest, .translated = b.widest,
+        .line_over = line_over, .control_over = segment_over};
     return line_over || segment_over ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
+}
+
+OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t original_size,
+    const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, OrreXdTextBox *observed, OrreXdJapaneseWidths *widths) {
+    OrreXdJapaneseResult legacy = orre_xd_japanese_measure(original, original_size, translation, translation_size,
+                                                         font, width, widths);
+    if (legacy != ORRE_XD_JP_OK && legacy != ORRE_XD_JP_WIDTH) return legacy;
+    unsigned a, b, original_estimated, translated_estimated, original_lines, translated_lines;
+    OrreXdJapaneseResult result = layout_size(original, original_size, font, width, &a, &original_estimated, &original_lines);
+    if (result != ORRE_XD_JP_OK) return result == ORRE_XD_JP_GLYPH ? ORRE_XD_JP_ORIGINAL_GLYPH : result;
+    result = layout_size(translation, translation_size, font, width, &b, &translated_estimated, &translated_lines);
+    if (result != ORRE_XD_JP_OK) return result;
+    if (original_estimated > observed->width) observed->width = original_estimated;
+    if (original_lines > observed->lines) observed->lines = original_lines;
+    const unsigned limit = box.width ? box.width : observed->width;
+    const unsigned line_limit = box.lines ? box.lines : observed->lines;
+    const unsigned line_over = b > limit ? b - limit : 0;
+    const unsigned estimate_over = translated_estimated > limit ? translated_estimated - limit : 0;
+    const unsigned count_over = translated_lines > line_limit ? translated_lines - line_limit : 0;
+    *widths = (OrreXdJapaneseWidths){a, b, line_over, estimate_over > line_over ? estimate_over - line_over : 0,
+        limit, translated_lines, line_limit, count_over, legacy == ORRE_XD_JP_WIDTH, box.width != 0};
+    return estimate_over || count_over ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
 }
 
 OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,

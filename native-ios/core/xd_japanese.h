@@ -6,6 +6,8 @@
 extern "C" {
 #endif
 
+enum { ORRE_TEXT_UNKNOWN, ORRE_TEXT_DIALOGUE, ORRE_TEXT_MENU, ORRE_TEXT_BUTTON, ORRE_TEXT_KIND_COUNT };
+typedef struct { unsigned kind, width, lines; } OrreXdTextBox;
 typedef struct {
     void *context;
     const void *banks[2];  /* BE FontBlock, retained by the boot host */
@@ -13,7 +15,9 @@ typedef struct {
     void *guest_banks[2];
     void *text_pool;
     size_t text_bytes;
-    void *(*translate)(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent);
+    void *(*translate)(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent,
+                       OrreXdTextBox box);
+    struct { uint32_t key; OrreXdTextBox box; } boxes[128];
 } OrreXdJapanese;
 typedef int (*OrreXdGlyphWidth)(unsigned font, unsigned code);
 
@@ -25,7 +29,11 @@ typedef enum {
 size_t orre_xd_japanese_payload_size(const uint8_t *guest, size_t size);
 typedef struct {
     unsigned original, translated, line_over, control_over;
+    unsigned limit, lines, line_limit, line_count_over, legacy_over, box_limit;
 } OrreXdJapaneseWidths;
+OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t original_size,
+    const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, OrreXdTextBox *observed, OrreXdJapaneseWidths *widths);
 OrreXdJapaneseResult orre_xd_japanese_measure(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
     OrreXdJapaneseWidths *widths);

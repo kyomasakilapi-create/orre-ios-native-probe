@@ -63,6 +63,19 @@ void *orre_xd_japanese_text_alloc(const void *bytes, size_t size) {
     return pointer;
 }
 
+uint32_t orre_xd_native_text_lines(uint32_t font, uint32_t height);
+
+void orre_xd_japanese_box(uint32_t key, uint32_t kind, uint32_t width, uint32_t lines) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    if (!locale || !key || kind >= ORRE_TEXT_KIND_COUNT || width > 1024 || lines > 512) return;
+    const unsigned slot = (key ^ (key >> 7) ^ (key >> 20)) % 128;
+    if (locale->boxes[slot].key == key && locale->boxes[slot].box.kind == kind &&
+        locale->boxes[slot].box.width && !width) return;
+    locale->boxes[slot].key = key;
+    locale->boxes[slot].box = (OrreXdTextBox){kind, width, lines};
+}
+
 uint8_t *orre_xd_japanese_message(uint32_t key, uint32_t font, uint8_t *original) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
@@ -71,7 +84,11 @@ uint8_t *orre_xd_japanese_message(uint32_t key, uint32_t font, uint8_t *original
     const void *native = NULL;
     while (extent >= 2 && !(native = orre_guest_checked(runtime->window, original, extent, NULL))) extent /= 2;
     if (!native) return original;
-    void *translated = locale->translate(locale->context, key, font, native, extent);
+    const unsigned slot = (key ^ (key >> 7) ^ (key >> 20)) % 128;
+    OrreXdTextBox box = {0};
+    if (locale->boxes[slot].key == key) box = locale->boxes[slot].box;
+    if (box.lines) box.lines = orre_xd_native_text_lines(font, box.lines);
+    void *translated = locale->translate(locale->context, key, font, native, extent, box);
     return translated ? translated : original;
 }
 

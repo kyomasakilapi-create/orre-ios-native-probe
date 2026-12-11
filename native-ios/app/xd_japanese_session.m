@@ -24,12 +24,12 @@ static int read_font_bytes(void *context, uint64_t offset, void *destination, si
 }
 
 @interface OrreXdJapaneseSession ()
-- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent;
+- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent box:(OrreXdTextBox)box;
 @end
 
-static void *translate(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent) {
+static void *translate(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent, OrreXdTextBox box) {
     @autoreleasepool {
-        return [(__bridge OrreXdJapaneseSession *)context translateKey:key font:font source:source extent:extent];
+        return [(__bridge OrreXdJapaneseSession *)context translateKey:key font:font source:source extent:extent box:box];
     }
 }
 
@@ -40,6 +40,9 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     NSMutableDictionary<NSData *, NSValue *> *_text;
     NSMutableDictionary<NSNumber *, NSString *> *_sourceComparisons;
     NSMutableDictionary<NSNumber *, NSString *> *_widthComparisons;
+    OrreXdTextBox _observedText[ORRE_TEXT_KIND_COUNT][2];
+    NSMutableIndexSet *_legacyWidth;
+    NSMutableIndexSet *_legacyStillWide;
     NSMutableIndexSet *_translated;
     NSMutableIndexSet *_unlisted;
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_fallback;
@@ -53,6 +56,8 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     _text = [NSMutableDictionary dictionary];
     _sourceComparisons = [NSMutableDictionary dictionary];
     _widthComparisons = [NSMutableDictionary dictionary];
+    _legacyWidth = [NSMutableIndexSet indexSet];
+    _legacyStillWide = [NSMutableIndexSet indexSet];
     _fonts.shared_rel_member = -1;
     _translated = [NSMutableIndexSet indexSet];
     _unlisted = [NSMutableIndexSet indexSet];
@@ -185,7 +190,7 @@ static NSString *itemLabel(NSUInteger index) {
     return [NSString stringWithFormat:@"%08X/f%u",(unsigned)(index >> 1),(unsigned)(index & 1)];
 }
 
-- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent {
+- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent box:(OrreXdTextBox)box {
     NSUInteger index = ((NSUInteger)key << 1) | font;
     if (![_pack hasGuestCandidateForKey:key font:font]) {
         @synchronized (self) {
@@ -198,14 +203,16 @@ static NSString *itemLabel(NSUInteger index) {
     void *out = NULL;
     NSData *be = nil;
     OrreXdJapaneseWidths widths = {0};
+    unsigned measured = 0;
     if (length) {
         be = [NSData dataWithBytesNoCopy:(void *)source length:length freeWhenDone:NO];
         BOOL ambiguous = NO;
         NSData *bytes = [_pack guestTranslationForKey:key font:font originalBytes:be ambiguous:&ambiguous];
         if (!bytes) reason = @(ambiguous ? AmbiguousSource : SourceMismatch);
         else {
-            OrreXdJapaneseResult fit = orre_xd_japanese_measure(source, length+2, bytes.bytes, bytes.length, font,
-                                                              orre_xd_native_glyph_width, &widths);
+            OrreXdJapaneseResult fit = orre_xd_japanese_layout(source, length+2, bytes.bytes, bytes.length, font,
+                orre_xd_native_glyph_width, box, &_observedText[box.kind][font], &widths);
+            measured = widths.limit != 0;
             if (fit != ORRE_XD_JP_OK) reason = @(fit);
             else {
                 out = [_text[bytes] pointerValue];
@@ -218,18 +225,29 @@ static NSString *itemLabel(NSUInteger index) {
         }
     }
     @synchronized (self) {
+        if (measured && (widths.legacy_over || widths.line_over || widths.control_over || widths.line_count_over)) {
+            if (widths.legacy_over) {
+                [_legacyWidth addIndex:index];
+                if (widths.line_over || widths.control_over || widths.line_count_over) [_legacyStillWide addIndex:index];
+                else [_legacyStillWide removeIndex:index];
+            }
+            if (_widthComparisons[@(index)] || _widthComparisons.count < 128) {
+                NSArray *kinds = @[@"部品未特定", @"会話", @"メニュー項目", @"ボタン"];
+                _widthComparisons[@(index)] = [NSString stringWithFormat:
+                    @"%@ %@ 原文 %u px ／ 訳文 %u px ／ 上限 %u px（%@） %u/%u行 ／ 幅超過 %u px ／ 差し込み見積り超過 %u px ／ 行数超過 %u",
+                    itemLabel(index), kinds[box.kind], widths.original, widths.translated, widths.limit,
+                    widths.box_limit ? @"描画枠" : @"同種・同フォントで観測した原文最大",
+                    widths.lines, widths.line_limit, widths.line_over, widths.control_over, widths.line_count_over];
+            }
+        }
         if (out) {
+            for (NSMutableIndexSet *items in _fallback.allValues) [items removeIndex:index];
             [_translated addIndex:index];
             _lastTranslation = itemLabel(index);
         } else {
             NSMutableIndexSet *items = _fallback[reason];
             if (!items) _fallback[reason] = items = [NSMutableIndexSet indexSet];
             [items addIndex:index];
-            if (reason.intValue == ORRE_XD_JP_WIDTH && _widthComparisons.count < 128 &&
-                !_widthComparisons[@(index)] && (widths.line_over || widths.control_over))
-                _widthComparisons[@(index)] = [NSString stringWithFormat:
-                    @"%@ 原文 %u px ／ 訳文 %u px ／ 行幅超過 %u px ／ 制御区間超過 %u px",
-                    itemLabel(index), widths.original, widths.translated, widths.line_over, widths.control_over];
             if (reason.intValue == SourceMismatch && _sourceComparisons.count < 10 && !_sourceComparisons[@(index)]) {
                 NSMutableArray<NSString *> *controls = [NSMutableArray array];
                 unsigned count = 0;
@@ -274,7 +292,8 @@ static NSString *itemLabel(NSUInteger index) {
                     [summary appendFormat:@"\n%@", _sourceComparisons[item]];
             }
             if (_widthComparisons.count) {
-                [summary appendString:@"\n実測行幅（最大128項目）"];
+                [summary appendFormat:@"\n実測行幅（最大128項目）／ 同じ実機実行の旧判定で超過 %lu件、新判定でも超過 %lu件",
+                    (unsigned long)_legacyWidth.count, (unsigned long)_legacyStillWide.count];
                 for (NSNumber *item in [[_widthComparisons allKeys] sortedArrayUsingSelector:@selector(compare:)])
                     [summary appendFormat:@"\n%@", _widthComparisons[item]];
             }

@@ -52,6 +52,30 @@ int main(void) {
     assert(orre_xd_japanese_fit(en,sizeof en,changed,sizeof changed,0,width) == ORRE_XD_JP_CONTROL);
     assert(orre_xd_japanese_fit(en,sizeof en,missing,sizeof missing,0,width) == ORRE_XD_JP_GLYPH);
     assert(orre_xd_japanese_fit(missing,sizeof missing,ja,sizeof ja,0,width) == ORRE_XD_JP_ORIGINAL_GLYPH);
+    uint8_t short_label[30] = {0}, wider_label[34] = {0}, translated_label[20] = {0};
+    for (unsigned i = 0; i < 16; ++i) {
+        wider_label[i * 2 + 1] = 'A';
+        if (i < 14) short_label[i * 2 + 1] = 'A';
+        if (i < 9) { translated_label[i * 2] = 0x30; translated_label[i * 2 + 1] = 0x42; }
+    }
+    OrreXdTextBox observed = {0};
+    OrreXdTextBox measured = {ORRE_TEXT_MENU, 96, 1};
+    assert(orre_xd_japanese_layout(short_label, sizeof short_label, translated_label, sizeof translated_label,
+                                  1, width, measured, &observed, &widths) == ORRE_XD_JP_OK);
+    assert(widths.original == 84 && widths.translated == 90 && widths.limit == 96 && widths.legacy_over);
+    measured.width = 88;
+    assert(orre_xd_japanese_layout(short_label, sizeof short_label, translated_label, sizeof translated_label,
+                                  1, width, measured, &observed, &widths) == ORRE_XD_JP_WIDTH && widths.line_over == 2);
+    assert(orre_xd_japanese_layout(wider_label, sizeof wider_label, translated_label, sizeof translated_label,
+                                  1, width, (OrreXdTextBox){0}, &observed, &widths) == ORRE_XD_JP_OK);
+    assert(orre_xd_japanese_layout(short_label, sizeof short_label, translated_label, sizeof translated_label,
+                                  1, width, (OrreXdTextBox){0}, &observed, &widths) == ORRE_XD_JP_OK && widths.limit == 96);
+    assert(orre_xd_japanese_layout(en, sizeof en, ja, sizeof ja, 0, width,
+        (OrreXdTextBox){ORRE_TEXT_DIALOGUE, 128, 2}, &observed, &widths) == ORRE_XD_JP_WIDTH);
+    assert(widths.control_over > 0 && !widths.line_over);
+    static const uint8_t two_lines[] = {0x30,0x42,0xff,0xff,0x01,0x30,0x44,0,0};
+    assert(orre_xd_japanese_layout(short_label, sizeof short_label, two_lines, sizeof two_lines, 1, width,
+        (OrreXdTextBox){ORRE_TEXT_BUTTON, 96, 1}, &observed, &widths) == ORRE_XD_JP_WIDTH && widths.line_count_over == 1);
 
     OrreDiscReader disc = {0};
     static const uint8_t image[] = {0x11,0x23};

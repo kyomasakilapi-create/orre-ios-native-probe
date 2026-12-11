@@ -14,7 +14,7 @@ import sys
 from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
 from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_frame_fifo_submit,
                            adapt_musyx_callback, adapt_musyx_pcm, adapt_musyx_stream)
-from xd_japanese_source import adapt_japanese_lookup
+from xd_japanese_source import adapt_japanese_dialogue, adapt_japanese_lookup
 from xd_field_save_source import FIELD_SAVE_ADAPTERS
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
@@ -106,6 +106,10 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                 if unit == 'game_pxdvs_GSAPI_GSmsg_GSmsg':
                     adapted = work / source.name
                     adapted.write_text(adapt_japanese_lookup(source.read_text(encoding='utf-8')), encoding='utf-8')
+                    source = adapted
+                if unit == 'game_pxdvs_app_menu_winMsg':
+                    adapted = work / source.name
+                    adapted.write_text(adapt_japanese_dialogue(source.read_text(encoding='utf-8')), encoding='utf-8')
                     source = adapted
                 if unit in FIELD_SAVE_ADAPTERS:
                     adapted = work / source.name
