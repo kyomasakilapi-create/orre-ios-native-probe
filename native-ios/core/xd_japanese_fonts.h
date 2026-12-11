@@ -10,6 +10,10 @@ typedef struct {
     uint32_t offset, entry;
     size_t used[2];
 } OrreXdFontSource;
+typedef struct {
+    OrreXdFontSource source;
+    uint32_t resource, glyphs;
+} OrreXdFontLocation;
 
 typedef struct {
     OrreXdFontBank bank[2];
@@ -18,11 +22,14 @@ typedef struct {
     int shared_rel_member, shared_rel_named;
     OrreXdFontSource sources[OrreXdFontSourceCapacity];
     size_t source_count;
+    size_t locations_expected, locations_validated;
     uint16_t *missing_codes[2];
     size_t missing_count[2], untracked[2];
 } OrreXdJapaneseFonts;
 
 int orre_xd_japanese_fonts_read(OrreDiscReader *reader, const uint16_t *codes[2],
     const size_t counts[2], OrreXdJapaneseFonts *out);
+int orre_xd_japanese_fonts_read_locations(OrreDiscReader *reader, const uint16_t *codes[2],
+    const size_t counts[2], const OrreXdFontLocation *locations, size_t count, OrreXdJapaneseFonts *out);
 void orre_xd_japanese_fonts_free(OrreXdJapaneseFonts *fonts);
 #endif

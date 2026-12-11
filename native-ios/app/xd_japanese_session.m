@@ -1,11 +1,14 @@
 #import "xd_japanese_session.h"
 #import "expanded/xd_text_pack.h"
+#import <CoreFoundation/CoreFoundation.h>
 #include "xd_japanese_fonts.h"
 #include "xd_message_source.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <math.h>
+#include <string.h>
 
 extern int orre_xd_native_glyph_width(unsigned font, unsigned code);
 
@@ -33,6 +36,59 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     }
 }
 
+static BOOL boundedInteger(id value, int minimum, int maximum) {
+    if (![value isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) return NO;
+    const double number = [value doubleValue];
+    return isfinite(number) && number >= minimum && number <= maximum && number == trunc(number);
+}
+
+static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacity], NSString **note) {
+    NSURL *docs = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *url = [docs URLByAppendingPathComponent:@"GC6J01-font-locations.json"];
+    NSNumber *size = nil;
+    if (![url getResourceValue:&size forKey:NSURLFileSizeKey error:nil]) {
+        *note = @"未指定";
+        return nil;
+    }
+    *note = @"形式またはサイズ不一致";
+    if (!size.unsignedLongLongValue || size.unsignedLongLongValue > 32768) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:url options:0 error:nil];
+    if (!data.length || data.length > 32768) return nil;
+    id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![json isKindOfClass:NSDictionary.class] || [json count] != 3 ||
+        ![json[@"schema"] isEqual:@1] || ![json[@"disc"] isEqual:@"GC6J01"]) return nil;
+    NSArray *rows = json[@"banks"];
+    if (![rows isKindOfClass:NSArray.class] || !rows.count || rows.count > OrreXdFontSourceCapacity) return nil;
+    NSSet *fields = [NSSet setWithArray:@[@"file", @"entry", @"member", @"resource", @"section", @"offset", @"bank", @"glyphs"]];
+    for (NSUInteger i = 0; i < rows.count; ++i) {
+        NSDictionary *row = rows[i];
+        if (![row isKindOfClass:NSDictionary.class] || ![[NSSet setWithArray:row.allKeys] isEqual:fields]) return nil;
+        NSString *file = row[@"file"];
+        const char *name = [file isKindOfClass:NSString.class] ? file.UTF8String : NULL;
+        if (!name || strlen(name) >= sizeof entries[i].source.file || strchr(name, '/') ||
+            strlen(name) != [file lengthOfBytesUsingEncoding:NSUTF8StringEncoding] ||
+            !boundedInteger(row[@"entry"], 0, INT32_MAX) || !boundedInteger(row[@"member"], -1, 8191) ||
+            !boundedInteger(row[@"resource"], 0, INT32_MAX) || !boundedInteger(row[@"section"], -1, 254) ||
+            !boundedInteger(row[@"offset"], 0, 32 * 1024 * 1024) || !boundedInteger(row[@"bank"], 0, 65534) ||
+            !boundedInteger(row[@"glyphs"], 1, 20000)) return nil;
+        int member = [row[@"member"] intValue], section = [row[@"section"] intValue];
+        BOOL dol = [file isEqualToString:@"main.dol"];
+        if (dol ? member != -1 || section < 7 || section > 17 :
+            member < 0 || ![file.lowercaseString hasSuffix:@".fsys"]) return nil;
+        OrreXdFontLocation *item = &entries[i];
+        memcpy(item->source.file, name, strlen(name) + 1);
+        item->source.entry = [row[@"entry"] unsignedIntValue];
+        item->source.member = member;
+        item->source.section = section;
+        item->source.offset = [row[@"offset"] unsignedIntValue];
+        item->source.bank = [row[@"bank"] intValue];
+        item->resource = [row[@"resource"] unsignedIntValue];
+        item->glyphs = [row[@"glyphs"] unsignedIntValue];
+    }
+    *note = @"受付";
+    return rows;
+}
+
 @implementation OrreXdJapaneseSession {
     OrreXdTextPack *_pack;
     OrreXdJapaneseFonts _fonts;
@@ -48,6 +104,7 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_fallback;
     NSString *_lastTranslation;
     NSString *_lastFallback;
+    NSString *_fontLocationStatus;
 }
 
 - (instancetype)initWithPack:(OrreXdTextPack *)pack source:(NSDictionary *)source {
@@ -74,6 +131,10 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
     size_t counts[2] = {firstCodes.count, secondCodes.count};
     _fonts.wanted[0] = counts[0];
     _fonts.wanted[1] = counts[1];
+    OrreXdFontLocation locations[OrreXdFontSourceCapacity] = {0};
+    NSString *locationStatus = nil;
+    const NSUInteger locationCount = fontLocations(locations, &locationStatus).count;
+    _fontLocationStatus = locationStatus;
 
     NSURL *url = source[@"local_url"];
     int fd = url ? open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) : -1;
@@ -82,7 +143,7 @@ static void *translate(void *context, uint32_t key, unsigned font, const uint8_t
         (uint64_t)info.st_size == [source[@"bytes"] unsignedLongLongValue]) {
         OrreDiscReader *reader = orre_disc_reader_open(read_font_bytes, &fd, (uint64_t)info.st_size, NULL, 0);
         if (reader) {
-            orre_xd_japanese_fonts_read(reader, codes, counts, &_fonts);
+            orre_xd_japanese_fonts_read_locations(reader, codes, counts, locations, locationCount, &_fonts);
             orre_disc_reader_close(reader);
         }
     }
@@ -117,6 +178,8 @@ static NSUInteger glyphClass(uint16_t code) {
 }
 
 - (void)appendFontDiagnostics:(NSMutableString *)summary {
+    [summary appendFormat:@"\nGC6J01 フォント場所の記録 %@ ／ 照合 %zu/%zu件（記録順）",
+        _fontLocationStatus, _fonts.locations_validated, _fonts.locations_expected];
     [summary appendFormat:@"\n読込で認識したフォント列の総エントリー数（重複を含む） f0 %zu ／ f1 %zu",
         _fonts.registered_entries[0], _fonts.registered_entries[1]];
     if (_fonts.shared_rel_member >= 0)
