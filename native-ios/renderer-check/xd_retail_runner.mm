@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
 #include "xd_bootstrap.h"
 #include "xd_render_diagnostics.h"
 #include "mtl/glmtl.h"
@@ -12,6 +13,7 @@
 
 extern "C" bool orre_xd_test_texture_objects(int (*start)(void *), void (*stop)(void *));
 extern "C" bool orre_xd_test_runtime_soak(int (*start)(void *), void (*stop)(void *), bool metal);
+namespace glmtl { id<MTLCommandBuffer> mainCmd(); }
 
 namespace {
 int readAt(void *context, uint64_t offset, void *destination, size_t bytes) {
@@ -31,6 +33,28 @@ int startRenderer(void *) {
 void stopRenderer(void *) {
     GXPC_Shutdown();
     glmtl::shutdown();
+}
+
+struct MetalWaitGate {
+    id<MTLSharedEvent> event;
+    id<MTLCommandBuffer> buffer;
+    bool resumed;
+};
+
+int holdMetalWait(void *context) {
+    auto *gate = static_cast<MetalWaitGate *>(context);
+    gate->buffer = glmtl::mainCmd();
+    gate->event = [gate->buffer.device newSharedEvent];
+    if (!gate->event) return 0;
+    [gate->buffer encodeWaitForEvent:gate->event value:1];
+    return 1;
+}
+
+void resumeMetalWait(void *context) {
+    auto *gate = static_cast<MetalWaitGate *>(context);
+    if (gate->resumed || gate->buffer.status < MTLCommandBufferStatusCommitted) return;
+    gate->event.signaledValue = 1;
+    gate->resumed = true;
 }
 
 void milestone(void *, OrreXdBootPhase phase) {
@@ -129,6 +153,13 @@ extern "C" void orre_xd_test_renderer_failure(void) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (argc == 2 && !std::strcmp(argv[1], "--host-metal-fifo-wait")) {
+            MetalWaitGate gate{};
+            const OrreXdBootHost fixture{&gate, startRenderer, stopRenderer};
+            if (!orre_xd_boot_fifo_wait_selftest(&fixture, holdMetalWait, resumeMetalWait) || !gate.resumed) return 1;
+            std::puts("ORRE_XD_START masked-breakpoint-metal-wait-with-pcm-ready");
+            return 0;
+        }
         if (argc == 2 && !std::strcmp(argv[1], "--host-soak")) {
             std::setvbuf(stdout, nullptr, _IOLBF, 0);
             if (!orre_xd_test_runtime_soak(startRenderer, stopRenderer, true)) return 1;

@@ -11,6 +11,17 @@ static std::atomic<void (*)(const char *, const void *)> s_reportFatal{nullptr};
 
 static thread_local OrreRenderAudioService s_audioService;
 static thread_local void *s_audioContext;
+static thread_local void (*s_waitCheckpoint)(void *, const char *);
+static thread_local void *s_waitCheckpointContext;
+
+extern "C" void orre_sms_gx_set_wait_checkpoint(void (*checkpoint)(void *, const char *), void *context) {
+    s_waitCheckpoint = checkpoint;
+    s_waitCheckpointContext = context;
+}
+
+extern "C" void orre_sms_gx_wait_checkpoint(const char *function) {
+    if (s_waitCheckpoint) s_waitCheckpoint(s_waitCheckpointContext, function);
+}
 
 extern "C" void orre_sms_gx_set_audio_service(OrreRenderAudioService service, void *context) {
     s_audioContext = context;

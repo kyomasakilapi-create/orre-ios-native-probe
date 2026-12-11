@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 37 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 38 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## 2026年12月1日（日本時間）
 
@@ -982,3 +982,11 @@
 - 修正後の `main` の `baccbd4` で、原作552単位と固定Metalの厳格リンクは未解決0件。合成入力、毎秒700〜900msの描画負荷4秒と連続14秒の停止を模擬したDMA・PCM、無ディスク90秒、合成ディスクでの日本語字形・行幅、起動報告68項目が合格した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48523042930)
 - 本人専用の非公開配布先からIPAを再取得し、版、arm64、縦固定、ZIP CRC、IPAと実行ファイルのSHA-256を照合した。4,696,555バイト、IPA SHA-256 `f9911ff46071fa78f0c92e8f28cccb8ec07c8fff9d2c2851f97304b6a3e5d6e0`。 [本人専用のbuild 37 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/059d1d070289e07bc9ef909d28591f39e72b49ad/builds/expanded-retail/0.1.2-b37-baccbd45454a-f9911ff46071/OrreAssetFreeProbe-0.1.2-b37-unsigned.ipa)
 - **次にやること**。同じ重い技をスピーカーとBluetoothで試し、経路別の補充無音、最小DMA/秒、フレームと入力遅延、停止診断を比較する。GP FIFOの別スレッド化と描画負荷の軽減、GC6J01の本来の字形資源の確定と全字形での行幅再計算は残っている。 [実機試験手順](cloud/実機再試験_日本語.md#build-37の一括試験)
+
+## 2026年12月11日（日本時間） — build 38の起動クラッシュ調査
+
+- `submit` は `mainCmd()` のバッファーを `commit` して `s_inFlight` に載せ、`s_main` を空にする。`waitSerial` は、要求シリアルが未送信なら先に `submit` し、送信済みの一覧から同じシリアルのバッファーを拾う。build 37ではGPU完了前かつAIの期限が有効なとき、そのバッファーに `addCompletedHandler:` を後付けしていた。`writeBP` の描画同期トークンから通る経路で、実機のSIGABRTと一致する。発生に古いバッファーの取り違えや二重コミットは必要ない。
+- 修正は `submit` でシリアルごとの完了グループに結びつくハンドラーを `commit` 前に一度登録する。`waitSerial` は同じバッファーとグループを保持して、AI期限までの待ちと完了待ちを行う。完了通知はMetal側からグループだけを解除し、FIFOやゲストの状態は従来の実行権で更新する。
+- Macの回帰試験は、固定版の `GSgfxGPUProcessBlock` とブレークポイント通知を実行する。次のブロックに合成のBP同期トークンを置き、コミット済みのMetalバッファーを共有イベントで待たせる。通知中の音声DMAがPCMを2回以上送った時点でイベントを解除し、同期トークンと次のブレークポイントまで進むことをMetal API Validation付きで検査する。
+- `waitSerial` に入る前に、最後に届いた起動段階番号・スレッド名・関数名を保存する。音声の段階が待ち中に進んだ場合も更新し、同じ段階の連続待ちで書き込みを繰り返さない。再起動後の報告で前回の事前記録を確認できる。
+- **次にやること**。`main` のMac検査と非公開配布を確認し、iPhoneのスピーカーとBluetoothでロゴ後の音まで起動することを確かめる。 [実機試験手順](cloud/実機再試験_日本語.md#build-38の起動再試験)

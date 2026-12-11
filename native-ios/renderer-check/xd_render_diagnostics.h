@@ -58,6 +58,8 @@ typedef struct {
 typedef uint64_t (*OrreRenderAudioService)(void *context);
 void orre_sms_gx_set_audio_service(OrreRenderAudioService service, void *context);
 uint64_t orre_sms_gx_service_audio(void);
+void orre_sms_gx_set_wait_checkpoint(void (*checkpoint)(void *, const char *), void *context);
+void orre_sms_gx_wait_checkpoint(const char *function);
 static inline void orre_sms_gx_wait_with_audio(int (*wait)(void *, uint64_t), void *context) {
     uint64_t timeout;
     while ((timeout = orre_sms_gx_service_audio()) && !wait(context, timeout)) {}

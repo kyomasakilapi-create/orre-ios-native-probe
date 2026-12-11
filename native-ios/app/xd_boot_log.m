@@ -75,6 +75,11 @@ static NSString *LatestDiagnostics(NSDictionary *run) {
     return [sample isKindOfClass:NSString.class] && [sample length] <= LatestDiagnosticLimit ? sample : nil;
 }
 
+static NSString *MetalWait(NSDictionary *run) {
+    id wait = run[@"metalWait"];
+    return [wait isKindOfClass:NSString.class] && [wait length] <= SampleLimit ? wait : nil;
+}
+
 static NSString *AudioWindows(NSDictionary *run) {
     NSArray *events = run[@"audioEvents"], *windows = run[@"audioWindows"];
     if (![events isKindOfClass:NSArray.class] || events.count > AudioEventLimit ||
@@ -112,6 +117,8 @@ static NSString *AudioWindows(NSDictionary *run) {
 static NSString *ReportText(NSDictionary *run) {
     NSString *text = run[@"text"];
     NSString *failure = CallFailure(run);
+    NSString *metalWait = MetalWait(run);
+    if (metalWait) text = [text stringByAppendingFormat:@"\n最終Metal待ちの事前記録　%@\n", metalWait];
     NSString *heartbeat = run[@"heartbeat"];
     if ([heartbeat isKindOfClass:NSString.class] && heartbeat.length <= SampleLimit)
         text = [text stringByAppendingFormat:@"\n最終稼働確認 %@\n", heartbeat];
@@ -198,6 +205,9 @@ static NSString *EscapeHTML(NSString *value) {
                 previous[@"build"], previous[@"id"], previous[@"state"], [previous[@"elapsed"] doubleValue],
                 previousPhase ?: @"初期化前", previous[@"audio"] ?: @"初期化前",
                 last ?: @"初期化前"];
+            NSString *metalWait = MetalWait(previous);
+            if (metalWait)
+                summary = [summary stringByAppendingFormat:@"前回の最終Metal待ちの事前記録　%@\n", metalWait];
             if ([previous[@"continuouslyAdvancingAt90"] boolValue])
                 summary = [summary stringByAppendingString:@"前回の90秒判定　映像の更新を確認\n"];
             NSArray *gameplay = previous[@"gameplay"];
@@ -355,6 +365,17 @@ static NSString *EscapeHTML(NSString *value) {
         if (!_run || _run[@"callFailure"] || !message.length || message.length > CallFailureLimit) return;
         _run[@"callFailure"] = message;
         [self appendPhase:message];
+    }
+}
+
+- (void)recordMetalWaitAtStage:(NSUInteger)stage thread:(NSString *)thread function:(NSString *)function {
+    @synchronized (self) {
+        if (!_run || !thread.length || !function.length) return;
+        NSString *wait = [NSString stringWithFormat:@"段階 %lu ／ スレッド %@ ／ 関数 %@",
+                          (unsigned long)stage, thread, function];
+        if (wait.length > SampleLimit || [_run[@"metalWait"] isEqualToString:wait]) return;
+        _run[@"metalWait"] = wait;
+        [self checkpoint];
     }
 }
 

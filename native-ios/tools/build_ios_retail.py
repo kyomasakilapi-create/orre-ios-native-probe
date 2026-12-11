@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '37'
+BUILD = '38'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -218,7 +218,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
                                      '材質クラスの継承初期化', '描画FIFOの連続転送',
                                      '補助スレッドの再走査とXFBコピー', '映像出力とMetal画素の受け渡し',
                                      '警告画面の時間切れ', 'ロゴのフェード進行', '合成PCMの音声DMA', 'ADPCM予測値のバッファー読み取り',
-                                     '合成MusyX混合の計測', '描画負荷4秒と停止14秒の音声DMA毎秒200回', 'AudioConverterの32kHzから48kHzへの合成PCM変換',
+                                     '合成MusyX混合の計測', '描画負荷4秒と停止14秒の音声DMA毎秒200回', 'Metal API Validation付きのFIFO再入・AI期限',
+                                     'AudioConverterの32kHzから48kHzへの合成PCM変換',
                                      '描画レイヤーのFIFO解放と再利用', 'FIFO診断の安全な継続と停止',
                                      'EFB・XFB・VIの画素診断', 'TEV設定とテクスチャ変換の診断', '警告画面のA入力',
                                      '原作形式のテクスチャ記述子と描画', '合成照明のBP・XFとMetalの画素',
@@ -238,7 +239,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
             f"port {commits['repos/pokemon-colosseum']} / GX {read_json(NATIVE / 'tools/metal-renderer-pins.json')['固定コミット']}")
     info.update({'OrreThirdPartyLicense': notice, 'NSHumanReadableCopyright': notice.splitlines()[2],
                  'OrreRuntimePins': pins,
-                 'OrreMacCoverage': '自作2Dで90秒のMetal→EFB→XFB→VI・音声DMA・合成ミックスのクリップ検査・PAD・ADPCM、起動報告と合成ディスク・保存。実ディスクの起動とiPhoneの操作は別途検証。'})
+                 'OrreMacCoverage': 'Metal API Validation付きの合成FIFO再入と音声DMA、自作2Dの無ディスク90秒、合成ミックス・PAD・ADPCM、起動報告と合成ディスク・保存。実ディスクとiPhoneでの動作は別途検証。'})
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())

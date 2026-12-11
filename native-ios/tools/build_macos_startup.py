@@ -2,6 +2,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -103,6 +104,13 @@ def build(root, zstd, renderer_source):
     response.write_text('\n'.join('"' + str(argument).replace('\\', '\\\\').replace('"', '\\"') + '"' for argument in args)
                         + '\n', encoding='utf-8')
     run([clangpp, '@' + str(response)])
+    metal_wait = subprocess.run([app, '--host-metal-fifo-wait'], capture_output=True, text=True, timeout=30,
+                                env={**os.environ, 'MTL_DEBUG_LAYER': '1', 'MTL_DEBUG_LAYER_ERROR_MODE': 'assert'})
+    metal_wait_ready = metal_wait.returncode == 0 and (
+        'ORRE_XD_START masked-breakpoint-metal-wait-with-pcm-ready' in metal_wait.stdout.splitlines())
+    if not metal_wait_ready:
+        print((metal_wait.stdout + metal_wait.stderr)[-3000:], flush=True)
+        raise RuntimeError('Metal API Validation付きのFIFO再入・AI期限の検査が失敗しました')
     result = subprocess.run([app, '--host-check'], capture_output=True, text=True, timeout=30)
     if result.returncode and result.stderr:
         print(result.stderr[-2400:].strip(), flush=True)
@@ -172,6 +180,7 @@ def build(root, zstd, renderer_source):
               '材質クラスの継承初期化': material_ready,
               '警告画面の時間切れ': warning_ready, 'ロゴのフェード進行': fade_ready,
               '合成PCMの音声DMA': audio_ready, '合成MusyX混合の計測': audio_mix,
+              'Metal API Validation付きのFIFO再入・AI期限': metal_wait_ready,
               '描画負荷4秒と停止14秒の音声DMA毎秒200回': audio_render_stall,
               'ADPCM予測値のバッファー読み取り': stream_ready,
               'FIFO診断の安全な継続と停止': fifo_diagnostics,

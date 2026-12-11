@@ -60,6 +60,7 @@ int orre_xd_boot_warning_fade_selftest(void);
 int orre_xd_boot_audio_selftest(void);
 int orre_xd_boot_stream_selftest(void);
 int orre_xd_boot_fifo_selftest(const OrreXdBootHost *host, int reject_active);
+int orre_xd_boot_fifo_wait_selftest(const OrreXdBootHost *host, int (*hold)(void *), void (*resume)(void *));
 #endif
 #ifdef __cplusplus
 }

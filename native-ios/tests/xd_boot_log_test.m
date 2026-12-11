@@ -50,6 +50,8 @@ int main(void) {
         [log recordAudioStage:@"音声DMAを開始"];
         [log recordPhase:@"起動 192　転送を要求"];
         OrreBootLog *reopened = [[OrreBootLog alloc] initWithURL:stored];
+        [log recordMetalWaitAtStage:184 thread:@"Orre original" function:@"glmtl::waitSerial"];
+        CHECK([reopened.text containsString:@"最終Metal待ちの事前記録　段階 184 ／ スレッド Orre original ／ 関数 glmtl::waitSerial"]);
         NSString *text = reopened.text;
         CHECK([text containsString:@"0.1.2 / build 19"]);
         CHECK([reopened hasUnfinishedRunForBuild:@"19"] && ![reopened hasUnfinishedRunForBuild:@"20"]);
@@ -66,6 +68,7 @@ int main(void) {
         CHECK([reopened.text containsString:@"前回 build 19 / 実行ID "]);
         CHECK([reopened.text containsString:@"前回の起動段階 ディスク照合済み"]);
         CHECK([reopened.text containsString:@"前回の音声段階 音声DMAを開始"]);
+        CHECK([reopened.text containsString:@"前回の最終Metal待ちの事前記録　段階 184 ／ スレッド Orre original ／ 関数 glmtl::waitSerial"]);
         [log recordPhase:@"<原作データなし>"];
         NSData *jpeg = SyntheticThumbnail();
         CHECK(jpeg.length > 100 && jpeg.length < 16384);

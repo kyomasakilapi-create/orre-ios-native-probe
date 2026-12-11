@@ -1143,4 +1143,106 @@ done:
     release(&session);
     return ready;
 }
+
+typedef struct {
+    BootSession *session;
+    int (*hold)(void *);
+    void (*resume)(void *);
+    void *object;
+    unsigned char *ring;
+    unsigned breakpoints, pcm, draw_syncs;
+    int valid;
+} FifoWaitFixture;
+
+static FifoWaitFixture *fifo_wait_fixture;
+
+static void fifo_wait_pcm(void *context, const int16_t *samples, size_t frames) {
+    (void)samples;
+    FifoWaitFixture *fixture = context;
+    const OrreRuntime *runtime = &fixture->session->runtime;
+    fixture->valid &= frames == ORRE_AI_BLOCK && runtime->polling &&
+        !runtime->interrupts && fixture->breakpoints == 1 && !fixture->draw_syncs;
+    if (++fixture->pcm >= 2) fixture->resume(fixture->session->host->context);
+}
+
+static void fifo_wait_token(uint16_t token) {
+    FifoWaitFixture *fixture = fifo_wait_fixture;
+    fixture->valid &= token == 0x107 && fixture->pcm >= 2;
+    ++fixture->draw_syncs;
+}
+
+static void fifo_wait_breakpoint(void) {
+    FifoWaitFixture *fixture = fifo_wait_fixture;
+    OrreRuntime *runtime = &fixture->session->runtime;
+    fixture->valid &= runtime->polling && !runtime->interrupts;
+    if (++fixture->breakpoints != 1) return;
+    if (!fixture->hold(fixture->session->host->context)) {
+        fixture->valid = 0;
+        return;
+    }
+    AIInitDMA(0, ORRE_AI_BLOCK * 4);
+    AIStartDMA();
+    // Submit the second block from the original breakpoint callback, with interrupts masked.
+    test_process_block(fixture->object, fixture->ring + 32, fixture->ring + 64);
+    AIStopDMA();
+    fixture->valid &= runtime->polling && !runtime->interrupts && fixture->draw_syncs == 1;
+}
+
+static void *fifo_wait_on_guest_stack(void *context) {
+    FifoWaitFixture *fixture = context;
+    BootSession *session = fixture->session;
+    OrreRuntime *runtime = &session->runtime;
+    OSInit();
+    orre_write_be32(orre_guest_mem1(&session->memory, 0x804ebc98, 4), 0x80504000);
+    test_init_game_fifo(fixture->object, fixture->ring, 1024);
+    orre_xd_GXInitFifoPtrs(fixture->object, fixture->ring, fixture->ring + 64);
+    orre_xd_GXSetBreakPtCallback((void *)(uintptr_t)0x802afd1c);
+    test_set_render_breakpoint((void *)(uintptr_t)0x817e1000);
+    orre_sms_GXSetDrawSyncCallback(fifo_wait_token);
+    test_process_block(fixture->object, fixture->ring, fixture->ring + 32);
+    const int valid = fixture->valid && !runtime->polling && runtime->interrupts &&
+        fixture->breakpoints == 1 && runtime->pending == 1 &&
+        orre_runtime_poll(runtime) == 1 && fixture->breakpoints == 2 && !runtime->pending;
+    orre_sms_GXSetDrawSyncCallback(NULL);
+    return valid && fixture->valid ? fixture : NULL;
+}
+
+int orre_xd_boot_fifo_wait_selftest(const OrreXdBootHost *host, int (*hold)(void *), void (*resume)(void *)) {
+    BootSession session = {.host = host};
+    const OrreDiscBoot synthetic = {.arena_low = 0x80500000, .arena_high = 0x81700000};
+    FifoWaitFixture fixture = {.session = &session, .hold = hold, .resume = resume, .valid = 1};
+    const OrreAudioOutput output = {.context = &fixture, .submit = fifo_wait_pcm};
+    OrreFunctionEntry functions[2] = {{0}, {0x817e1000, fifo_wait_breakpoint, "FIFO wait test", "", "v"}};
+    for (size_t i = 0; i < orre_retail_function_count; ++i) {
+        if (orre_retail_functions[i].address == 0x802afd1c) {
+            functions[0] = orre_retail_functions[i];
+            break;
+        }
+    }
+    int ready = 0;
+    if (!functions[0].native || !orre_guest_window_open(&session.memory) ||
+        !bind_retail_runtime(&session, &synthetic)) goto done;
+    session.owns_memory = orre_renderer_memory_acquire(&session.memory);
+    if (!session.owns_memory) goto done;
+    session.renderer = host->start_renderer(host->context);
+    if (!session.renderer) goto done;
+    session.fifo = orre_xd_fifo_open(&session.runtime);
+    if (!session.fifo) goto done;
+    session.sdk = orre_xd_fifo_sdk_bind_game(session.fifo, orre_guest_mem1(&session.memory, 0x8043ea80, 128),
+                                             functions, sizeof functions / sizeof functions[0], NULL);
+    if (!session.sdk || !orre_ai_bind(&session.runtime, &output)) goto done;
+    fixture.object = orre_guest_mem1(&session.memory, 0x80500500, 128);
+    fixture.ring = orre_guest_mem1(&session.memory, 0x80500000, 1024);
+    memset(fixture.ring, 0, 64);
+    fixture.ring[32] = 0x61;
+    orre_write_be32(fixture.ring + 33, 0x48000107); // BP_PE_TOKEN_INT
+    fifo_wait_fixture = &fixture;
+    void *returned = NULL;
+    ready = orre_guest_stack_call(&session.memory, fifo_wait_on_guest_stack, &fixture, &returned, NULL, 0) &&
+        returned == &fixture;
+    fifo_wait_fixture = NULL;
+done:
+    release(&session);
+    return ready;
+}
 #endif

@@ -279,20 +279,45 @@ void GXAbortFrame(void) {}''')
             device = 'ext/sms_gx/src/mtl/glmtl_device.mm'
             patch(device, '#include "xd_render_diagnostics.h"',
                   '#include "xd_render_diagnostics.h"\n#include <dispatch/dispatch.h>')
-            patch(device, '            [f.cb waitUntilCompleted];', """            OrreRenderTimer waiting(ORRE_RENDER_WAIT);
-            if (f.cb.status < MTLCommandBufferStatusCompleted && orre_sms_gx_service_audio()) {
-                dispatch_semaphore_t done = dispatch_semaphore_create(0);
-                [f.cb addCompletedHandler:^(id<MTLCommandBuffer>) { dispatch_semaphore_signal(done); }];
-                orre_sms_gx_wait_with_audio([](void *context, uint64_t ns) -> int {
-                    auto semaphore = (__bridge dispatch_semaphore_t)context;
-                    return dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, ns)) == 0;
-                }, (__bridge void *)done);
-            }
-            [f.cb waitUntilCompleted];""")
+            patch(device, '    id<MTLCommandBuffer> cb;\n};\nstd::deque<InFlight>',
+                  '    id<MTLCommandBuffer> cb;\n    dispatch_group_t completion;\n};\nstd::deque<InFlight>')
+            patch(device, '    if (serial == 0 || serial <= D.completed) return;\n    if (serial > D.submitted) submit();',
+                  '    if (serial == 0 || serial <= D.completed) return;\n'
+                  '    orre_sms_gx_wait_checkpoint("glmtl::waitSerial");\n    if (serial > D.submitted) submit();')
+            patch(device, """    for (const InFlight& f : s_inFlight)
+        if (f.serial >= serial) {
+            [f.cb waitUntilCompleted];
+            break;
+        }""", """    id<MTLCommandBuffer> cb = nil;
+    dispatch_group_t completion = nil;
+    for (const InFlight& f : s_inFlight) {
+        if (f.serial < serial) continue;
+        cb = f.cb;
+        completion = f.completion;
+        break;
+    }
+    if (cb) {
+        // Keep the selected buffer alive independently of the in-flight deque during audio callbacks.
+        OrreRenderTimer waiting(ORRE_RENDER_WAIT);
+        if (cb.status < MTLCommandBufferStatusCompleted) {
+            orre_sms_gx_wait_with_audio([](void *context, uint64_t ns) -> int {
+                orre_sms_gx_wait_checkpoint("glmtl::waitSerial");
+                auto group = (__bridge dispatch_group_t)context;
+                return dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, ns)) == 0;
+            }, (__bridge void *)completion);
+        }
+        [cb waitUntilCompleted];
+    }""")
             patch(device, '        D.completed = f.serial;',
                   '        orre_sms_gx_render_event(st == MTLCommandBufferStatusError ? ORRE_METAL_ERROR : ORRE_METAL_COMPLETE, 1, f.serial);\n'
                   '        D.completed = f.serial;')
-            patch(device, '    [cb commit];', '    [cb commit];\n    orre_sms_gx_render_event(ORRE_METAL_COMMIT, 1, serial);')
+            patch(device, '    [cb commit];\n    s_inFlight.push_back(InFlight{serial, cb});',
+                  """    dispatch_group_t completion = dispatch_group_create();
+    dispatch_group_enter(completion);
+    [cb addCompletedHandler:^(id<MTLCommandBuffer>) { dispatch_group_leave(completion); }];
+    [cb commit];
+    orre_sms_gx_render_event(ORRE_METAL_COMMIT, 1, serial);
+    s_inFlight.push_back(InFlight{serial, cb, completion});""")
             patch(device, '                [mainCmd() presentDrawable:drawable];',
                   '                [mainCmd() presentDrawable:drawable];\n'
                   '                orre_sms_gx_render_event(ORRE_METAL_PRESENT, 1, currentSerial());')

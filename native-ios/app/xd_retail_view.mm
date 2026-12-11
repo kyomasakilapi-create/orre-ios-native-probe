@@ -176,6 +176,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics;
 - (void)reportPhase:(OrreXdBootPhase)phase;
+- (void)recordMetalWait:(const char *)function;
 - (BOOL)takeWarningTap;
 - (void)presentFrame:(const OrreVideoFrame *)frame;
 - (void)showPendingFrame;
@@ -215,6 +216,10 @@ static void stopRenderer(void *) {
 
 static void reportPhase(void *context, OrreXdBootPhase phase) {
     [(__bridge OrreRetailController *)context reportPhase:phase];
+}
+
+static void recordMetalWait(void *context, const char *function) {
+    [(__bridge OrreRetailController *)context recordMetalWait:function];
 }
 
 static void reportDiagnostic(void *, const char *message) {
@@ -274,6 +279,8 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     std::atomic_bool _warningFinished;
     BOOL _started;
     BOOL _finished;
+    std::atomic<unsigned> _originalStage;
+    unsigned _lastMetalWaitStage;
     dispatch_source_t _reportHeartbeat;
     dispatch_queue_t _periodicWriter;
     dispatch_semaphore_t _periodicSlot;
@@ -792,7 +799,11 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
                     reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core};
                 char detail[512] = {};
+                _originalStage.store(0, std::memory_order_relaxed);
+                _lastMetalWaitStage = ~0u;
+                orre_sms_gx_set_wait_checkpoint(recordMetalWait, (__bridge void *)self);
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
+                orre_sms_gx_set_wait_checkpoint(nullptr, nullptr);
                 controls.physical.dispose(controls.physical.context);
                 [self updateJapaneseReport];
                 if (completed) message = @"原作が終了しました。";
@@ -832,6 +843,17 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
     _framePending.store(false);
     _inputVisible = NO;
     [self updateInputActivity];
+}
+
+- (void)recordMetalWait:(const char *)function {
+    const unsigned stage = _originalStage.load(std::memory_order_relaxed);
+    if (stage == _lastMetalWaitStage) return;
+    _lastMetalWaitStage = stage;
+    @autoreleasepool {
+        NSString *thread = NSThread.currentThread.name;
+        [bootLog() recordMetalWaitAtStage:stage thread:thread.length ? thread : @"名称なし"
+                                function:[NSString stringWithUTF8String:function]];
+    }
 }
 
 - (void)reportPhase:(OrreXdBootPhase)phase {
@@ -880,6 +902,7 @@ static void presentFrame(void *context, const OrreVideoFrame *frame) {
         ? [NSString stringWithFormat:@"起動 %u　%@", (unsigned)phase, steps[phase - ORRE_XD_STARTUP_FIRST]]
         : phases[phase];
     const auto step = (unsigned)phase;
+    _originalStage.store(step, std::memory_order_relaxed);
     if (step == 165) {
         _warningFinished.store(true);
         dispatch_async(dispatch_get_main_queue(), ^{ self.navigationItem.leftBarButtonItem = nil; });
