@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 41 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 42 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## 2026年12月1日（日本時間）
 
@@ -1053,3 +1053,5 @@
 - **復元可能な境界案**。フィールド操作可能時と戦闘コマンド選択時に、永続化用の継続地点を明示し、DVD・FIFO・GPUの完了と進行中の通知を確認する。ゲスト側状態の参照はID/ゲスト相対番地へ変換し、再起動時はタイトルより前の初期化から正規のスタック・スレッド・Metal・音声を作り直す。起動後に検証して切り替える設計と、失敗時に元へ戻せる検証経路を先に作る。今のフレーム境界だけでは安全性を確認できなかったため、build 42 は既存のフィールド枠を使用する。タイトル前からの復帰と戦闘枠は未実装。戦闘で保存不可の表示を確認する。
 - **保存量と時間の計測**。24MiB＋16MiBだけで未圧縮1枠40MiB（3枠120MiB）。実装はメイン領域の予約32MiB、実ゲストArena上端28MiB、追加領域、低位割当て、復元用メタデータも考慮が必要。Cloud上の合成40MiBを5試行したところ、SHA-256計算・同期書込み・置換は中央値79ms（72〜337ms）、読取り・照合は中央値59ms（52〜78ms）。実機の時間、圧縮率、GPU等の待ちの長さは未計測。実データは使用していない。
 - アプリの前景・背景の世代を原作のフレーム時計へ渡す。背景中は加算せず、復帰をまたいだ最初の時間差は通常1コマ分で数え直す。再走査の累積差もその計測点で破棄する。音声とFIFOの実時間計測は従来どおり。合成は背景中の計測あり・なしの両経路で検証する。実機では旧90秒1562%、150秒1023%のような復帰直後の跳ね上がりと、音声・映像の再開を比較する。 [build 42の再試験手順](cloud/実機再試験_日本語.md#build-42の実機試験)
+- 作業ブランチの `4a52c8d36d7f59aa79a87f00fdb1fe28727b024e` で、iPhone arm64の原作552単位と固定Metalの厳格リンク（未解決0）、Mac無ディスク90秒、FIFO再入・AI期限、合成入力と復帰時計、保存枠、日本語の検査に合格した。実機前の静的一括点検では、XDの固定参照77/77、コロシアム384/385（既知の可変引数コールバック1件）、両作のiOS IRの定数関数引数の未登録0件。 [作業ブランチのMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48929752310)
+- 同じコミットを `main` に取り込んでMac検証を再実行し、本人専用の非公開リポジトリに未署名IPAを保存した。再取得したIPAは4,716,317バイト。ZIP CRC、iPhone arm64、版、署名がないこと、SHA-256 `8619bc80447949959d11ba07c5e56bbcb2ff044d7bf0a2e059c03beb15b6335b` を照合した。 [配布用Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/48930895576) · [本人専用のbuild 42 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/4360ec018c3c55ab1004819ff46b76bcaaac9a7d/builds/expanded-retail/0.1.2-b42-4a52c8d36d7f-8619bc804479/OrreAssetFreeProbe-0.1.2-b42-unsigned.ipa)
