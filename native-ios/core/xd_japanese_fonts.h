@@ -4,11 +4,14 @@
 #include "xd_font_bank.h"
 
 enum { OrreXdFontSourceCapacity = 96 };
+enum { OrreXdFontBankOK, OrreXdFontBankOrder, OrreXdFontBankDimensions, OrreXdFontBankBounds };
 typedef struct {
     char file[96];
     int member, section, bank;
     uint32_t offset, entry;
     size_t used[2];
+    uint32_t entries, blank;
+    unsigned rejection;
 } OrreXdFontSource;
 typedef struct {
     OrreXdFontSource source;
@@ -21,7 +24,7 @@ typedef struct {
     size_t wanted[2], registered_entries[2];
     int shared_rel_member, shared_rel_named;
     OrreXdFontSource sources[OrreXdFontSourceCapacity];
-    size_t source_count;
+    size_t source_count, sources_omitted;
     size_t locations_expected, locations_validated;
     uint16_t *missing_codes[2];
     size_t missing_count[2], untracked[2];

@@ -163,7 +163,7 @@ static NSString *directionName(uint16_t held) {
                                                [entry[2] doubleValue]};
         }
         for (NSUInteger i = 0; valid && i < OrreTouchRegionCount; ++i)
-            valid = orre_touch_placement_fits(placements, (unsigned)i, placements[i]);
+            valid = orre_touch_placement_fits(placements, (unsigned)_layout, (unsigned)i, placements[i]);
         if (valid) memcpy(_placements, placements, sizeof _placements);
     }
     [self resetInput];
@@ -199,7 +199,7 @@ static NSString *directionName(uint16_t held) {
     if (_selected < 0) return;
     OrreTouchPlacement proposed = _placements[_selected];
     proposed.diameter = diameter;
-    if (!orre_touch_placement_fits(_placements, (unsigned)_selected, proposed)) return;
+    if (!orre_touch_placement_fits(_placements, (unsigned)_layout, (unsigned)_selected, proposed)) return;
     _placements[_selected] = proposed;
     [self saveLayout];
     [self setNeedsLayout];
@@ -213,9 +213,11 @@ static NSString *directionName(uint16_t held) {
         _editingTouch = 0;
         [self resetInput];
     }
-    _layoutScale = MIN(size.width / OrreTouchLayoutWidth, size.height / OrreTouchLayoutHeight);
+    const unsigned layoutHeight = orre_touch_layout_height((unsigned)_layout);
+    _layoutScale = MIN(size.width / OrreTouchLayoutWidth, size.height / layoutHeight);
+    const CGFloat preferredY = (size.height - OrreTouchLayoutHeight * _layoutScale) * 0.15;
     _layoutOrigin = CGPointMake((size.width - OrreTouchLayoutWidth * _layoutScale) / 2,
-                               (size.height - OrreTouchLayoutHeight * _layoutScale) * 0.15);
+                               MIN(preferredY, size.height - layoutHeight * _layoutScale));
     for (NSUInteger i = 0; i < OrreTouchRegionCount; ++i) {
         OrreTouchPlacement p = _placements[i];
         CGFloat d = p.diameter * _layoutScale;
@@ -349,7 +351,7 @@ static NSString *directionName(uint16_t held) {
             const CGFloat r = proposed.diameter / 2;
             proposed.x = MIN(OrreTouchLayoutWidth - r, MAX(r, (point.x - _dragOffset.x - _layoutOrigin.x) / _layoutScale));
             proposed.y = MIN(OrreTouchLayoutHeight - r, MAX(r, (point.y - _dragOffset.y - _layoutOrigin.y) / _layoutScale));
-            if (orre_touch_placement_fits(_placements, (unsigned)_selected, proposed)) {
+            if (orre_touch_placement_fits(_placements, (unsigned)_layout, (unsigned)_selected, proposed)) {
                 _placements[_selected] = proposed;
                 [self setNeedsLayout];
             }

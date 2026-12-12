@@ -26,6 +26,7 @@ typedef struct { uint32_t mode, code; int force_menu; } OrreResetRequest;
 typedef struct {
     uint32_t vsync, previous_vsync, retrace, console_step;
     uint32_t whole_retraces;
+    unsigned time_generation, whole_generation;
     double game_retraces;
     float carry, measured_length, frame_length;
     int fps, between_retraces;
@@ -57,6 +58,7 @@ typedef struct {
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
     int (*xd_take_warning_a)(void *context);
+    unsigned (*xd_frame_lifecycle)(void *context); /* odd: background, even: foreground */
     uint32_t battle_seed;
     int battle_seed_active;
     OrreBattleRandomDraw battle_random_draw;

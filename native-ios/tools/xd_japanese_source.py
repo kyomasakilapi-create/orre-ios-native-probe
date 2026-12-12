@@ -23,9 +23,12 @@ extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
 
 '''+anchor)
     text = text.replace(original, 'return orre_xd_japanese_message(key, bank->font, (u8*)bank + entries[mid].offset);')
-    begin = text.index('static FontEntry* _msgGetCodeInfo(MSG_TASK_WORK* t, u16 code, tagFONT_INFO** out)\n{')
+    lookup = 'static FontEntry* _msgGetCodeInfo(MSG_TASK_WORK* t, u16 code, tagFONT_INFO** out)'
+    begin = text.index(lookup + '\n{')
     end = text.index('static inline void msgShadowQuad', begin)
-    search = text[begin:end]
+    search = text[begin:end].replace(lookup, lookup[:-1].replace('_msgGetCodeInfo', 'findGlyphWithOrigin') +
+                                     ', u32* origin)', 1)
+    search = insert(search, '                return e;', '                if (origin) *origin = 1;\n                return e;')
     tail = '    return 0;\n}'
     if search.count(tail) != 1:
         raise ValueError('固定XDの字形検索の末尾が一致しません')
@@ -33,7 +36,13 @@ extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
     tagFONT_INFO* supplementalBank = (tagFONT_INFO*)orre_xd_japanese_glyph(t->font, code, &entryOffset);
     if (!supplementalBank) return 0;
     if (out) *out = supplementalBank;
+    if (origin) *origin = 2;
     return (FontEntry*)((u8*)supplementalBank + entryOffset);
+}
+
+static FontEntry* _msgGetCodeInfo(MSG_TASK_WORK* t, u16 code, tagFONT_INFO** out)
+{
+    return findGlyphWithOrigin(t, code, out, 0);
 }
 
 extern "C" u32 orre_xd_native_text_lines(u32 font, u32 height)
@@ -49,21 +58,34 @@ extern "C" u32 orre_xd_native_text_lines(u32 font, u32 height)
     return 0;
 }
 
-extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
+extern "C" int orre_xd_native_glyph_metric(u32 font, u32 code, u32* origin)
 {
+    if (origin) *origin = 0;
     if (!_pMw || font > 1 || code > 0xFFFF) return -1;
     for (s32 i = 0; i < _pMw->fontCount; ++i) {
         FontSlot* slot = &_pMw->fonts[i];
         if (slot->id != font || !slot->info) continue;
-        if (code == 0x20) return slot->width / 2;
+        if (code == 0x20 || code == 0x3000) {
+            if (origin) *origin = 3;
+            return code == 0x20 ? slot->width / 2 : slot->width;
+        }
         MSG_TASK_WORK task = {};
         task.font = font;
-        FontEntry* entry = _msgGetCodeInfo(&task, (u16)code, 0);
-        return entry ? entry->width : -1;
+        FontEntry* entry = findGlyphWithOrigin(&task, (u16)code, 0, origin);
+        return entry && entry->width && entry->height ? entry->width : -1;
     }
     return -1;
+}
+
+extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
+{
+    return orre_xd_native_glyph_metric(font, code, 0);
 }''')
-    return text[:begin] + search + text[end:]
+    text = text[:begin] + search + text[end:]
+    text = insert(text, 'if (code == 0x20) {\n        t->charW = (f32)(t->fontW / 2) * t->scaleX;',
+        'if (code == 0x20 || code == 0x3000) {\n        t->charW = (f32)(code == 0x20 ? t->fontW / 2 : t->fontW) * t->scaleX;')
+    return insert(text, 'if (code == 0x20) {\n                t->charW = (f32)(t->fontW / 2) * t->scaleX;',
+        'if (code == 0x20 || code == 0x3000) {\n                t->charW = (f32)(code == 0x20 ? t->fontW / 2 : t->fontW) * t->scaleX;')
 
 
 def adapt_japanese_dialogue(text):

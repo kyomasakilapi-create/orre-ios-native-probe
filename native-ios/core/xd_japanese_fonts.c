@@ -19,6 +19,18 @@ typedef struct {
 
 static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
 
+static int spacing_entry(const uint8_t *entry) {
+    const unsigned code = be16(entry);
+    return code == 0x20 || code == 0x3000 || (!entry[2] && entry[3] <= 64);
+}
+
+static void record_bank(FontScan *scan, OrreXdFontSource source) {
+    if (scan->out->source_count < OrreXdFontSourceCapacity)
+        scan->out->sources[scan->out->source_count++] = source;
+    else
+        ++scan->out->sources_omitted;
+}
+
 static size_t scan_bank(FontScan *scan, const uint8_t *bank, size_t length, OrreXdFontSource source) {
     const int font = source.bank;
     if (length < BankHeader) return 0;
@@ -30,23 +42,43 @@ static size_t scan_bank(FontScan *scan, const uint8_t *bank, size_t length, Orre
 
     size_t end = data;
     unsigned previous = 0;
+    size_t validated = 0;
+    source.entries = (uint32_t)count;
     for (size_t i = 0; i < count; ++i) {
         const uint8_t *entry = bank + BankHeader + i * EntryBytes;
         const unsigned code = be16(entry);
         const unsigned w = entry[2], h = entry[3];
         const size_t offset = orre_read_be32(entry + 4) & 0xffffff;
-        size_t bytes = ((w + 1) / 2) * h;
-        if ((i && code <= previous) || w > 64 || h > 64 ||
-            (w && !h) || offset > length - data || bytes > length - data - offset) return 0;
+        if (spacing_entry(entry)) {
+            ++source.blank;
+            continue;
+        }
+        const size_t bytes = ((w + 1) / 2) * h;
+        if (validated && code <= previous) source.rejection = OrreXdFontBankOrder;
+        else if (!w || !h || w > 64 || h > 64) source.rejection = OrreXdFontBankDimensions;
+        else if (offset > length - data || bytes > length - data - offset)
+            source.rejection = OrreXdFontBankBounds;
+        if (source.rejection) {
+            // Require corroborating entries when the surrounding data is being searched heuristically.
+            if (scan->explicit_location || validated >= MinRawGlyphs || (source.blank && count >= 128))
+                record_bank(scan, source);
+            return 0;
+        }
         if (data + offset + bytes > end) end = data + offset + bytes;
         previous = code;
+        ++validated;
     }
 
+    if (!validated) {
+        if (source.blank && font >= 0) record_bank(scan, source);
+        return 0;
+    }
     if (source.bank >= 0 && source.bank <= 1) scan->out->registered_entries[source.bank] += count;
     size_t origin = scan->out->source_count;
     int used = 0;
     for (size_t i = 0; i < count; ++i) {
         const uint8_t *entry = bank + BankHeader + i * EntryBytes;
+        if (spacing_entry(entry)) continue;
         unsigned code = be16(entry);
         const unsigned w = entry[2], h = entry[3];
         size_t bytes = ((w + 1) / 2) * h;
@@ -69,8 +101,7 @@ static size_t scan_bank(FontScan *scan, const uint8_t *bank, size_t length, Orre
             used = 1;
         }
     }
-    if (used && origin < OrreXdFontSourceCapacity)
-        scan->out->sources[scan->out->source_count++] = source;
+    if (used || source.blank || count >= 128) record_bank(scan, source);
     return end;
 }
 
@@ -351,7 +382,7 @@ int orre_xd_japanese_fonts_read_locations(OrreDiscReader *reader, const uint16_t
         scan.origin[f] = calloc(65536, 1);
         if (!scan.glyphs[f] || !scan.priority[f] || !scan.origin[f]) goto done;
         for (size_t i = 0; i < counts[f]; ++i) {
-            if (codes[f][i] == 0x20 || scan.priority[f][codes[f][i]]) continue;
+            if (codes[f][i] == 0x20 || codes[f][i] == 0x3000 || scan.priority[f][codes[f][i]]) continue;
             scan.priority[f][codes[f][i]] = 1;
             ++scan.missing[f];
         }

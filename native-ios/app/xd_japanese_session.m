@@ -11,6 +11,7 @@
 #include <string.h>
 
 extern int orre_xd_native_glyph_width(unsigned font, unsigned code);
+extern int orre_xd_native_glyph_metric(unsigned font, unsigned code, unsigned *origin);
 
 static int read_font_bytes(void *context, uint64_t offset, void *destination, size_t size) {
     int fd = *(int *)context;
@@ -96,6 +97,8 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     NSMutableDictionary<NSData *, NSValue *> *_text;
     NSMutableDictionary<NSNumber *, NSString *> *_sourceComparisons;
     NSMutableDictionary<NSNumber *, NSString *> *_widthComparisons;
+    NSMutableDictionary<NSNumber *, NSString *> *_widthGlyphs;
+    NSMutableArray<NSNumber *> *_widthGlyphOrder;
     OrreXdTextBox _observedText[ORRE_TEXT_KIND_COUNT][2];
     NSMutableIndexSet *_legacyWidth;
     NSMutableIndexSet *_legacyStillWide;
@@ -113,6 +116,8 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     _text = [NSMutableDictionary dictionary];
     _sourceComparisons = [NSMutableDictionary dictionary];
     _widthComparisons = [NSMutableDictionary dictionary];
+    _widthGlyphs = [NSMutableDictionary dictionary];
+    _widthGlyphOrder = [NSMutableArray array];
     _legacyWidth = [NSMutableIndexSet indexSet];
     _legacyStillWide = [NSMutableIndexSet indexSet];
     _fonts.shared_rel_member = -1;
@@ -187,11 +192,10 @@ static NSUInteger glyphClass(uint16_t code) {
             _fonts.shared_rel_named ? @"資源名で照合" : @"先頭資源"];
     else
         [summary appendString:@"\n共有REL common.fsys 読込不可"];
-    [summary appendString:@"\n字形を採用したファイル・バンク"];
+    [summary appendString:@"\n字形の束ごとの読込・除外"];
     if (!_fonts.found[0] && !_fonts.found[1]) [summary appendString:@" なし"];
     for (size_t i = 0; i < _fonts.source_count; ++i) {
         const OrreXdFontSource *source = &_fonts.sources[i];
-        if (!source->used[0] && !source->used[1]) continue;
         NSString *file = [NSString stringWithUTF8String:source->file] ?:
             [NSString stringWithCString:source->file encoding:NSShiftJISStringEncoding] ?: @"名前の復号不可";
         [summary appendFormat:@"\n%@", file];
@@ -199,8 +203,16 @@ static NSUInteger glyphClass(uint16_t code) {
         if (source->section >= 0) [summary appendFormat:@" セクション %d", source->section];
         if (source->bank >= 0) [summary appendFormat:@" バンク %d", source->bank];
         else [summary appendString:@" バンク番号なし"];
-        [summary appendFormat:@" +0x%X ／ f0 %zu・f1 %zu", source->offset, source->used[0], source->used[1]];
+        NSArray<NSString *> *reasons = @[@"", @"字形コード順", @"字形寸法", @"画像の範囲"];
+        [summary appendFormat:@" +0x%X ／ 全%u・空白除外%u ／ f0 %zu・f1 %zu",
+            source->offset, source->entries, source->blank, source->used[0], source->used[1]];
+        if (source->rejection)
+            [summary appendFormat:@" ／ 束を除外 %u字（%@）", source->entries, reasons[source->rejection]];
+        else
+            [summary appendFormat:@" ／ 読込 %u字（うち採用は上記）", source->entries - source->blank];
     }
+    if (_fonts.sources_omitted)
+        [summary appendFormat:@"\n記録上限を超えた束 %zu個", _fonts.sources_omitted];
     if (_fonts.untracked[0] || _fonts.untracked[1])
         [summary appendFormat:@"\n出所の記録上限を超えた字形 f0 %zu・f1 %zu", _fonts.untracked[0], _fonts.untracked[1]];
     NSArray<NSString *> *categories = @[@"ひらがな", @"カタカナ", @"漢字", @"英数字", @"記号・その他"];
@@ -253,6 +265,21 @@ static NSString *itemLabel(NSUInteger index) {
     return [NSString stringWithFormat:@"%08X/f%u",(unsigned)(index >> 1),(unsigned)(index & 1)];
 }
 
+typedef struct {
+    __unsafe_unretained NSMutableString *line;
+    unsigned ordinal;
+} GlyphMetrics;
+
+static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
+    GlyphMetrics *metrics = context;
+    const unsigned ordinal = ++metrics->ordinal;
+    if (ordinal > 120) return;
+    unsigned origin = 0;
+    const int width = orre_xd_native_glyph_metric(font, code, &origin);
+    NSString *label = origin == 1 ? @"X" : origin == 2 ? @"J" : origin == 3 ? @"S" : @"?";
+    [metrics->line appendFormat:@" %u/f%u:%d/%@", ordinal, font, width, label];
+}
+
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent box:(OrreXdTextBox)box {
     NSUInteger index = ((NSUInteger)key << 1) | font;
     if (![_pack hasGuestCandidateForKey:key font:font]) {
@@ -264,13 +291,13 @@ static NSString *itemLabel(NSUInteger index) {
     size_t length = orre_xd_japanese_payload_size(source, extent);
     NSNumber *reason = @(ORRE_XD_JP_FORMAT);
     void *out = NULL;
-    NSData *be = nil;
+    NSData *be = nil, *translation = nil;
     OrreXdJapaneseWidths widths = {0};
     unsigned measured = 0;
     if (length) {
         be = [NSData dataWithBytesNoCopy:(void *)source length:length freeWhenDone:NO];
         BOOL ambiguous = NO;
-        NSData *bytes = [_pack guestTranslationForKey:key font:font originalBytes:be ambiguous:&ambiguous];
+        NSData *bytes = translation = [_pack guestTranslationForKey:key font:font originalBytes:be ambiguous:&ambiguous];
         if (!bytes) reason = @(ambiguous ? AmbiguousSource : SourceMismatch);
         else {
             OrreXdJapaneseResult fit = orre_xd_japanese_layout(source, length+2, bytes.bytes, bytes.length, font,
@@ -288,6 +315,17 @@ static NSString *itemLabel(NSUInteger index) {
         }
     }
     @synchronized (self) {
+        if (reason.intValue == ORRE_XD_JP_WIDTH && measured && translation &&
+            !_widthGlyphs[@(index)] && _widthGlyphOrder.count < 10) {
+            NSMutableString *glyphLine = [NSMutableString stringWithFormat:
+                @"%@ 枠 %u px ／ 訳文最大 %u px ／ 差し込み見積り超過 %u px ／ %u/%u行",
+                itemLabel(index), widths.limit, widths.translated, widths.control_over, widths.lines, widths.line_limit];
+            GlyphMetrics metrics = {glyphLine, 0};
+            orre_xd_japanese_glyphs(translation.bytes, translation.length, font, appendGlyphMetric, &metrics);
+            if (metrics.ordinal > 120) [glyphLine appendFormat:@" ／ 残り %u字省略", metrics.ordinal - 120];
+            _widthGlyphs[@(index)] = glyphLine;
+            [_widthGlyphOrder addObject:@(index)];
+        }
         if (measured && (widths.legacy_over || widths.line_over || widths.control_over || widths.line_count_over)) {
             if (widths.legacy_over) {
                 [_legacyWidth addIndex:index];
@@ -359,6 +397,11 @@ static NSString *itemLabel(NSUInteger index) {
                     (unsigned long)_legacyWidth.count, (unsigned long)_legacyStillWide.count];
                 for (NSNumber *item in [[_widthComparisons allKeys] sortedArrayUsingSelector:@selector(compare:)])
                     [summary appendFormat:@"\n%@", _widthComparisons[item]];
+            }
+            if (_widthGlyphOrder.count) {
+                [summary appendString:@"\n行幅超過の字ごとの幅（先着10項目、字順/f: px / X=XD字形・J=GC6J01補助字形・S=空白送り）"];
+                for (NSNumber *item in _widthGlyphOrder)
+                    [summary appendFormat:@"\n%@", _widthGlyphs[item]];
             }
             NSArray<NSNumber *> *fitReasons = @[@(ORRE_XD_JP_ORIGINAL_GLYPH), @(ORRE_XD_JP_GLYPH), @(ORRE_XD_JP_WIDTH)];
             for (NSNumber *reason in fitReasons) {

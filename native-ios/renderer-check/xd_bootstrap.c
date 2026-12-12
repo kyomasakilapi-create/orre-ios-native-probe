@@ -73,6 +73,11 @@ static int take_warning_a(void *context) {
     return session->host->take_warning_a && session->host->take_warning_a(session->host->context);
 }
 
+static unsigned frame_lifecycle(void *context) {
+    BootSession *session = context;
+    return session->host->frame_lifecycle(session->host->context);
+}
+
 static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     /* 固定移植版の COLO_XD_ARENA_HI。DOLの配置範囲と物理メモリーの公称値は24MiBのまま。 */
     void *ceiling = orre_guest_main(&session->memory, UINT32_C(0x81c00000), 0);
@@ -87,6 +92,12 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     session->runtime.xd_field_save = session->host->field_save;
     session->runtime.xd_diagnostic_mode = session->host->diagnostic_mode;
     session->runtime.xd_take_warning_a = take_warning_a;
+    if (session->host->frame_lifecycle) {
+        session->runtime.xd_frame_lifecycle = frame_lifecycle;
+        const unsigned generation = frame_lifecycle(session);
+        session->runtime.xd_frame.time_generation = generation;
+        session->runtime.xd_frame.whole_generation = generation;
+    }
     if (session->host->pad_backend && !orre_pad_bind(&session->runtime, session->host->pad_backend))
         return failed(session, "ゲーム入力を初期化できません。");
     return 1;
@@ -252,9 +263,18 @@ static int test_touch_geometry(void) {
         OrreTouchPlacement placements[OrreTouchRegionCount];
         orre_touch_default_layout(layout, placements);
         for (unsigned i = 0; i < OrreTouchRegionCount; ++i)
-            if (!orre_touch_placement_fits(placements, i, placements[i])) return 0;
-        if (orre_touch_placement_fits(placements, OrreTouchAIndex, placements[OrreTouchBIndex])) return 0;
+            if (!orre_touch_placement_fits(placements, layout, i, placements[i])) return 0;
+        if (orre_touch_placement_fits(placements, layout, OrreTouchAIndex, placements[OrreTouchBIndex])) return 0;
         const OrreTouchPlacement a = placements[OrreTouchAIndex], b = placements[OrreTouchBIndex];
+        const OrreTouchPlacement movement = placements[OrreTouchStickIndex];
+        if (layout == OrreTouchTwoHands) {
+            if (movement.x != 59 || movement.y != 165 || movement.diameter != 106) return 0;
+        } else {
+            const double x = layout == OrreTouchRightHand ? 123 : 238;
+            const double gap = layout == OrreTouchRightHand ? 22 : 102;
+            if (movement.x != x || movement.y != 188 || movement.diameter != 108 ||
+                fabs(movement.x - b.x) - (movement.diameter + b.diameter) / 2 != gap) return 0;
+        }
         if (a.diameter != b.diameter || b.x >= a.x || b.y <= a.y) return 0;
     }
     const uint16_t expected[] = {ORRE_PAD_RIGHT, ORRE_PAD_RIGHT | ORRE_PAD_UP, ORRE_PAD_UP,

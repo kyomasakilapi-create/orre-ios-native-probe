@@ -39,6 +39,9 @@ OrreXdJapaneseResult orre_xd_japanese_measure(const uint8_t *original, size_t or
     OrreXdJapaneseWidths *widths);
 OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width);
+/* Reports one font/code per glyph in reading order, without exposing control arguments. */
+void orre_xd_japanese_glyphs(const uint8_t *text, size_t size, unsigned font,
+    void (*visit)(void *context, unsigned font, unsigned code), void *context);
 void *orre_xd_japanese_text_alloc(const void *bytes, size_t size);
 
 #ifdef __cplusplus

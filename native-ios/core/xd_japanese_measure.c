@@ -62,6 +62,7 @@ static unsigned substitution_cells(unsigned code) {
 static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsigned font, OrreXdGlyphWidth width,
                                      unsigned *plain, unsigned *estimated, unsigned *lines) {
     unsigned line = 0, reserves = 0, rows = 1;
+    int quote = 0;
     *plain = 0;
     *estimated = 0;
     *lines = 1;
@@ -75,13 +76,18 @@ static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsig
             if (!code) return ORRE_XD_JP_OK;
             if (code == 0x10000 || code == 0x10001) ++rows;
             else rows = 1;
-            line = 0;
+            // The renderer indents the following line inside a Japanese quotation.
+            const int indent = quote ? width(font, 0x3000) : 0;
+            if (indent < 0) return ORRE_XD_JP_GLYPH;
+            line = (unsigned)indent;
             reserves = 0;
         } else if (code <= 0xffff) {
             int pixels = width(font, code);
-            if (pixels < 0) return ORRE_XD_JP_GLYPH;
+            if (pixels <= 0) return ORRE_XD_JP_GLYPH;
             if (pixels > 1024 || line > 32768) return ORRE_XD_JP_WIDTH;
-            line += (unsigned)pixels + (code == 0x300c ? 32 : 0);
+            line += (unsigned)pixels;
+            if (code == 0x300c) quote = 1;
+            else if (code == 0x300d) quote = 0;
         } else if (code == 0x10007) {
             if (token.operands[0] > 1) return ORRE_XD_JP_CONTROL;
             font = token.operands[0];
@@ -111,10 +117,8 @@ static OrreXdJapaneseResult segment(Measure *m, Token *control, unsigned *advanc
             return ORRE_XD_JP_OK;
         }
         int measured = width(m->font, code);
-        if (measured < 0) return translated ? ORRE_XD_JP_GLYPH : ORRE_XD_JP_ORIGINAL_GLYPH;
+        if (measured <= 0) return translated ? ORRE_XD_JP_GLYPH : ORRE_XD_JP_ORIGINAL_GLYPH;
         unsigned pixels = (unsigned)measured;
-        // A Japanese opening quote can add an indent in the native renderer.
-        if (translated && code == 0x300c) pixels += 32;
         if (pixels > 1024 || m->line > 32768 || *advance > 32768) return ORRE_XD_JP_WIDTH;
         m->line += pixels;
         *advance += pixels;
@@ -186,4 +190,13 @@ OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t ori
 OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width) {
     return orre_xd_japanese_measure(original, original_size, translation, translation_size, font, width, NULL);
+}
+
+void orre_xd_japanese_glyphs(const uint8_t *text, size_t size, unsigned font,
+    void (*visit)(void *context, unsigned font, unsigned code), void *context) {
+    Token token;
+    while (next_token(&text, &size, &token) && token.code) {
+        if (token.code <= 0xffff) visit(context, font, token.code);
+        else if (token.code == 0x10007 && token.operands[0] <= 1) font = token.operands[0];
+    }
 }

@@ -17,7 +17,12 @@ float colo_xd_unlocked_time(int32_t);
 static uint64_t now;
 static uint32_t callbacks[3], samples;
 static int half[3];
-static unsigned calls;
+static unsigned calls, lifecycle;
+
+static unsigned frame_lifecycle(void *context) {
+    (void)context;
+    return lifecycle;
+}
 
 static uint64_t tick(void *context) {
     (void)context;
@@ -88,6 +93,22 @@ int main(int argc, char **argv) {
     now += 20000000;
     OSYieldThread();
     assert(calls == 3 && VIGetRetraceCount() == callbacks[2]);
+    // Simulate both a frame drawn in the background and a suspension with no frame until return.
+    const float step = fps == 120 ? 0.5f : 1.0f;
+    runtime.xd_frame_lifecycle = frame_lifecycle;
+    runtime.xd_diagnostic_mode = 1;
+    lifecycle = 1;
+    assert(colo_xd_frame_time(953.0f) == 0.0f);
+    colo_xd_frame_whole(953.0f);
+    assert(colo_xd_whole_frame_time() == 0 && runtime.xd_frame.game_retraces == 0.0);
+    lifecycle = 2;
+    assert(colo_xd_frame_time(953.0f) == step);
+    colo_xd_frame_whole(953.0f);
+    assert(colo_xd_whole_frame_time() == 0 && runtime.xd_frame.game_retraces == step);
+    assert(colo_xd_frame_time(step * 2) == step * 2);
+    lifecycle = 4;
+    assert(colo_xd_frame_time(600.0f) == step);
+    assert(runtime.xd_frame.game_retraces == step * 4);
     assert(orre_video_shutdown(video) && orre_threads_shutdown(threads, error, sizeof error) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
 }

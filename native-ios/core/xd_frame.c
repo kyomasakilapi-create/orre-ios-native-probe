@@ -69,23 +69,38 @@ uint32_t colo_console_frame(void) {
     return step < 2 || frame->vsync / step != frame->previous_vsync / step;
 }
 
+static unsigned frame_lifecycle(const OrreRuntime *runtime) {
+    return runtime->xd_frame_lifecycle ? runtime->xd_frame_lifecycle(runtime->xd_startup_context) : 0;
+}
+
 float colo_xd_frame_time(float retraces) {
+    OrreRuntime *runtime = orre_runtime_current();
     OrreXdFrameTiming *frame = timing();
-    if (!isfinite(retraces)) return 0;
     const float step = colo_fps() == 120 ? 0.5f : 1.0f;
+    const unsigned generation = frame_lifecycle(runtime);
+    if (generation != frame->time_generation || (generation & 1)) {
+        frame->time_generation = generation;
+        frame->carry = 0;
+        retraces = (generation & 1) ? 0 : step;
+    }
+    if (!isfinite(retraces)) return 0;
     const float measured = retraces + frame->carry;
     float rounded = (float)(step * floor((double)measured / step + 0.5));
     if (rounded < step && retraces >= step * 0.5f) rounded = step;
     if (rounded < 0.0f) rounded = 0.0f;
     frame->carry = fmaxf(-0.5f * step, fminf(0.5f * step, measured - rounded));
     frame->measured_length = rounded;
-    if (orre_runtime_current()->xd_diagnostic_mode) frame->game_retraces += rounded;
+    if (runtime->xd_diagnostic_mode) frame->game_retraces += rounded;
     return rounded;
 }
 
 void colo_xd_frame_whole(float elapsed) {
+    OrreRuntime *runtime = orre_runtime_current();
     OrreXdFrameTiming *frame = timing();
-    uint32_t delta = elapsed > 0 ? frame->vsync - frame->previous_vsync : 0;
+    const unsigned generation = frame_lifecycle(runtime);
+    const int interrupted = (generation & 1) || generation != frame->whole_generation;
+    frame->whole_generation = generation;
+    uint32_t delta = elapsed > 0 && !interrupted ? frame->vsync - frame->previous_vsync : 0;
     frame->whole_retraces = delta > 60 ? 60 : delta;
 }
 

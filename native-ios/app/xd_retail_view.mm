@@ -176,6 +176,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics loadSlot:(NSUInteger)slot;
+- (unsigned)frameLifecycle;
 - (void)reportPhase:(OrreXdBootPhase)phase;
 - (void)recordMetalWait:(const char *)function;
 - (BOOL)takeWarningTap;
@@ -239,6 +240,10 @@ static void reportCallFailure(void *, const char *message) {
 
 static int takeWarningTap(void *context) {
     return [(__bridge OrreRetailController *)context takeWarningTap];
+}
+
+static unsigned frameLifecycle(void *context) {
+    return [(__bridge OrreRetailController *)context frameLifecycle];
 }
 
 static void presentFrame(void *context, const OrreVideoFrame *frame) {
@@ -640,8 +645,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     [_controls setInputActive:NO];
     [bootLog() recordPhase:[self touchReport]];
     _wasBackgrounded = YES;
-    _inBackground.store(true);
-    _backgroundGeneration.fetch_add(1);
+    if (!_inBackground.exchange(true)) _backgroundGeneration.fetch_add(1);
     _lastShownFrameNs = 0;
     if (_observingAudioSession && _audioSessionActive) {
         NSError *error = nil;
@@ -651,6 +655,10 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
         [self publishRetailAudioSession:@"アプリがバックグラウンドへ移行" error:error];
     }
     if (!_finished) [bootLog() finishWithState:@"中断"];
+}
+
+- (unsigned)frameLifecycle {
+    return _backgroundGeneration.load();
 }
 
 - (void)reportForeground:(NSNotification *)notification {
@@ -986,7 +994,8 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
                 const OrreXdFieldSave saves{(__bridge void *)self, fieldBoundary, fieldCaptured,
                     fieldRestore, fieldExpected, fieldRestoreStatus, fieldVerified};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
-                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core, &saves};
+                    reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core, &saves,
+                    frameLifecycle};
                 char detail[512] = {};
                 _originalStage.store(0, std::memory_order_relaxed);
                 _lastMetalWaitStage = ~0u;

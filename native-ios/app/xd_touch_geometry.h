@@ -12,13 +12,17 @@ enum {
     OrreTouchStickIndex, OrreTouchRegionCount
 };
 enum { OrreTouchRightHand, OrreTouchLeftHand, OrreTouchTwoHands, OrreTouchLayoutCount };
-enum { OrreTouchLayoutWidth = 360, OrreTouchLayoutHeight = 226 };
+enum { OrreTouchLayoutWidth = 360, OrreTouchLayoutHeight = 226, OrreTouchOneHandHeight = 242 };
 typedef struct { double x, y, diameter; } OrreTouchPlacement;
 
 static const uint16_t OrreTouchRegions[OrreTouchRegionCount] = {
     ORRE_PAD_L, ORRE_PAD_Z, ORRE_PAD_R, ORRE_PAD_X, ORRE_PAD_Y, ORRE_PAD_START,
     OrreTouchDPad, ORRE_PAD_A, ORRE_PAD_B, OrreTouchCStick, OrreTouchStick
 };
+
+static inline unsigned orre_touch_layout_height(unsigned layout) {
+    return layout == OrreTouchTwoHands ? OrreTouchLayoutHeight : OrreTouchOneHandHeight;
+}
 
 static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement placements[OrreTouchRegionCount]) {
     static const OrreTouchPlacement one[OrreTouchRegionCount] = {
@@ -45,15 +49,19 @@ static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement
         leftEdge += a.x + a.diameter / 2 + 4;
     }
     movement->x = fmax(leftEdge, movement->x - 32);
+    if (layout != OrreTouchTwoHands) {
+        movement->x += 19;
+        movement->y += 25;
+    }
 }
 
 static inline int orre_touch_placement_fits(const OrreTouchPlacement placements[OrreTouchRegionCount],
-                                             unsigned index, OrreTouchPlacement proposed) {
+                                             unsigned layout, unsigned index, OrreTouchPlacement proposed) {
     const double radius = proposed.diameter / 2;
     if (!isfinite(proposed.x) || !isfinite(proposed.y) || !isfinite(proposed.diameter) ||
         proposed.diameter < 36 || proposed.diameter > 126 ||
         proposed.x < radius || proposed.x > OrreTouchLayoutWidth - radius ||
-        proposed.y < radius || proposed.y > OrreTouchLayoutHeight - radius) return 0;
+        proposed.y < radius || proposed.y > orre_touch_layout_height(layout) - radius) return 0;
     for (unsigned i = 0; i < OrreTouchRegionCount; ++i) {
         if (i == index) continue;
         const OrreTouchPlacement other = placements[i];

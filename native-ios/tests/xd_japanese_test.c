@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-struct OrreDiscReader { uint8_t disk[4096], fsys[512]; int common; };
+struct OrreDiscReader { uint8_t disk[32768], fsys[512]; int common; };
 
 int orre_disc_reader_inspect(OrreDiscReader *r, OrreDiscLayout *layout) {
     (void)r;
@@ -34,7 +34,58 @@ int orre_disc_reader_read_file(OrreDiscReader *r, uint32_t entry, uint64_t off, 
 
 static int width(unsigned font, unsigned code) {
     if (font > 1 || code == 0x3046) return -1;
+    if (code == 0x3048) return 0;
     return code < 0x80 ? 6 : 10;
+}
+
+static void spaces_in_large_banks(void) {
+    enum { BankCount = 6, GlyphCount = 400, BankSize = 8 + 16 + GlyphCount * 9 };
+    OrreDiscReader disc = {0};
+    uint16_t keys[BankCount * 2];
+    orre_write_be32(disc.disk + 0x420, 0x600);
+    orre_write_be32(disc.disk + 0x600 + 7 * 4, 0x100);
+    orre_write_be32(disc.disk + 0x600 + 0x90 + 7 * 4, BankCount * BankSize);
+    for (unsigned i = 0; i < BankCount; ++i) {
+        uint8_t *block = disc.disk + 0x700 + i * BankSize;
+        block[1] = i % 2;
+        block[2] = block[3] = 16;
+        orre_write_be32(block + 4, i + 1 < BankCount ? BankSize : 0);
+        block[8] = GlyphCount >> 8;
+        block[9] = GlyphCount & 255;
+        orre_write_be32(block + 12, 16 + GlyphCount * 8);
+        for (unsigned j = 0; j < GlyphCount; ++j) {
+            unsigned code = 0x4000 + i * GlyphCount + j;
+            uint8_t *entry = block + 24 + j * 8;
+            if (j == 4 || j == 210) {
+                code = j == 4 ? 0x20 : 0x3000; // Deliberately out of order, with no image.
+                entry[2] = 8;
+                orre_write_be32(entry + 4, 0xffffff);
+            } else {
+                entry[2] = entry[3] = 1;
+                orre_write_be32(entry + 4, j);
+            }
+            entry[0] = code >> 8;
+            entry[1] = code & 255;
+        }
+        keys[i * 2] = 0x4000 + i * GlyphCount + 3;
+        keys[i * 2 + 1] = 0x4000 + i * GlyphCount + 211;
+    }
+    const uint16_t *required[] = {keys, keys};
+    const size_t counts[] = {BankCount * 2, BankCount * 2};
+    OrreXdJapaneseFonts actual = {0};
+    assert(orre_xd_japanese_fonts_read(&disc, required, counts, &actual));
+    assert(actual.found[0] == BankCount * 2 && actual.found[1] == BankCount * 2);
+    assert(actual.source_count == BankCount);
+    for (size_t i = 0; i < actual.source_count; ++i) {
+        assert(actual.sources[i].entries == GlyphCount && actual.sources[i].blank == 2);
+        assert(!actual.sources[i].rejection);
+    }
+    orre_xd_japanese_fonts_free(&actual);
+    disc.disk[0x700 + 24 + 300 * 8 + 3] = 65;
+    assert(orre_xd_japanese_fonts_read(&disc, required, counts, &actual));
+    assert(actual.found[0] == BankCount * 2 - 2 && actual.found[1] == BankCount * 2 - 2);
+    assert(actual.sources[0].rejection == OrreXdFontBankDimensions);
+    orre_xd_japanese_fonts_free(&actual);
 }
 
 int main(void) {
@@ -76,6 +127,14 @@ int main(void) {
     static const uint8_t two_lines[] = {0x30,0x42,0xff,0xff,0x01,0x30,0x44,0,0};
     assert(orre_xd_japanese_layout(short_label, sizeof short_label, two_lines, sizeof two_lines, 1, width,
         (OrreXdTextBox){ORRE_TEXT_BUTTON, 96, 1}, &observed, &widths) == ORRE_XD_JP_WIDTH && widths.line_count_over == 1);
+
+    static const uint8_t quote[] = {0x30,0x0c,0x30,0x42,0x30,0x0d,0,0};
+    static const uint8_t zero_width[] = {0x30,0x48,0,0};
+    assert(orre_xd_japanese_layout(short_label, sizeof short_label, quote, sizeof quote, 1, width,
+        (OrreXdTextBox){ORRE_TEXT_DIALOGUE, 35, 1}, &observed, &widths) == ORRE_XD_JP_OK &&
+        widths.translated == 30);
+    assert(orre_xd_japanese_layout(short_label, sizeof short_label, zero_width, sizeof zero_width, 1, width,
+        (OrreXdTextBox){ORRE_TEXT_DIALOGUE, 35, 1}, &observed, &widths) == ORRE_XD_JP_GLYPH);
 
     OrreDiscReader disc = {0};
     static const uint8_t image[] = {0x11,0x23};
@@ -185,5 +244,6 @@ int main(void) {
     assert(orre_xd_japanese_fonts_read_locations(&disc, required, counts, locations, 2, &actual));
     assert(actual.locations_expected == 2 && actual.locations_validated == 1 && actual.found[1] == 4);
     orre_xd_japanese_fonts_free(&actual);
+    spaces_in_large_banks();
     puts("PASS: XD Japanese DOL/FSYS/REL glyphs, coverage, control fidelity, and width fallback");
 }
