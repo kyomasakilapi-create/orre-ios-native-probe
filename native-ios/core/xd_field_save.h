@@ -32,6 +32,9 @@ void orre_xd_field_observe(const void *snapshot, const void *live, uint32_t floo
                            uint32_t party, float x, float y, float z, float yaw);
 uint32_t orre_xd_field_load(void *data);
 uint32_t orre_xd_field_skip_intro(void);
+void orre_xd_field_title_input(void);
+void orre_xd_field_warning_input(void);
+void orre_xd_field_card_event(int completed, int result);
 uint32_t orre_xd_field_money(const void *data);
 uint32_t orre_xd_field_seed(void);
 float orre_xd_field_pose(uint32_t axis);

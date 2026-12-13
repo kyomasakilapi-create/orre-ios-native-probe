@@ -1,5 +1,6 @@
 #include "runtime_core.h"
 #include <math.h>
+#include <stdio.h>
 
 uint32_t orre_xd_field_ready(void) {
     OrreRuntime *runtime = orre_runtime_current();
@@ -56,13 +57,32 @@ uint32_t orre_xd_field_load(void *data) {
     if (floor) {
         runtime->xd_field_phase = ORRE_FIELD_HANDOFF;
         if (save->progress) save->progress(save->context, ORRE_FIELD_HANDOFF);
-        orre_xd_startup_diagnostic("その場セーブ　タイトル・カード処理・タイトルメニューを通過し、枠を受け渡しました。");
+        orre_xd_startup_diagnostic("その場セーブ HANDOFF 受理｜枠を作業メモリーへコピー完了");
     }
     return floor;
 }
 
 uint32_t orre_xd_field_skip_intro(void) {
     return orre_xd_field_load(NULL) != 0;
+}
+
+void orre_xd_field_title_input(void) {
+    orre_xd_startup_diagnostic("その場セーブ｜タイトルの演出完了後に自動入力");
+}
+
+void orre_xd_field_warning_input(void) {
+    orre_xd_startup_diagnostic("その場セーブ｜警告画面の入力受付で自動入力");
+}
+
+void orre_xd_field_card_event(int completed, int result) {
+    if (!orre_xd_field_skip_intro()) return;
+    if (!completed) {
+        orre_xd_startup_diagnostic("その場セーブ｜原作のカード読込を問い合わせ");
+        return;
+    }
+    char report[92];
+    snprintf(report, sizeof report, "その場セーブ｜原作のカード処理から復帰（結果 %d）", result);
+    orre_xd_startup_diagnostic(report);
 }
 
 static const OrreXdFieldState *expected_state(void) {
@@ -86,13 +106,15 @@ float orre_xd_field_pose(uint32_t axis) {
 uint32_t orre_xd_field_phase(uint32_t phase) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) return 0;
-    if (phase == ORRE_FIELD_TITLE || (phase != ORRE_FIELD_HANDOFF && phase <= ORRE_FIELD_ENTRY &&
-                                      phase == runtime->xd_field_phase + 1)) {
+    if (phase && orre_xd_field_skip_intro() &&
+        (phase == ORRE_FIELD_TITLE || (phase != ORRE_FIELD_HANDOFF && phase <= ORRE_FIELD_ENTRY &&
+                                      phase == runtime->xd_field_phase + 1))) {
         runtime->xd_field_phase = phase;
         const OrreXdFieldSave *save = runtime->xd_field_save;
         if (save && save->progress) save->progress(save->context, phase);
-        if (phase == ORRE_FIELD_ENTRY)
-            orre_xd_startup_diagnostic("その場セーブ　フィールドの再入場処理が戻りました。主人公を操作できる時点で照合します。");
+        static const char *const accepted[] = {NULL, "その場セーブ TITLE 受理", "その場セーブ CARD 受理",
+            "その場セーブ MENU 受理", NULL, "その場セーブ ENTRY 受理｜操作可能時点で照合"};
+        orre_xd_startup_diagnostic(accepted[phase]);
     }
     return runtime->xd_field_phase;
 }

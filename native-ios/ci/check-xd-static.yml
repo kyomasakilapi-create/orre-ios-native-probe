@@ -283,6 +283,7 @@ jobs:
         shell: bash
         run: |
           python3 -B native-ios/tests/test_xd_card_lifecycle.py --port "$RUNNER_TEMP/xd-audit/build/native-port-xd-pin"
+          python3 -B native-ios/tests/test_xd_title_resume.py --port "$RUNNER_TEMP/xd-audit/build/native-port-xd-pin"
       - name: Macで原作起動用のリンクとMetalを検証
         if: inputs.startup_host || inputs.device_boot
         shell: bash

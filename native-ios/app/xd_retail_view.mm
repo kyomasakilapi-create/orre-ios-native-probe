@@ -196,6 +196,8 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)fieldRestoreStatus:(uint32_t)status;
 - (void)fieldProgress:(uint32_t)phase;
 - (void)finishResumePresentation;
+- (void)cancelResume;
+- (void)expireResume;
 @end
 
 @interface OrrePresentationTick : NSObject
@@ -285,6 +287,8 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     [(__bridge OrreRetailController *)context fieldRestoreStatus:status];
 }
 
+enum class ResumeAttempt : unsigned { inactive, waiting, copied };
+
 @implementation OrreRetailController {
     OrreDiscStore *_store;
     UILabel *_status;
@@ -326,6 +330,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     BOOL _diagnostics;
     NSUInteger _requestedLoadSlot;
     std::atomic_bool _resumeLoading;
+    std::atomic<ResumeAttempt> _resumeAttempt;
     NSTimeInterval _resumeHostReady, _resumeLogoAt, _resumePhaseAt[ORRE_FIELD_ENTRY + 1], _resumePlayableAt;
     OrreXdFieldSlot *_fieldLoad;
     OrreXdFieldState _fieldExpectation;
@@ -368,6 +373,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
         _diagnostics = diagnostics;
         _requestedLoadSlot = slot;
         _resumeLoading.store(slot != 0);
+        _resumeAttempt.store(slot ? ResumeAttempt::waiting : ResumeAttempt::inactive);
         _fieldBuild = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue];
         _fieldReadyAt.store(0);
         _fieldSaveRequest.store(0);
@@ -479,8 +485,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
         UIBarButtonItem *japanese = [[UIBarButtonItem alloc] initWithTitle:@"日本語診断"
             style:UIBarButtonItemStylePlain target:self action:@selector(showJapaneseDiagnostics)];
         self.navigationItem.rightBarButtonItems = @[self.navigationItem.rightBarButtonItem, japanese];
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"警告を進める"
-            style:UIBarButtonItemStylePlain target:self action:@selector(queueWarningAdvance)];
+        [self showWarningButton];
         _screen.userInteractionEnabled = YES;
         [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
     } else [self showFieldMenuButton];
@@ -488,7 +493,9 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     _controls = [OrreTouchView new];
     _controls.translatesAutoresizingMaskIntoConstraints = NO;
     _screen.hidden = _controls.hidden = _resumeLoading.load();
-    if (_resumeLoading.load()) self.navigationItem.leftBarButtonItem = nil;
+    if (_resumeLoading.load())
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"通常起動へ"
+            style:UIBarButtonItemStylePlain target:self action:@selector(cancelResume)];
     [self.view addSubview:_controls];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *half = [_controls.heightAnchor constraintEqualToAnchor:safe.heightAnchor multiplier:0.5];
@@ -506,6 +513,11 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
         [_controls.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
         [_controls.heightAnchor constraintGreaterThanOrEqualToConstant:148], half
     ]];
+}
+
+- (void)showWarningButton {
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"警告を進める"
+        style:UIBarButtonItemStylePlain target:self action:@selector(queueWarningAdvance)];
 }
 
 - (void)showFieldMenuButton {
@@ -590,8 +602,15 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
 }
 
 - (uint32_t)fieldRestoreTo:(void *)data {
-    if (!_fieldLoad) return 0;
-    if (data) memcpy(data, _fieldLoad.state.bytes, ORRE_XD_FIELD_SAVE_BYTES);
+    if (!_fieldLoad || _resumeAttempt.load() == ResumeAttempt::inactive) return 0;
+    if (data) {
+        auto waiting = ResumeAttempt::waiting;
+        if (!_resumeAttempt.compare_exchange_strong(waiting, ResumeAttempt::copied)) return 0;
+        memcpy(data, _fieldLoad.state.bytes, ORRE_XD_FIELD_SAVE_BYTES);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (self->_resumeLoading.load()) self.navigationItem.leftBarButtonItem.enabled = NO;
+        });
+    }
     return _fieldLoad.floorID;
 }
 
@@ -621,11 +640,35 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
         if (!self->_resumeLoading.exchange(false)) return;
         self->_screen.hidden = self->_controls.hidden = NO;
         self->_status.text = @"原作の起動";
-        [self showFieldMenuButton];
+        if (self->_diagnostics && !self->_warningFinished.load()) [self showWarningButton];
+        else [self showFieldMenuButton];
         [self updateInputActivity];
         const BOOL prioritizeOthers = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioPrioritizeOthersSetting];
         orre_ai_apple_set_output_muted(prioritizeOthers && self->_secondaryAudio);
+        [bootLog() recordPhase:@"その場セーブ｜画面表示と入力を開放"];
     });
+}
+
+- (void)abandonResume:(NSString *)reason {
+    auto waiting = ResumeAttempt::waiting;
+    if (!_resumeAttempt.compare_exchange_strong(waiting, ResumeAttempt::inactive)) return;
+    const unsigned stage = _originalStage.load(std::memory_order_relaxed);
+    [bootLog() recordResumeResult:[NSString stringWithFormat:@"%@（起動 %u）｜通常起動へ", reason, stage]
+                           timing:nil];
+    [self finishResumePresentation];
+}
+
+- (void)cancelResume {
+    [self abandonResume:@"保存枠の読込を取り消し"];
+}
+
+- (void)expireResume {
+    if (!_resumeLoading.load()) return;
+    [self abandonResume:@"保存枠の読込を30秒で打ち切り"];
+    if (_resumeAttempt.load() == ResumeAttempt::copied) {
+        [bootLog() recordPhase:@"その場セーブ｜コピー後30秒時点で照合待ち。状況を確認できるよう画面を開放"];
+        [self finishResumePresentation];
+    }
 }
 
 - (void)fieldVerified:(const OrreXdFieldState *)actual {
@@ -644,7 +687,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
 }
 
 - (void)fieldRestoreStatus:(uint32_t)status {
-    if (!_fieldLoad) return;
+    if (!_fieldLoad || _resumeAttempt.exchange(ResumeAttempt::inactive) == ResumeAttempt::inactive) return;
     NSString *message = status == ORRE_FIELD_RESTORED
         ? [NSString stringWithFormat:@"その場セーブ　読込完了　枠 %lu・地点 %u", (unsigned long)_requestedLoadSlot, _fieldLoad.floorID]
         : @"その場セーブ　保存時との一致を確認できませんでした。起動報告を確認してください。";
@@ -919,7 +962,13 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     [bootLog() recordPhase:@"映像経路 GX→FIFO→Metal→EFB→XFB→VI→UIKit。原作画面の提示はUIImageViewを使用します。"];
     [bootLog() recordPhase:@"GXBeginはAPI呼出数、primitiveはFIFO命令数、頂点・indexは要素数、GX描画はバッチ数、Metal描画はエンコーダー呼出数です。"];
     if (_diagnostics) [bootLog() recordPhase:@"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
-    if (_requestedLoadSlot) [bootLog() recordResumeResult:@"読込中（復元後の照合待ち）" timing:nil];
+    if (_requestedLoadSlot) {
+        [bootLog() recordResumeResult:@"読込中（復元後の照合待ち）" timing:nil];
+        __weak OrreRetailController *resumeController = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            [resumeController expireResume];
+        });
+    }
     [self startRetailAudioSession];
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
@@ -1015,7 +1064,7 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
                     self->_fieldLoad = OrreXdFieldSlotRead(self->_store.root, self->_requestedLoadSlot,
                         &revision, self->_fieldBuild, &slotError);
                     if (self->_fieldLoad) self->_fieldExpectation = self->_fieldLoad.observation;
-                    else {
+                    else if (self->_resumeAttempt.exchange(ResumeAttempt::inactive) == ResumeAttempt::waiting) {
                         NSString *reason = slotError.localizedDescription;
                         [bootLog() recordResumeResult:@"読込拒否（保存枠の照合に失敗）" timing:nil];
                         [self finishResumePresentation];
@@ -1063,7 +1112,8 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
                     if (detail[0]) message = [NSString stringWithUTF8String:detail];
                 }
             } else {
-                if (_requestedLoadSlot) [bootLog() recordResumeResult:@"読込失敗（ディスクを確認できません）" timing:nil];
+                if (_resumeAttempt.exchange(ResumeAttempt::inactive) == ResumeAttempt::waiting)
+                    [bootLog() recordResumeResult:@"読込失敗（ディスクを確認できません）" timing:nil];
                 [self finishResumePresentation];
                 [bootLog() recordPhase:@"取り込み済みディスクの確認に失敗しました。"];
             }
