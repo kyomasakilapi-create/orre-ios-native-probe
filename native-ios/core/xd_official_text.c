@@ -191,14 +191,45 @@ static int next_control(const uint8_t **text, size_t *size, const uint8_t **cont
     return -1;
 }
 
+/* Pinned XD handlers that expand game data or affect game state.
+ * Layout, ruby, font, color, sound, waits and page controls stay in the Japanese stream. */
+static int meaning_control(unsigned code) {
+    return (code >= 0x0d && code <= 0x37) || code == 0x39 ||
+           (code >= 0x41 && code <= 0x51) || (code >= 0x55 && code <= 0x59) ||
+           (code >= 0x5f && code <= 0x6c);
+}
+
+static unsigned argument_count(const uint8_t *text, size_t size, const uint8_t *control, int length) {
+    unsigned count = 0;
+    const uint8_t *other;
+    int bytes;
+    while ((bytes = next_control(&text, &size, &other)) > 0)
+        if (bytes == length && !memcmp(control, other, (size_t)length)) ++count;
+    return count;
+}
+
 int orre_xd_official_same_controls(const uint8_t *original, size_t original_size,
-                                   const uint8_t *candidate, size_t candidate_size) {
-    for (;;) {
-        const uint8_t *a = NULL, *b = NULL;
-        int first = next_control(&original, &original_size, &a);
-        int second = next_control(&candidate, &candidate_size, &b);
-        if (first < 0 || first != second) return 0;
-        if (!first) return 1;
-        if (memcmp(a, b, (size_t)first)) return 0;
+                                   const uint8_t *candidate, size_t candidate_size, OrreXdControlDifference *difference) {
+    *difference = (OrreXdControlDifference){0};
+    const uint8_t *text = original, *control;
+    size_t size = original_size;
+    int bytes;
+    while ((bytes = next_control(&text, &size, &control)) > 0) {
+        const unsigned code = *control;
+        if (!meaning_control(code)) continue;
+        ++difference->original[code];
+        if (bytes > 1 && argument_count(original, original_size, control, bytes) !=
+                         argument_count(candidate, candidate_size, control, bytes))
+            difference->arguments_differ[code] = 1;
     }
+    difference->malformed = bytes < 0;
+    text = candidate;
+    size = candidate_size;
+    while ((bytes = next_control(&text, &size, &control)) > 0)
+        if (meaning_control(*control)) ++difference->candidate[*control];
+    if (bytes < 0) difference->malformed = 1;
+    if (difference->malformed) return 0;
+    for (unsigned code = 0; code < ORRE_XD_CONTROL_COUNT; ++code)
+        if (difference->original[code] != difference->candidate[code] || difference->arguments_differ[code]) return 0;
+    return 1;
 }

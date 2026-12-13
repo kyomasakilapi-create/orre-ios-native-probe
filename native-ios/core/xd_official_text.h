@@ -14,6 +14,12 @@ uint8_t *orre_xd_official_banks(OrreDiscReader *jp, OrreDiscReader *us, const Or
                               unsigned group, unsigned font, size_t *size);
 /* Reject duplicate keys in separate banks. The returned slice borrows the catalog. */
 int orre_xd_official_message(const uint8_t *catalog, size_t size, uint32_t key, OrreXdMessageSource *entry);
+enum { ORRE_XD_CONTROL_COUNT = 0x6f };
+typedef struct {
+    uint32_t original[ORRE_XD_CONTROL_COUNT], candidate[ORRE_XD_CONTROL_COUNT];
+    uint8_t arguments_differ[ORRE_XD_CONTROL_COUNT];
+    int malformed;
+} OrreXdControlDifference;
 int orre_xd_official_same_controls(const uint8_t *original, size_t original_size,
-                                   const uint8_t *candidate, size_t candidate_size);
+                                   const uint8_t *candidate, size_t candidate_size, OrreXdControlDifference *difference);
 #endif

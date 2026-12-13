@@ -94,11 +94,13 @@ static void official_lookup(void) {
     assert(bank && orre_xd_official_message(bank, size, key, &entry) && entry.bytes[1] == 0x44);
     const uint8_t english[] = {0, 'A', 0xff, 0xff, 0x34, 0, 0};
     const uint8_t other_control[] = {0, 'B', 0xff, 0xff, 0x35, 0, 0};
-    const unsigned english_fallback = orre_xd_official_same_controls(other_control, sizeof other_control,
-                                      entry.bytes, entry.length + 2) ? 0 : 1;
-    assert(english_fallback);
-    assert(orre_xd_official_same_controls(english, sizeof english, entry.bytes, entry.length + 2));
-    assert(!orre_xd_official_same_controls(english, sizeof english, entry.bytes, entry.length + 1));
+    OrreXdControlDifference difference;
+    assert(!orre_xd_official_same_controls(other_control, sizeof other_control, entry.bytes, entry.length + 2, &difference));
+    assert(difference.original[0x35] == 1 && !difference.candidate[0x35]);
+    assert(!difference.original[0x34] && difference.candidate[0x34] == 1);
+    assert(orre_xd_official_same_controls(english, sizeof english, entry.bytes, entry.length + 2, &difference));
+    assert(!orre_xd_official_same_controls(english, sizeof english, entry.bytes, entry.length + 1, &difference));
+    assert(difference.malformed);
     free(bank);
     jp.fsys[0x90] = 'X';
     assert(!orre_xd_official_banks(&jp, &us, &archive, 4, 1, &size));
@@ -130,6 +132,23 @@ static int width(unsigned font, unsigned code) {
 
 static int dialogue_width(unsigned font, unsigned code) {
     return code == 0x3044 ? 5 : width(font, code);
+}
+
+static void official_layout_and_controls(void) {
+    const uint8_t plain[] = {0,'A',0xff,0xff,0x13,0xff,0xff,0x34,0,0};
+    const uint8_t styled[] = {0xff,0xff,0x07,1,0xff,0xff,0x34,0xff,0xff,0x09,7,
+                              0xff,0xff,0x02,0x30,0x42,0xff,0xff,0x13,0,0};
+    OrreXdControlDifference difference;
+    assert(orre_xd_official_same_controls(plain, sizeof plain, styled, sizeof styled, &difference));
+    OrreXdJapaneseWidths measured;
+    OrreXdTextBox box = {ORRE_TEXT_DIALOGUE, 10, 1};
+    assert(orre_xd_official_layout(styled, sizeof styled, 0, width, box, &measured) == ORRE_XD_JP_OK);
+    assert(measured.translated == 10 && !measured.line_over && !measured.estimate);
+    box.width = 8;
+    assert(orre_xd_official_layout(styled, sizeof styled, 0, width, box, &measured) == ORRE_XD_JP_OK);
+    assert(measured.line_over == 2);
+    const uint8_t missing[] = {0x30, 0x46, 0, 0};
+    assert(orre_xd_official_layout(missing, sizeof missing, 0, width, box, &measured) == ORRE_XD_JP_GLYPH);
 }
 
 static void scoped_layout(void) {
@@ -231,6 +250,7 @@ static void spaces_in_large_banks(void) {
 
 int main(void) {
     official_lookup();
+    official_layout_and_controls();
     scoped_layout();
     static const uint8_t en[] = {0,'X',0,'Y',0xff,0xff,0x20,0,'Z',0,'W',0,0};
     static const uint8_t ja[] = {0x30,0x42,0xff,0xff,0x20,0x30,0x44,0,0};

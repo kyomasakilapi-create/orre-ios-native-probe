@@ -1102,3 +1102,8 @@
 - 同一出所・同一グループに異なるキーのバンクが複数ある場合に備え、出所ごとに必要なバンクをまとめて保持し、キーが一意のときだけ採用する。合成DOLで、同じグループの別バンクのキーは採用し、キーまで重複する場合は予備へ戻すことを確認した。
 - 最終コミット `4c2e71adceb35227ccb9ed0d4d22686f345b6c8a` は、無料Mac Actionsで原作552単位・固定MetalのiPhone厳格リンク未解決0件。無ディスク90秒、合成ディスク取り込み184項目、ディスク選択27項目、公式文の番号・制御・出所の照合と合成字形、既存枠、起動報告74項目に合格した。同じコミットを `main` に取り込み、配布用Mac Actionsでも再検証した。 [作業ブランチのMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49090134646) · [配布用Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49091279774)
 - 本人専用の非公開リポジトリからIPAを再取得し、4,733,514バイト、ZIP CRC、iPhone arm64、build 44、未署名、SHA-256 `0e808f2eecd5184f878a2ed52bea8ac8e074da3f65c38dd531d394e6fe075f85` を照合した。実機はGXXJ01の登録から、町・メニュー・戦闘で出所別の件数と欠字、実行をまたぐ履歴を確認する。絵・動画・名前入力は実機で文章を確認した後のbuild 45で扱う。 [本人専用のbuild 44 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/c46b91672c94f19788fd4547c15b20d53d46ab76/builds/expanded-retail/0.1.2-b44-4c2e71adceb3-0e808f2eecd5/OrreAssetFreeProbe-0.1.2-b44-unsigned.ipa)
+
+## 2026年12月13日（日本時間） — build 45
+
+- build 44の実機ではGXXJ01の登録・照合が成功し、番号なしはFSYSの1件。制御不一致はDOL 5件・FSYS 16件。旧パック側の13件は行幅で戻り、たとえば `00009D23/f0` は実幅478px・枠535pxでも差し込み見積りで戻った。正式文側と予備パック側で別の判定を通るため、旧集計には正式文が含まれていなかった。
+- 正式文は差し込み見積りを行わず、実測幅が枠を超えても表示を選び、超過量だけを記録する。表示に必要な字形はGXXJ01・実行版・GC6J01から確認する。意味やゲーム状態に関わる制御は種類・個数・引数を照合し、位置や順序、改行・改ページ・装飾・待ちの差は許す。不一致はコード番号と両版の個数、または引数不一致を記録する。合成で装飾差と並べ替えを許し、実幅超過を記録して表示を選ぶこと、制御差と欠字を拒否することを確認した。次は字形の採用元と描画の記録、出所の集計を修正する。

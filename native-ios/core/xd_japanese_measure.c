@@ -62,7 +62,7 @@ static unsigned substitution_cells(unsigned code) {
 typedef struct { unsigned plain, estimated, expanded, lines; size_t storage; } TextSize;
 
 static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsigned font, OrreXdGlyphWidth width,
-                                        OrreXdBoxDigits digits, TextSize *result) {
+                                        OrreXdBoxDigits digits, int pack, TextSize *result) {
     unsigned line = 0, reserves = 0, digit_width = 0, digit_estimate = 0, rows = 1;
     int quote = 0;
     *result = (TextSize){.lines = 1};
@@ -87,19 +87,19 @@ static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsig
         } else if (code <= 0xffff) {
             int pixels = width(font, code);
             if (pixels <= 0) return ORRE_XD_JP_GLYPH;
-            if (pixels > 1024 || line > 32768) return ORRE_XD_JP_WIDTH;
+            if (pixels > 1024 || (pack && line > 32768)) return ORRE_XD_JP_WIDTH;
             line += (unsigned)pixels;
             if (code == 0x300c) quote = 1;
             else if (code == 0x300d) quote = 0;
         } else if (code == 0x10007) {
-            if (token.operands[0] > 1) return ORRE_XD_JP_CONTROL;
+            if (token.operands[0] > (pack ? 1 : 3)) return ORRE_XD_JP_CONTROL;
             font = token.operands[0];
-        } else if (code == 0x10034 && digits.cells && digits.font == font) {
+        } else if (pack && code == 0x10034 && digits.cells && digits.font == font) {
             digit_estimate += substitution_cells(0x34) * (font ? 12 : 16);
             digit_width += digits.pixels;
             result->storage += 2 * digits.cells;
             continue;
-        } else {
+        } else if (pack) {
             const unsigned cells = substitution_cells(code & 0xff);
             reserves += cells * (font ? 12 : 16);
             if (cells) {
@@ -185,9 +185,9 @@ OrreXdJapaneseResult orre_xd_japanese_layout_box_digits(const uint8_t *original,
                                                          font, width, widths);
     if (legacy != ORRE_XD_JP_OK && legacy != ORRE_XD_JP_WIDTH) return legacy;
     TextSize a, b;
-    OrreXdJapaneseResult result = layout_size(original, original_size, font, width, digits, &a);
+    OrreXdJapaneseResult result = layout_size(original, original_size, font, width, digits, 1, &a);
     if (result != ORRE_XD_JP_OK) return result == ORRE_XD_JP_GLYPH ? ORRE_XD_JP_ORIGINAL_GLYPH : result;
-    result = layout_size(translation, translation_size, font, width, digits, &b);
+    result = layout_size(translation, translation_size, font, width, digits, 1, &b);
     if (result != ORRE_XD_JP_OK) return result;
     if (a.expanded > observed->width) observed->width = a.expanded;
     if (a.lines > observed->lines) observed->lines = a.lines;
@@ -217,13 +217,13 @@ OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t ori
 OrreXdJapaneseResult orre_xd_official_layout(const uint8_t *text, size_t size, unsigned font,
     OrreXdGlyphWidth width, OrreXdTextBox box, OrreXdJapaneseWidths *widths) {
     TextSize line;
-    const OrreXdJapaneseResult result = layout_size(text, size, font, width, (OrreXdBoxDigits){0}, &line);
+    const OrreXdJapaneseResult result = layout_size(text, size, font, width, (OrreXdBoxDigits){0}, 0, &line);
     if (result != ORRE_XD_JP_OK) return result;
-    *widths = (OrreXdJapaneseWidths){.translated = line.plain, .estimate = line.estimated,
+    *widths = (OrreXdJapaneseWidths){.translated = line.plain,
         .lines = line.lines, .limit = box.width, .line_limit = box.lines, .box_limit = box.width != 0};
     if (box.width && line.plain > box.width) widths->line_over = line.plain - box.width;
     if (box.lines && line.lines > box.lines) widths->line_count_over = line.lines - box.lines;
-    return widths->line_over || widths->line_count_over ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
+    return ORRE_XD_JP_OK;
 }
 
 static int dialogue_break_allowed(unsigned before, unsigned after) {
@@ -267,7 +267,7 @@ size_t orre_xd_japanese_wrap_dialogue(const uint8_t *text, size_t size, unsigned
                 memcpy(output + candidate + sizeof newline, text + candidate, size - candidate);
                 TextSize measured;
                 const size_t total = size + sizeof newline;
-                return layout_size(output, total, initial_font, width, (OrreXdBoxDigits){0}, &measured) == ORRE_XD_JP_OK &&
+                return layout_size(output, total, initial_font, width, (OrreXdBoxDigits){0}, 1, &measured) == ORRE_XD_JP_OK &&
                        measured.expanded <= box.width && measured.lines <= box.lines ? total : 0;
             }
             if (!code) return 0;
@@ -305,6 +305,6 @@ void orre_xd_japanese_glyphs(const uint8_t *text, size_t size, unsigned font,
     Token token;
     while (next_token(&text, &size, &token) && token.code) {
         if (token.code <= 0xffff) visit(context, font, token.code);
-        else if (token.code == 0x10007 && token.operands[0] <= 1) font = token.operands[0];
+        else if (token.code == 0x10007 && token.operands[0] <= 3) font = token.operands[0];
     }
 }

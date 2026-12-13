@@ -46,7 +46,7 @@ static _Thread_local const OrreXdJapaneseFonts *measuringOfficial;
 
 static int official_width(unsigned font, unsigned code) {
     if (code == 0x20 || code == 0x3000) return orre_xd_native_glyph_width(font, code);
-    if (font > 1 || !measuringOfficial->bank[font].bytes) return -1;
+    if (font > 1 || !measuringOfficial->bank[font].bytes) return orre_xd_native_glyph_width(font, code);
     const uint8_t *bank = measuringOfficial->bank[font].bytes + 8;
     unsigned lo = 0, hi = (unsigned)bank[0] << 8 | bank[1];
     while (lo < hi) {
@@ -57,7 +57,7 @@ static int official_width(unsigned font, unsigned code) {
         if (value < code) lo = mid + 1;
         else hi = mid;
     }
-    return -1;
+    return orre_xd_native_glyph_width(font, code);
 }
 
 @interface OrreXdJapaneseSession ()
@@ -510,6 +510,17 @@ static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
         [glyphs->codes addObject:[NSString stringWithFormat:@"%u/%u", font, code]];
 }
 
+static NSString *controlDifferenceLabel(const OrreXdControlDifference *difference) {
+    if (difference->malformed) return @"制御形式不正";
+    NSMutableString *label = [NSMutableString stringWithString:@"制御不一致（英→日）"];
+    for (unsigned code = 0; code < ORRE_XD_CONTROL_COUNT; ++code) {
+        if (difference->original[code] != difference->candidate[code])
+            [label appendFormat:@" %02X:%u→%u", code, difference->original[code], difference->candidate[code]];
+        else if (difference->arguments_differ[code]) [label appendFormat:@" %02X:引数違い", code];
+    }
+    return label;
+}
+
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
                    box:(OrreXdTextBox)box bank:(const void *)bank {
     if (!_jp) return [self translatePackKey:key font:font source:source extent:extent box:box];
@@ -524,24 +535,21 @@ static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
     NSString *reason = kind ? @"該当バンク・番号なし、または出所内で重複" : @"出所未確定";
     void *output = NULL;
     if (fromDisc && orre_xd_official_message(fromDisc.bytes, fromDisc.length, key, &entry)) {
-        if (!orre_xd_official_same_controls(source, extent, entry.bytes, entry.length + 2)) {
+        OrreXdControlDifference difference;
+        if (!orre_xd_official_same_controls(source, extent, entry.bytes, entry.length + 2, &difference)) {
             outcome = OfficialControls;
-            reason = @"制御コード不一致";
+            reason = controlDifferenceLabel(&difference);
         } else {
             measuringOfficial = &_officialFonts;
             const OrreXdJapaneseResult fit = orre_xd_official_layout(entry.bytes, entry.length + 2, font,
                                                                    official_width, box, &widths);
             if (fit == ORRE_XD_JP_GLYPH) {
                 outcome = OfficialGlyph;
-                reason = @"日本版字形なし";
+                reason = @"表示に使える字形なし";
                 @synchronized (self) {
                     MissingOfficialGlyphs glyphs = {_missingGlyphs};
                     orre_xd_japanese_glyphs(entry.bytes, entry.length + 2, font, recordMissingGlyph, &glyphs);
                 }
-            } else if (fit == ORRE_XD_JP_WIDTH) {
-                outcome = OfficialWide;
-                reason = [NSString stringWithFormat:@"枠 %u px／実測 %u px／超過 %u px／%u/%u行",
-                          widths.limit, widths.translated, widths.line_over, widths.lines, widths.line_limit];
             } else if (fit == ORRE_XD_JP_OK) {
                 NSData *text = [NSData dataWithBytes:entry.bytes length:entry.length + 2];
                 output = [_officialText[text] pointerValue];
@@ -551,6 +559,14 @@ static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
                 }
                 outcome = output ? OfficialUsed : OfficialMissing;
                 reason = output ? nil : @"文章用メモリー上限";
+                if (output && widths.line_over) {
+                    outcome = OfficialWide;
+                    reason = [NSString stringWithFormat:@"はみ出し（表示継続）枠 %u px／実測 %u px／超過 %u px",
+                              widths.limit, widths.translated, widths.line_over];
+                }
+            } else {
+                outcome = OfficialControls;
+                reason = @"正式文の制御形式不正";
             }
             measuringOfficial = NULL;
         }
