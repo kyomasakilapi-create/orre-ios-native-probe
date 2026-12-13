@@ -32,10 +32,10 @@ extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsi
     begin = text.index(lookup + '\n{')
     end = text.index('static inline void msgShadowQuad', begin)
     search = text[begin:end].replace(lookup, lookup[:-1].replace('_msgGetCodeInfo', 'findGlyphWithOrigin') +
-                                     ', u32* origin)', 1)
+                                     ', u32* origin, bool official)', 1)
     body = search.index('\n{') + 2
     search = search[:body] + '''
-    if (orre_xd_official_pointer(t->base) || orre_xd_official_pointer(t->ip)) {
+    if (official) {
         u32 offset = 0;
         tagFONT_INFO* bank = (tagFONT_INFO*)orre_xd_official_glyph(t->font, code, &offset);
         if (bank) {
@@ -52,7 +52,7 @@ extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsi
     search = search.replace(tail, '''    u32 entryOffset = 0;
     tagFONT_INFO* supplementalBank = (tagFONT_INFO*)orre_xd_japanese_glyph(t->font, code, &entryOffset);
     u32 source = 2;
-    if (!supplementalBank) {
+    if (!supplementalBank && !official) {
         source = 4;
         supplementalBank = (tagFONT_INFO*)orre_xd_official_glyph(t->font, code, &entryOffset);
     }
@@ -64,7 +64,8 @@ extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsi
 
 static FontEntry* _msgGetCodeInfo(MSG_TASK_WORK* t, u16 code, tagFONT_INFO** out)
 {
-    return findGlyphWithOrigin(t, code, out, 0);
+    return findGlyphWithOrigin(t, code, out, 0,
+        orre_xd_official_pointer(t->base) || orre_xd_official_pointer(t->ip));
 }
 
 extern "C" u32 orre_xd_native_text_lines(u32 font, u32 height)
@@ -81,9 +82,9 @@ extern "C" u32 orre_xd_native_text_lines(u32 font, u32 height)
 }
 
 // Return both values in a register. Guest stack stores are big-endian.
-extern "C" u32 orre_xd_native_glyph_metric(u32 font, u32 code)
+static u32 nativeGlyphMetric(u32 font, u32 code, bool official)
 {
-    if (!_pMw || font > 1 || code > 0xFFFF) return 0;
+    if (!_pMw || font > 3 || code > 0xFFFF) return 0;
     for (s32 i = 0; i < _pMw->fontCount; ++i) {
         FontSlot* slot = &_pMw->fonts[i];
         if (slot->id != font || !slot->info) continue;
@@ -94,10 +95,21 @@ extern "C" u32 orre_xd_native_glyph_metric(u32 font, u32 code)
         MSG_TASK_WORK task = {};
         task.font = font;
         u32 origin = 0;
-        FontEntry* entry = findGlyphWithOrigin(&task, (u16)code, 0, &origin);
+        FontEntry* entry = findGlyphWithOrigin(&task, (u16)code, 0, &origin, official);
         return entry && entry->width && entry->height ? (origin << 16) | entry->width : 0;
     }
     return 0;
+}
+
+extern "C" u32 orre_xd_native_glyph_metric(u32 font, u32 code)
+{
+    return nativeGlyphMetric(font, code, false);
+}
+
+extern "C" int orre_xd_native_official_glyph_width(u32 font, u32 code)
+{
+    const u32 width = nativeGlyphMetric(font, code, true) & 0xffff;
+    return width ? (int)width : -1;
 }
 
 extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
@@ -121,6 +133,7 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
     return count < 16 ? (count << 16) | width : 0;
 }''')
     text = text[:begin] + search + text[end:]
+    text = insert(text, '    if (h != coloH) {', '    if (h != coloH || h > t->fontH) {')
     text = insert(text, 'if (code == 0x20) {\n        t->charW = (f32)(t->fontW / 2) * t->scaleX;',
         'if (code == 0x20 || code == 0x3000) {\n        t->charW = (f32)(code == 0x20 ? t->fontW / 2 : t->fontW) * t->scaleX;')
     return insert(text, 'if (code == 0x20) {\n                t->charW = (f32)(t->fontW / 2) * t->scaleX;',

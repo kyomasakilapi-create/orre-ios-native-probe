@@ -42,23 +42,7 @@ static OrreDiscReader *open_disc(NSDictionary *receipt, int *fd) {
     return orre_disc_reader_open(read_font_bytes, fd, (uint64_t)info.st_size, NULL, 0);
 }
 
-static _Thread_local const OrreXdJapaneseFonts *measuringOfficial;
-
-static int official_width(unsigned font, unsigned code) {
-    if (code == 0x20 || code == 0x3000) return orre_xd_native_glyph_width(font, code);
-    if (font > 1 || !measuringOfficial->bank[font].bytes) return orre_xd_native_glyph_width(font, code);
-    const uint8_t *bank = measuringOfficial->bank[font].bytes + 8;
-    unsigned lo = 0, hi = (unsigned)bank[0] << 8 | bank[1];
-    while (lo < hi) {
-        const unsigned mid = lo + (hi - lo) / 2;
-        const uint8_t *entry = bank + 16 + mid * 8;
-        const unsigned value = (unsigned)entry[0] << 8 | entry[1];
-        if (value == code) return entry[2];
-        if (value < code) lo = mid + 1;
-        else hi = mid;
-    }
-    return orre_xd_native_glyph_width(font, code);
-}
+extern int orre_xd_native_official_glyph_width(unsigned font, unsigned code);
 
 @interface OrreXdJapaneseSession ()
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
@@ -506,7 +490,7 @@ typedef struct {
 
 static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
     MissingOfficialGlyphs *glyphs = context;
-    if (official_width(font, code) <= 0 && glyphs->codes.count < 65536)
+    if (orre_xd_native_official_glyph_width(font, code) <= 0 && glyphs->codes.count < 65536)
         [glyphs->codes addObject:[NSString stringWithFormat:@"%u/%u", font, code]];
 }
 
@@ -540,9 +524,8 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
             outcome = OfficialControls;
             reason = controlDifferenceLabel(&difference);
         } else {
-            measuringOfficial = &_officialFonts;
             const OrreXdJapaneseResult fit = orre_xd_official_layout(entry.bytes, entry.length + 2, font,
-                                                                   official_width, box, &widths);
+                                                                   orre_xd_native_official_glyph_width, box, &widths);
             if (fit == ORRE_XD_JP_GLYPH) {
                 outcome = OfficialGlyph;
                 reason = @"表示に使える字形なし";
@@ -568,7 +551,6 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
                 outcome = OfficialControls;
                 reason = @"正式文の制御形式不正";
             }
-            measuringOfficial = NULL;
         }
     }
     void *fallback = output ? NULL : [self translatePackKey:key font:font source:source extent:extent box:box];
@@ -596,13 +578,31 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
 - (NSString *)officialSummaryWithIDs:(BOOL)includeIDs {
     if (!_jp) return nil;
     @synchronized (self) {
-        size_t banks = 0;
-        for (size_t i = 0; i < _officialFonts.source_count; ++i)
-            if (!_officialFonts.sources[i].rejection && _officialFonts.sources[i].entries > _officialFonts.sources[i].blank) ++banks;
         NSMutableString *summary = [NSMutableString stringWithFormat:
             @"GXXJ01 字形｜採用束 %zu（記録上限外 %zu）／ f0 %zu字・f1 %zu字 ／ 使用時の欠字 %lu字",
-            banks, _officialFonts.sources_omitted, _officialFonts.found[0], _officialFonts.found[1],
+            _officialFonts.adopted_sources, _officialFonts.sources_omitted, _officialFonts.found[0], _officialFonts.found[1],
             (unsigned long)_missingGlyphs.count];
+        if (includeIDs) {
+            [summary appendString:@"\nGXXJ01 字形候補（最大10束、形式欄はヘッダー+2の値）"];
+            unsigned emitted = 0;
+            for (unsigned pass = 0; pass < 3 && emitted < 10; ++pass) {
+                for (size_t i = 0; i < _officialFonts.source_count && emitted < 10; ++i) {
+                    const OrreXdFontSource *source = &_officialFonts.sources[i];
+                    const unsigned rank = source->rejection ? 2 : source->used[0] || source->used[1] ? 0 : 1;
+                    if (rank != pass) continue;
+                    NSString *file = [NSString stringWithUTF8String:source->file] ?:
+                        [NSString stringWithCString:source->file encoding:NSShiftJISStringEncoding] ?: @"名前の復号不可";
+                    [summary appendFormat:@"\n%@ セクション %d／メンバー %d／束 %d +0x%X ／ %u字 ／ セル %ux%u ／ 形式欄 %04X ／ 先頭 %04X ／ 使用 f0 %zu・f1 %zu",
+                        file, source->section, source->member, source->bank, source->offset, source->entries,
+                        source->cell_width, source->cell_height, source->format, source->first_code, source->used[0], source->used[1]];
+                    if (source->rejection) {
+                        NSArray *reasons = @[@"", @"字形コード順", @"字形寸法または空白のみ", @"画像の範囲"];
+                        [summary appendFormat:@" ／ 除外 %@", reasons[source->rejection]];
+                    }
+                    ++emitted;
+                }
+            }
+        }
         NSArray *origins = @[@"出所未確定", @"DOL", @"common_rel", @"FSYS"];
         for (unsigned kind = 0; kind < origins.count; ++kind) {
             [summary appendFormat:@"\n%@｜正式文 %lu ／ 制御不一致 %lu ／ 該当なし %lu ／ はみ出し %lu ／ 欠字 %lu ／ 自前パック %lu ／ 英語 %lu",

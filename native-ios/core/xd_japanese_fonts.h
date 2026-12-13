@@ -10,7 +10,9 @@ typedef struct {
     int member, section, bank;
     uint32_t offset, entry;
     size_t used[2];
-    uint32_t entries, blank;
+    uint32_t entries, blank, id;
+    uint16_t first_code, format; /* raw tagFONT_INFO +2, reserved in the original renderer */
+    uint8_t cell_width, cell_height;
     unsigned rejection;
 } OrreXdFontSource;
 typedef struct {
@@ -24,7 +26,7 @@ typedef struct {
     size_t wanted[2], registered_entries[2];
     int shared_rel_member, shared_rel_named;
     OrreXdFontSource sources[OrreXdFontSourceCapacity];
-    size_t source_count, sources_omitted;
+    size_t source_count, sources_omitted, adopted_sources;
     size_t locations_expected, locations_validated;
     uint16_t *missing_codes[2];
     size_t missing_count[2], untracked[2];

@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct OrreDiscReader { uint8_t disk[32768], fsys[512]; int common, official; };
+struct OrreDiscReader { uint8_t disk[131072], fsys[512]; int common, official; };
 
 int orre_disc_reader_inspect(OrreDiscReader *r, OrreDiscLayout *layout) {
     *layout = (OrreDiscLayout){.game_id = "GC6J01", .fst_entries = 2};
@@ -192,6 +192,46 @@ static void scoped_layout(void) {
     assert(!orre_xd_japanese_wrap_dialogue(message, sizeof message, 0, dialogue_width, box, wrapped, sizeof wrapped));
 }
 
+static void official_font_after_rejections(void) {
+    OrreDiscReader disc = {.official = 1};
+    enum { Rejected = OrreXdFontSourceCapacity + 3, Spacing = 0x220, Wide = 65, Tall = 66 };
+    orre_write_be32(disc.disk + 0x420, 0x600);
+    uint8_t *dol = disc.disk + 0x600;
+    orre_write_be32(dol + 10 * 4, 0x100);
+    orre_write_be32(dol + 0x90 + 10 * 4, Rejected * Spacing + 4096);
+    for (unsigned j = 0; j < Rejected; ++j) {
+        uint8_t *raw = dol + 0x100 + j * Spacing;
+        raw[1] = 64;
+        orre_write_be32(raw + 4, 16 + 64 * 8);
+        for (unsigned i = 0; i < 5; ++i) {
+            uint8_t *entry = raw + 16 + i * 8;
+            entry[0] = 0x30;
+            entry[1] = i == 4 ? 0x40 : (uint8_t)(0x42 + i);
+            entry[2] = entry[3] = 1;
+        }
+    }
+    uint8_t *block = dol + 0x100 + Rejected * Spacing;
+    block[2] = Wide;
+    block[3] = Tall;
+    block[9] = 1;
+    block[11] = 7;
+    orre_write_be32(block + 12, 24);
+    block[24] = 0x30;
+    block[25] = 0x42;
+    block[26] = Wide;
+    block[27] = Tall;
+    OrreXdJapaneseFonts actual = {0};
+    assert(orre_xd_japanese_fonts_read(&disc, NULL, NULL, &actual));
+    assert(actual.found[0] == 1 && !actual.found[1] && actual.adopted_sources == 1);
+    assert(actual.sources_omitted >= 3);
+    const OrreXdFontSource *found = NULL;
+    for (size_t i = 0; i < actual.source_count; ++i)
+        if (actual.sources[i].used[0]) found = &actual.sources[i];
+    assert(found && found->first_code == 0x3042 && found->cell_width == Wide &&
+           found->cell_height == Tall && found->format == 7);
+    orre_xd_japanese_fonts_free(&actual);
+}
+
 static void spaces_in_large_banks(void) {
     enum { BankCount = 6, GlyphCount = 400, BankSize = 8 + 16 + GlyphCount * 9 };
     OrreDiscReader disc = {0};
@@ -238,7 +278,7 @@ static void spaces_in_large_banks(void) {
     disc.official = 1;
     const size_t all[2] = {0, 0};
     assert(orre_xd_japanese_fonts_read(&disc, NULL, all, &actual));
-    assert(actual.found[0] >= 398 && actual.found[1] >= 398);
+    assert(actual.found[0] >= 398 && actual.found[1] >= 398 && actual.adopted_sources == BankCount);
     orre_xd_japanese_fonts_free(&actual);
     disc.official = 0;
     disc.disk[0x700 + 24 + 300 * 8 + 3] = 65;
@@ -368,6 +408,15 @@ int main(void) {
     assert(actual.found[0] == 5 && actual.found[1] == 5);
     assert(actual.bank[0].bytes[8+16+2] == 2 && actual.bank[0].bytes[8+16+4] == 0xff);
     orre_xd_japanese_fonts_free(&actual);
+    disc.official = 1;
+    payload[17 + 1] = 1; // First literal run contains the low byte of the packed font ID.
+    assert(orre_xd_japanese_fonts_read(&disc, NULL, NULL, &actual));
+    int saw_fsys = 0;
+    for (size_t i = 0; i < actual.source_count; ++i)
+        if (actual.sources[i].member == 0 && actual.sources[i].used[1]) saw_fsys = 1;
+    assert(saw_fsys);
+    orre_xd_japanese_fonts_free(&actual);
+    disc.official = 0;
     disc.common = 1;
     memset(payload, 0, sizeof disc.fsys - 0x80);
     block = (OrreXdFontBank){0};
@@ -420,6 +469,11 @@ int main(void) {
     assert(actual.found[1] == 4 && actual.sources[1].member == 1);
     assert(actual.registered_entries[1] == 3);
     orre_xd_japanese_fonts_free(&actual);
+    disc.official = 1;
+    assert(orre_xd_japanese_fonts_read(&disc, NULL, NULL, &actual));
+    assert(actual.shared_rel_named && actual.adopted_sources && actual.found[1] == 3);
+    orre_xd_japanese_fonts_free(&actual);
+    disc.official = 0;
     const OrreXdFontLocation locations[] = {
         {.source = {.file = "common.fsys", .member = 1, .section = 1, .bank = 1, .offset = 4}, .glyphs = 3},
         {.source = {.file = "common.fsys", .member = 1, .section = 1, .bank = 1, .offset = 4}, .glyphs = 6},
@@ -428,5 +482,6 @@ int main(void) {
     assert(actual.locations_expected == 2 && actual.locations_validated == 1 && actual.found[1] == 4);
     orre_xd_japanese_fonts_free(&actual);
     spaces_in_large_banks();
+    official_font_after_rejections();
     puts("PASS: XD Japanese DOL/FSYS/REL origins and glyphs, official fallback, control fidelity, and widths");
 }
