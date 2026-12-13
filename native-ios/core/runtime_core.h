@@ -91,7 +91,7 @@ typedef struct {
     uint32_t reset_head, reset_code;
     int reset_button, reset_stage;
     OrreResetRequest reset_request;
-    uint32_t error_handlers[17];
+    uint32_t error_handlers[17], variadic_error_handlers;
     OrreRuntimeSource audio;
     void (*audio_dispose)(void *context);
     void (*safepoint)(void *context);

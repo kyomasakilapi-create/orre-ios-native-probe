@@ -4,8 +4,8 @@ import re
 import subprocess
 
 from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
-from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_SETTER, SETTER as ERROR_SETTER,
-                                 SETTER_ABI as ERROR_SETTER_ABI, verify_decrementer_handler, verify_error_handler)
+from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_SETTER, ERROR_ADAPTER,
+                                 SETTER_ABI as ERROR_SETTER_ABI, normalize_error_handler, verify_decrementer_handler)
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
                                         normalize_projection_abi, projection_provider)
@@ -156,9 +156,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     for unit in sources:
         source, ir, obj = core / (unit + '.c'), ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
         options = []
-        if unit == 'xd_console_control':
-            options = ['-DORRE_GC6E01_ERROR_ABI']
-        elif unit == 'colosseum_stack_trace':
+        if unit == 'colosseum_stack_trace':
             options = ['-fno-omit-frame-pointer', '-mno-omit-leaf-frame-pointer']
         elif unit == 'colosseum_message_queue':
             options = ['-I' + str(ir_dir)]
@@ -190,7 +188,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('固定版のメモリー保護の提供元または呼出元が一致しません')
     if os_utilities and (exports.get(STACK_POINTER) != STACK_POINTER_ABI or STACK_POINTER_UNIT not in units):
         raise ValueError('固定版のスタック診断の提供元または呼出元が一致しません')
-    if os_utilities and exports.get(ERROR_SETTER) != ERROR_SETTER_ABI:
+    if os_utilities and exports.get(ERROR_ADAPTER) != ERROR_SETTER_ABI:
         raise ValueError('固定版の例外処理登録の提供元が一致しません')
     if os_utilities and exports.get(DECREMENTER_SETTER) != DECREMENTER_ABI:
         raise ValueError('固定版のDecrementer例外登録の提供元が一致しません')
@@ -231,7 +229,9 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if os_utilities:
                 verify_memory_protection_calls(unit, text)
                 verify_stack_pointer_calls(unit, text)
-                verify_error_handler(unit, text)
+                normalized_error = normalize_error_handler(unit, text)
+                if normalized_error != text:
+                    text = normalized[unit] = normalized_error
                 verify_decrementer_handler(unit, text)
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)

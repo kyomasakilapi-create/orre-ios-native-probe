@@ -49,6 +49,13 @@ static void handle_error(uint32_t error, void *context, ...) {
     error_number = error;
     error_context = context;
 }
+static void handle_xd_error(uint16_t error, void *context, uint32_t status, uint32_t address) {
+    error_number = error;
+    error_context = context;
+    error_status = status;
+    error_address = address;
+}
+
 static void handle_decrementer(uint32_t exception, void *context) {
     (void)exception;
     (void)context;
@@ -57,13 +64,14 @@ static void handle_decrementer(uint32_t exception, void *context) {
 
 const OrreFunctionEntry orre_colosseum_functions[] = {
     {0x80003100, completed, "synthetic", "", "v"},
+    {0x80003104, (OrreNativeFunction)handle_xd_error, "synthetic fixed-argument handler", NULL, "vipii"},
     {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
     {0x800064a0, (OrreNativeFunction)handle_decrementer, "synthetic decrementer handler", NULL, "vip"},
     {0x801bfd10, (OrreNativeFunction)post_retrace, "synthetic post retrace", NULL, "vi"},
     {0x801bff18, (OrreNativeFunction)pre_retrace, "synthetic pre retrace", NULL, "vi"},
 };
 const size_t orre_colosseum_function_count = sizeof(orre_colosseum_functions) / sizeof(orre_colosseum_functions[0]);
-void OSSetErrorHandler(uint32_t error, const void *handler);
+uint32_t OSSetErrorHandler(uint32_t error, uint32_t handler);
 static const OrreGc6e01RelSection sections[] = {{0, 0}, {0x41, 0x20}, {0, 0x20}};
 const OrreGc6e01RelLayout orre_gc6e01_rel_layouts[] = {
     {1, 0x81c00000, 0x60, 0x81c00080, 0x20, sections, 3, {0x81c00040, 0x81c00044, 0x81c00048}, {0}}
@@ -219,7 +227,7 @@ int main(int argc, char **argv) {
     }
     if (wrong_handler) {
         CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
-        OSSetErrorHandler(15, orre_guest_mem1(&window, 0x80003100, 1));
+        orre_gc6e01_set_error_handler(15, orre_guest_mem1(&window, 0x80003100, 1));
         return 1;
     }
     CHECK(!orre_runtime_unbind(&runtime));
@@ -246,11 +254,14 @@ int main(int argc, char **argv) {
     CHECK(orre_runtime_poll(&runtime) == 1 && VIGetRetraceCount() == 2 && retrace.post == 2 &&
           OSGetCurrentContext() == game_context);
     CHECK(!orre_console_dispatch_error(&runtime, 15, draw_context, 0, 0));
-    OSSetErrorHandler(15, orre_guest_mem1(&window, 0x80006378, 1));
+    orre_gc6e01_set_error_handler(15, orre_guest_mem1(&window, 0x80006378, 1));
     CHECK(orre_console_dispatch_error(&runtime, 15, draw_context, 0x01020304, 0x89abcdef));
     CHECK(error_number == 15 && error_context == draw_context &&
           error_status == 0x01020304 && error_address == 0x89abcdef);
-    OSSetErrorHandler(15, NULL);
+    CHECK(OSSetErrorHandler(15, 0x80003104) == 0x80006378);
+    CHECK(orre_console_dispatch_error(&runtime, 15, draw_context, 0xb1, 0x81));
+    CHECK(error_number == 15 && error_context == draw_context && error_status == 0xb1 && error_address == 0x81);
+    CHECK(OSSetErrorHandler(15, 0) == 0x80003104);
     CHECK(!orre_console_dispatch_error(&runtime, 15, draw_context, 0, 0));
     DVDInit();
     char *path = orre_guest_mem1(&window, 0x80010000, 4);

@@ -5,7 +5,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from build_colosseum_registry import registry_source
-from colosseum_error_abi import CALLBACK, CALLBACK_ADDRESS, ERRORS, UNIT, verify_error_handler
+from colosseum_error_abi import CALLBACK, CALLBACK_ADDRESS, ERRORS, ERROR_ADAPTER, UNIT, normalize_error_handler, verify_error_handler
 
 
 class ColosseumErrorABI(unittest.TestCase):
@@ -25,7 +25,9 @@ declare dso_local void @OSSetErrorHandler(i32 noundef, ptr noundef) #1
 '''
 
     def test_fixed_call_and_dedicated_registry_entry(self):
-        verify_error_handler(UNIT, self.fixture())
+        changed = normalize_error_handler(UNIT, self.fixture())
+        self.assertNotIn('@OSSetErrorHandler', changed)
+        self.assertEqual(changed.count('@' + ERROR_ADAPTER + '('), len(ERRORS) + 1)
         registry = registry_source({CALLBACK_ADDRESS: (CALLBACK, None)})
         self.assertIn(f'UINT32_C({CALLBACK_ADDRESS})', registry)
         self.assertIn(f'"{CALLBACK}", NULL, NULL', registry)

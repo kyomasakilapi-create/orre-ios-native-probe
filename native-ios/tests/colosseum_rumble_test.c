@@ -11,9 +11,10 @@ typedef struct {
     unsigned enabled;
 } MotorOutput;
 
-static void read_pad(void *context, OrrePadSample samples[ORRE_PAD_PORTS]) {
+static void read_pad(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
     (void)context;
     (void)samples;
+    (void)polling;
 }
 
 static void set_motor(void *context, unsigned port, int enabled) {
@@ -26,7 +27,7 @@ static void set_motor(void *context, unsigned port, int enabled) {
 
 OrrePadBackend orre_apple_pad_backend(void) { abort(); } // 試験では合成バックエンドを明示的に結び付ける。
 
-static uint64_t clock_ns(void *context) { (void)context; return 0; }
+uint64_t orre_host_monotonic_ns(void *context) { (void)context; return 0; }
 
 void orre_host_wait_ns(void *context, uint64_t nanoseconds) {
     (void)context;
@@ -39,9 +40,9 @@ int main(void) {
     OrreGuestWindow window = {0};
     OrreRuntime runtime = {0};
     MotorOutput output = {0};
-    OrrePadBackend backend = {&output, read_pad, set_motor, NULL};
+    OrrePadBackend backend = {.context = &output, .read = read_pad, .motor = set_motor};
     assert(orre_guest_window_open(&window));
-    assert(orre_runtime_bind(&runtime, &window, &boot, clock_ns, NULL));
+    assert(orre_runtime_bind(&runtime, &window, &boot, orre_host_monotonic_ns, NULL));
     assert(orre_pad_bind(&runtime, &backend));
 
     unsigned char *commands = orre_guest_pointer(&window, ORRE_MEM1_BASE + 0x4000, ORRE_PAD_PORTS * 4);
@@ -64,7 +65,7 @@ int main(void) {
     assert(orre_runtime_unbind(&runtime));
 
     backend.motor = NULL;
-    assert(orre_runtime_bind(&runtime, &window, &boot, clock_ns, NULL));
+    assert(orre_runtime_bind(&runtime, &window, &boot, orre_host_monotonic_ns, NULL));
     assert(orre_pad_bind(&runtime, &backend));
     inputUpdateMotors(commands);
     assert(output.calls == 12);

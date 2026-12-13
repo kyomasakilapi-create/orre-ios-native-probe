@@ -36,7 +36,7 @@ def check(library):
             stack = output / 'guest_stack_arm64.o'
             subprocess.run([cc, *flags, '-c', core / 'guest_stack_arm64.S', '-o', stack], env=env, check=True)
             objects.append(stack)
-        subprocess.run([cc, *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD', '-DORRE_GC6E01_ERROR_ABI',
+        subprocess.run([cc, *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD',
                         '-I', core, '-I', renderer, NATIVE / 'tests/colosseum_boot_session_test.c',
                         *(core / (name + '.c') for name in sources), *objects, library, *dynamic_loader,
                         '-o', executable],

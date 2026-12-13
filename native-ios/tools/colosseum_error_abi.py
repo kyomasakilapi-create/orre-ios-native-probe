@@ -9,6 +9,7 @@ CALLER = 'fn_80006250'
 CALLBACK = 'fn_80006378'
 CALLBACK_ADDRESS = 0x80006378
 SETTER = 'OSSetErrorHandler'
+ERROR_ADAPTER = 'orre_gc6e01_set_error_handler'
 SETTER_ABI = Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr')))
 ERRORS = (0, 1, 2, 3, 5, 11, 13, 14, 15, 16, 6, 10, 12)
 SSA = r'%[-\w.$]+'
@@ -95,3 +96,8 @@ def verify_decrementer_handler(unit, ir):
             raise ValueError(f'{unit}: 固定版のDecrementer例外登録のABIまたは呼出元が一致しません')
     if (declarations, callbacks, calls) != (1, 1, 1):
         raise ValueError(f'{unit}: 固定版のDecrementer例外登録とコールバックが一致しません')
+
+
+def normalize_error_handler(unit, ir):
+    verify_error_handler(unit, ir)
+    return REFERENCE.sub('@' + ERROR_ADAPTER, ir)

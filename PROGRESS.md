@@ -20,6 +20,7 @@
 - 作業ブランチ `codex/gc6e01-after-build47`。build 47のXDと `codex/gc6e01-retail-entry` の検証済み基盤を合わせた。実行用のGC6E01 disc 0 rev 0と素材用のGC6J01を別で管理する。原作の選択と固定ディスクの照合は、既存の選択画面を使う。
 - 既存のMac検査 `80cffa7` はGC6E01の1,633単位、原作入口・入口＋RELで未解決0件、起動セッション＋RELで1,846件、全体1,911件。 `OSSetErrorHandler` はGC6E01の呼出規約で解決済み。起動セッションの残件はOS 14、GX/GD/VI 7、DVD/CARD 25、AI/AR/DSP 6、PAD/SI/EXI 0、行列・ベクトル52、その他1,742。 [既存のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/47473638974)
 - MEM1、関数登録、DVD、VI、ゲストスレッドとFIFOを共有。XDの保存枠、音声、文字、フレーム計測のフックの適用先はXDのみにした。GC6E01は固定版のRELアドレス変換・例外登録・描画完了を使う。共通の固定MetalへのパッチはXD・GC6E01ともに固定ハッシュの作業用コピーで適用を確認した。
+- 共有ランタイムで両作品の例外登録を扱えるよう、固定版GC6E01の登録呼び出しを型照合したうえで専用入口へ向ける。登録ごとの呼出規約を保存し、XDの引数固定とGC6E01の可変引数の双方を同じ合成セッションで検査した。最初の統合Mac検査で検出した振動試験の入力API差も修正した。 [初回統合検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49128747821)
 - 次の再開位置。統合したブランチでGC6E01の合成起動セッションと厳格リンク、XDの無ディスク90秒・保存枠・日本語をMacで確認する。次に `startRetail` のGC6E01分岐を製品向け起動セッションへつなぐ。G1では原作タイトルが実際に提示された時刻を作品ID付きで報告する。G2（最初の操作）、G3（最初の戦闘）、G4（通常SAVE・再起動後の読込）はその後に確認する。GC6J01からの日本語差し替えは、英語版の起動を確認してから接続する。
 
 ## 2026年12月1日（日本時間）
