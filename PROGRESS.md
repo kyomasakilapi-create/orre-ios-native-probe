@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 42 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 43 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## 2026年12月1日（日本時間）
 
@@ -1066,3 +1066,5 @@
 - 枠を指定した起動の毎秒行には、復元中か復元後何秒か、キューの目標割れ増分、補充無音を既存の描画・FIFO・GPU待ちと一緒に残す。音声のキュー設定と描画経路は従来設定。場面の重さと読込直後の影響の区別は実測待ち。
 - 片手は左右とも十字キーの中心をbuild 42から19ポイント下（基準座標 y=207、径108）へ移し、縦の範囲を261にした。Bとの水平の判定間隔は右手22・左手102ポイント。両手と編集中の個別配置は従来どおり。「初期配置に戻す」で新しい位置を使う。
 - 戦闘ターン区切りの保存はbuild 44へ回す。実機では戦闘中に保存枠の「今はセーブできません」と無効の保存ボタンを確認する。 [build 43の再試験手順](cloud/実機再試験_日本語.md#build-43の実機試験)
+- 作業ブランチの `d91dd41da40829c89cc247fa25ca2e7749eefbf4` で、iPhone arm64の原作552単位と固定Metalの厳格リンク（未解決0）、Macの無ディスク90秒、入力・音声DMA・描画、保存枠のbuild 42→43互換と所持金の照合、行幅の余裕と履歴保存を検証した。静的一括点検はXDの固定関数参照77/77、コロシアム384/385（既知の可変引数コールバック1件）、定数呼出し引数の未登録は両作0件。 [作業ブランチのMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49053993953)
+- 同じコミットを `main` へ取り込み、Mac検証を再実行して本人専用の非公開リポジトリに未署名IPAを保存した。配布先から再取得したIPAは4,720,945バイト。ZIP CRC、iPhone arm64、版番号、未署名、SHA-256 `dca8b13291320f0f6917502d83fc1265b9e6c413aa4f7b974b9efab14db496da` を照合した。 [配布用Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49054998395) · [本人専用のbuild 43 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/4f71080187ac5120287c044305a638b8a96f2d0d/builds/expanded-retail/0.1.2-b43-d91dd41da408-dca8b1329132/OrreAssetFreeProbe-0.1.2-b43-unsigned.ipa)
