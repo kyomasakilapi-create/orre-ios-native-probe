@@ -38,6 +38,51 @@ static int width(unsigned font, unsigned code) {
     return code < 0x80 ? 6 : 10;
 }
 
+static int dialogue_width(unsigned font, unsigned code) {
+    return code == 0x3044 ? 5 : width(font, code);
+}
+
+static void scoped_layout(void) {
+    const uint8_t box_en[] = {0,'A',0xff,0xff,0x34,0,0};
+    const uint8_t box_ja[] = {0x30,0x42,0x30,0x44,0x30,0x42,0xff,0xff,0x34,0,0};
+    OrreXdTextBox observed = {0}, box = {ORRE_TEXT_MENU, 195, 1};
+    OrreXdJapaneseWidths measured;
+    assert(orre_xd_japanese_layout(box_en, sizeof box_en, box_ja, sizeof box_ja, 1, width,
+        box, &observed, &measured) == ORRE_XD_JP_WIDTH && measured.control_over == 27);
+    observed = (OrreXdTextBox){0};
+    const OrreXdBoxDigits two_digits = {1, 12, 2, 16};
+    assert(orre_xd_japanese_layout_box_digits(box_en, sizeof box_en, box_ja, sizeof box_ja, 1, width,
+        box, &observed, &measured, two_digits) == ORRE_XD_JP_OK && measured.expanded == 42 && measured.estimate == 222);
+    box.width = 41;
+    assert(orre_xd_japanese_layout_box_digits(box_en, sizeof box_en, box_ja, sizeof box_ja, 1, width,
+        box, &observed, &measured, two_digits) == ORRE_XD_JP_WIDTH);
+    box.width = 195;
+    const OrreXdBoxDigits six_digits = {1, 36, 6, 16};
+    assert(orre_xd_japanese_layout_box_digits(box_en, sizeof box_en, box_ja, sizeof box_ja, 1, width,
+        box, &observed, &measured, six_digits) == ORRE_XD_JP_WIDTH && measured.storage_over == 2);
+
+    uint8_t message[124] = {0}, wrapped[127];
+    for (unsigned i = 0; i < 61; ++i) {
+        message[2 * i] = 0x30;
+        message[2 * i + 1] = i == 54 ? 0x01 : i == 0 ? 0x44 : 0x42;
+    }
+    const uint8_t original[] = {0x30,0x42,0,0};
+    box = (OrreXdTextBox){ORRE_TEXT_DIALOGUE, 535, 2};
+    assert(orre_xd_japanese_layout(original, sizeof original, message, sizeof message, 0, dialogue_width,
+        box, &observed, &measured) == ORRE_XD_JP_WIDTH && measured.translated == 605);
+    assert(orre_xd_japanese_wrap_dialogue(message, sizeof message, 0, dialogue_width, box, wrapped, sizeof wrapped) == sizeof wrapped);
+    // Avoid the punctuation at the beginning of the new line even though it fits at the bound.
+    assert(!memcmp(message, wrapped, 106) && wrapped[106] == 0xff && wrapped[107] == 0xff && wrapped[108] == 0x00);
+    assert(!memcmp(message + 106, wrapped + 109, sizeof message - 106));
+    assert(orre_xd_japanese_layout(original, sizeof original, wrapped, sizeof wrapped, 0, dialogue_width,
+        box, &observed, &measured) == ORRE_XD_JP_OK && measured.lines == 2 && measured.translated == 525);
+    box.lines = 1;
+    assert(!orre_xd_japanese_wrap_dialogue(message, sizeof message, 0, dialogue_width, box, wrapped, sizeof wrapped));
+    box.lines = 2;
+    box.kind = ORRE_TEXT_UNKNOWN;
+    assert(!orre_xd_japanese_wrap_dialogue(message, sizeof message, 0, dialogue_width, box, wrapped, sizeof wrapped));
+}
+
 static void spaces_in_large_banks(void) {
     enum { BankCount = 6, GlyphCount = 400, BankSize = 8 + 16 + GlyphCount * 9 };
     OrreDiscReader disc = {0};
@@ -89,6 +134,7 @@ static void spaces_in_large_banks(void) {
 }
 
 int main(void) {
+    scoped_layout();
     static const uint8_t en[] = {0,'X',0,'Y',0xff,0xff,0x20,0,'Z',0,'W',0,0};
     static const uint8_t ja[] = {0x30,0x42,0xff,0xff,0x20,0x30,0x44,0,0};
     static const uint8_t wide[] = {0x30,0x42,0x30,0x44,0xff,0xff,0x20,0,0};

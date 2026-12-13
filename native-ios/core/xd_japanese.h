@@ -30,10 +30,18 @@ size_t orre_xd_japanese_payload_size(const uint8_t *guest, size_t size);
 typedef struct {
     unsigned original, translated, line_over, control_over;
     unsigned limit, lines, line_limit, line_count_over, legacy_over, box_limit, margin;
+    unsigned expanded, estimate, storage_over;
 } OrreXdJapaneseWidths;
+typedef struct { unsigned font, pixels, cells, capacity; } OrreXdBoxDigits;
 OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
     OrreXdTextBox box, OrreXdTextBox *observed, OrreXdJapaneseWidths *widths);
+OrreXdJapaneseResult orre_xd_japanese_layout_box_digits(const uint8_t *original, size_t original_size,
+    const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, OrreXdTextBox *observed, OrreXdJapaneseWidths *widths, OrreXdBoxDigits digits);
+/* Inserts one line break in an existing page only if it fits the measured dialogue box. */
+size_t orre_xd_japanese_wrap_dialogue(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, uint8_t *output, size_t capacity);
 OrreXdJapaneseResult orre_xd_japanese_measure(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
     OrreXdJapaneseWidths *widths);

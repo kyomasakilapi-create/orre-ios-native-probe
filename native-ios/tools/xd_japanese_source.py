@@ -82,6 +82,21 @@ extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
 {
     const u32 width = orre_xd_native_glyph_metric(font, code) & 0xffff;
     return width ? (int)width : -1;
+}
+
+extern "C" u16* msgctrlMenuDigit();
+
+// PC box labels use control 0x34 and the original decimal formatter.
+extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
+{
+    const u16* digits = msgctrlMenuDigit();
+    u32 width = 0, count = 0;
+    while (count < 16 && digits[count]) {
+        const int pixels = orre_xd_native_glyph_width(font, digits[count++]);
+        if (pixels <= 0) return 0;
+        width += (u32)pixels;
+    }
+    return count < 16 ? (count << 16) | width : 0;
 }''')
     text = text[:begin] + search + text[end:]
     text = insert(text, 'if (code == 0x20) {\n        t->charW = (f32)(t->fontW / 2) * t->scaleX;',

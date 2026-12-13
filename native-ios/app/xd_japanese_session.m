@@ -12,6 +12,7 @@
 
 extern int orre_xd_native_glyph_width(unsigned font, unsigned code);
 extern uint32_t orre_xd_native_glyph_metric(unsigned font, unsigned code);
+extern uint32_t orre_xd_native_box_digit_metric(unsigned font);
 
 static int read_font_bytes(void *context, uint64_t offset, void *destination, size_t size) {
     int fd = *(int *)context;
@@ -295,14 +296,34 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     NSData *be = nil, *translation = nil;
     OrreXdJapaneseWidths widths = {0};
     unsigned measured = 0;
+    unsigned wrappedFrom = 0;
+    uint32_t boxDigits = 0;
     if (length) {
         be = [NSData dataWithBytesNoCopy:(void *)source length:length freeWhenDone:NO];
         BOOL ambiguous = NO;
         NSData *bytes = translation = [_pack guestTranslationForKey:key font:font originalBytes:be ambiguous:&ambiguous];
         if (!bytes) reason = @(ambiguous ? AmbiguousSource : SourceMismatch);
         else {
-            OrreXdJapaneseResult fit = orre_xd_japanese_layout(source, length+2, bytes.bytes, bytes.length, font,
-                orre_xd_native_glyph_width, box, &_observedText[box.kind][font], &widths);
+            OrreXdTextBox *observed = &_observedText[box.kind][font];
+            if (key == 0x3b39 && font == 1) boxDigits = orre_xd_native_box_digit_metric(font);
+            // The original PC box name buffer has eight usable GSchar slots and a terminator.
+            const OrreXdBoxDigits digits = {font, boxDigits & 0xffff, boxDigits >> 16,
+                                            key == 0x3b39 && font == 1 ? 16 : 0};
+            OrreXdJapaneseResult fit = orre_xd_japanese_layout_box_digits(source, length+2,
+                bytes.bytes, bytes.length, font, orre_xd_native_glyph_width, box, observed, &widths, digits);
+            if (key == 0x9c4c && font == 0 && fit == ORRE_XD_JP_WIDTH && widths.line_over && box.lines >= 2) {
+                NSMutableData *wrapped = [NSMutableData dataWithLength:bytes.length + 3];
+                size_t wrappedSize = orre_xd_japanese_wrap_dialogue(bytes.bytes, bytes.length, font,
+                    orre_xd_native_glyph_width, box, wrapped.mutableBytes, wrapped.length);
+                OrreXdJapaneseWidths after;
+                if (wrappedSize && orre_xd_japanese_layout(source, length+2, wrapped.bytes, wrappedSize, font,
+                        orre_xd_native_glyph_width, box, observed, &after) == ORRE_XD_JP_OK) {
+                    wrappedFrom = widths.translated;
+                    widths = after;
+                    bytes = wrapped;
+                    fit = ORRE_XD_JP_OK;
+                }
+            }
             measured = widths.limit != 0;
             if (fit != ORRE_XD_JP_OK) reason = @(fit);
             else {
@@ -327,7 +348,8 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
             _widthGlyphs[@(index)] = glyphLine;
             [_widthGlyphOrder addObject:@(index)];
         }
-        if (measured && (widths.legacy_over || widths.line_over || widths.control_over || widths.line_count_over)) {
+        if (measured && (widths.legacy_over || widths.line_over || widths.control_over || widths.line_count_over ||
+                         widths.storage_over || boxDigits || wrappedFrom)) {
             if (widths.legacy_over) {
                 [_legacyWidth addIndex:index];
                 if (reason.intValue == ORRE_XD_JP_WIDTH && !out) [_legacyStillWide addIndex:index];
@@ -335,12 +357,18 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
             }
             if (_widthComparisons[@(index)] || _widthComparisons.count < 128) {
                 NSArray *kinds = @[@"部品未特定", @"会話", @"メニュー項目", @"ボタン"];
+                NSMutableString *details = [NSMutableString string];
+                if (out && widths.margin) [details appendFormat:@" ／ 余裕採用 +%upx", widths.margin];
+                if (boxDigits) [details appendFormat:@" ／ ボックス番号を原作で展開 %u字・%u px ／ 展開後 %u px（従来見積り %u px）",
+                                boxDigits >> 16, boxDigits & 0xffff, widths.expanded, widths.estimate];
+                if (widths.storage_over) [details appendFormat:@" ／ ボックス名の格納上限超過 %uバイト", widths.storage_over];
+                if (out && wrappedFrom) [details appendFormat:@" ／ 同一ページ内の折返し %u→%u px", wrappedFrom, widths.translated];
                 _widthComparisons[@(index)] = [NSString stringWithFormat:
                     @"%@ %@ 原文 %u px ／ 訳文 %u px ／ 上限 %u px（%@） %u/%u行 ／ 幅超過 %u px ／ 差し込み見積り超過 %u px ／ 行数超過 %u%@",
                     itemLabel(index), kinds[box.kind], widths.original, widths.translated, widths.limit,
                     widths.box_limit ? @"描画枠" : @"同種・同フォントで観測した原文最大",
                     widths.lines, widths.line_limit, widths.line_over, widths.control_over, widths.line_count_over,
-                    out && widths.margin ? [NSString stringWithFormat:@" ／ 余裕採用 +%upx", widths.margin] : @""];
+                    details];
             }
         }
         if (out) {
