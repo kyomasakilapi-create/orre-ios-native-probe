@@ -128,6 +128,26 @@ int main(void) {
     assert(orre_xd_japanese_layout(short_label, sizeof short_label, two_lines, sizeof two_lines, 1, width,
         (OrreXdTextBox){ORRE_TEXT_BUTTON, 96, 1}, &observed, &widths) == ORRE_XD_JP_WIDTH && widths.line_count_over == 1);
 
+    uint8_t original_70[16] = {0}, translation_72[26] = {0}, translation_82[28] = {0};
+    for (unsigned i = 0; i < 7; ++i) {
+        original_70[i * 2] = 0x30;
+        original_70[i * 2 + 1] = 0x42;
+    }
+    for (unsigned i = 0; i < 12; ++i) {
+        translation_72[i * 2 + 1] = 'A';
+        translation_82[i * 2 + 1] = 'A';
+    }
+    translation_82[24] = 0x30;
+    translation_82[25] = 0x42;
+    OrreXdTextBox fallback_observed = {0};
+    assert(orre_xd_japanese_layout(original_70, sizeof original_70, translation_72, sizeof translation_72, 1, width,
+        (OrreXdTextBox){0}, &fallback_observed, &widths) == ORRE_XD_JP_OK &&
+        widths.limit == 70 && widths.translated == 72 && widths.margin == 2);
+    assert(orre_xd_japanese_layout(original_70, sizeof original_70, translation_72, sizeof translation_72, 1, width,
+        (OrreXdTextBox){ORRE_TEXT_BUTTON, 70, 1}, &fallback_observed, &widths) == ORRE_XD_JP_WIDTH && !widths.margin);
+    assert(orre_xd_japanese_layout(original_70, sizeof original_70, translation_82, sizeof translation_82, 1, width,
+        (OrreXdTextBox){0}, &fallback_observed, &widths) == ORRE_XD_JP_WIDTH && !widths.margin);
+
     static const uint8_t quote[] = {0x30,0x0c,0x30,0x42,0x30,0x0d,0,0};
     static const uint8_t zero_width[] = {0x30,0x48,0,0};
     assert(orre_xd_japanese_layout(short_label, sizeof short_label, quote, sizeof quote, 1, width,

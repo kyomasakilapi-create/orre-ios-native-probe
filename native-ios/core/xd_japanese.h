@@ -29,7 +29,7 @@ typedef enum {
 size_t orre_xd_japanese_payload_size(const uint8_t *guest, size_t size);
 typedef struct {
     unsigned original, translated, line_over, control_over;
-    unsigned limit, lines, line_limit, line_count_over, legacy_over, box_limit;
+    unsigned limit, lines, line_limit, line_count_over, legacy_over, box_limit, margin;
 } OrreXdJapaneseWidths;
 OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,

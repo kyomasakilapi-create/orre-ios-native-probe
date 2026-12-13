@@ -11,7 +11,7 @@
 #include <string.h>
 
 extern int orre_xd_native_glyph_width(unsigned font, unsigned code);
-extern int orre_xd_native_glyph_metric(unsigned font, unsigned code, unsigned *origin);
+extern uint32_t orre_xd_native_glyph_metric(unsigned font, unsigned code);
 
 static int read_font_bytes(void *context, uint64_t offset, void *destination, size_t size) {
     int fd = *(int *)context;
@@ -101,7 +101,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     NSMutableArray<NSNumber *> *_widthGlyphOrder;
     OrreXdTextBox _observedText[ORRE_TEXT_KIND_COUNT][2];
     NSMutableIndexSet *_legacyWidth;
-    NSMutableIndexSet *_legacyStillWide;
+    NSMutableIndexSet *_legacyStillWide, *_marginAdopted;
     NSMutableIndexSet *_translated;
     NSMutableIndexSet *_unlisted;
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_fallback;
@@ -120,6 +120,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     _widthGlyphOrder = [NSMutableArray array];
     _legacyWidth = [NSMutableIndexSet indexSet];
     _legacyStillWide = [NSMutableIndexSet indexSet];
+    _marginAdopted = [NSMutableIndexSet indexSet];
     _fonts.shared_rel_member = -1;
     _translated = [NSMutableIndexSet indexSet];
     _unlisted = [NSMutableIndexSet indexSet];
@@ -274,10 +275,10 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     GlyphMetrics *metrics = context;
     const unsigned ordinal = ++metrics->ordinal;
     if (ordinal > 120) return;
-    unsigned origin = 0;
-    const int width = orre_xd_native_glyph_metric(font, code, &origin);
-    NSString *label = origin == 1 ? @"X" : origin == 2 ? @"J" : origin == 3 ? @"S" : @"?";
-    [metrics->line appendFormat:@" %u/f%u:%d/%@", ordinal, font, width, label];
+    const uint32_t metric = orre_xd_native_glyph_metric(font, code);
+    const unsigned origin = metric >> 16, width = metric & 0xffff;
+    NSString *label = origin == 1 ? @"X" : origin == 2 ? @"J" : origin == 3 ? @"S" : @"未計測";
+    [metrics->line appendFormat:@" %u/f%u:%u/%@", ordinal, font, width, label];
 }
 
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent box:(OrreXdTextBox)box {
@@ -329,19 +330,21 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
         if (measured && (widths.legacy_over || widths.line_over || widths.control_over || widths.line_count_over)) {
             if (widths.legacy_over) {
                 [_legacyWidth addIndex:index];
-                if (widths.line_over || widths.control_over || widths.line_count_over) [_legacyStillWide addIndex:index];
+                if (reason.intValue == ORRE_XD_JP_WIDTH && !out) [_legacyStillWide addIndex:index];
                 else [_legacyStillWide removeIndex:index];
             }
             if (_widthComparisons[@(index)] || _widthComparisons.count < 128) {
                 NSArray *kinds = @[@"部品未特定", @"会話", @"メニュー項目", @"ボタン"];
                 _widthComparisons[@(index)] = [NSString stringWithFormat:
-                    @"%@ %@ 原文 %u px ／ 訳文 %u px ／ 上限 %u px（%@） %u/%u行 ／ 幅超過 %u px ／ 差し込み見積り超過 %u px ／ 行数超過 %u",
+                    @"%@ %@ 原文 %u px ／ 訳文 %u px ／ 上限 %u px（%@） %u/%u行 ／ 幅超過 %u px ／ 差し込み見積り超過 %u px ／ 行数超過 %u%@",
                     itemLabel(index), kinds[box.kind], widths.original, widths.translated, widths.limit,
                     widths.box_limit ? @"描画枠" : @"同種・同フォントで観測した原文最大",
-                    widths.lines, widths.line_limit, widths.line_over, widths.control_over, widths.line_count_over];
+                    widths.lines, widths.line_limit, widths.line_over, widths.control_over, widths.line_count_over,
+                    out && widths.margin ? [NSString stringWithFormat:@" ／ 余裕採用 +%upx", widths.margin] : @""];
             }
         }
         if (out) {
+            if (widths.margin) [_marginAdopted addIndex:index];
             for (NSMutableIndexSet *items in _fallback.allValues) [items removeIndex:index];
             [_translated addIndex:index];
             _lastTranslation = itemLabel(index);
@@ -383,6 +386,7 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
         }
         NSMutableString *summary = [NSMutableString stringWithFormat:@"%@\n日本語差し替え %lu件 ／ 英語へ戻した候補 %lu件 ／ 訳文なし %lu件",
             self.fontStatus,(unsigned long)_translated.count,(unsigned long)all.count,(unsigned long)_unlisted.count];
+        [summary appendFormat:@"\n余裕採用 %lu件", (unsigned long)_marginAdopted.count];
         if (reasons.count) [summary appendFormat:@"\n理由別 %@",[reasons componentsJoinedByString:@" ／ "]];
         [summary appendFormat:@"\n最終差し替えID %@ ／ 最終復帰ID %@",_lastTranslation ?: @"なし",_lastFallback ?: @"なし"];
         if (includeIDs) {

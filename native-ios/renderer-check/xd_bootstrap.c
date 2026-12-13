@@ -272,7 +272,7 @@ static int test_touch_geometry(void) {
         } else {
             const double x = layout == OrreTouchRightHand ? 123 : 238;
             const double gap = layout == OrreTouchRightHand ? 22 : 102;
-            if (movement.x != x || movement.y != 188 || movement.diameter != 108 ||
+            if (movement.x != x || movement.y != 207 || movement.diameter != 108 ||
                 fabs(movement.x - b.x) - (movement.diameter + b.diameter) / 2 != gap) return 0;
         }
         if (a.diameter != b.diameter || b.x >= a.x || b.y <= a.y) return 0;

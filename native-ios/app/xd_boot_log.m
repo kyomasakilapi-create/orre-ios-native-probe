@@ -3,9 +3,9 @@
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
-       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 400,
+       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 512,
        AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 300,
-       JapaneseLimit = 60000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
+       JapaneseLimit = 60000, WidthHistoryLimit = 3, WidthArchiveLength = 24000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
     const dispatch_time_t start = dispatch_time(DISPATCH_TIME_NOW, 0);
@@ -63,6 +63,22 @@ static NSString *LastPhase(NSString *text) {
             return [line substringFromIndex:NSMaxRange(separator)];
     }
     return nil;
+}
+
+static NSString *WidthDetails(NSString *summary) {
+    if (![summary isKindOfClass:NSString.class] || summary.length > JapaneseLimit) return nil;
+    const NSRange width = [summary rangeOfString:@"\n実測行幅"];
+    if (width.location == NSNotFound) return nil;
+    NSMutableString *kept = [NSMutableString string];
+    for (NSString *line in [[summary substringFromIndex:width.location + 1] componentsSeparatedByString:@"\n"]) {
+        if ([line containsString:@"で英語に戻したID"] || [line hasPrefix:@"訳文なしのID"]) break;
+        if (kept.length + line.length + 32 > WidthArchiveLength) {
+            [kept appendString:@"（以降の幅記録は省略）\n"];
+            break;
+        }
+        [kept appendFormat:@"%@\n", line];
+    }
+    return kept.length ? kept : nil;
 }
 
 static NSString *CallFailure(NSDictionary *run) {
@@ -125,6 +141,11 @@ static NSString *ReportText(NSDictionary *run) {
     NSString *latest = LatestDiagnostics(run);
     if (latest)
         text = [text stringByAppendingFormat:@"\n最新の音声・負荷計測\n%@\n", latest];
+    NSString *resume = run[@"resumeResult"], *resumeTiming = run[@"resumeTiming"];
+    if ([resume isKindOfClass:NSString.class] && resume.length <= SampleLimit)
+        text = [text stringByAppendingFormat:@"\nその場セーブ照合｜%@\n", resume];
+    if ([resumeTiming isKindOfClass:NSString.class] && resumeTiming.length <= SampleLimit)
+        text = [text stringByAppendingFormat:@"その場セーブ時間｜%@\n", resumeTiming];
     NSArray *periodic = run[@"periodic"];
     if ([periodic isKindOfClass:NSArray.class] && periodic.count <= PeriodicLimit && periodic.count) {
         NSMutableArray<NSString *> *valid = [NSMutableArray array];
@@ -142,6 +163,13 @@ static NSString *ReportText(NSDictionary *run) {
     NSString *japanese = run[@"japanese"];
     if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit)
         text = [text stringByAppendingFormat:@"\n日本語表示診断\n%@\n", japanese];
+    NSArray *widthHistory = run[@"widthHistory"];
+    if ([widthHistory isKindOfClass:NSArray.class] && widthHistory.count <= WidthHistoryLimit) {
+        for (id item in widthHistory) {
+            if (![item isKindOfClass:NSString.class] || [item length] > WidthArchiveLength + 128) continue;
+            text = [text stringByAppendingFormat:@"\n過去の行幅診断\n%@", item];
+        }
+    }
     return failure && ![text containsString:failure] ?
         [text stringByAppendingFormat:@"\n%@\n", failure] : text;
 }
@@ -224,6 +252,8 @@ static NSString *EscapeHTML(NSString *value) {
                 {@"timingSample", @"前回の動作時間計測"},
                 {@"heartbeat", @"前回の最終稼働確認"},
                 {@"audioDepth", @"前回の音声キュー集計"},
+                {@"resumeResult", @"前回のその場セーブ照合"},
+                {@"resumeTiming", @"前回のその場セーブ時間"},
             };
             for (NSUInteger i = 0; i < sizeof samples / sizeof samples[0]; ++i) {
                 id sample = previous[samples[i][0]];
@@ -250,10 +280,23 @@ static NSString *EscapeHTML(NSString *value) {
             }
             [attempt appendString:[history componentsJoinedByString:@"\n"]];
         }
+        NSMutableArray *widthHistory = [NSMutableArray array];
+        NSString *details = WidthDetails(previous[@"japanese"]);
+        if (details)
+            [widthHistory addObject:[NSString stringWithFormat:@"build %@ ／ 実行ID %@ ／ %.1f秒\n%@",
+                previous[@"build"], previous[@"id"], [previous[@"elapsed"] doubleValue], details]];
+        id olderWidths = previous[@"widthHistory"];
+        if ([olderWidths isKindOfClass:NSArray.class]) {
+            for (id item in olderWidths) {
+                if (widthHistory.count == WidthHistoryLimit) break;
+                if ([item isKindOfClass:NSString.class] && [item length] <= WidthArchiveLength + 128)
+                    [widthHistory addObject:item];
+            }
+        }
         [attempt appendString:@"経過秒\t起動段階\n"];
         NSMutableArray *frames = [NSMutableArray array];
         NSMutableDictionary *run = [@{@"id":identifier, @"build":build, @"state":@"実行中",
-            @"elapsed":@0, @"text":attempt, @"frames":frames, @"history":history} mutableCopy];
+            @"elapsed":@0, @"text":attempt, @"frames":frames, @"history":history, @"widthHistory":widthHistory} mutableCopy];
         if (![self persist:run]) return NO;
         _startedAt = NSProcessInfo.processInfo.systemUptime;
         _startupStage = nil;
@@ -343,6 +386,15 @@ static NSString *EscapeHTML(NSString *value) {
     @synchronized (self) {
         if (![_run[@"state"] isEqualToString:@"実行中"] || !summary.length || summary.length > SampleLimit - 32) return;
         _run[@"heartbeat"] = [NSString stringWithFormat:@"%.3f秒 %@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
+        [self checkpoint];
+    }
+}
+
+- (void)recordResumeResult:(NSString *)result timing:(NSString *)timing {
+    @synchronized (self) {
+        if (!_run || !result.length || result.length > SampleLimit || timing.length > SampleLimit) return;
+        _run[@"resumeResult"] = result;
+        if (timing.length) _run[@"resumeTiming"] = timing;
         [self checkpoint];
     }
 }

@@ -70,8 +70,7 @@ void orre_xd_japanese_box(uint32_t key, uint32_t kind, uint32_t width, uint32_t 
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
     if (!locale || !key || kind >= ORRE_TEXT_KIND_COUNT || width > 1024 || lines > 512) return;
     const unsigned slot = (key ^ (key >> 7) ^ (key >> 20)) % 128;
-    if (locale->boxes[slot].key == key && locale->boxes[slot].box.kind == kind &&
-        locale->boxes[slot].box.width && !width) return;
+    if (locale->boxes[slot].key == key && locale->boxes[slot].box.width && !width) return;
     locale->boxes[slot].key = key;
     locale->boxes[slot].box = (OrreXdTextBox){kind, width, lines};
 }

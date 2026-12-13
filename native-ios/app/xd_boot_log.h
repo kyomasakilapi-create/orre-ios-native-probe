@@ -30,6 +30,7 @@ typedef NS_ENUM(NSUInteger, OrreBootMemorySampleKind) {
                        events:(NSArray<NSDictionary *> *)events dropped:(NSUInteger)dropped;
 - (void)recordHeartbeat:(NSString *)summary;
 - (void)recordJapaneseSummary:(NSString *)summary;
+- (void)recordResumeResult:(NSString *)result timing:(nullable NSString *)timing;
 - (void)recordPhase:(NSString *)phase;
 - (void)recordCallFailure:(NSString *)message;
 - (void)recordMetalWaitAtStage:(NSUInteger)stage thread:(NSString *)thread function:(NSString *)function;

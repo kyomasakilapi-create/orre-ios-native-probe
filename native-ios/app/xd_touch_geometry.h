@@ -12,7 +12,7 @@ enum {
     OrreTouchStickIndex, OrreTouchRegionCount
 };
 enum { OrreTouchRightHand, OrreTouchLeftHand, OrreTouchTwoHands, OrreTouchLayoutCount };
-enum { OrreTouchLayoutWidth = 360, OrreTouchLayoutHeight = 226, OrreTouchOneHandHeight = 242 };
+enum { OrreTouchLayoutWidth = 360, OrreTouchLayoutHeight = 226, OrreTouchOneHandHeight = 261 };
 typedef struct { double x, y, diameter; } OrreTouchPlacement;
 
 static const uint16_t OrreTouchRegions[OrreTouchRegionCount] = {
@@ -51,7 +51,7 @@ static inline void orre_touch_default_layout(unsigned layout, OrreTouchPlacement
     movement->x = fmax(leftEdge, movement->x - 32);
     if (layout != OrreTouchTwoHands) {
         movement->x += 19;
-        movement->y += 25;
+        movement->y += 44;
     }
 }
 

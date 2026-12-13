@@ -103,7 +103,11 @@ OrreXdFieldSlot *OrreXdFieldSlotRead(NSURL *root, NSUInteger slot, const OrreDis
     unsigned char expected[HeaderSize], digest[CC_SHA256_DIGEST_LENGTH];
     header(expected, disc, build);
     const unsigned char *bytes = file.bytes;
-    if (memcmp(bytes, expected, 52) || memcmp(bytes + 60, expected + 60, 4)) {
+    // build 42 and 43 share the same format and guest layout. The saved Hero already carries the money.
+    const uint32_t savedBuild = orre_read_be32(bytes + 12);
+    if (memcmp(bytes, expected, 12) || memcmp(bytes + 16, expected + 16, 36) ||
+        (savedBuild != build && !(savedBuild == 42 && build == 43)) ||
+        memcmp(bytes + 60, expected + 60, 4)) {
         failure(error, @"保存枠の版番号またはディスクが現在の設定と一致しません。");
         return nil;
     }
@@ -123,7 +127,7 @@ OrreXdFieldSlot *OrreXdFieldSlotRead(NSURL *root, NSUInteger slot, const OrreDis
         }
     }
     const OrreXdFieldState observation = {floor, orre_read_be32(bytes + 56), orre_read_be32(bytes + 64),
-        orre_read_be32(bytes + 68), orre_read_be32(bytes + 72), pose[0], pose[1], pose[2], pose[3]};
+        orre_read_be32(bytes + 68), orre_read_be32(bytes + 72), pose[0], pose[1], pose[2], pose[3], orre_xd_field_money(bytes + HeaderSize)};
     return [[OrreXdFieldSlot alloc] initWithState:[file subdataWithRange:NSMakeRange(HeaderSize, ORRE_XD_FIELD_SAVE_BYTES)]
                                       observation:observation];
 }

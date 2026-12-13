@@ -12,6 +12,11 @@ static uint32_t field_hash(uint32_t hash, const uint8_t *bytes, size_t count) {
     return hash;
 }
 
+uint32_t orre_xd_field_money(const void *data) {
+    // Fixed retail Hero::pokedoru, stored in the same guest byte order in live and slot data.
+    return orre_read_be32((const uint8_t *)data + 0x140 + 0x8e4);
+}
+
 void orre_xd_field_observe(const void *snapshot, const void *live, uint32_t floor, uint32_t seed,
                            uint32_t party, float x, float y, float z, float yaw) {
     OrreRuntime *runtime = orre_runtime_current();
@@ -30,7 +35,7 @@ void orre_xd_field_observe(const void *snapshot, const void *live, uint32_t floo
     uint32_t items = field_hash(basis, hero + 0x4c8, 0x418);
     items = field_hash(items, hero + 0x8fa, 40);
     const OrreXdFieldState state = {floor, seed, party, items, field_hash(basis, data + 0x10790, 0x6a0),
-                                   x, y, z, yaw};
+                                   x, y, z, yaw, orre_xd_field_money(data)};
     if (snapshot && save->captured) {
         const void *checked = orre_guest_checked(runtime->window, snapshot, ORRE_XD_FIELD_SAVE_BYTES, NULL);
         save->captured(save->context, checked, &state);
@@ -50,9 +55,14 @@ uint32_t orre_xd_field_load(void *data) {
     const uint32_t floor = data ? save->load(save->context, data) : 0;
     if (floor) {
         runtime->xd_field_phase = ORRE_FIELD_HANDOFF;
+        if (save->progress) save->progress(save->context, ORRE_FIELD_HANDOFF);
         orre_xd_startup_diagnostic("その場セーブ　タイトル・カード処理・タイトルメニューを通過し、枠を受け渡しました。");
     }
     return floor;
+}
+
+uint32_t orre_xd_field_skip_intro(void) {
+    return orre_xd_field_load(NULL) != 0;
 }
 
 static const OrreXdFieldState *expected_state(void) {
@@ -79,6 +89,8 @@ uint32_t orre_xd_field_phase(uint32_t phase) {
     if (phase == ORRE_FIELD_TITLE || (phase != ORRE_FIELD_HANDOFF && phase <= ORRE_FIELD_ENTRY &&
                                       phase == runtime->xd_field_phase + 1)) {
         runtime->xd_field_phase = phase;
+        const OrreXdFieldSave *save = runtime->xd_field_save;
+        if (save && save->progress) save->progress(save->context, phase);
         if (phase == ORRE_FIELD_ENTRY)
             orre_xd_startup_diagnostic("その場セーブ　フィールドの再入場処理が戻りました。主人公を操作できる時点で照合します。");
     }
@@ -102,5 +114,6 @@ uint32_t orre_xd_field_differences(const OrreXdFieldState *saved, const OrreXdFi
     if (saved->items != actual->items) result |= ORRE_FIELD_ITEMS;
     if (saved->flags != actual->flags) result |= ORRE_FIELD_FLAGS;
     if (saved->seed != actual->seed) result |= ORRE_FIELD_RNG;
+    if (saved->money != actual->money) result |= ORRE_FIELD_MONEY;
     return result;
 }

@@ -180,9 +180,34 @@ def adapt_field_title(source):
 
 
 def adapt_field_card(source):
+    prefix = ('extern "C" unsigned orre_xd_field_phase(unsigned);\n'
+              'extern "C" unsigned orre_xd_field_skip_intro();\n')
     anchor = '            if (var_r3 == -1) {'
-    return 'extern "C" unsigned orre_xd_field_phase(unsigned);\n' + insert(
-        source, anchor, '            if (var_r3 != -1) orre_xd_field_phase(2);\n' + anchor)
+    source = insert(source, anchor, '            if (var_r3 != -1) orre_xd_field_phase(2);\n' + anchor)
+    source = insert(source, '    fn_800A39E4();\n    do {', '''    fn_800A39E4();
+    if (orre_xd_field_skip_intro()) _menuTitleStatus = 0x20;
+    do {''')
+    source = insert(source, '    menuTitlePlayBGM();\n    menuTitlePlayBGMWait(1U);',
+                    '    menuTitlePlayBGM();\n    if (!orre_xd_field_skip_intro()) menuTitlePlayBGMWait(1U);')
+    source = insert(source, '            while (_menuTitleTimer < 1.0f) {',
+                    '            while (!orre_xd_field_skip_intro() && _menuTitleTimer < 1.0f) {')
+    return prefix + insert(source, '    } while (temp_r31 < temp_r29);',
+                    '    } while (!orre_xd_field_skip_intro() && temp_r31 < temp_r29);')
+
+
+def adapt_field_logo(source):
+    at = 'static void _NormalModeSeq(void)\n{\n    GSthreadSwitch();\n    fadeCheck(1);\n    _menuWait(2.0f);'
+    source = insert(source, at, at.replace('_menuWait', 'if (!orre_xd_field_skip_intro()) _menuWait'))
+    source = insert(source, '    fadeSet(2, 0.5f);\n    fn_8005C8CC();',
+                    '    fadeSet(2, orre_xd_field_skip_intro() ? 0.0f : 0.5f);\n    fn_8005C8CC();')
+    source = insert(source, '    fadeSet(3, 0.5f);\n    fadeCheck(1);',
+                    '    fadeSet(3, orre_xd_field_skip_intro() ? 0.0f : 0.5f);\n    fadeCheck(1);')
+    source = insert(source, '    if (_warningSeq == 2) {\n#ifdef COLO_XD',
+                    '    if (_warningSeq == 2) {\n'
+                    '        if (orre_xd_field_skip_intro()) { w->done = 1; return; }\n#ifdef COLO_XD')
+    source = insert(source, '            if (_warningSeqTimer >= 1.5f) {',
+                    '            if (orre_xd_field_skip_intro() || _warningSeqTimer >= 1.5f) {')
+    return 'extern "C" unsigned orre_xd_field_skip_intro();\n' + source
 
 
 def adapt_field_entry(source):
@@ -205,5 +230,6 @@ FIELD_SAVE_ADAPTERS = {
     'game_pxdvs_app_hero_heroMove': adapt_field_player,
     'game_menuTop': adapt_field_title,
     'game_menuTitle': adapt_field_card,
+    'game_menuLogoDemo': adapt_field_logo,
     'game_pxdvs_app_floor_floor': adapt_field_entry,
 }

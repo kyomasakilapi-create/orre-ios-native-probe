@@ -58,28 +58,30 @@ extern "C" u32 orre_xd_native_text_lines(u32 font, u32 height)
     return 0;
 }
 
-extern "C" int orre_xd_native_glyph_metric(u32 font, u32 code, u32* origin)
+// Return both values in a register. Guest stack stores are big-endian.
+extern "C" u32 orre_xd_native_glyph_metric(u32 font, u32 code)
 {
-    if (origin) *origin = 0;
-    if (!_pMw || font > 1 || code > 0xFFFF) return -1;
+    if (!_pMw || font > 1 || code > 0xFFFF) return 0;
     for (s32 i = 0; i < _pMw->fontCount; ++i) {
         FontSlot* slot = &_pMw->fonts[i];
         if (slot->id != font || !slot->info) continue;
         if (code == 0x20 || code == 0x3000) {
-            if (origin) *origin = 3;
-            return code == 0x20 ? slot->width / 2 : slot->width;
+            const u32 width = code == 0x20 ? slot->width / 2 : slot->width;
+            return (3u << 16) | width;
         }
         MSG_TASK_WORK task = {};
         task.font = font;
-        FontEntry* entry = findGlyphWithOrigin(&task, (u16)code, 0, origin);
-        return entry && entry->width && entry->height ? entry->width : -1;
+        u32 origin = 0;
+        FontEntry* entry = findGlyphWithOrigin(&task, (u16)code, 0, &origin);
+        return entry && entry->width && entry->height ? (origin << 16) | entry->width : 0;
     }
-    return -1;
+    return 0;
 }
 
 extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
 {
-    return orre_xd_native_glyph_metric(font, code, 0);
+    const u32 width = orre_xd_native_glyph_metric(font, code) & 0xffff;
+    return width ? (int)width : -1;
 }''')
     text = text[:begin] + search + text[end:]
     text = insert(text, 'if (code == 0x20) {\n        t->charW = (f32)(t->fontW / 2) * t->scaleX;',
@@ -107,3 +109,12 @@ s32 winMsgDraw''')
                 }
             }
             GSmsgExec(fw->msg, layer, fw->b5);''')
+
+
+
+def adapt_japanese_menu(text):
+    from xd_field_save_source import insert
+    text = 'extern "C" void orre_xd_japanese_box(unsigned, unsigned, unsigned, unsigned);\n' + text
+    return insert(text, '            rect = GSmsgGetRect(item->msg);', '''            if (item->w > 0 && item->h > 0)
+                orre_xd_japanese_box(GC_ADDR32(item->msg), item->h <= 32 ? 3 : 2, item->w, item->h);
+            rect = GSmsgGetRect(item->msg);''')

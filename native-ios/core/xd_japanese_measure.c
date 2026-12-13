@@ -182,9 +182,11 @@ OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t ori
     const unsigned line_over = b > limit ? b - limit : 0;
     const unsigned estimate_over = translated_estimated > limit ? translated_estimated - limit : 0;
     const unsigned count_over = translated_lines > line_limit ? translated_lines - line_limit : 0;
+    // A measured frame is a hard limit. Allow conventional rounding/padding only for the observed fallback.
+    const unsigned margin = !box.width && limit && !count_over && estimate_over <= 8 ? estimate_over : 0;
     *widths = (OrreXdJapaneseWidths){a, b, line_over, estimate_over > line_over ? estimate_over - line_over : 0,
-        limit, translated_lines, line_limit, count_over, legacy == ORRE_XD_JP_WIDTH, box.width != 0};
-    return estimate_over || count_over ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
+        limit, translated_lines, line_limit, count_over, legacy == ORRE_XD_JP_WIDTH, box.width != 0, margin};
+    return estimate_over > margin || count_over ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
 }
 
 OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t original_size,

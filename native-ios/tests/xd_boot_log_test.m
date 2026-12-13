@@ -138,7 +138,12 @@ int main(void) {
               ![reopened.text containsString:@"合成出力 44100Hz"]);
         [log recordJapaneseSummary:@"GC6J01 字形 一部読込 ／ フォント0 2/3字\n"
                                    @"日本語差し替え 1件 ／ 英語へ戻した候補 1件\n"
-                                   @"理由別 字形がなく測定不可（訳文） 1件\n字形採用元 合成"];
+                                   @"理由別 字形がなく測定不可（訳文） 1件\n字形採用元 合成\n"
+                                   @"実測行幅（合成）\n00000001/f1 枠70・訳文72・余裕採用2"];
+        [log recordResumeResult:@"合成すべて一致／位置・向き・手持ち・HP・所持金"
+                          timing:@"起動から操作可能 7.000s"];
+        CHECK([reopened.text containsString:@"その場セーブ照合｜合成すべて一致"] &&
+              [reopened.text containsString:@"その場セーブ時間｜起動から操作可能 7.000s"]);
         CHECK([reopened.text containsString:@"字形採用元 合成"]);
         [log recordAudioWindowFrom:2 to:3 summary:@"対象外" events:@[] dropped:0];
         [log recordAudioWindowFrom:9 to:10 summary:@"技の直前 FIFO 80ms DMA 200"
@@ -170,6 +175,9 @@ int main(void) {
         html = [NSString stringWithContentsOfURL:exported encoding:NSUTF8StringEncoding error:NULL];
         CHECK([[html componentsSeparatedByString:@"GX診断 "] count] == 11);
         CHECK([log beginWithVersion:@"0.1.2" build:@"21"]);
+        CHECK([reopened.text containsString:@"前回のその場セーブ照合　合成すべて一致"] &&
+              [reopened.text containsString:@"過去の行幅診断"] &&
+              [reopened.text containsString:@"00000001/f1 枠70・訳文72・余裕採用2"]);
         CHECK([reopened.text containsString:@"前回の日本語表示診断　GC6J01 字形 一部読込"] &&
               [reopened.text containsString:@"前回の日本語表示診断　日本語差し替え 1件"] &&
               [reopened.text containsString:@"前回の日本語表示診断　理由別 字形がなく測定不可"] &&
