@@ -563,15 +563,16 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     [registered getBytes:&origin length:sizeof origin];
     if (origin.kind != ORRE_XD_ORIGIN_FSYS) return NULL;
     NSString *index = [NSString stringWithFormat:@"%s/%08X", origin.archive, origin.resource];
-    NSString *item = [NSString stringWithFormat:@"%@/%u/%u", index, row, key];
+    OrreXdTextOrigin nameOrigin = {0};
+    NSData *source = _origins[[NSValue valueWithPointer:bank]];
+    if (source) [source getBytes:&nameOrigin length:sizeof nameOrigin];
+    NSString *item = [NSString stringWithFormat:@"%@/%u/%u/%u/%s/%08X",
+                      index, row, key, nameOrigin.kind, nameOrigin.archive, nameOrigin.resource];
     NSValue *cached = _trainerNames[item];
     if (cached) return cached.pointerValue;
     NSArray<NSData *> *decks = [self trainerDeck:origin index:index];
     const uint32_t localized = orre_xd_trainer_name_key(decks.firstObject.bytes, decks.firstObject.length,
         decks.lastObject.bytes, decks.lastObject.length, row, key);
-    OrreXdTextOrigin nameOrigin = {0};
-    NSData *source = _origins[[NSValue valueWithPointer:bank]];
-    if (source) [source getBytes:&nameOrigin length:sizeof nameOrigin];
     NSData *text = localized ? [self trainerNameText:localized preferred:nameOrigin] : nil;
     if (!text && localized && nameOrigin.kind)
         text = [self trainerNameText:localized preferred:(OrreXdTextOrigin){0}];
@@ -739,8 +740,8 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
     }
     void *fallback = output ? NULL : [self translatePackKey:key font:font source:source extent:extent box:box];
     @synchronized (self) {
+        const NSUInteger item = ((NSUInteger)key << 1) | font;
         if (issue != OfficialNone) {
-            const NSUInteger item = ((NSUInteger)key << 1) | font;
             NSNumber *group = @(kind * OfficialIssueCount + issue);
             NSMutableIndexSet *reported = _reportedOfficialIDs[group];
             if (!reported) _reportedOfficialIDs[group] = reported = [NSMutableIndexSet indexSet];

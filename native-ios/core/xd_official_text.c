@@ -253,8 +253,7 @@ static int title_image_match(const OrreXdTitleImageInfo *a, const TitleImage *a_
                              const OrreXdTitleImageInfo *b, const TitleImage *b_use) {
     if (a->tag != b->tag || a->format != b->format || !a->height || !b->height ||
         (uint64_t)a->width * b->height != (uint64_t)b->width * a->height) return 0;
-    if (a->fills || b->fills) return a->fills == b->fills && a_use->role == b_use->role;
-    return a->id == b->id && a->width == b->width && a->height == b->height;
+    return a->fills && a->fills == b->fills && a_use->role == b_use->role;
 }
 
 OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, const uint8_t *english, size_t english_size,

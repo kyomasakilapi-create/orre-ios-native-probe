@@ -267,7 +267,7 @@ uint64_t orre_xd_official_label_rows(const uint8_t *text, size_t size, unsigned 
         } else if (code == 0x10007) {
             // Mixed metrics use the original text placement.
             if (token.operands[0] != font) return 0;
-        } else if (code != 0x10008 && code != 0x10052 && code != 0x10053 && code != 0x1005b) {
+        } else if (code != 0x10008 && code != 0x10052 && code != 0x10053 && code != 0x1005b && code != 0x1005c) {
             return 0;
         }
     }
