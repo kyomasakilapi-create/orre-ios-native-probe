@@ -49,9 +49,9 @@ def adapt(source,pins,bridge=False,fifo=False):
             patch('ext/sms_gx/src/gx_render.cpp', 'static void copyEfb(uint32_t ctrl) {',
                   '#include "xd_render_diagnostics.inc"\n\nstatic void copyEfb(uint32_t ctrl) {')
             patch('ext/sms_gx/src/gx_render.cpp', 'void flushBatch() {',
-                  'extern "C" int orre_xd_resume_fast_active(void) __attribute__((weak_import));\n'
-                  'static bool skipHiddenResumeDraw() {\n'
-                  '    return orre_xd_resume_fast_active && orre_xd_resume_fast_active();\n}\n\n'
+                  'static int (*s_resumeFast)();\n'
+                  'extern "C" void orre_sms_gx_set_resume_fast(int (*active)()) { s_resumeFast = active; }\n'
+                  'static bool skipHiddenResumeDraw() { return s_resumeFast && s_resumeFast(); }\n\n'
                   'void flushBatch() {\n    if (skipHiddenResumeDraw()) { resetBatch(); return; }')
             patch('ext/sms_gx/src/gx_render.cpp', 'void executeCopy(uint32_t ctrl) {\n    if (!s_ready) return;\n    flushBatch();',
                   'void executeCopy(uint32_t ctrl) {\n    if (!s_ready) return;\n    flushBatch();\n'

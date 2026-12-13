@@ -70,6 +70,7 @@ static inline void orre_sms_gx_wait_with_audio(int (*wait)(void *, uint64_t), vo
 unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms);
 int orre_sms_gx_begin_stage(OrreRenderStage stage);
 void orre_sms_gx_end_stage(int previous);
+void orre_sms_gx_set_resume_fast(int (*active)(void));
 void orre_sms_gx_diagnostics_enable(int enable);
 void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *));
 int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderSummary *summary);

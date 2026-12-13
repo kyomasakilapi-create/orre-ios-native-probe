@@ -150,6 +150,7 @@ static int initialize_services(BootSession *session, OrreDiscReader *reader, con
     if (!session->owns_memory) return failed(session, "Metalにゲストメモリーを登録できません。");
     session->renderer = session->host->start_renderer(session->host->context);
     if (!session->renderer) return failed(session, "Metalの初期化に失敗しました。");
+    if (session->host->resume_fast) orre_sms_gx_set_resume_fast(orre_xd_resume_fast_active);
     orre_sms_gx_diagnostics_enable(session->host->trace_frames || session->host->diagnostic_mode);
     if (session->host->diagnostic_mode) orre_sms_gx_diagnostics_set_fatal(orre_xd_report_renderer_fatal);
     session->fifo = orre_xd_fifo_open(runtime);
@@ -219,6 +220,7 @@ static void release(BootSession *session) {
     if (session->sdk && !orre_xd_fifo_sdk_unbind()) abort();
     if (session->fifo && !orre_xd_fifo_close(session->fifo)) abort();
     if (session->renderer) {
+        if (session->host->resume_fast) orre_sms_gx_set_resume_fast(NULL);
         session->host->stop_renderer(session->host->context);
         orre_sms_gx_diagnostics_set_fatal(NULL);
     }
