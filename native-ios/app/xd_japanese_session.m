@@ -517,7 +517,7 @@ static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
     NSData *registered = _origins[[NSValue valueWithPointer:bank]];
     if (registered) [registered getBytes:&origin length:sizeof origin];
     const unsigned kind = origin.kind;
-    NSData *fromDisc = [self officialBankFor:origin key:key font:font];
+    __attribute__((objc_precise_lifetime)) NSData *fromDisc = [self officialBankFor:origin key:key font:font];
     OrreXdMessageSource entry;
     OrreXdJapaneseWidths widths = {0};
     unsigned outcome = OfficialMissing;
