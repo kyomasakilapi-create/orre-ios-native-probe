@@ -29,7 +29,8 @@ static OSStatus mock_set_gain(AudioQueueRef queue, AudioQueueParameterID paramet
 
 enum { DEVICE_RATE = 48000, INPUT_FRAMES = 120 * ORRE_AI_BLOCK, BUFFER_FRAMES = 2 * INPUT_FRAMES };
 
-uint64_t orre_host_monotonic_ns(void *context) { (void)context; return 0; }
+static uint64_t mock_time_ns;
+uint64_t orre_host_monotonic_ns(void *context) { (void)context; return mock_time_ns; }
 void orre_xd_startup_checkpoint(uint32_t phase) { (void)phase; }
 void orre_ai_trace_silence(unsigned output, unsigned count, uint64_t first, uint64_t last) {
     (void)output; (void)count; (void)first; (void)last;
@@ -106,24 +107,45 @@ static int check_queue_refill(void) {
         {.mAudioData = samples[4]}, {.mAudioData = samples[5]},
         {.mAudioData = samples[6]}, {.mAudioData = samples[7]},
     };
-    QueueCallbacks callbacks = {.capacity = capacity, .target = TARGET_BUFFERS};
+    QueueCallbacks callbacks = {.capacity = capacity, .target = TARGET_BUFFERS,
+                                .refill_floor = playback_refill_floor(ORRE_AUDIO_ROUTE_A2DP)};
     atomic_store(&callbacks.available, (1u << capacity) - 1);
     atomic_store(&callbacks.accepting, true);
     atomic_store(&callbacks.min_depth, BUFFERS + 1);
+    atomic_store(&callbacks.window_min_depth, BUFFERS + 1);
     for (unsigned i = 0; i < capacity; ++i) callbacks.buffers[i] = &buffers[i];
 
     int16_t staged[CHANNELS] = {23, -27};
     AppleAudio audio = {.queue_frames = 1, .staged = staged, .callbacks = &callbacks,
-                        .min_depth = BUFFERS + 1, .primed = 1, .target = TARGET_BUFFERS, .output = ORRE_AUDIO_ROUTE_A2DP};
-    for (unsigned i = 0; i < TARGET_BUFFERS; ++i)
+                        .min_depth = BUFFERS + 1, .window_min_depth = BUFFERS + 1,
+                        .started = 1, .primed = 1, .target = TARGET_BUFFERS,
+                        .output = ORRE_AUDIO_ROUTE_A2DP, .measure_output = 1};
+    const uint64_t pcm_period = 20000000;
+    mock_time_ns = pcm_period;
+    for (unsigned i = 0; i < TARGET_BUFFERS; ++i) {
         if (!enqueue(&audio, false)) return 0;
+        mock_time_ns += pcm_period;
+    }
     if (queue_depth(&audio) != TARGET_BUFFERS || samples[0][0] != 23) return 0;
+    OrreAudioMetrics steady = {0};
+    metrics(&audio, &steady);
+    if (steady.pcm_enqueued != TARGET_BUFFERS || steady.window_minimum_buffers != -1) return 0;
     atomic_store(&callbacks.monitor_drain, true);
+    // The device reported 46–47 target crossings per second. Simulate 47 with steady PCM.
+    for (unsigned i = 0; i < 47; ++i) {
+        completed(&callbacks, NULL, &buffers[0]);
+        refill(&audio);
+        if (!enqueue(&audio, false)) return 0;
+        mock_time_ns += pcm_period;
+    }
+    metrics(&audio, &steady);
+    if (steady.window_target_crossings != 47 || steady.pcm_enqueued != 47 || steady.returned != 47 ||
+        steady.pcm_enqueue_max_gap_ns != pcm_period || steady.window_minimum_buffers != TARGET_BUFFERS - 1 ||
+        steady.window_shallow_returns || steady.drained || steady.refill_silence) return 0;
+
     completed(&callbacks, NULL, &buffers[0]);
     refill(&audio);
     if (queue_depth(&audio) != TARGET_BUFFERS - 1 || audio.silence_buffers) return 0;
-    audio.started = 1;
-    audio.target = 17;
     completed(&callbacks, NULL, &buffers[1]);
     refill(&audio);
     if (queue_depth(&audio) != 4 || audio.silence_buffers) return 0;
@@ -134,8 +156,40 @@ static int check_queue_refill(void) {
     for (unsigned i = 0; i < 5; ++i)
         if (samples[i][0] || samples[i][1]) return 0;
     return queue_depth(&audio) == 5 && result.minimum_buffers == 0 &&
-        result.low_events == 1 && result.drained == 1 && result.recoveries == 1 &&
-        result.silence_buffers == 5 && result.route_silence[ORRE_AUDIO_ROUTE_A2DP].count == 5 && staged[0] == 23 && staged[1] == -27;
+        result.low_events == 48 && result.window_target_crossings == 1 &&
+        result.window_shallow_returns == 4 && result.drained == 1 && result.recoveries == 1 &&
+        !result.pcm_enqueued && !result.pcm_enqueue_max_gap_ns && result.silence_buffers == 5 && result.route_silence[ORRE_AUDIO_ROUTE_A2DP].count == 5 && staged[0] == 23 && staged[1] == -27;
+}
+
+static int check_disposed_queue_window(void) {
+    QueueCallbacks *callbacks = calloc(1, sizeof *callbacks);
+    if (!callbacks) return 0;
+    AudioQueueBuffer buffer = {0};
+    callbacks->capacity = 1;
+    callbacks->target = 1;
+    callbacks->refill_floor = playback_refill_floor(ORRE_AUDIO_ROUTE_SPEAKER);
+    callbacks->buffers[0] = &buffer;
+    atomic_init(&callbacks->available, 0);
+    atomic_init(&callbacks->audible, 0);
+    atomic_init(&callbacks->accepting, true);
+    atomic_init(&callbacks->monitor_drain, true);
+    atomic_init(&callbacks->returned, 0);
+    atomic_init(&callbacks->drained, 0);
+    atomic_init(&callbacks->low_events, 0);
+    atomic_init(&callbacks->shallow_returns, 0);
+    atomic_init(&callbacks->min_depth, BUFFERS + 1);
+    atomic_init(&callbacks->window_min_depth, BUFFERS + 1);
+    AppleAudio audio = {.callbacks = callbacks, .min_depth = BUFFERS + 1, .window_min_depth = BUFFERS + 1,
+                        .last_pcm_enqueue_ns = 100};
+    completed(callbacks, NULL, &buffer);
+    stop(&audio); // Route teardown comes before the next report.
+    OrreAudioMetrics first = {0}, next = {0};
+    metrics(&audio, &first);
+    metrics(&audio, &next);
+    return !audio.last_pcm_enqueue_ns && first.window_minimum_buffers == 0 &&
+        first.window_target_crossings == 1 && first.window_shallow_returns == 1 && first.drained == 1 &&
+        next.window_minimum_buffers == -1 && !next.window_target_crossings && !next.window_shallow_returns &&
+        !next.drained && next.low_events == 1;
 }
 
 static int check_secondary_audio_gain(void) {
@@ -164,13 +218,14 @@ int main(void) {
     const int rails_ok = check_rails();
     const int refill_ok = check_queue_refill();
     const int gain_ok = check_secondary_audio_gain();
+    const int disposed_window_ok = check_disposed_queue_window();
     if (!gain_ok) fprintf(stderr, "AudioQueue secondary audio gain failed\n");
-    if (!refill_ok) fprintf(stderr, "AudioQueue depth recovery failed\n");
-    printf("{\"input_hz\":32000,\"output_hz\":48000,\"signed_rail_check\":%s,"
+    if (!refill_ok || !disposed_window_ok) fprintf(stderr, "AudioQueue refill pressure counters failed\n");
+    printf("{\"input_hz\":32000,\"output_hz\":48000,\"signed_rail_check\":%s,\"queue_pressure_check\":%s,"
            "\"sine\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "},"
            "\"square\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "}}\n",
-           rails_ok ? "true" : "false",
+           rails_ok ? "true" : "false", refill_ok && disposed_window_ok ? "true" : "false",
            sine.output_samples, sine.output_rail_positive, sine.output_rail_negative,
            square.output_samples, square.output_rail_positive, square.output_rail_negative);
-    return !(sine_ok && square_ok && rails_ok && refill_ok && gain_ok && bluetooth_ok);
+    return !(sine_ok && square_ok && rails_ok && refill_ok && disposed_window_ok && gain_ok && bluetooth_ok);
 }

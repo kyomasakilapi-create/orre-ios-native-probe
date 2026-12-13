@@ -327,7 +327,6 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
     NSUInteger _requestedLoadSlot;
     std::atomic_bool _resumeLoading;
     NSTimeInterval _resumeHostReady, _resumeLogoAt, _resumePhaseAt[ORRE_FIELD_ENTRY + 1], _resumePlayableAt;
-    unsigned _priorQueueLowEvents;
     OrreXdFieldSlot *_fieldLoad;
     OrreXdFieldState _fieldExpectation;
     OrreDiscRevision _fieldDisc;
@@ -1402,18 +1401,23 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
         auto since = [resumed](uint64_t tick) -> NSString * {
             return tick >= resumed ? [NSString stringWithFormat:@"+%.3fs", double(tick - resumed) / 1e9] : @"—";
         };
+        sample = [sample stringByAppendingFormat:@" ／ 復帰後 %@ キュー稼働 %d PCM登録 %@ 再生開始 %@ 補充開始 %@ 充填中 %u",
+            since(monotonicNow), audio.running, since(audio.queue_first_pcm_ns),
+            since(audio.queue_play_ns), since(audio.refill_first_ns), audio.refilling];
+    }
+    if (audio.target_buffers) {
         NSString *minimum = audio.window_minimum_buffers >= 0 ?
             [NSString stringWithFormat:@"%d", audio.window_minimum_buffers] : @"—";
-        sample = [sample stringByAppendingFormat:@" ／ 復帰後 %@ 世代 %u キュー稼働 %d 最少 %@ PCM登録 %@ 再生開始 %@ 補充開始 %@ 無音 %u 充填中 %u",
-            since(monotonicNow), audio.session_generation, audio.running, minimum, since(audio.queue_first_pcm_ns),
-            since(audio.queue_play_ns), since(audio.refill_first_ns), audio.refill_silence, audio.refilling];
+        sample = [sample stringByAppendingFormat:
+            @" ／ キュー世代%u 再構築%u PCM投入%u 最大間隔%.1fms 返却%u 最少%@ 目標割れ+%u 補充域%u 空%u 補充無音%u",
+            audio.session_generation, audio.queue_rebuilds, audio.pcm_enqueued,
+            double(audio.pcm_enqueue_max_gap_ns) / 1e6, audio.returned, minimum, audio.window_target_crossings,
+            audio.window_shallow_returns, audio.drained, audio.refill_silence];
     }
     if (_requestedLoadSlot) {
-        const unsigned lowDelta = audio.low_events >= _priorQueueLowEvents ? audio.low_events - _priorQueueLowEvents : audio.low_events;
         NSString *load = _resumePlayableAt ? [NSString stringWithFormat:@"枠復元後 +%.1fs", MAX(0, now - _resumePlayableAt)] :
             _resumeLoading.load() ? @"枠復元中" : @"枠未復元";
-        sample = [sample stringByAppendingFormat:@" ／ %@ 目標割れ+%u 補充無音%u", load, lowDelta, audio.refill_silence];
-        _priorQueueLowEvents = audio.low_events;
+        sample = [sample stringByAppendingFormat:@" ／ %@", load];
     }
     const unsigned droppedAudioEvents = audio.trace_dropped;
     dispatch_semaphore_t slot = _periodicSlot;

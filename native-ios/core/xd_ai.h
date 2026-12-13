@@ -42,8 +42,8 @@ typedef struct {
     uint32_t voice_samples, voices_min, voices_max, music_min, music_max, effects_min, effects_max;
     uint32_t peak, queued, returned, failures;
     uint32_t target_buffers, low_events, recoveries, silence_buffers;
-    uint64_t queue_first_pcm_ns, queue_play_ns, refill_first_ns;
-    uint32_t refill_silence, refilling;
+    uint64_t queue_first_pcm_ns, queue_play_ns, refill_first_ns, pcm_enqueue_max_gap_ns;
+    uint32_t refill_silence, refilling, window_target_crossings, window_shallow_returns, pcm_enqueued;
     int32_t window_minimum_buffers;
     uint32_t dma_dispatches, dma_rebases, drained, dropped_frames;
     uint32_t mix_blocks, mix_limited_blocks;
