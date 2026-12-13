@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 43 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 44 に対応。** build 34 は `96972df` で取り込み、`main` 上のMac検証を完了した。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## 2026年12月1日（日本時間）
 
@@ -1100,3 +1100,5 @@
 - GXXJ01のDOL・FSYSの字形検査に既存の空白除外を流用。正式文は日本版XDの実字形で測り、枠寸法が判明した箇所で実測幅・行数を判定する。差し込みは推定と区別し、幅が取れない箇所に一律の枠を設定しない。診断は出所別集計と各30件までのIDを、バックアップ対象外の実行別ファイルに保存する。
 - 合成のDOL・common_rel・FSYSで同じ番号の出所分離、別メンバーと欠番の拒否、制御不一致と終端の照合、GXXJ01の字形収集を確認した。Macで全体を検査し、実機ではRVZ登録、町の会話・メニュー・戦闘、行幅・欠字、実行をまたぐ履歴、保存枠を確認する。 [build 44の実機手順](cloud/実機再試験_日本語.md#build-44の実機試験)
 - 同一出所・同一グループに異なるキーのバンクが複数ある場合に備え、出所ごとに必要なバンクをまとめて保持し、キーが一意のときだけ採用する。合成DOLで、同じグループの別バンクのキーは採用し、キーまで重複する場合は予備へ戻すことを確認した。
+- 最終コミット `4c2e71adceb35227ccb9ed0d4d22686f345b6c8a` は、無料Mac Actionsで原作552単位・固定MetalのiPhone厳格リンク未解決0件。無ディスク90秒、合成ディスク取り込み184項目、ディスク選択27項目、公式文の番号・制御・出所の照合と合成字形、既存枠、起動報告74項目に合格した。同じコミットを `main` に取り込み、配布用Mac Actionsでも再検証した。 [作業ブランチのMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49090134646) · [配布用Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49091279774)
+- 本人専用の非公開リポジトリからIPAを再取得し、4,733,514バイト、ZIP CRC、iPhone arm64、build 44、未署名、SHA-256 `0e808f2eecd5184f878a2ed52bea8ac8e074da3f65c38dd531d394e6fe075f85` を照合した。実機はGXXJ01の登録から、町・メニュー・戦闘で出所別の件数と欠字、実行をまたぐ履歴を確認する。絵・動画・名前入力は実機で文章を確認した後のbuild 45で扱う。 [本人専用のbuild 44 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/c46b91672c94f19788fd4547c15b20d53d46ab76/builds/expanded-retail/0.1.2-b44-4c2e71adceb3-0e808f2eecd5/OrreAssetFreeProbe-0.1.2-b44-unsigned.ipa)
