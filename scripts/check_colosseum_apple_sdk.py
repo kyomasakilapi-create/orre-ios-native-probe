@@ -83,6 +83,8 @@ def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
     (report.parent / 'gc6e01-apple-sdk-link.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('対象 GC6E01 / iPhone SDK ' + result['iphoneos_sdk_version'])
     phases = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel_zstd_headers else ())
+    if 'entry_and_title_roots' in result:
+        phases += ('entry_and_title_roots',)
     if 'boot_session_and_rel_roots' in result:
         phases += ('boot_session_and_rel_roots',)
     for phase in phases:
