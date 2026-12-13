@@ -14,7 +14,9 @@
 - `00004F6D/f0` は原作の `fightMenuWazaOutMsg` が技タイプの文字を差し込み0Dに入れて開く。このキーで0Dが1個だけ増え、ほかの制御が一致し、技タイプの差し込みが準備済みの場合に限り許可する。正式文の照会回数と項目ID数を出所別に併記した。
 - Macで厳格リンク・無ディスク90秒・合成日本語・保存枠が通過した後、iPhoneアプリ生成で正式文のID集計の変数を範囲外から参照していることを検出し、修正した。再検証の対象には、名前バンクが後から開いた場合の再照合、図形から用途を確定できる絵だけの差し替えも含む。 [修正前のMac結果](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49127082887)
 - `83d9cd8` はMacのiPhone SDK 26.5で552単位、厳格リンクの未解決0件、無ディスク90秒、合成日本語、合成保存枠、起動報告74項目、iPhone向け未署名IPAの生成・検査を通過。mainへ取り込んだ。 [Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49128523458)
-- 次の再開位置。同じコミットから作る非公開IPAを確認して、実機試験の節に保存先を載せる。コロシアムのG1は別ブランチ `codex/gc6e01-after-build47` で、XDの回帰とGC6E01の固定版起動・タイトルの厳格リンクを並行検査中。
+- mainの同じソースから未署名IPAを非公開リポジトリへ保存した。4,750,020バイト、SHA-256 `a49f0e40b824c6ccb7ff16db1abe4e5987ee9643bc54cc1d04cab9754b045983`。保存後のIPAを再取得し、CRC、版、バンドル、ソースコミットと実行ファイルの照合値を確認した。 [本人専用のbuild 47 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/ee5d7a14efba6f5a264b774015fe78e98c4a9967/builds/expanded-retail/0.1.2-b47-83d9cd8113d3-a49f0e40b824/OrreAssetFreeProbe-0.1.2-b47-unsigned.ipa) [mainのMac検査と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49129944574)
+- iPhoneでは読込時間と保存枠の一致、タイトルのラベル・ロゴ、バーチャルトレーナー名を確認する。 [build 47の実機手順](cloud/実機再試験_日本語.md#build-47の実機試験)
+- 次の再開位置。コロシアムのG1は別ブランチ `codex/gc6e01-after-build47` で、固定1,633単位の起動入口・REL入口は未解決0件、タイトル描画を含む範囲は63件、起動セッション全体は1,846件。統合ブランチでもXDの無ディスク90秒・日本語・保存枠は合格した。次はG1の63件を型照合し、起動選択を製品向けセッションへ接続する。 [GC6E01のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49129793941) [統合ブランチのXD再検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49129616553)
 
 ## 2026年12月1日（日本時間）
 
