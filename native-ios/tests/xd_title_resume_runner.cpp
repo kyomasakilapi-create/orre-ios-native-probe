@@ -10,10 +10,10 @@ using s32 = int32_t;
 using u32 = uint32_t;
 using u8 = uint8_t;
 using f32 = float;
-struct WinWorkLayout { u32 menuID; u8 pad_a4; };
+struct WinWorkLayout { u32 menuID; u8 pad_a4; u8 done; };
 using tagWINDOW_WORK = WinWorkLayout;
 struct Gamedata {};
-struct KeyInfo { unsigned trg; };
+struct KeyInfo { unsigned trg, buttons; };
 
 static OrreRuntime runtime;
 static uint8_t live[ORRE_XD_FIELD_SAVE_BYTES], slot[ORRE_XD_FIELD_SAVE_BYTES];
@@ -22,6 +22,7 @@ static bool pending, cancelDuringTitle;
 static std::vector<unsigned> phases;
 static unsigned frame, frameEnd, titleEffects, cardReads, userPresses, copies, verifications;
 static s32 _menuTitleStatus, _menuTitleStartStatus, _menuTitleType, _menuTitleSeCount, _menuTitleSkipFlag;
+static s32 _warningSeq;
 static f32 _menuTitleTimer, _menuTitleSeFrame, _menuTitleAutoDemoCount;
 static KeyInfo keys;
 
@@ -78,7 +79,7 @@ static int windowGetActiveID() { return 0; }
 static void menuTitleButton(void *);
 static int menuOpenCustom(int id, int, int, int, int, int) {
     assert(id == 0x11 && frameEnd == 3);
-    WinWorkLayout window = {0x11, 0};
+    WinWorkLayout window = {0x11, 0, 0};
     for (;;) {
         if (cancelDuringTitle && frame == 1) pending = false;
         if (frame == 3 && !pending) {
@@ -129,6 +130,19 @@ static void run(bool restore, bool cancel, std::initializer_list<unsigned> expec
     cancelDuringTitle = cancel;
     phases.clear();
     frame = frameEnd = titleEffects = cardReads = userPresses = copies = verifications = 0;
+    WinWorkLayout warning = {};
+    _warningSeq = 1;
+    menuNintendoWarningButton(&warning);
+    assert(!warning.done);
+    _warningSeq = 2;
+    menuNintendoWarningButton(&warning);
+    assert(warning.done == restore);
+    if (!restore) {
+        keys.buttons = 0x10;
+        menuNintendoWarningButton(&warning);
+        assert(warning.done);
+        keys = {};
+    }
     menuTitle();
     assert(phases == std::vector<unsigned>(expected));
     const bool restored = restore && !cancel;
