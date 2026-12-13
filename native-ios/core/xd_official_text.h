@@ -10,6 +10,11 @@ typedef struct {
 } OrreXdTextOrigin;
 
 /* An owned catalog of matching banks from one source, cached by group and font. */
+uint8_t *orre_xd_paired_member(OrreDiscReader *jp, OrreDiscReader *us, const char *archive,
+    uint32_t resource, uint8_t **english, size_t *english_size, size_t *japanese_size);
+uint32_t orre_xd_trainer_name_key(const uint8_t *english, size_t english_size,
+    const uint8_t *japanese, size_t japanese_size, unsigned row, unsigned english_key);
+int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit);
 uint8_t *orre_xd_official_banks(OrreDiscReader *jp, OrreDiscReader *us, const OrreXdTextOrigin *origin,
                               unsigned group, unsigned font, size_t *size);
 /* Reject duplicate keys in separate banks. The returned slice borrows the catalog. */

@@ -23,12 +23,23 @@ extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" void* orre_xd_official_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" int orre_xd_official_pointer(const void*);
 extern "C" void orre_xd_japanese_drawn(const void*, const void*);
+extern "C" void* orre_xd_native_trainer_name(unsigned, unsigned, const void*);
 extern "C" u64 orre_xd_official_label(const void*, unsigned);
 extern "C" unsigned orre_xd_official_spacing(const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
 
 '''+anchor)
     text = text.replace(original, 'return orre_xd_japanese_message(key, bank->font, (u8*)bank + entries[mid].offset, bank);')
+    text = insert(text, 'u16* GSmsgGetGSchar(u32 key)', '''
+u16* orre_xd_native_trainer_text(u32 row, u32 key) {
+    if (!key) return 0;
+    MsgBank* bank = 0;
+    u8* original = msgFindNC(key, &bank);
+    void* translated = orre_xd_native_trainer_name(row, key, bank);
+    return (u16*)(translated ? translated : original);
+}
+
+u16* GSmsgGetGSchar(u32 key)'''.lstrip('\n'))
     text = insert(text, 's32 GSmsgClose(MsgBank* bank)\n{',
                   's32 GSmsgClose(MsgBank* bank)\n{\n    orre_xd_japanese_origin(bank, 0, 0, 0);')
     lookup = 'static FontEntry* _msgGetCodeInfo(MSG_TASK_WORK* t, u16 code, tagFONT_INFO** out)'
@@ -242,3 +253,26 @@ def adapt_official_archive_origin(text):
 }
 
 ''' + anchor))
+
+def adapt_official_deck(text):
+    from xd_field_save_source import insert
+    text = insert(text, '        _deckTrainer = (DeckTrainer*)(sub + 0x10);',
+        '        _deckTrainer = (DeckTrainer*)(sub + 0x10);\n'
+        '        orre_xd_native_fsys_text_origin(kind, id, _deckTrainer);')
+    text = insert(text, '        _deckTrainerSize = 0;\n        _deckTrainer = 0;',
+        '        orre_xd_japanese_origin(_deckTrainer, 0, 0, 0);\n'
+        '        _deckTrainerSize = 0;\n        _deckTrainer = 0;')
+    return ('''extern "C" void orre_xd_native_fsys_text_origin(unsigned, unsigned, const void*);
+extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
+extern "C" void* orre_xd_official_trainer_name(const void*, unsigned, unsigned, const void*);
+''' + text + '''
+extern "C" void* orre_xd_native_trainer_name(unsigned row, unsigned originalKey, const void* bank) {
+    return row < _deckTrainerSize ? orre_xd_official_trainer_name(_deckTrainer, row, originalKey, bank) : 0;
+}
+''')
+
+def adapt_official_trainer(text):
+    from xd_field_save_source import insert
+    return ('extern "C" void* orre_xd_native_trainer_text(unsigned, unsigned);\n' +
+        insert(text, '    heroCreate(hero, GSmsgGetGSchar(fightTrainerDB_GetName(id)), sex);', '''
+    heroCreate(hero, (u16*)orre_xd_native_trainer_text(id, fightTrainerDB_GetName(id)), sex);'''.lstrip('\n')))

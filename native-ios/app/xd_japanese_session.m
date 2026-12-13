@@ -48,6 +48,7 @@ extern int orre_xd_native_official_glyph_width(unsigned font, unsigned code);
 @interface OrreXdJapaneseSession ()
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
                    box:(OrreXdTextBox)box bank:(const void *)bank;
+- (void *)trainerNameIn:(const void *)table row:(unsigned)row originalKey:(unsigned)key textBank:(const void *)bank;
 - (void)registerBank:(const void *)bank origin:(const OrreXdTextOrigin *)origin;
 - (OfficialDrawRange)drawRangeAt:(const void *)cursor;
 - (void)recordDrawAt:(const void *)cursor;
@@ -77,6 +78,12 @@ static uint64_t official_label(void *context, const void *cursor, unsigned font)
 static unsigned official_spacing(void *context, const void *cursor) {
     const OfficialDrawRange range = [(__bridge OrreXdJapaneseSession *)context drawRangeAt:cursor];
     return range.spacing;
+}
+
+static void *official_trainer_name(void *context, const void *table, unsigned row, unsigned key, const void *bank) {
+    @autoreleasepool {
+        return [(__bridge OrreXdJapaneseSession *)context trainerNameIn:table row:row originalKey:key textBank:bank];
+    }
 }
 
 static BOOL boundedInteger(id value, int minimum, int maximum) {
@@ -139,6 +146,10 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     OrreDiscReader *_jp, *_us;
     NSCache<NSString *,NSData *> *_officialCache;
     NSMutableDictionary<NSValue *,NSData *> *_origins;
+    NSCache<NSString *,NSArray<NSData *> *> *_decks;
+    NSMutableSet<NSString *> *_missingDecks;
+    NSMutableDictionary<NSString *,NSValue *> *_trainerNames;
+    NSUInteger _trainerNamesApplied, _trainerNamesFallback;
     uint64_t _selected[4][ORRE_XD_TEXT_CHOICES], _officialIssues[4][OfficialIssueCount];
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_reportedOfficialIDs;
     NSMutableData *_officialDrawRanges;
@@ -167,6 +178,11 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     _usFD = -1;
     if (_jp) {
         _us = open_disc(runtime, &_usFD);
+        _decks = [NSCache new];
+        _decks.totalCostLimit = 8 * 1024 * 1024;
+        _decks.countLimit = 12;
+        _missingDecks = [NSMutableSet set];
+        _trainerNames = [NSMutableDictionary dictionary];
         _officialCache = [NSCache new];
         _officialCache.totalCostLimit = 20 * 1024 * 1024;
         _officialCache.countLimit = 48;
@@ -223,6 +239,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     _core.drawn = _jp ? official_drawn : NULL;
     _core.label = _jp ? official_label : NULL;
     _core.spacing = _jp ? official_spacing : NULL;
+    _core.trainer_name = _jp && _us ? official_trainer_name : NULL;
     for (unsigned font=0; font<2; ++font) {
         _core.banks[font] = _fonts.bank[font].bytes;
         _core.sizes[font] = _fonts.bank[font].size;
@@ -490,6 +507,69 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     return bank;
 }
 
+- (NSArray<NSData *> *)trainerDeck:(OrreXdTextOrigin)origin index:(NSString *)index {
+    NSArray<NSData *> *pair = [_decks objectForKey:index];
+    if (pair || [_missingDecks containsObject:index]) return pair;
+    uint8_t *english = NULL;
+    size_t usLength, jpLength;
+    void *japanese = orre_xd_paired_member(_jp, _us, origin.archive, origin.resource,
+                                         &english, &usLength, &jpLength);
+    if (!japanese) {
+        if (_missingDecks.count < 128) [_missingDecks addObject:index];
+        return nil;
+    }
+    pair = @[[NSData dataWithBytesNoCopy:english length:usLength freeWhenDone:YES],
+             [NSData dataWithBytesNoCopy:japanese length:jpLength freeWhenDone:YES]];
+    [_decks setObject:pair forKey:index cost:usLength + jpLength];
+    return pair;
+}
+
+- (NSData *)trainerNameText:(uint32_t)key preferred:(OrreXdTextOrigin)origin {
+    NSData *answer = nil;
+    // Use the registered source of the original name. Without it, require an unambiguous shared name.
+    OrreXdTextOrigin shared[] = {{.kind = ORRE_XD_ORIGIN_DOL}, {.kind = ORRE_XD_ORIGIN_REL}};
+    const OrreXdTextOrigin *origins = origin.kind ? &origin : shared;
+    const unsigned count = origin.kind ? 1 : 2;
+    for (unsigned i = 0; i < count; ++i) {
+        for (unsigned font = 0; font < 2; ++font) {
+            __attribute__((objc_precise_lifetime)) NSData *bank = [self officialBankFor:origins[i] key:key font:font];
+            OrreXdMessageSource found;
+            if (!bank || !orre_xd_official_message(bank.bytes, bank.length, key, &found)) continue;
+            if (!orre_xd_plain_name(found.bytes, found.length + 2, 10)) return nil;
+            NSData *name = [NSData dataWithBytes:found.bytes length:found.length + 2];
+            if (answer && ![answer isEqualToData:name]) return nil;
+            answer = name;
+        }
+    }
+    return answer;
+}
+
+- (void *)trainerNameIn:(const void *)table row:(unsigned)row originalKey:(unsigned)key textBank:(const void *)bank {
+    NSData *registered = _origins[[NSValue valueWithPointer:table]];
+    if (!registered || row >= 5000) return NULL;
+    OrreXdTextOrigin origin;
+    [registered getBytes:&origin length:sizeof origin];
+    if (origin.kind != ORRE_XD_ORIGIN_FSYS) return NULL;
+    NSString *index = [NSString stringWithFormat:@"%s/%08X", origin.archive, origin.resource];
+    NSString *item = [NSString stringWithFormat:@"%@/%u/%u", index, row, key];
+    NSValue *cached = _trainerNames[item];
+    if (cached) return cached.pointerValue;
+    NSArray<NSData *> *decks = [self trainerDeck:origin index:index];
+    const uint32_t localized = orre_xd_trainer_name_key(decks.firstObject.bytes, decks.firstObject.length,
+        decks.lastObject.bytes, decks.lastObject.length, row, key);
+    OrreXdTextOrigin nameOrigin = {0};
+    NSData *source = _origins[[NSValue valueWithPointer:bank]];
+    if (source) [source getBytes:&nameOrigin length:sizeof nameOrigin];
+    NSData *text = localized ? [self trainerNameText:localized preferred:nameOrigin] : nil;
+    void *name = text ? orre_xd_official_text_alloc(text.bytes, text.length) : NULL;
+    _trainerNames[item] = [NSValue valueWithPointer:name];
+    @synchronized (self) {
+        if (name) ++_trainerNamesApplied;
+        else ++_trainerNamesFallback;
+    }
+    return name;
+}
+
 - (OfficialDrawRange)drawRangeAt:(const void *)cursor {
     const uintptr_t address = (uintptr_t)cursor;
     if (address - _lastDrawRange.start < _lastDrawRange.length) return _lastDrawRange;
@@ -649,6 +729,9 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
                 }
             }
         }
+        if (includeIDs && _jp)
+            [summary appendFormat:@"\nGXXJ01 名前表 DECK/DTNR｜差し替え %lu件 ／ 従来の名前 %lu件",
+                (unsigned long)_trainerNamesApplied, (unsigned long)_trainerNamesFallback];
         NSArray *origins = @[@"出所未確定", @"DOL", @"common_rel", @"FSYS"];
         for (unsigned kind = 0; kind < origins.count; ++kind) {
             const uint64_t *chosen = _selected[kind], *issues = _officialIssues[kind];

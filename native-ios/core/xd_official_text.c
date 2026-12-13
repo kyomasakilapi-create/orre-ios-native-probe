@@ -61,6 +61,64 @@ static uint8_t *load_member(OrreDiscReader *disc, OrreDiscFile file, Member memb
     return plain;
 }
 
+uint8_t *orre_xd_paired_member(OrreDiscReader *jp, OrreDiscReader *us, const char *archive,
+    uint32_t resource, uint8_t **english, size_t *english_size, size_t *japanese_size) {
+    *english = NULL;
+    *english_size = *japanese_size = 0;
+    OrreDiscFile original, localized;
+    Member in, out;
+    if (!jp || !us || !archive || !orre_disc_reader_find(us, archive, &original) ||
+        !fsys_member(us, original, resource, NULL, 0, &in) ||
+        !orre_disc_reader_find(jp, archive, &localized) ||
+        !fsys_member(jp, localized, 0, in.name, in.type, &out)) return NULL;
+    uint8_t *japanese = load_member(jp, localized, out);
+    if (!japanese) return NULL;
+    *english = load_member(us, original, in);
+    if (!*english) { free(japanese); return NULL; }
+    *english_size = in.size;
+    *japanese_size = out.size;
+    return japanese;
+}
+
+enum { DeckHeader = 0x10, TrainerRow = 0x38 };
+
+static const uint8_t *trainer_record(const uint8_t *deck, size_t size, unsigned row, unsigned *count) {
+    if (!deck || size < DeckHeader || memcmp(deck, "DECK", 4)) return NULL;
+    const size_t declared = orre_read_be32(deck+4);
+    if (declared < DeckHeader || declared > size) return NULL;
+    size = declared;
+    const uint8_t *record = NULL;
+    for (size_t offset = DeckHeader; offset < size;) {
+        const uint8_t *part = deck + offset;
+        if (size - offset < DeckHeader) return NULL;
+        const size_t length = orre_read_be32(part+4);
+        if (length < DeckHeader || length > size - offset) return NULL;
+        if (!memcmp(part, "DTNR", 4)) {
+            *count = orre_read_be32(part+8);
+            if (record || *count > (length - DeckHeader) / TrainerRow || row >= *count) return NULL;
+            record = part + DeckHeader + row * TrainerRow;
+        }
+        offset += length;
+    }
+    return record;
+}
+
+uint32_t orre_xd_trainer_name_key(const uint8_t *english, size_t english_size,
+    const uint8_t *japanese, size_t japanese_size, unsigned row, unsigned english_key) {
+    unsigned en_count, ja_count;
+    const uint8_t *en = trainer_record(english, english_size, row, &en_count);
+    const uint8_t *ja = trainer_record(japanese, japanese_size, row, &ja_count);
+    if (!en || !ja || en_count != ja_count || be16(en+6) != english_key || en[5] != ja[5]) return 0;
+    return be16(ja+6);
+}
+
+int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit) {
+    if (!text || size < 4 || (size & 1) || size / 2 - 1 > limit || be16(text + size - 2)) return 0;
+    for (size_t at = 0; at < size - 2; at += 2)
+        if (be16(text+at) < 0x20 || be16(text+at) >= 0xfffe) return 0;
+    return 1;
+}
+
 static void scan_bank(Search *search, const uint8_t *bytes, size_t size) {
     for (size_t at = 0; at + 24 <= size && !search->failed; at += 4) {
         const uint8_t *p = bytes + at;

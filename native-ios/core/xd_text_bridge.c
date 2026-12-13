@@ -99,6 +99,13 @@ unsigned orre_xd_official_spacing(const void *text) {
     return official_pointer(locale, text) && locale->spacing ? locale->spacing(locale->context, text) : 0;
 }
 
+void *orre_xd_official_trainer_name(const void *table, unsigned row, unsigned original_key, const void *bank) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    return locale && locale->trainer_name && table && original_key
+        ? locale->trainer_name(locale->context, table, row, original_key, bank) : NULL;
+}
+
 void orre_xd_japanese_origin(const void *bank, unsigned kind, const char *archive, unsigned resource) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;

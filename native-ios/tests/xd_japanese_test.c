@@ -321,10 +321,35 @@ static void official_reflow(void) {
     assert(!orre_xd_official_reflow(line,sizeof line,0,width,box,output,sizeof output,&spacing) && !spacing);
 }
 
+static void trainer_name_table(void) {
+    uint8_t english[0x20 + 2 * 0x38] = {0};
+    uint8_t japanese[sizeof english + 4] = {0};
+    memcpy(english, "DECK", 4);
+    orre_write_be32(english+4, sizeof english);
+    memcpy(english+0x10, "DTNR", 4);
+    orre_write_be32(english+0x14, sizeof english - 0x10);
+    orre_write_be32(english+0x18, 2);
+    english[0x20 + 0x38 + 5] = 3;
+    english[0x20 + 0x38 + 7] = 17;
+    memcpy(japanese, english, sizeof english);
+    japanese[0x20 + 0x38 + 7] = 35;
+    assert(orre_xd_trainer_name_key(english,sizeof english,japanese,sizeof japanese,1,17) == 35);
+    assert(!orre_xd_trainer_name_key(english,sizeof english,japanese,sizeof japanese,1,18));
+    assert(!orre_xd_trainer_name_key(english,sizeof english,japanese,sizeof japanese,2,17));
+    japanese[0x20 + 0x38 + 5] = 4;
+    assert(!orre_xd_trainer_name_key(english,sizeof english,japanese,sizeof japanese,1,17));
+    const uint8_t valid[] = {0x30,0x42,0x30,0x44,0,0};
+    const uint8_t control[] = {0xff,0xff,0,0};
+    assert(orre_xd_plain_name(valid,sizeof valid,2));
+    assert(!orre_xd_plain_name(valid,sizeof valid,1));
+    assert(!orre_xd_plain_name(control,sizeof control,2));
+}
+
 int main(void) {
     official_lookup();
     official_layout_and_controls();
     official_reflow();
+    trainer_name_table();
     scoped_layout();
     static const uint8_t en[] = {0,'X',0,'Y',0xff,0xff,0x20,0,'Z',0,'W',0,0};
     static const uint8_t ja[] = {0x30,0x42,0xff,0xff,0x20,0x30,0x44,0,0};
