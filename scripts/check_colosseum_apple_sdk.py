@@ -16,7 +16,9 @@ def report_failure_location(output):
     compiler = re.compile(r'^(.+?):(\d+):(\d+): (?:fatal )?error: (.+)$')
     python = re.compile(r'^\s+File "([^"]+)", line (\d+), in (\w+)$')
     for line in output.decode('utf-8', errors='replace').splitlines():
-        if location := compiler.match(line):
+        if re.fullmatch(r'ValueError: GC6E01 共有ABI [\w/]+: [ぁ-んァ-ヶ一-龯・ー]+', line):
+            print(line, flush=True)
+        elif location := compiler.match(line):
             path = Path(location[1])
             if path.is_relative_to(REPO / 'native-ios'):
                 print(f'{path.relative_to(REPO)}:{location[2]}:{location[3]}: {location[4]}', flush=True)

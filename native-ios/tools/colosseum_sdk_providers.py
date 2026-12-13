@@ -23,6 +23,7 @@ OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'o
                       'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection',
                       'colosseum_stack_trace', 'colosseum_exception')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
+HOST_ONLY_PAD = frozenset(('orre_touch_pad_snapshot', 'orre_touch_pad_set_state', 'orre_touch_pad_sample'))
 RESTORE = 'OSRestoreInterrupts'
 RESTORE_VOID = 'orre_gc6e01_OSRestoreInterrupts_void'
 VOID_UNITS = frozenset(('game_fsys_fsys_file_candidate_8017C414', 'game_gs_range_8017A814_suffix',
@@ -173,7 +174,12 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             match = NAME.search(line) if line.startswith('define ') else None
             if not match or LOCAL.search(line[:match.start()]):
                 continue
-            name, signature = parse_signature(line)
+            if unit == 'xd_pad' and match[1] in HOST_ONLY_PAD:
+                continue
+            try:
+                name, signature = parse_signature(line)
+            except ValueError as error:
+                raise ValueError(f'GC6E01 共有ABI {unit}/{match[1]}: {error}') from error
             if name in exports:
                 raise ValueError('ランタイムの関数提供元が重複しています: ' + name)
             exports[name] = signature
