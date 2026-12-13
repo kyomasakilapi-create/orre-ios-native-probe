@@ -23,7 +23,8 @@
 - 共有ランタイムで両作品の例外登録を扱えるよう、固定版GC6E01の登録呼び出しを型照合したうえで専用入口へ向ける。登録ごとの呼出規約を保存し、XDの引数固定とGC6E01の可変引数の双方を同じ合成セッションで検査した。最初の統合Mac検査で検出した振動試験の入力API差も修正した。 [初回統合検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49128747821)
 - G1用の厳格リンク観測として、固定版のタイトル描画 `fn_80020618` とタイトルメニュー `titleMenuMain` を起動・RELと合わせた検査を追加。固定版の静的オブジェクトで両関数の定義を照合した。G1の実機到達時刻は、原作がその画面を実際に提示した時点で記録する。
 - 統合後の `f666aca` をiPhone SDK 26.5で再検査。固定版1,633単位で、起動入口0件、入口＋REL 0件、タイトル描画・メニューを含むG1の検査63件、起動セッション＋REL 1,846件、全体1,911件。全範囲で重複0件。合成ディスクで黒表示からのXFB切替・VI通知・終了処理も通過。 [GC6E01のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49129793941)
-- XDの回帰は統合時点の `e6e52ce` で、厳格リンク・無ディスク90秒・保存枠・合成日本語・IPAの生成まで通過。例外登録調整後のXDも再検査する。 [XDのMac回帰](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49128751538)
+- `dc01a0b` のMacログでG1の63件を分類した。関数内宣言の別名40件、行列・ベクトル16件、移植側フック7件。行列・ベクトルは共有のビッグエンディアン橋渡しから、GC6E01の宣言と一致する16個を照合する。フックはフレーム処理、協調スレッド、文章制御、効果音の選択、主人公の名前入力を分けて調べる。 [G1のシンボル一覧を出したMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49130662433)
+- 統合と例外登録調整後のXDは、厳格リンク・無ディスク90秒・保存枠・合成日本語・IPAの生成を再検査して合格した。 [XDのMac回帰](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49129616553)
 - 次の再開位置。G1の63件を、追加したMacログの関数名で分類し、固定版と型が一致する提供元から接続する。起動に必要な範囲を閉じてから `startRetail` のGC6E01分岐を製品向け起動セッションへつなぐ。G1では原作タイトルが実際に提示された時刻を作品ID付きで報告する。G2（最初の操作）、G3（最初の戦闘）、G4（通常SAVE・再起動後の読込）はその後に確認する。GC6J01からの日本語差し替えは、英語版の起動を確認してから接続する。
 
 ## 2026年12月1日（日本時間）
