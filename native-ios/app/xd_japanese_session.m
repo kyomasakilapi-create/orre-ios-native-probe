@@ -43,6 +43,8 @@ static OrreDiscReader *open_disc(NSDictionary *receipt, int *fd) {
     return orre_disc_reader_open(read_font_bytes, fd, (uint64_t)info.st_size, NULL, 0);
 }
 
+extern int orre_xd_native_move_type_ready(void);
+extern void orre_xd_startup_diagnostic(const char *message);
 extern int orre_xd_native_official_glyph_width(unsigned font, unsigned code);
 
 @interface OrreXdJapaneseSession ()
@@ -160,6 +162,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     NSString *_titleImageSummary;
     uint64_t _selected[4][ORRE_XD_TEXT_CHOICES], _officialIssues[4][OfficialIssueCount];
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_reportedOfficialIDs;
+    NSMutableIndexSet *_officialSelectedIDs[4];
     NSMutableData *_officialDrawRanges;
     OfficialDrawRange _lastDrawRange;
     NSMutableSet<NSString *> *_missingGlyphs;
@@ -570,7 +573,17 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     NSData *source = _origins[[NSValue valueWithPointer:bank]];
     if (source) [source getBytes:&nameOrigin length:sizeof nameOrigin];
     NSData *text = localized ? [self trainerNameText:localized preferred:nameOrigin] : nil;
+    if (!text && localized && nameOrigin.kind)
+        text = [self trainerNameText:localized preferred:(OrreXdTextOrigin){0}];
     void *name = text ? orre_xd_official_text_alloc(text.bytes, text.length) : NULL;
+    NSString *reason = name ? @"日本版の名前" : !decks ? @"同じデッキを照合できない" :
+        !localized ? @"同じ行のトレーナー種別・モデル・元のキーを照合できない" :
+        @"同じ番号の名前が見つからない、または名前欄に収まらない";
+    if (_trainerNames.count < 24) {
+        NSString *trace = [NSString stringWithFormat:@"名前表 DECK/DTNR｜%@ ／ 行 %u ／ 英キー %04X ／ 日キー %04X ／ %@",
+                           index, row, key, localized, reason];
+        orre_xd_startup_diagnostic(trace.UTF8String);
+    }
     _trainerNames[item] = [NSValue valueWithPointer:name];
     @synchronized (self) {
         if (name) ++_trainerNamesApplied;
@@ -674,7 +687,8 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
     void *output = NULL;
     if (fromDisc && orre_xd_official_message(fromDisc.bytes, fromDisc.length, key, &entry)) {
         OrreXdControlDifference difference;
-        if (!orre_xd_official_same_controls(source, extent, entry.bytes, entry.length + 2, &difference)) {
+        const BOOL same = orre_xd_official_same_controls(source, extent, entry.bytes, entry.length + 2, &difference);
+        if (!same && !(orre_xd_official_move_type_difference(key, font, &difference) && orre_xd_native_move_type_ready())) {
             issue = OfficialControls;
             reason = controlDifferenceLabel(&difference);
         } else {
@@ -740,6 +754,10 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
                     [examples addObject:[NSString stringWithFormat:@"%@ %@", itemLabel(item), reason]];
             }
         }
+        if (output) {
+            if (!_officialSelectedIDs[kind]) _officialSelectedIDs[kind] = [NSMutableIndexSet indexSet];
+            [_officialSelectedIDs[kind] addIndex:item];
+        }
         return orre_xd_count_translation(output, fallback, _selected[kind]);
     }
 }
@@ -787,8 +805,9 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
         for (unsigned kind = 0; kind < origins.count; ++kind) {
             const uint64_t *chosen = _selected[kind], *issues = _officialIssues[kind];
             if (!chosen[0] && !chosen[1] && !chosen[2] && kind) continue;
-            [summary appendFormat:@"\n%@｜正式文 %llu ／ 自前パック %llu ／ 英語 %llu",
+            [summary appendFormat:@"\n%@｜正式文 %llu（%lu ID）／ 自前パック %llu ／ 英語 %llu",
                 origins[kind], (unsigned long long)chosen[ORRE_XD_TEXT_OFFICIAL],
+                (unsigned long)_officialSelectedIDs[kind].count,
                 (unsigned long long)chosen[ORRE_XD_TEXT_PACK], (unsigned long long)chosen[ORRE_XD_TEXT_ENGLISH]];
             if (includeIDs && _jp) [summary appendFormat:
                 @"\n  正式文の判定（出所別のID数）｜制御不一致 %llu ／ 該当なし %llu ／ はみ出し %llu ／ 欠字 %llu ／ 格納不可 %llu",

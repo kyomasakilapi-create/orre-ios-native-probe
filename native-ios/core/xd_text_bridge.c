@@ -94,10 +94,10 @@ uint64_t orre_xd_official_label(const void *text, unsigned font) {
     return official_pointer(locale, text) && locale->label ? locale->label(locale->context, text, font) : 0;
 }
 
-static int report_label_once(unsigned kind, uint32_t key) {
+static int report_text_once(unsigned kind, uint32_t key) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime || !runtime->xd_japanese || !key) return 0;
-    uint32_t *reported = runtime->xd_label_reported[kind];
+    uint32_t *reported = runtime->xd_text_reported[kind];
     for (unsigned i = 0; i < 24; ++i) {
         if (reported[i] == key) return 0;
         if (reported[i]) continue;
@@ -108,7 +108,7 @@ static int report_label_once(unsigned kind, uint32_t key) {
 }
 
 void orre_xd_japanese_label_report(uint32_t key, unsigned rows, int box, int line, int y, int step) {
-    if (!report_label_once(0, key)) return;
+    if (!report_text_once(0, key)) return;
     char message[200];
     snprintf(message, sizeof message,
         "ボタン文字｜GSmsgPrintRect→_msgMainSub %08X ／ %u行 ／ 枠高 %d ／ 行高 %d ／ 開始Y %d ／ 行送り %d",
@@ -117,10 +117,18 @@ void orre_xd_japanese_label_report(uint32_t key, unsigned rows, int box, int lin
 }
 
 void orre_xd_title_sprite_report(uint32_t key, unsigned sprite, int x, int y, int width, int height) {
-    if (!report_label_once(1, key)) return;
+    if (!report_text_once(1, key)) return;
     char message[180];
     snprintf(message, sizeof message, "タイトル文字｜winSpriteDraw→GSmsgPrintRect %08X ／ スプライト %04X ／ XY %d,%d ／ 枠 %dx%d",
         key, sprite, x, y, width, height);
+    orre_xd_startup_diagnostic(message);
+}
+
+void orre_xd_trainer_draw_report(unsigned encounter, unsigned row, unsigned kind, unsigned key, int localized) {
+    if (!report_text_once(2, (encounter << 16 | row) + 1)) return;
+    char message[184];
+    snprintf(message, sizeof message, "戦闘の名前｜fightTrainerGetNamePtr ／ 対戦 %u ／ 行 %u ／ 種別 %u ／ キー %08X ／ %s",
+        encounter, row, kind, key, localized ? "対応する名前表の日本語" : "Heroの名前欄");
     orre_xd_startup_diagnostic(message);
 }
 

@@ -82,7 +82,7 @@ uint8_t *orre_xd_paired_member(OrreDiscReader *jp, OrreDiscReader *us, const cha
 
 enum { DeckHeader = 0x10, TrainerRow = 0x38 };
 
-static const uint8_t *trainer_record(const uint8_t *deck, size_t size, unsigned row, unsigned *count) {
+static const uint8_t *trainer_record(const uint8_t *deck, size_t size, unsigned row) {
     if (!deck || size < DeckHeader || memcmp(deck, "DECK", 4)) return NULL;
     const size_t declared = orre_read_be32(deck+4);
     if (declared < DeckHeader || declared > size) return NULL;
@@ -94,8 +94,8 @@ static const uint8_t *trainer_record(const uint8_t *deck, size_t size, unsigned 
         const size_t length = orre_read_be32(part+4);
         if (length < DeckHeader || length > size - offset) return NULL;
         if (!memcmp(part, "DTNR", 4)) {
-            *count = orre_read_be32(part+8);
-            if (record || *count > (length - DeckHeader) / TrainerRow || row >= *count) return NULL;
+            const unsigned count = orre_read_be32(part+8);
+            if (record || count > (length - DeckHeader) / TrainerRow || row >= count) return NULL;
             record = part + DeckHeader + row * TrainerRow;
         }
         offset += length;
@@ -105,10 +105,9 @@ static const uint8_t *trainer_record(const uint8_t *deck, size_t size, unsigned 
 
 uint32_t orre_xd_trainer_name_key(const uint8_t *english, size_t english_size,
     const uint8_t *japanese, size_t japanese_size, unsigned row, unsigned english_key) {
-    unsigned en_count, ja_count;
-    const uint8_t *en = trainer_record(english, english_size, row, &en_count);
-    const uint8_t *ja = trainer_record(japanese, japanese_size, row, &ja_count);
-    if (!en || !ja || en_count != ja_count || be16(en+6) != english_key || en[5] != ja[5]) return 0;
+    const uint8_t *en = trainer_record(english, english_size, row);
+    const uint8_t *ja = trainer_record(japanese, japanese_size, row);
+    if (!en || !ja || be16(en+6) != english_key || en[5] != ja[5] || be16(en+0x10) != be16(ja+0x10)) return 0;
     return be16(ja+6);
 }
 
@@ -474,5 +473,13 @@ int orre_xd_official_same_controls(const uint8_t *original, size_t original_size
     if (difference->malformed) return 0;
     for (unsigned code = 0; code < ORRE_XD_CONTROL_COUNT; ++code)
         if (difference->original[code] != difference->candidate[code] || difference->arguments_differ[code]) return 0;
+    return 1;
+}
+
+int orre_xd_official_move_type_difference(uint32_t key, unsigned font, const OrreXdControlDifference *d) {
+    // fightMenuWazaOutMsg prepares EV_STR_BUF0 with GSmsgGetGSchar of the move type.
+    if (key != 0x4f6d || font || d->malformed || d->original[0x0d] || d->candidate[0x0d] != 1) return 0;
+    for (unsigned code = 0; code < ORRE_XD_CONTROL_COUNT; ++code)
+        if (d->arguments_differ[code] || (code != 0x0d && d->original[code] != d->candidate[code])) return 0;
     return 1;
 }

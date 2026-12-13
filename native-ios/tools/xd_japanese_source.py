@@ -30,6 +30,9 @@ extern "C" unsigned orre_xd_official_spacing(const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
 
 '''+anchor)
+    text = text.replace(anchor + '\n{', anchor[:-1] + ', bool translate = true)\n{', 1)
+    text = text.replace(original,
+        'return translate ? orre_xd_japanese_message(key, bank->font, (u8*)bank + entries[mid].offset, bank) : ' + original[7:], 1)
     text = text.replace(original, 'return orre_xd_japanese_message(key, bank->font, (u8*)bank + entries[mid].offset, bank);')
     text = insert(text, 'u16* GSmsgGetGSchar(u32 key)', '''
 u16* orre_xd_native_trainer_text(u32 row, u32 key) {
@@ -38,6 +41,13 @@ u16* orre_xd_native_trainer_text(u32 row, u32 key) {
     u8* original = msgFindNC(key, &bank);
     void* translated = orre_xd_native_trainer_name(row, key, bank);
     return (u16*)(translated ? translated : original);
+}
+
+extern "C" u16* orre_xd_native_trainer_override(u32 row, u32 key) {
+    MsgBank* bank = 0;
+    if (!key) return 0;
+    msgFindNC(key, &bank, false);
+    return (u16*)orre_xd_native_trainer_name(row, key, bank);
 }
 
 u16* GSmsgGetGSchar(u32 key)'''.lstrip('\n'))
@@ -133,6 +143,10 @@ extern "C" int orre_xd_native_glyph_width(u32 font, u32 code)
     return width ? (int)width : -1;
 }
 
+extern "C" GCuptr msgctrlEvStrBuf0();
+extern "C" int orre_xd_native_move_type_ready() {
+    return msgctrlEvStrBuf0() != 0;
+}
 extern "C" u16* msgctrlMenuDigit();
 
 // PC box labels use control 0x34 and the original decimal formatter.
@@ -294,10 +308,20 @@ extern "C" void* orre_xd_native_trainer_name(unsigned row, unsigned originalKey,
 
 def adapt_official_trainer(text):
     from xd_field_save_source import insert
-    return ('extern "C" void* orre_xd_native_trainer_text(unsigned, unsigned);\n' +
-        insert(text, '    heroCreate(hero, GSmsgGetGSchar(fightTrainerDB_GetName(id)), sex);', '''
-    heroCreate(hero, (u16*)orre_xd_native_trainer_text(id, fightTrainerDB_GetName(id)), sex);'''.lstrip('\n')))
-
+    text = insert(text, '    heroCreate(hero, GSmsgGetGSchar(fightTrainerDB_GetName(id)), sex);',
+                  '    heroCreate(hero, (u16*)orre_xd_native_trainer_text(id, fightTrainerDB_GetName(id)), sex);')
+    anchor = '    return heroGetStatus(hero, 1, 0);\n}'
+    return ('extern "C" void* orre_xd_native_trainer_text(unsigned, unsigned);\n'
+            'extern "C" void* orre_xd_native_trainer_override(unsigned, unsigned);\n'
+            'extern "C" void orre_xd_trainer_draw_report(unsigned, unsigned, unsigned, unsigned, int);\n' +
+        insert(text, anchor, '''    const u16 row = fightTrainer_GetFightTrainerDataId(trainer);
+    const u16 encounter = fightGetFightEncountDataId();
+    const u8 kind = _fightTrainerGetHeroKind(row);
+    const u16 key = kind ? fightTrainerDB_GetName(row) : 0;
+    const void* name = key ? orre_xd_native_trainer_override(row, key) : 0;
+    orre_xd_trainer_draw_report(encounter, row, kind, key, name != 0);
+    if (name) return (u32)name;
+''' + anchor))
 
 def adapt_title_sprite_trace(text):
     from xd_field_save_source import insert

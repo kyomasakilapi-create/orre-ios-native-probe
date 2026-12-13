@@ -140,6 +140,14 @@ static void official_layout_and_controls(void) {
                               0xff,0xff,0x02,0x30,0x42,0xff,0xff,0x13,0,0};
     OrreXdControlDifference difference;
     assert(orre_xd_official_same_controls(plain, sizeof plain, styled, sizeof styled, &difference));
+    const uint8_t move_type[] = {0xff,0xff,0x0d,0,0};
+    const uint8_t no_controls[] = {0,65,0,0};
+    assert(!orre_xd_official_same_controls(no_controls,sizeof no_controls,move_type,sizeof move_type,&difference));
+    assert(orre_xd_official_move_type_difference(0x4f6d,0,&difference));
+    assert(!orre_xd_official_move_type_difference(0x4f6d,1,&difference));
+    assert(!orre_xd_official_move_type_difference(0x4f6e,0,&difference));
+    difference.candidate[0x13] = 1;
+    assert(!orre_xd_official_move_type_difference(0x4f6d,0,&difference));
     OrreXdJapaneseWidths measured;
     OrreXdTextBox box = {ORRE_TEXT_DIALOGUE, 10, 1};
     assert(orre_xd_official_layout(styled, sizeof styled, 0, width, box, &measured) == ORRE_XD_JP_OK);

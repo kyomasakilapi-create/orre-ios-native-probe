@@ -43,4 +43,5 @@ typedef struct {
 } OrreXdControlDifference;
 int orre_xd_official_same_controls(const uint8_t *original, size_t original_size,
                                    const uint8_t *candidate, size_t candidate_size, OrreXdControlDifference *difference);
+int orre_xd_official_move_type_difference(uint32_t key, unsigned font, const OrreXdControlDifference *difference);
 #endif

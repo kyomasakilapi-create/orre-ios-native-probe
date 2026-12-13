@@ -57,7 +57,7 @@ typedef struct {
     unsigned xd_field_phase;
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
-    uint32_t xd_label_reported[2][24];
+    uint32_t xd_text_reported[3][24];
     int (*xd_take_warning_a)(void *context);
     uint64_t xd_resume_extra_ticks;
     int (*xd_resume_fast)(void *context);
