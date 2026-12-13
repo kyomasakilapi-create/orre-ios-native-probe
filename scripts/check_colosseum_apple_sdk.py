@@ -92,6 +92,11 @@ def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
     for phase in phases:
         link = result[phase]
         print(f'{phase}: 未解決 {link["undefined_count"]}、重複 {link["duplicate_count"]}、終了コード {link["exit_code"]}')
+    if title := result.get('entry_and_title_roots'):
+        symbols = [symbol for symbol in title['undefined_symbols']
+                   if re.fullmatch(r'[A-Za-z_.$][A-Za-z0-9_.$]*', symbol)]
+        for symbol in symbols:
+            print(f'G1 未解決シンボル {symbol}')
 
 
 if __name__ == '__main__':
