@@ -25,6 +25,7 @@ extern "C" int orre_xd_official_pointer(const void*);
 extern "C" void orre_xd_japanese_drawn(const void*, const void*);
 extern "C" void* orre_xd_native_trainer_name(unsigned, unsigned, const void*);
 extern "C" u64 orre_xd_official_label(const void*, unsigned);
+extern "C" void orre_xd_japanese_label_report(u32, u32, s32, s32, s32, s32);
 extern "C" unsigned orre_xd_official_spacing(const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
 
@@ -161,33 +162,41 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
     t->mode = 1;
     t->curX = t->x;
     t->curY = t->y;
-    s8 labelGap = t->lineSpace;
+    f32 labelY = t->y;
+    f32 labelStep = 0.0f;
     f32 labelScale = t->scaleY;
-    if (labelRows) {
+    if (labelRows && t->fontH > 0) {
         const s32 rows = labelRows >> 48 ? 4 : labelRows >> 32 ? 3 : 2;
-        const s32 maxStep = (t->height - t->fontH) / (rows - 1);
-        if (t->fontH > 0) {
-            if (t->height < rows * t->fontH) {
-                t->scaleY = (f32)t->height / (rows * t->fontH);
-                t->lineSpace = 0;
-            } else if (maxStep < t->fontH + t->lineSpace) {
-                t->lineSpace = maxStep - t->fontH;
-            }
-            const f32 textHeight = (rows * t->fontH + (rows - 1) * t->lineSpace) * t->scaleY;
-            labelGap = t->lineSpace;
-            labelScale = t->scaleY;
-            t->curY += (t->height - textHeight) * 0.5f;
-            t->curX += (t->width - (s32)(u16)labelRows) / 2;
+        const s32 available = t->height > 4 ? t->height - 4 : t->height;
+        const s32 maxStep = (available - t->fontH) / (rows - 1);
+        if (available < rows * t->fontH) {
+            labelScale = (f32)available / (rows * t->fontH);
+            labelStep = t->fontH * labelScale;
         } else {
-            labelRows = 0;
+            const s32 nativeStep = t->fontH + (t->lineSpace > 0 ? t->lineSpace : 0);
+            labelStep = nativeStep < maxStep ? nativeStep : maxStep;
         }
+        const f32 textHeight = t->fontH * labelScale + (rows - 1) * labelStep;
+        labelY += (t->height - textHeight) * 0.5f;
+        t->curY = labelY;
+        t->yAdjust = 0;
+        t->scaleY = labelScale;
+        t->curX += (t->width - (s32)(u16)labelRows) / 2;
+        orre_xd_japanese_label_report(t->key, rows, t->height, (s32)(t->fontH * labelScale),
+            (s32)labelY, (s32)labelStep);
+    } else {
+        labelRows = 0;
     }''')
     text = insert(text, '            _msgCallCtrlFunc(t, ctl);\n            if (quote != 0', '''            _msgCallCtrlFunc(t, ctl);
             if (labelRows) {
-                if (ctl == 0 || ctl == 1) labelRows >>= 16;
+                if (ctl == 0 || ctl == 1) {
+                    labelRows >>= 16;
+                    labelY += labelStep;
+                }
                 if (labelRows && (ctl == 0 || ctl == 1 || ctl == 0x53))
                     t->curX = t->x + (t->width - (s32)(u16)labelRows) / 2;
-                t->lineSpace = labelGap;
+                t->curY = labelY;
+                t->yAdjust = 0;
                 t->scaleY = labelScale;
             }
             if (quote != 0''')
@@ -288,3 +297,12 @@ def adapt_official_trainer(text):
     return ('extern "C" void* orre_xd_native_trainer_text(unsigned, unsigned);\n' +
         insert(text, '    heroCreate(hero, GSmsgGetGSchar(fightTrainerDB_GetName(id)), sex);', '''
     heroCreate(hero, (u16*)orre_xd_native_trainer_text(id, fightTrainerDB_GetName(id)), sex);'''.lstrip('\n')))
+
+
+def adapt_title_sprite_trace(text):
+    from xd_field_save_source import insert
+    anchor = '        GSmsgPrintRect(layer, sp->x, sp->y, sp->w, sp->h, color, sp->msg);'
+    return ('extern "C" void orre_xd_title_sprite_report(unsigned, unsigned, int, int, int, int);\n' +
+        insert(text, anchor, '''        if (w->menuID == 0x116)
+            orre_xd_title_sprite_report((u32)sp->msg, sp->id, sp->x, sp->y, sp->w, sp->h);
+''' + anchor))
