@@ -14,6 +14,10 @@ uint8_t *orre_xd_official_banks(OrreDiscReader *jp, OrreDiscReader *us, const Or
                               unsigned group, unsigned font, size_t *size);
 /* Reject duplicate keys in separate banks. The returned slice borrows the catalog. */
 int orre_xd_official_message(const uint8_t *catalog, size_t size, uint32_t key, OrreXdMessageSource *entry);
+enum { ORRE_XD_TEXT_OFFICIAL, ORRE_XD_TEXT_PACK, ORRE_XD_TEXT_ENGLISH, ORRE_XD_TEXT_CHOICES };
+/* Count the returned source once, including when NULL tells the original to use English. */
+void *orre_xd_count_translation(void *official, void *pack, uint64_t count[ORRE_XD_TEXT_CHOICES]);
+
 enum { ORRE_XD_CONTROL_COUNT = 0x6f };
 typedef struct {
     uint32_t original[ORRE_XD_CONTROL_COUNT], candidate[ORRE_XD_CONTROL_COUNT];

@@ -149,6 +149,13 @@ static void official_layout_and_controls(void) {
     assert(measured.line_over == 2);
     const uint8_t missing[] = {0x30, 0x46, 0, 0};
     assert(orre_xd_official_layout(missing, sizeof missing, 0, width, box, &measured) == ORRE_XD_JP_GLYPH);
+    uint64_t count[ORRE_XD_TEXT_CHOICES] = {0};
+    char official, pack;
+    assert(orre_xd_count_translation(&official, &pack, count) == &official);
+    assert(orre_xd_count_translation(&official, NULL, count) == &official);
+    assert(orre_xd_count_translation(NULL, &pack, count) == &pack);
+    assert(!orre_xd_count_translation(NULL, NULL, count));
+    assert(count[ORRE_XD_TEXT_OFFICIAL] == 2 && count[ORRE_XD_TEXT_PACK] == 1 && count[ORRE_XD_TEXT_ENGLISH] == 1);
 }
 
 static void scoped_layout(void) {

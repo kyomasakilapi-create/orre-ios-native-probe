@@ -451,19 +451,25 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     @synchronized (self) { return _japanese; }
 }
 
-- (void)updateJapaneseReport {
+- (NSString *)saveJapaneseReportAndPreview:(BOOL)preview {
     OrreXdJapaneseSession *session = [self japaneseSession];
-    if (session) {
-        NSString *official = [session officialSummaryWithIDs:YES];
-        if (official) [bootLog() recordOfficialJapaneseSummary:official];
-        [bootLog() recordJapaneseSummary:[session summaryWithItemIDs:YES]];
+    if (!session) return nil;
+    NSString *official, *full, *screen = nil;
+    @synchronized (session) {
+        official = [session officialSummaryWithIDs:YES];
+        full = [session summaryWithItemIDs:YES];
+        if (preview) screen = [session summaryWithItemIDs:NO];
     }
+    if (official) [bootLog() recordOfficialJapaneseSummary:official];
+    [bootLog() recordJapaneseSummary:full];
+    return screen;
 }
 
+- (void)updateJapaneseReport { [self saveJapaneseReportAndPreview:NO]; }
+
 - (void)showJapaneseDiagnostics {
-    OrreXdJapaneseSession *session = [self japaneseSession];
     UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"日本語表示診断"
-        message:[session summaryWithItemIDs:NO] ?: @"日本語表示は有効になっていません。起動報告に理由があります。"
+        message:[self saveJapaneseReportAndPreview:YES] ?: @"日本語表示は有効になっていません。起動報告に理由があります。"
         preferredStyle:UIAlertControllerStyleAlert];
     [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleDefault handler:nil]];
     [self presentViewController:notice animated:YES completion:nil];

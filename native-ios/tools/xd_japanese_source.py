@@ -22,6 +22,7 @@ extern "C" void orre_xd_japanese_box(u32, u32, u32, u32);
 extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" void* orre_xd_official_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" int orre_xd_official_pointer(const void*);
+extern "C" void orre_xd_japanese_drawn(const void*, const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
 
 '''+anchor)
@@ -84,7 +85,7 @@ extern "C" u32 orre_xd_native_text_lines(u32 font, u32 height)
 // Return both values in a register. Guest stack stores are big-endian.
 static u32 nativeGlyphMetric(u32 font, u32 code, bool official)
 {
-    if (!_pMw || font > 3 || code > 0xFFFF) return 0;
+    if (!_pMw || font > 255 || code > 0xFFFF) return 0;
     for (s32 i = 0; i < _pMw->fontCount; ++i) {
         FontSlot* slot = &_pMw->fonts[i];
         if (slot->id != font || !slot->info) continue;
@@ -134,6 +135,8 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
 }''')
     text = text[:begin] + search + text[end:]
     text = insert(text, '    if (h != coloH) {', '    if (h != coloH || h > t->fontH) {')
+    glyph = '        _msgMakeTexture(t, (u8*)info + info->dataOff + (e->bits & 0xFFFFFF), (u8)w, e->height, (s8)(e->bits >> 24));'
+    text = insert(text, glyph, glyph + '\n        orre_xd_japanese_drawn(t->base, t->ip);')
     text = insert(text, 'if (code == 0x20) {\n        t->charW = (f32)(t->fontW / 2) * t->scaleX;',
         'if (code == 0x20 || code == 0x3000) {\n        t->charW = (f32)(code == 0x20 ? t->fontW / 2 : t->fontW) * t->scaleX;')
     return insert(text, 'if (code == 0x20) {\n                t->charW = (f32)(t->fontW / 2) * t->scaleX;',

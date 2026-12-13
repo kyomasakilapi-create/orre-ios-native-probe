@@ -71,7 +71,7 @@ static NSString *WidthDetails(NSString *summary) {
     if (width.location == NSNotFound) return nil;
     NSMutableString *kept = [NSMutableString string];
     for (NSString *line in [[summary substringFromIndex:width.location + 1] componentsSeparatedByString:@"\n"]) {
-        if ([line containsString:@"で英語に戻したID"] || [line hasPrefix:@"訳文なしのID"]) break;
+        if ([line containsString:@"で英語に戻したID"] || [line hasPrefix:@"自前パックで"] || [line hasPrefix:@"訳文なしのID"]) break;
         if (kept.length + line.length + 32 > WidthArchiveLength) {
             [kept appendString:@"（以降の幅記録は省略）\n"];
             break;
@@ -263,7 +263,8 @@ static NSString *EscapeHTML(NSString *value) {
             NSString *japanese = previous[@"japanese"];
             if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit) {
                 for (NSString *line in [japanese componentsSeparatedByString:@"\n"]) {
-                    if (line.length <= SampleLimit && ([line hasPrefix:@"GC6J01 字形"] ||
+                    if (line.length <= SampleLimit && ([line hasPrefix:@"最後に描画した正式文"] || [line hasPrefix:@"GXXJ01 字形"] ||
+                        [line hasPrefix:@"GC6J01 字形"] ||
                         [line hasPrefix:@"日本語差し替え"] || [line hasPrefix:@"理由別 "]))
                         summary = [summary stringByAppendingFormat:@"前回の日本語表示診断　%@\n", line];
                 }
@@ -405,7 +406,7 @@ static NSString *EscapeHTML(NSString *value) {
 
 - (void)recordOfficialJapaneseSummary:(NSString *)summary {
     @synchronized (self) {
-        if (!_run || !summary.length || summary.length > 16384 || [_run[@"official"] isEqual:summary]) return;
+        if (!_run || !summary.length || summary.length > JapaneseLimit || [_run[@"official"] isEqual:summary]) return;
         NSURL *directory = [self officialHistoryDirectory];
         if (!OrrePrepareReportDirectory(directory)) return;
         NSString *entry = [NSString stringWithFormat:@"build %@ ／ 実行ID %@\n%@\n",
@@ -430,7 +431,7 @@ static NSString *EscapeHTML(NSString *value) {
                 ![[NSUUID alloc] initWithUUIDString:source.lastPathComponent.stringByDeletingPathExtension]) continue;
             NSNumber *size = nil, *regular = nil;
             if (![source getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL] || !regular.boolValue ||
-                ![source getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > 65536)
+                ![source getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > JapaneseLimit * 4 + 256)
                 continue;
             NSData *entry = [NSData dataWithContentsOfURL:source];
             if (!entry.length || ![stream writeData:entry error:NULL]) { wrote = NO; break; }

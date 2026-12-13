@@ -173,6 +173,12 @@ int orre_xd_official_message(const uint8_t *catalog, size_t size, uint32_t key, 
     return found && !size;
 }
 
+void *orre_xd_count_translation(void *official, void *pack, uint64_t count[ORRE_XD_TEXT_CHOICES]) {
+    const unsigned choice = official ? ORRE_XD_TEXT_OFFICIAL : pack ? ORRE_XD_TEXT_PACK : ORRE_XD_TEXT_ENGLISH;
+    ++count[choice];
+    return official ? official : pack;
+}
+
 static int next_control(const uint8_t **text, size_t *size, const uint8_t **control) {
     while (*size >= 2) {
         const unsigned code = be16(*text);

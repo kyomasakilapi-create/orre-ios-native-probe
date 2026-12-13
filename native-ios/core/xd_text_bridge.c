@@ -69,11 +69,22 @@ static void *text_alloc(const void *bytes, size_t size, int official) {
 void *orre_xd_japanese_text_alloc(const void *bytes, size_t size) { return text_alloc(bytes, size, 0); }
 void *orre_xd_official_text_alloc(const void *bytes, size_t size) { return text_alloc(bytes, size, 1); }
 
-int orre_xd_official_pointer(const void *text) {
-    OrreRuntime *runtime = orre_runtime_current();
-    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+static int official_pointer(const OrreXdJapanese *locale, const void *text) {
     return locale && locale->official_text_pool &&
         (uintptr_t)text - (uintptr_t)locale->official_text_pool < locale->official_text_bytes;
+}
+
+int orre_xd_official_pointer(const void *text) {
+    OrreRuntime *runtime = orre_runtime_current();
+    return official_pointer(runtime ? runtime->xd_japanese : NULL, text);
+}
+
+void orre_xd_japanese_drawn(const void *base, const void *cursor) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    if (!locale || !locale->drawn) return;
+    if (official_pointer(locale, cursor)) locale->drawn(locale->context, cursor);
+    else if (official_pointer(locale, base)) locale->drawn(locale->context, base);
 }
 
 void orre_xd_japanese_origin(const void *bank, unsigned kind, const char *archive, unsigned resource) {

@@ -24,6 +24,7 @@ typedef struct {
     void *(*translate)(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent,
                        OrreXdTextBox box, const void *bank);
     void (*origin)(void *context, const void *bank, const OrreXdTextOrigin *origin);
+    void (*drawn)(void *context, const void *cursor);
     struct { uint32_t key; OrreXdTextBox box; } boxes[128];
 } OrreXdJapanese;
 typedef int (*OrreXdGlyphWidth)(unsigned font, unsigned code);

@@ -92,7 +92,7 @@ static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsig
             if (code == 0x300c) quote = 1;
             else if (code == 0x300d) quote = 0;
         } else if (code == 0x10007) {
-            if (token.operands[0] > (pack ? 1 : 3)) return ORRE_XD_JP_CONTROL;
+            if (pack && token.operands[0] > 1) return ORRE_XD_JP_CONTROL;
             font = token.operands[0];
         } else if (pack && code == 0x10034 && digits.cells && digits.font == font) {
             digit_estimate += substitution_cells(0x34) * (font ? 12 : 16);
@@ -305,6 +305,6 @@ void orre_xd_japanese_glyphs(const uint8_t *text, size_t size, unsigned font,
     Token token;
     while (next_token(&text, &size, &token) && token.code) {
         if (token.code <= 0xffff) visit(context, font, token.code);
-        else if (token.code == 0x10007 && token.operands[0] <= 3) font = token.operands[0];
+        else if (token.code == 0x10007) font = token.operands[0];
     }
 }
