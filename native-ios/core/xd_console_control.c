@@ -136,8 +136,7 @@ int orre_console_take_reset(OrreRuntime *runtime, OrreResetRequest *request) {
     return 1;
 }
 
-uint32_t OSSetErrorHandler(uint32_t error, uint32_t handler) {
-    OrreRuntime *runtime = console();
+static uint32_t register_error_handler(OrreRuntime *runtime, uint32_t error, uint32_t handler) {
     if (error >= sizeof runtime->error_handlers / sizeof runtime->error_handlers[0]) return 0;
     if (handler) (void)colo_fn_host(handler);
     uint32_t previous = runtime->error_handlers[error];
@@ -145,10 +144,30 @@ uint32_t OSSetErrorHandler(uint32_t error, uint32_t handler) {
     return previous;
 }
 
+#ifdef ORRE_GC6E01_ERROR_ABI
+#define GC6E01_ERROR_HANDLER UINT32_C(0x80006378)
+void OSSetErrorHandler(uint32_t error, const void *handler) {
+    OrreRuntime *runtime = console();
+    uint32_t address;
+    if (!orre_guest_logical(runtime->window, handler, &address) || (address && address != GC6E01_ERROR_HANDLER)) abort();
+    (void)register_error_handler(runtime, error, address);
+}
+#else
+uint32_t OSSetErrorHandler(uint32_t error, uint32_t handler) {
+    return register_error_handler(console(), error, handler);
+}
+#endif
+
 int orre_console_dispatch_error(OrreRuntime *runtime, uint16_t error, void *context, uint32_t status, uint32_t address) {
     if (!orre_runtime_active(runtime) || error >= sizeof runtime->error_handlers / sizeof runtime->error_handlers[0]) return 0;
     uint32_t callback = runtime->error_handlers[error];
     if (!callback) return 0;
+#ifdef ORRE_GC6E01_ERROR_ABI
+    if (callback != GC6E01_ERROR_HANDLER) abort();
+    /* Apple ARM64では末尾の2引数を可変引数の呼出規約で渡す。 */
+    ((void (*)(uint32_t, void *, ...))colo_fn_host(callback))(error, context, status, address);
+#else
     ((void (*)(uint16_t, void *, uint32_t, uint32_t))colo_fn_host(callback))(error, context, status, address);
+#endif
     return 1;
 }

@@ -24,6 +24,14 @@ class Boot(c.Structure):
     _fields_ = [('entry', c.c_uint32), ('arena_low', c.c_uint32), ('arena_high', c.c_uint32), ('loaded_bytes', c.c_uint64)]
 
 
+class DolRegion(c.Structure):
+    _fields_ = [('address', c.c_uint32), ('size', c.c_uint32)]
+
+
+class DolMap(c.Structure):
+    _fields_ = [('regions', DolRegion * 19), ('count', c.c_size_t)]
+
+
 class Revision(c.Structure):
     _fields_ = [('game_id', c.c_char * 7), ('disc_number', c.c_uint8), ('revision', c.c_uint8),
                 ('dol_sha1', c.c_uint8 * 20), ('dol_size', c.c_uint64)]
@@ -90,9 +98,12 @@ def configure(path):
     lib.orre_disc_reader_read.argtypes = [c.c_void_p, c.c_uint64, c.c_void_p, c.c_size_t]
     lib.orre_disc_reader_error.argtypes = [c.c_void_p]
     lib.orre_disc_reader_error.restype = c.c_char_p
+    lib.orre_disc_bytes_match_sha1.argtypes = [c.c_void_p, c.c_size_t, c.c_void_p]
     lib.orre_disc_reader_inspect.argtypes = [c.c_void_p, c.POINTER(Layout)]
     lib.orre_disc_reader_self_test.argtypes = [c.c_char_p, c.c_size_t]
     lib.orre_disc_reader_load_mem1.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.POINTER(Boot)]
+    lib.orre_disc_reader_load_mem1_with_map.argtypes = [c.c_void_p, c.c_void_p, c.c_size_t, c.POINTER(Boot),
+                                                     c.POINTER(DolMap)]
     lib.orre_disc_reader_revision.argtypes = [c.c_void_p, c.POINTER(Revision)]
     lib.orre_disc_revision_is_pinned_xd.argtypes = [c.POINTER(Revision)]
     lib.orre_disc_revision_is_pinned_colosseum.argtypes = [c.POINTER(Revision)]
@@ -111,6 +122,17 @@ class NativeDiscTests(unittest.TestCase):
         text = c.create_string_buffer(512)
         self.assertEqual(NativeReader.library.orre_disc_reader_self_test(text, len(text)), 1, text.value)
         self.assertIn('8項目成功', text.value.decode('utf-8'))
+
+    def test_pinned_fingerprint_requires_all_staged_bytes(self):
+        payload = b'example!\0'
+        expected = hashlib.sha1(payload).digest()
+        check = NativeReader.library.orre_disc_bytes_match_sha1
+        self.assertTrue(check(payload, len(payload), expected))
+        self.assertFalse(check(payload, len(payload) - 1, expected))
+        self.assertFalse(check(b'example!\1', len(payload), expected))
+        self.assertFalse(check(payload, 32 * 1024 * 1024 + 1, expected))
+        self.assertFalse(check(None, len(payload), expected))
+        self.assertFalse(check(payload, len(payload), None))
 
     def compare(self, compressed):
         reference = DiscReader(io.BytesIO(compressed))
@@ -253,8 +275,12 @@ class NativeDiscTests(unittest.TestCase):
         data[0x1200:0x1210] = b'data' * 4
         with NativeReader(rvz(data)) as reader:
             memory, boot = c.create_string_buffer(0x1800000), Boot()
+            regions = DolMap()
             c.memset(memory, 0xa5, len(memory))
-            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 1)
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1_with_map(
+                reader.handle, memory, len(memory), c.byref(boot), c.byref(regions)), 1)
+            self.assertEqual([(row.address, row.size) for row in regions.regions[:regions.count]],
+                             [(0x80003100, 32), (0x80004000, 16), (0x80003ff0, 0x40)])
             self.assertEqual(memory.raw[0x3ff0:0x4000], bytes(16))
             self.assertEqual(memory.raw[0x4000:0x4010], b'data' * 4)
             self.assertEqual(memory.raw[0x4010:0x4030], bytes(32))
@@ -273,10 +299,14 @@ class NativeDiscTests(unittest.TestCase):
         put32(data, 0x10e0, 0x80009900)
         with NativeReader(data) as reader:
             memory, boot = c.create_string_buffer(0x1800000), Boot()
+            regions = DolMap()
             c.memset(memory, 0xa5, len(memory))
-            self.assertEqual(reader.library.orre_disc_reader_load_mem1(reader.handle, memory, len(memory), c.byref(boot)), 0)
+            c.memset(c.byref(regions), 0xa5, c.sizeof(regions))
+            self.assertEqual(reader.library.orre_disc_reader_load_mem1_with_map(
+                reader.handle, memory, len(memory), c.byref(boot), c.byref(regions)), 0)
             self.assertEqual(memory.raw, bytes(len(memory)))
             self.assertEqual(boot.entry, 0)
+            self.assertEqual(regions.count, 0)
 
     def test_load_protects_boot_information(self):
         data = bytearray(image())

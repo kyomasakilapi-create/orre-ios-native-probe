@@ -45,7 +45,9 @@ def decode_bytes(value):
         raise ValueError('未知のLLVMバイト列です')
     value = value[2:-1]; result = bytearray(); i = 0
     while i < len(value):
-        if value[i] == '\\':
+        if value.startswith('\\\\', i):
+            result.append(ord('\\')); i += 2
+        elif value[i] == '\\':
             if not re.match(r'^[0-9a-fA-F]{2}$', value[i + 1:i + 3]):
                 raise ValueError('LLVMのバイトエスケープが不正です')
             result.append(int(value[i + 1:i + 3], 16)); i += 3
@@ -56,6 +58,17 @@ def decode_bytes(value):
 
 
 def packed_bytes(line):
+    # LLVMがバイト配列定数をそのまま残した場合も、バイト順の変換は不要。
+    plain = re.fullmatch(r'@' + NAME + r' = private (?:unnamed_addr )?constant \[(\d+) x i8\] '
+                         r'(c"[^"]*"|zeroinitializer), align (\d+)', line)
+    if plain:
+        size, alignment = int(plain[1]), int(plain[3])
+        if size > LIMIT or not 1 <= alignment <= 4096 or alignment & (alignment - 1):
+            raise ValueError('追加バイト配列のサイズまたはアラインメントが不正です')
+        data = bytes(size) if plain[2] == 'zeroinitializer' else decode_bytes(plain[2])
+        if len(data) != size:
+            raise ValueError('追加バイト配列のバイト数が一致しません')
+        return data, alignment
     match = re.search(r'\b(?:global|constant) (<\{.*)', line)
     if not match: raise ValueError('未対応の追加データ定義です')
     # packed型の終端と、初期値の終端を引用文字列に左右されずに探す。

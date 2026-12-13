@@ -1,4 +1,4 @@
-"""準備済み作業コピーのXD全単位を、iOS静的オブジェクトまで検査する。実行・配布はしない。"""
+"""準備済み作業コピーの全単位を、iOS静的オブジェクトまで検査する。実行・配布はしない。"""
 import argparse
 import hashlib
 from collections import Counter
@@ -11,13 +11,15 @@ import shlex
 import subprocess
 import sys
 
-from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
+from rewrite_ios_ir import bind_render_pre_update_timing, original_data_address, rewrite, rewrite_musyx_interpolation
 from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_frame_fifo_submit,
                            adapt_musyx_callback, adapt_musyx_pcm, adapt_musyx_stream)
 from xd_japanese_source import (adapt_japanese_dialogue, adapt_japanese_lookup, adapt_japanese_menu, adapt_title_sprite_trace,
                                 adapt_official_archive_origin, adapt_official_deck, adapt_official_trainer, adapt_official_boot_banks, adapt_official_floor_banks)
 from xd_field_save_source import FIELD_SAVE_ADAPTERS
+from colosseum_symbol_refs import data_references as colosseum_data, rel_ranges
 from extra_data import NATIVE_DESTRUCTOR
+from static_source_plan import source_plan
 from xd_symbol_refs import data_references
 from xd_static_tools import compiler
 
@@ -40,32 +42,26 @@ def prepare_converter(port, path):
     return path
 
 
-def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False, clang=None):
+def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=False, clang=None, *, game='xd'):
     root, port = Path(root).resolve(), Path(port).resolve()
     if not port.is_relative_to(root / 'build'):
         raise ValueError('原本ではなく、開発環境のbuild内の作業用コピーを指定してください')
-    output = root / 'build/native-ios-xd-audit'
+    if game not in ('xd', 'colosseum'):
+        raise ValueError('ゲームが対応範囲外です')
+    xd = game == 'xd'
+    output = root / f'build/native-ios-{game}-audit'
     output.mkdir(parents=True, exist_ok=True)
-    converter = prepare_converter(port, output / 'befix-ios.py') if not reuse_ir else None
-    build = port / 'build/xd-game'
+    converter = prepare_converter(port, output / 'befix-ios.py') if xd and not reuse_ir else port / 'tools/befix.py'
+    build = port / ('build/xd-game' if xd else 'build')
     mirror = build / 'mirror'
+    placements = {} if xd else rel_ranges(build)
     extra_directory = Path(extra_plan).resolve() if extra_plan else None
     plan = json.loads((extra_directory / 'plan.json').read_text(encoding='utf-8')) if extra_directory else None
-    os.environ.update(COLO_GAME='xd', COLO_TARGET='linux', COLO_PORT=port.as_posix(),
+    os.environ.update(COLO_GAME=game, COLO_TARGET='linux', COLO_PORT=port.as_posix(),
                       COLO_MIRROR=mirror.as_posix(), COLO_CLANG=shlex.join(compiler(root, clang)))
     sys.path.insert(0, str(port / 'tools'))
     from cflags import CLANG, GAME_CFLAGS
-    rows, row = [], None
-    for line in (build / 'build.ninja').read_text(encoding='utf-8-sig').splitlines():
-        match = re.match(r'^build (.*?): ir (.*?) \|', line)
-        if line.startswith('build '):
-            row = None
-        if match:
-            row = {'source': match[2].replace('$:', ':').replace('$ ', ' ')}
-            rows.append(row)
-        elif row is not None and line.startswith('  ') and ' = ' in line:
-            key, value = line.strip().split(' = ', 1)
-            row[key] = value.replace('$$', '$')
+    rows = source_plan(build)
 
     def run(command, cwd=None):
         result = subprocess.run(list(map(str, command)), cwd=cwd, capture_output=True,
@@ -85,53 +81,54 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
         raw, arm, ios, obj, metadata = [work / name for name in ['raw.ll', 'arm.ll', 'ios.ll', 'ios.o', 'rewrite.json']]
         try:
             if not reuse_ir:
-                if unit == 'port_musyx_dsp':
-                    adapted = work / source.name
-                    adapted.write_text(adapt_musyx_pcm(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                audio_adapter = {'musyx_runtime_hw_dolphin': adapt_musyx_callback,
-                                 'musyx_runtime_stream': adapt_musyx_stream,
-                                 'game_pxdvs_GSAPI_GSsnd_sndStream': adapt_bgm_refill_trace}.get(unit)
-                if audio_adapter:
-                    adapted = work / source.name
-                    adapted.write_text(audio_adapter(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                if unit == 'game_pxdvs_app_fight_fightSeq_fightSeqWSWaza':
-                    adapted = work / source.name
-                    adapted.write_text(adapt_battle_audio_trace(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                if unit == 'game_pxdvs_GSAPI_GSgfxM_gpu':
-                    adapted = work / source.name
-                    adapted.write_text(adapt_frame_fifo_submit(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                if unit == 'game_pxdvs_GSAPI_GSmsg_GSmsg':
-                    adapted = work / source.name
-                    adapted.write_text(adapt_japanese_lookup(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                if unit == 'game_pxdvs_app_menu_winMsg':
-                    adapted = work / source.name
-                    adapted.write_text(adapt_japanese_dialogue(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                if unit == 'game_pxdvs_app_menu_window':
-                    adapted = work / source.name
-                    adapted.write_text(adapt_japanese_menu(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                origin_adapter = {'game_pokecolo': adapt_official_boot_banks,
-                                  'game_pxdvs_app_deck_deck': adapt_official_deck,
-                                  'game_pxdvs_app_menu_winSprite': adapt_title_sprite_trace,
-                                  'game_pxdvs_app_fight_fightTrainer': adapt_official_trainer,
-                                  'game_floorRead': adapt_official_floor_banks,
-                                  'game_pxdvs_GSAPI_GSfsys_GSfsys2': adapt_official_archive_origin}.get(unit)
-                if origin_adapter:
-                    adapted = work / source.name
-                    adapted.write_text(origin_adapter(source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                if unit in FIELD_SAVE_ADAPTERS:
-                    adapted = work / source.name
-                    adapted.write_text(FIELD_SAVE_ADAPTERS[unit](source.read_text(encoding='utf-8')), encoding='utf-8')
-                    source = adapted
-                if unit in FIELD_SAVE_ADAPTERS:
-                    flags += ['-I', Path(__file__).resolve().parents[1] / 'core']
+                if xd:
+                    if unit == 'port_musyx_dsp':
+                        adapted = work / source.name
+                        adapted.write_text(adapt_musyx_pcm(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    audio_adapter = {'musyx_runtime_hw_dolphin': adapt_musyx_callback,
+                                     'musyx_runtime_stream': adapt_musyx_stream,
+                                     'game_pxdvs_GSAPI_GSsnd_sndStream': adapt_bgm_refill_trace}.get(unit)
+                    if audio_adapter:
+                        adapted = work / source.name
+                        adapted.write_text(audio_adapter(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    if unit == 'game_pxdvs_app_fight_fightSeq_fightSeqWSWaza':
+                        adapted = work / source.name
+                        adapted.write_text(adapt_battle_audio_trace(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    if unit == 'game_pxdvs_GSAPI_GSgfxM_gpu':
+                        adapted = work / source.name
+                        adapted.write_text(adapt_frame_fifo_submit(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    if unit == 'game_pxdvs_GSAPI_GSmsg_GSmsg':
+                        adapted = work / source.name
+                        adapted.write_text(adapt_japanese_lookup(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    if unit == 'game_pxdvs_app_menu_winMsg':
+                        adapted = work / source.name
+                        adapted.write_text(adapt_japanese_dialogue(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    if unit == 'game_pxdvs_app_menu_window':
+                        adapted = work / source.name
+                        adapted.write_text(adapt_japanese_menu(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    origin_adapter = {'game_pokecolo': adapt_official_boot_banks,
+                                      'game_pxdvs_app_deck_deck': adapt_official_deck,
+                                      'game_pxdvs_app_menu_winSprite': adapt_title_sprite_trace,
+                                      'game_pxdvs_app_fight_fightTrainer': adapt_official_trainer,
+                                      'game_floorRead': adapt_official_floor_banks,
+                                      'game_pxdvs_GSAPI_GSfsys_GSfsys2': adapt_official_archive_origin}.get(unit)
+                    if origin_adapter:
+                        adapted = work / source.name
+                        adapted.write_text(origin_adapter(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    if unit in FIELD_SAVE_ADAPTERS:
+                        adapted = work / source.name
+                        adapted.write_text(FIELD_SAVE_ADAPTERS[unit](source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
+                    if unit in FIELD_SAVE_ADAPTERS:
+                        flags += ['-I', Path(__file__).resolve().parents[1] / 'core']
                 compiled = run(CLANG + flags + ['-S', '-emit-llvm', source, '-o', raw], mirror)
                 (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')
                 if compiled.returncode:
@@ -144,22 +141,29 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             elif not all(path.exists() for path in (raw, arm, metadata)):
                 raise ValueError('再利用する検証済みIRがありません: ' + unit)
             text = arm.read_text(encoding='utf-8')
-            audio_hook = {'musyx_runtime_hw_dolphin': 'orre_xd_audio_synth_callback',
-                          'musyx_runtime_stream': 'orre_xd_audio_stream_backlog',
-                          'game_pxdvs_GSAPI_GSsnd_sndStream': 'orre_xd_audio_bgm_refill_wait'}.get(unit)
-            if audio_hook and f'call void @{audio_hook}(' not in text:
-                raise ValueError('音声計測の既存IRを再生成してください: ' + unit)
-            if unit == 'port_musyx_dsp' and any(f'call void @{name}(' not in text
-                                               for name in ('orre_xd_musyx_output', 'orre_xd_musyx_voices')):
-                raise ValueError('MusyXの既存IRを再生成してください')
-            if unit == 'game_pxdvs_GSAPI_GSgfxM_gpu' and 'call void @orre_xd_GXSubmitFrameFifo(' not in text:
-                raise ValueError('フレームFIFOの既存IRを再生成してください')
-            if unit == 'game_pxdvs_app_fight_fightSeq_fightSeqWSWaza' and 'call void @orre_xd_audio_move(' not in text:
-                raise ValueError('技の既存IRを再生成してください')
+            if xd:
+                audio_hook = {'musyx_runtime_hw_dolphin': 'orre_xd_audio_synth_callback',
+                              'musyx_runtime_stream': 'orre_xd_audio_stream_backlog',
+                              'game_pxdvs_GSAPI_GSsnd_sndStream': 'orre_xd_audio_bgm_refill_wait'}.get(unit)
+                if audio_hook and f'call void @{audio_hook}(' not in text:
+                    raise ValueError('音声計測の既存IRを再生成してください: ' + unit)
+                if unit == 'port_musyx_dsp' and any(f'call void @{name}(' not in text
+                                                   for name in ('orre_xd_musyx_output', 'orre_xd_musyx_voices')):
+                    raise ValueError('MusyXの既存IRを再生成してください')
+                if unit == 'game_pxdvs_GSAPI_GSgfxM_gpu' and 'call void @orre_xd_GXSubmitFrameFifo(' not in text:
+                    raise ValueError('フレームFIFOの既存IRを再生成してください')
+                if unit == 'game_pxdvs_app_fight_fightSeq_fightSeqWSWaza' and 'call void @orre_xd_audio_move(' not in text:
+                    raise ValueError('技の既存IRを再生成してください')
             aliases = set()
             report = json.loads(metadata.read_text(encoding='utf-8'))
             syms = json.loads(Path(row['syms']).read_text(encoding='utf-8'))
-            known = data_references(syms, report, row['srcpath'])
+            regions = ()
+            if xd:
+                known = data_references(syms, report, row['srcpath'])
+            else:
+                known = colosseum_data(syms, report, row['srcpath'], text)
+                if row['srcpath'].startswith('rel/'):
+                    regions = placements[row['srcpath'].split('/')[1]]
             if plan:
                 if hashlib.sha256(text.encode()).hexdigest() != plan['inputs'][unit]:
                     raise ValueError('追加データ計画とIRのハッシュが一致しません: ' + unit)
@@ -177,7 +181,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     name = m[1].strip('"')
                     if name not in known:
                         unknown.append(name)
-                    elif not (0x80000000 <= known[name] < 0x81800000 or (plan and 0x10000000 <= known[name] < 0x11000000)):
+                    elif not (original_data_address(known[name], regions) or (plan and 0x10000000 <= known[name] < 0x11000000)):
                         outside.append(name)
                     else:
                         data[name] = known[name]
@@ -198,10 +202,12 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             if issues:
                 result['状態'] = 'iOS適応の追加実装が必要'; return result
             try:
-                if unit == 'game_pxdvs_GSAPI_GSgfxM_render':
+                if xd and unit == 'game_pxdvs_GSAPI_GSgfxM_render':
                     text = bind_render_pre_update_timing(text)
+                if not xd and unit == 'port_musyx_dsp':
+                    text = rewrite_musyx_interpolation(text)
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
-                                       allow_variadic=allow_variadic), encoding='utf-8', newline='\n')
+                                       allow_variadic=allow_variadic, rel_ranges=regions), encoding='utf-8', newline='\n')
             except ValueError as error:
                 result.update(状態='iOS適応失敗', 詳細=str(error)); return result
             backend = run(CLANG + ['--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
@@ -222,15 +228,17 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             if len(results) % 50 == 0:
                 print(f'{len(results)}/{len(rows)}単位を検査済み', flush=True)
     report = {'段階': 'iOSの単位ごとの静的コンパイル検査。最終リンク・実行は未実施',
-              '対象': '固定版XD・既存Orreパッチを適用した作業用コピー', '単位数': len(rows),
+              '対象': ('固定版XD・既存Orreパッチを適用した作業用コピー' if xd else
+                       '固定版GC6E01・上流の移植パッチを適用した作業用コピー'), '単位数': len(rows),
               '集計': dict(Counter(r['状態'] for r in results)),
               '追加実装の課題件数（重複あり）': dict(Counter(x for r in results for x in r.get('課題', []))),
-              '注意': '550単位の原作リストに、上流の除外指定と追加単位を反映した対象。オブジェクト生成成功は実行成功を意味しない。',
+              '注意': ('550単位の原作リストに、上流の除外指定と追加単位を反映した対象。オブジェクト生成成功は実行成功を意味しない。' if xd else
+                       'DOLと確認済みREL配置を使って単位別に検査。RELローダー、関数表、SDKとの最終リンクは別途必要。'),
               '既存IRの再利用': reuse_ir,
               '追加データ計画の適用': bool(plan),
               '検証済みApple可変引数適応の許可': allow_variadic,
               '単位別': sorted(results, key=lambda r: r['単位'])}
-    destination = root / 'reports/native-ios-xd-static-audit.json'
+    destination = root / f'reports/native-ios-{game}-static-audit.json'
     destination.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(json.dumps({k: v for k, v in report.items() if k != '単位別'}, ensure_ascii=False, indent=2))
 
@@ -239,10 +247,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', required=True)
     parser.add_argument('--port', required=True)
+    parser.add_argument('--game', choices=('xd', 'colosseum'), default='xd')
     parser.add_argument('--jobs', type=int, default=4)
     parser.add_argument('--clang', help='Clangのコマンド。例: zig clang')
     parser.add_argument('--reuse-ir', action='store_true', help='同じ固定版ソース・設定の検査済みIRからiOS適応とバックエンドのみ再検査する')
     parser.add_argument('--extra-plan', help='build_extra_pool.pyが生成した計画フォルダー')
     parser.add_argument('--allow-variadic', action='store_true', help='Apple ARM64の専用スタック上で実行する場合の可変引数変換を許可する')
     args = parser.parse_args()
-    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan, args.allow_variadic, args.clang)
+    audit(args.root, args.port, args.jobs, args.reuse_ir, args.extra_plan, args.allow_variadic, args.clang, game=args.game)

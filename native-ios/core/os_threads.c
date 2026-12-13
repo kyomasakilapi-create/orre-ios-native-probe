@@ -27,6 +27,7 @@ struct OrreThreads {
     Thread threads[THREADS],*running;
     uint64_t sequence;
     uint32_t idle_context,idle_thread,previous_context,previous_thread;
+    int32_t scheduler_disable_depth;
     int stopping,idling;
 };
 static _Thread_local Thread *self;
@@ -104,6 +105,10 @@ static void wait_turn(OrreThreads *m,Thread *t) {
 /* 呼出側はlockを保持。明示的な待機以外は、高優先度の実行可能な子へだけ切り替える。 */
 static void select_thread(OrreThreads *m,int rotate) {
     Thread *old=self;
+    if(m->scheduler_disable_depth>0) {
+        if(old->state!=RUNNING) abort();
+        return;
+    }
     if(m->runtime->polling) return;
     Thread *next=best(m);
     if(old->state==RUNNING) {
@@ -133,6 +138,7 @@ static void safe(void *context) {
 }
 /* 呼出側はlockを保持。実行権を次へ渡してlockを解放する。 */
 static void finish_thread(OrreThreads *m,Thread *t,void *value) {
+    if(m->scheduler_disable_depth>0) abort();
     t->value=logical(m,value); t->state=FINISHED; t->queue=0; update(t); wake(m,t->guest+0x2e8);
     Thread *next=best(m);
     if(!next) {
@@ -254,6 +260,18 @@ static int32_t create_thread(void *pointer,void *entry,void *parameter,void *sta
 int32_t OSCreateThread(void *pointer,void *entry,void *parameter,void *stack,uint32_t size,int32_t priority,uint16_t attribute) {
     return create_thread(pointer,entry,parameter,stack,size,priority,attribute,0);
 }
+static int32_t change_scheduler_depth(int32_t delta) {
+    OrreThreads *m=required();
+    /* 実行権とlockで更新を保護し、割り込み状態と切替のタイミングを保つ。 */
+    pthread_mutex_lock(&m->lock);
+    int32_t previous=m->scheduler_disable_depth;
+    if(previous==(delta>0 ? INT32_MAX : INT32_MIN)) abort();
+    m->scheduler_disable_depth=previous+delta;
+    pthread_mutex_unlock(&m->lock);
+    return previous;
+}
+int32_t OSDisableScheduler(void) { return change_scheduler_depth(1); }
+int32_t OSEnableScheduler(void) { return change_scheduler_depth(-1); }
 int32_t OSResumeThread(void *pointer) {
     OrreThreads *m=required(); pthread_mutex_lock(&m->lock); Thread *t=find(m,logical(m,pointer));
     if(!t || t->state==FINISHED) { pthread_mutex_unlock(&m->lock); return -1; }

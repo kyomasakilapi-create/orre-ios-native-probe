@@ -2,8 +2,29 @@
 import hashlib
 from pathlib import Path
 
-def adapt(source,pins,bridge=False,fifo=False):
+GC6E01_CLOCK_METRIC_SOURCE = '''
+extern "C" void orre_sms_GXSetClockMetricGC6E01(GXPerf0 first, GXPerf1 second) {
+    static_assert(GX_PERF0_CLOCKS == 34 && GX_PERF1_NONE == 22, "fixed GC6E01 metric selectors");
+    if (first != GX_PERF0_CLOCKS || second != GX_PERF1_NONE)
+        fatal("GC6E01: unsupported GP counter selectors");
+    const auto &fifo = *reinterpret_cast<const FifoObjInt *>(&s_fifo);
+    if (!rendererReady() || !fifo.base || !fifo.size || physToPtr(ptrToPhys(fifo.base)) != fifo.base)
+        fatal("GC6E01: GP counter setup requires GXInit and bound MEM1");
+    // 固定XDのdolphin/gx/GXPerf.cと同じXF選択値を、通常のFIFO順で適用する。
+    constexpr uint16_t xfPerf = 6;
+    constexpr uint32_t clocks = 0x21;
+    const uint32_t previous = ST.xfReg[xfPerf];
+    if (previous && previous != clocks)
+        fatal("GC6E01: unexpected prior XF counter selector");
+    if (previous == clocks)
+        apiXF1(XF_REG_BASE + xfPerf, 0);
+    apiXF1(XF_REG_BASE + xfPerf, clocks);
+}
+'''
+
+def adapt(source,pins,bridge=False,fifo=False,gc6e01=False):
     if fifo and not bridge:raise ValueError('FIFOには動的メモリー接続が必要です')
+    if gc6e01 and not fifo:raise ValueError('GC6E01の描画接続にはFIFOが必要です')
     source=Path(source)
     patches=[]
     def patch(relative,old,new):
@@ -24,6 +45,13 @@ def adapt(source,pins,bridge=False,fifo=False):
     patch('ext/sms_gx/src/mtl/glmtl_shader.mm','        o.platform = spirv_cross::CompilerMSL::Options::macOS;',
           '#if TARGET_OS_IPHONE\n        o.platform = spirv_cross::CompilerMSL::Options::iOS;\n#else\n        o.platform = spirv_cross::CompilerMSL::Options::macOS;\n#endif')
     patch('host/bundle.c','#include "colo.h"','#include "bundle_compat.h"')
+    if gc6e01:
+        # 画素モードを再送する。記録中は apiBP がCPU側の値をFIFOへ書く。
+        patch('ext/sms_gx/src/gx_api.cpp', 'void GXPixModeSync(void) {}',
+              'void GXPixModeSync(void) {}\nextern "C" void orre_sms_GXPixModeSyncGC6E01(void) {\n'
+              '    apiBP(BP_PE_CONTROL, ST.bp[BP_PE_CONTROL]);\n}')
+        metric = 'void GXSetGPMetric(GXPerf0, GXPerf1) {}'
+        patch('ext/sms_gx/src/gx_api.cpp', metric, metric + GC6E01_CLOCK_METRIC_SOURCE)
     if bridge:
         if fifo:
             patch('ext/sms_gx/CMakeLists.txt', 'else()\n    message(STATUS "sms_gx: SDL2 not found - no window support")',
@@ -510,6 +538,83 @@ const void* canonicalMemoryPointer(const void* pointer) {
         for entry in ('int GXPC_PresentXFB(const void* xfb, int winW, int winH) {',
                       'int GXPC_ReadXFB(const void* xfb, uint8_t* rgba, int* w, int* h) {'):
             patch(copy, entry, entry + '\n    xfb = canonicalMemoryPointer(xfb);')
+        if gc6e01:
+            fifo_source = 'ext/sms_gx/src/gx_fifo.cpp'
+            patch(fifo_source, 'void (*drawSyncCallback)(uint16_t) = nullptr;',
+                  'void (*drawSyncCallback)(uint16_t) = nullptr;\n'
+                  'static void (*s_gc6e01DrawDone)(void) = nullptr;\n'
+                  'static void (*s_gc6e01DrawSync)(uint16_t) = nullptr;\n'
+                  'extern "C" void orre_sms_GXObserveDrawDoneGC6E01(void (*observer)(void)) {\n'
+                  '    s_gc6e01DrawDone = observer;\n}\n'
+                  'extern "C" void orre_sms_GXObserveDrawSyncGC6E01(void (*observer)(uint16_t)) {\n'
+                  '    s_gc6e01DrawSync = observer;\n}')
+            patch(fifo_source, '        if (reg == BP_PE_TOKEN_INT && drawSyncCallback && !g_gxReplay) {',
+                  '        if (reg == BP_PE_TOKEN_INT && s_gc6e01DrawSync) {\n'
+                  '            flushBatch();\n'
+                  '            s_gc6e01DrawSync(g.drawSyncToken);\n'
+                  '        } else if (reg == BP_PE_TOKEN_INT && drawSyncCallback && !g_gxReplay) {')
+            patch(fifo_source, '    case BP_DRAWDONE:\n        flushBatch();\n        g.bp[reg] = data;\n        return;',
+                  '    case BP_DRAWDONE:\n        flushBatch();\n        g.bp[reg] = data;\n'
+                  '        if (data == 2 && s_gc6e01DrawDone) s_gc6e01DrawDone();\n        return;')
+            patch('ext/sms_gx/src/gx_render.cpp', 'uint32_t g_statTexUploads, g_statShaderCompiles;',
+                  '''extern "C" void* orre_sms_GXCreateDrawFenceGC6E01() {
+    return glFenceSync ? glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0) : nullptr;
+}
+extern "C" int orre_sms_GXPollDrawFenceGC6E01(void* fence) {
+    const GLenum status = glClientWaitSync(static_cast<GLsync>(fence), GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+    if (status == GL_ALREADY_SIGNALED || status == GL_CONDITION_SATISFIED) return 1;
+    return status == GL_TIMEOUT_EXPIRED ? 0 : -1;
+}
+extern "C" void orre_sms_GXDestroyDrawFenceGC6E01(void* fence) {
+    glDeleteSync(static_cast<GLsync>(fence));
+}
+
+uint32_t g_statTexUploads, g_statShaderCompiles;''')
+            patch('ext/sms_gx/src/mtl/glmtl_impl.h', 'struct Sync {\n    uint64_t serial;\n};',
+                  'struct Sync {\n    uint64_t serial;\n    id<MTLCommandBuffer> command;\n};')
+            patch('ext/sms_gx/src/mtl/glmtl_objects.mm', '    Sync* s = new Sync{currentSerial()};',
+                  '    id<MTLCommandBuffer> command = mainCmd();\n'
+                  '    if (!command) return nullptr;\n'
+                  '    Sync* s = new Sync{currentSerial(), command};')
+            patch('ext/sms_gx/src/mtl/glmtl_objects.mm',
+                  '    if (serialDone(y->serial)) return GL_ALREADY_SIGNALED;',
+                  '    if (serialDone(y->serial)) return y->command.status == MTLCommandBufferStatusCompleted\n'
+                  '        ? GL_ALREADY_SIGNALED : GL_WAIT_FAILED;')
+            patch('ext/sms_gx/src/mtl/glmtl_objects.mm',
+                  '    waitSerial(y->serial);\n    return GL_CONDITION_SATISFIED;',
+                  '    waitSerial(y->serial);\n'
+                  '    return y->command.status == MTLCommandBufferStatusCompleted\n'
+                  '        ? GL_CONDITION_SATISFIED : GL_WAIT_FAILED;')
+            patch(fifo_source, 'static uint32_t s_memSize = 0;', '''static uint32_t s_memSize = 0;
+// GPのテクスチャアドレスで表現でき、32MiBのMEM1窓とは重ならない固定スロット。
+static constexpr uint32_t kGc6e01DepthTexture = 0x03ffffe0;
+static const uint8_t* s_gc6e01DepthTexture = nullptr;
+
+uint32_t gc6e01TexturePhysical(const void* image) {
+    return image && image == s_gc6e01DepthTexture ? kGc6e01DepthTexture : ptrToPhys(image);
+}
+static const uint8_t* gc6e01TexturePointer(uint32_t physical) {
+    return physical == kGc6e01DepthTexture ? s_gc6e01DepthTexture : static_cast<const uint8_t*>(physToPtr(physical));
+}''')
+            patch(fifo_source,
+                  '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
+                  '        g.texImage[map] = gc6e01TexturePointer(data << 5);')
+            patch(fifo_source,
+                  'void GXPC_SetMemoryWindow(void* base, uint32_t size) {\n    s_memBase',
+                  'void orre_sms_GXMapDepthTextureGC6E01(const uint8_t* image) { s_gc6e01DepthTexture = image; }\n\n'
+                  'void GXPC_SetMemoryWindow(void* base, uint32_t size) {\n    s_gc6e01DepthTexture = nullptr;\n    s_memBase')
+            api_source = 'ext/sms_gx/src/gx_api.cpp'
+            patch(api_source, 'void GXWaitDrawDone(void) { flushBatch(); }',
+                  'void GXWaitDrawDone(void) { flushBatch(); }\n'
+                  'extern "C" void orre_sms_GXIssueDrawDoneGC6E01(void) { apiBP(BP_DRAWDONE, 2); }\n'
+                  'extern "C" void orre_sms_GXIssueDrawSyncGC6E01(uint16_t token) {\n'
+                  '    apiBP(BP_PE_TOKEN_INT, token);\n'
+                  '    apiBP(BP_PE_TOKEN, token);\n}')
+            patch(api_source, 'using namespace gx;',
+                  'namespace gx { uint32_t gc6e01TexturePhysical(const void*); }\nusing namespace gx;')
+            patch(api_source,
+                  '    apiBP(bpTexReg(BP_TX_IMAGE3, map), ptrToPhys(t->image) >> 5);',
+                  '    apiBP(bpTexReg(BP_TX_IMAGE3, map), gc6e01TexturePhysical(t->image) >> 5);')
         patch('ext/sms_gx/src/mtl/glmtl.h','    int vsync = 0;',
               '    void* metalLayer = nullptr; // UIKitが所有するCAMetalLayer。SDLとの同時指定は禁止。\n    int vsync = 0;')
         patch('ext/sms_gx/src/mtl/glmtl_device.mm','    if (s_active) return true;',

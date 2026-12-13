@@ -1,0 +1,353 @@
+"""ROM不要のGC6E01静的接続に使う合成入力。"""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from audit_colosseum_gxvi import collect_imports
+from build_colosseum_aliases import bindings
+from build_colosseum_registry import rel_layout_source
+from build_colosseum_rel_hooks import adapt_rel_resources
+from colosseum_boot_providers import bind_early_clear
+from colosseum_gx_state import adapt_imports
+from colosseum_input_abi import normalize_input_abi
+from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
+from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
+from colosseum_thread_abi import normalize_thread_abi
+from extra_data import packed_bytes
+from native_test_support import native_tools
+from prepare_static_link import keep_colosseum_hsd
+from rewrite_ios_ir import rewrite
+from symbol_bindings import Scalar, Signature
+
+
+class ColosseumStaticTests(unittest.TestCase):
+    def test_thread_abi_routes_the_void_scheduler_enable(self):
+        source = '''declare dso_local void @OSEnableScheduler() #1
+declare dso_local void @OSCreateThread(ptr, ptr, ptr, ptr, i32, i32, i32) #1
+declare dso_local void @OSResumeThread(ptr) #1
+define void @fn_80006378() {
+  call void @OSEnableScheduler() #2
+  call void @OSCreateThread(ptr null, ptr null, ptr null, ptr null, i32 8192, i32 1, i32 0) #2
+  call void @OSResumeThread(ptr null) #2
+  ret void
+}
+'''
+        normalized = normalize_thread_abi('game_main_tail', source)
+        self.assertEqual(normalized.count('@orre_gc6e01_OSEnableScheduler_void()'), 2)
+        for modified in (source.replace('call void @OSEnableScheduler()', 'call i32 @OSEnableScheduler()'),
+                         source.replace('call void @OSEnableScheduler()', 'call void @OSEnableScheduler(i32 0)')):
+            with self.subTest(modified=modified), self.assertRaisesRegex(ValueError, 'スレッドのABI'):
+                normalize_thread_abi('game_main_tail', modified)
+
+    def test_thread_abi_keeps_the_idle_clear_and_rejects_changed_calls(self):
+        source = '''declare dso_local void @OSSetIdleFunction(i32 noundef, i32 noundef, i32 noundef, i32 noundef) #1
+  call void @OSSetIdleFunction(i32 noundef 0, i32 noundef 0, i32 noundef 0, i32 noundef 0) #2
+'''
+        normalized = normalize_thread_abi('game_main', source)
+        self.assertEqual(normalized.count('@orre_gc6e01_OSSetIdleFunction_clear('), 2)
+        for modified in (source.replace('i32 noundef 0', 'i32 noundef 1', 1),
+                         source.replace('i32 noundef 0', 'ptr noundef null', 1),
+                         source + source.splitlines()[1] + '\n'):
+            with self.subTest(modified=modified), self.assertRaisesRegex(ValueError, 'スレッド'):
+                normalize_thread_abi('game_main', modified)
+
+    def test_rel_stage_publishes_only_a_complete_relocated_copy(self):
+        tests = Path(__file__).resolve().parent
+        core = tests.parent / 'core'
+        _, cc, _, flags, env, extension = native_tools()
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / ('colosseum-rel-stage-test' + extension)
+            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD', '-I', str(core),
+                            str(tests / 'colosseum_rel_stage_test.c'), str(core / 'colosseum_rel_layout.c'),
+                            str(core / 'colosseum_rel_fingerprint.c'), str(core / 'colosseum_rel_stage.c'),
+                            str(core / 'colosseum_rel_runtime.c'), str(core / 'function_dispatch.c'),
+                            str(core / 'colosseum_rel_entry.c'), str(core / 'runtime_core.c'),
+                            str(core / 'extra_image.c'), str(core / 'guest_window.c'), str(core / 'guest_access.c'),
+                            '-o', str(executable)], check=True, env=env)
+            subprocess.run([str(executable)], check=True, env=env)
+            refused = subprocess.run([str(executable), 'require-unlinked-dependency'], env=env)
+            self.assertEqual(refused.returncode, 42)
+
+    def test_rel_resource_hooks_preserve_logical_size_and_unload_result(self):
+        source = '''define dso_local ptr @fn_8017F484(i32 noundef %group, i32 noundef %handle, i32 noundef %size) #0 {
+  %call15 = call i32 @OSLink(ptr noundef %info14, ptr noundef %31) #2
+  %call26 = call i32 @OSLink(ptr noundef %info25, ptr noundef %55) #2
+  %call29 = call i32 @OSLink(ptr noundef %info28, ptr noundef %57) #2
+  ret ptr null
+}
+define dso_local i32 @fn_8017F6B4(ptr noundef %unused, i32 noundef %group, i32 noundef %handle) #0 {
+  %resource = call ptr @GSresGetResource(i32 noundef %group, i32 noundef %handle) #2
+  %epilog = call ptr @colo_fn(ptr %resource)
+  call void %epilog()
+  %unlinked = call i32 @fn_8009EFE4(ptr noundef %resource) #2
+  ret i32 1
+}
+declare dso_local i32 @OSLink(ptr noundef, ptr noundef) #1
+declare dso_local i32 @fn_8009EFE4(ptr noundef) #1
+'''
+        result = adapt_rel_resources(source)
+        self.assertEqual(result.count('call void @orre_gc6e01_rel_require_resource('), 3)
+        self.assertEqual(result.count('i32 %size, i32 %group, i32 %handle)'), 3)
+        self.assertNotIn('call ptr @colo_fn(', result)
+        self.assertIn('ret i32 %orre.released', result)
+        with self.assertRaisesRegex(ValueError, '未使用の戻り値'):
+            adapt_rel_resources(source.replace('  ret ptr null', '  %used = add i32 %call15, 1\n  ret ptr null'))
+
+    def test_projection_legacy_declarations_follow_verified_calls(self):
+        source = '''declare dso_local void @C_MTXPerspective() #1
+declare dso_local void @C_MTXOrtho() #1
+define void @project(ptr %matrix) {
+  call void @C_MTXPerspective(ptr %matrix, float 1.0, float 2.0, float 3.0, float 4.0) #2
+  call void @C_MTXOrtho(ptr %matrix, float 1.0, float 2.0, float 3.0, float 4.0, float 5.0, float 6.0) #2
+  ret void
+}
+'''
+        result = normalize_projection_abi(PROJECTION_UNIT, source)
+        self.assertIn('declare dso_local void @C_MTXPerspective(ptr, float, float, float, float)', result)
+        self.assertIn('declare dso_local void @C_MTXOrtho(ptr, float, float, float, float, float, float)', result)
+        self.assertEqual(normalize_projection_abi('other', source), source)
+        with self.assertRaisesRegex(ValueError, '呼び出しABI'):
+            normalize_projection_abi(PROJECTION_UNIT, source.replace('float 6.0', 'double 6.0'))
+        with self.assertRaisesRegex(ValueError, '旧宣言'):
+            normalize_projection_abi(PROJECTION_UNIT, source.replace('C_MTXOrtho()', 'C_MTXOrtho(ptr)'))
+
+    def test_rel_relocations_stay_in_the_declared_streams_and_sections(self):
+        tests = Path(__file__).resolve().parent
+        core = tests.parent / 'core'
+        _, cc, _, flags, env, extension = native_tools()
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / ('colosseum-rel-relocations-test' + extension)
+            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(core),
+                            str(tests / 'colosseum_rel_relocations_test.c'), str(core / 'colosseum_rel_layout.c'),
+                            '-o', str(executable)], check=True, env=env)
+            subprocess.run([str(executable)], check=True, env=env)
+
+    def test_rel_layout_generated_table_is_checked_without_mutation(self):
+        layout = {'id': 7, 'base': 0x81c03000, 'size': 0xa0, 'bss': 0x81c030c0, 'bss_size': 0x20,
+                  'sections': [[0, 0], [0x6d, 0x10], [0x7c, 0x10], [0, 0x20]],
+                  'entry_addresses': [0x81c03078, 0x81c0306c, 0x81c03070],
+                  'disc_sha1': 'fc718d953276e6fdb42eaaea359a9cc7743a63cb'}
+        tests = Path(__file__).resolve().parent
+        core = tests.parent / 'core'
+        _, cc, _, flags, env, extension = native_tools()
+        with tempfile.TemporaryDirectory() as directory:
+            table = Path(directory) / 'layout.c'
+            table.write_text(rel_layout_source([layout]), encoding='utf-8')
+            executable = Path(directory) / ('colosseum-rel-layout-test' + extension)
+            subprocess.run([str(cc), *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(core),
+                            str(tests / 'colosseum_rel_layout_test.c'), str(core / 'colosseum_rel_layout.c'),
+                            str(table), '-o', str(executable)], check=True, env=env)
+            subprocess.run([str(executable)], check=True, env=env)
+
+    def test_private_byte_array(self):
+        source = r'@s = private unnamed_addr constant [4 x i8] c"ab\\\00", align 1'
+        self.assertEqual(packed_bytes(source), (b'ab\\\0', 1))
+        with self.assertRaises(ValueError):
+            packed_bytes(source.replace('[4 x i8]', '[3 x i8]'))
+
+    def test_rel_address_needs_its_placement(self):
+        source = '''@data = external global i8
+define i8 @f() {
+entry:
+  %value = load i8, ptr @data
+  ret i8 %value
+}
+'''
+        address = 0x81C00100
+        with self.assertRaises(ValueError):
+            rewrite(source, {'data': address})
+        with self.assertRaises(ValueError):
+            rewrite(source, {'data': address}, rel_ranges=((address + 4, address + 64),))
+        result = rewrite(source, {'data': address}, rel_ranges=((address, address + 4),))
+        self.assertIn('@orre_guest_base', result)
+
+    def test_only_matching_alias_and_call_type_bind(self):
+        source = '''declare i32 @correct__c1(ptr)
+declare i32 @mismatched__c2(i32)
+declare i32 @wrongcall__c3(ptr)
+define i32 @correct(ptr %arg) {
+  ret i32 1
+}
+define i32 @mismatched(ptr %arg) {
+  ret i32 2
+}
+define i32 @wrongcall(ptr %arg) {
+  ret i32 3
+}
+define i32 @use(ptr %arg) {
+  %correct = call i32 @correct__c1(ptr %arg)
+  %wrong = call i32 @wrongcall__c3(i32 1)
+  ret i32 %correct
+}
+'''
+        cases = {'correct__c1': 'correct', 'mismatched__c2': 'mismatched', 'wrongcall__c3': 'wrongcall',
+                 'unavailable__c4': 'unavailable'}
+        selected, pending = bindings(cases, [source])
+        self.assertEqual(set(selected), {'correct__c1'})
+        self.assertEqual(pending, {'mismatched__c2': 'unequal_abi', 'wrongcall__c3': 'unsupported_reference',
+                                   'unavailable__c4': 'missing_provider'})
+
+    def test_toolentry_alloc_checks_both_fixed_calls_and_the_handle_abi(self):
+        provider, alias = '_toolentryAlloc__FUl', '_Z15_toolentryAllocm'
+        source = f'''declare zeroext i16 @{alias}(i32)
+define zeroext i16 @{provider}(i32 %size) {{
+  ret i16 7
+}}
+define zeroext i16 @allocate(i32 %size) {{
+  %first = call zeroext i16 @{alias}(i32 %size)
+  %second = call zeroext i16 @{alias}(i32 64)
+  ret i16 %second
+}}
+'''
+        cases = {alias: provider}
+        selected, pending = bindings(cases, [source])
+        self.assertEqual(selected[alias][0], provider)
+        self.assertEqual(pending, {})
+        for changed in (source.replace('zeroext i16', 'i32').replace('ret i16', 'ret i32'),
+                        source.replace(f'  %first = call zeroext i16 @{alias}(i32 %size)\n', ''),
+                        source.replace(f'@{alias}(i32 64)', f'@{alias}(i64 64)')):
+            selected, pending = bindings(cases, [changed])
+            self.assertEqual(selected, {})
+            self.assertIn(alias, pending)
+
+    def test_hsd_keeps_retail_prototypes(self):
+        original = '''define void @fn_80193AF0(ptr %mem, i32 %size) {
+  ret void
+}
+define ptr @fn_80193B10(i32 %size) {
+  ret ptr null
+}
+'''
+        extra = '''define void @fn_80193AF0(ptr %cls) {
+  ret void
+}
+define void @fn_80193B10(ptr %info) {
+  ret void
+}
+'''
+        use = '''declare ptr @fn_80193B10(i32)
+define ptr @use() {
+  %mem = call ptr @fn_80193B10(i32 12)
+  ret ptr %mem
+}
+'''
+        sources = {'hsd_class': original, 'port_hsd_class_extra': extra, 'test': use}
+        symbols = {'fn_80193AF0': 0x80193AF0, 'fn_80193B10': 0x80193B10}
+        result = keep_colosseum_hsd(sources, symbols, '')
+        self.assertEqual(result['hsd_class'], original)
+        self.assertEqual(result['test'], use)
+        self.assertFalse(result['port_hsd_class_extra'].strip())
+        with self.assertRaisesRegex(ValueError, '追加定義が参照'):
+            keep_colosseum_hsd({**sources, 'port_hsd_class_extra': extra + '@fn = global ptr @fn_80193B10\n'},
+                               symbols, '')
+        with self.assertRaisesRegex(ValueError, '呼び出しまたは参照'):
+            keep_colosseum_hsd({**sources, 'test': use.replace('i32 12', 'ptr null')}, symbols, '')
+
+    def test_early_clear_keeps_other_libc_calls(self):
+        source = '''declare ptr @memset(ptr, i32, i32)
+define i32 @colo_game_main() {
+  %result = call ptr @memset(ptr noundef %block, i32 noundef 0, i32 noundef 6144) #1
+  ret i32 0
+}
+define ptr @other() {
+  %result = call ptr @memset(ptr noundef %block, i32 noundef 0, i32 noundef 16) #1
+  ret ptr %result
+}
+'''
+        result = bind_early_clear(source)
+        self.assertIn('call ptr @orre_gc6e01_clear_startup_block(ptr noundef %block', result)
+        self.assertIn('call ptr @memset(ptr noundef %block, i32 noundef 0, i32 noundef 16)', result)
+        with self.assertRaisesRegex(ValueError, '低メモリーを初期化'):
+            bind_early_clear(source.replace('6144', '6145'))
+
+    def test_only_confirmed_units_adapt_interrupt_returns(self):
+        source = 'declare void @OSRestoreInterrupts(i32)\n  call void @OSRestoreInterrupts(i32 1)\n'
+        exports = {RESTORE: Signature(Scalar('i32'), (Scalar('i32'),))}
+        units = [(unit, source) for unit in sorted(VOID_UNITS)]
+        rewritten, imported = check_imports(units, exports)
+        self.assertEqual(rewritten.keys(), VOID_UNITS)
+        self.assertEqual(imported, [RESTORE_VOID])
+        self.assertTrue(all('@' + RESTORE_VOID + '(' in text for text in rewritten.values()))
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            check_imports([*units, ('other', source)], exports)
+
+    def test_gxvi_abi_inventory_keeps_mixed_and_untyped_uses(self):
+        use = '''declare void @GXSetAlphaUpdate(i8 zeroext)
+declare void @GXSetAlphaUpdateExtra(i16 zeroext)
+declare void @VISetBlack(i32)
+@callback = global ptr @VISetBlack
+define void @entry() {
+  call void @GXSetAlphaUpdate(i32 1)
+  call void @VISetBlack(i32 1)
+  ret void
+}
+'''
+        observed = collect_imports({'GXSetAlphaUpdate', 'VISetBlack'}, [('fixture', use)])
+        self.assertEqual(observed['GXSetAlphaUpdate'], {'void(i8 zeroext)': {'fixture'}, 'void(i32)': {'fixture'}})
+        self.assertEqual(observed['VISetBlack'], {'void(i32)': {'fixture'}, 'unsupported': {'fixture'}})
+
+    def test_pad_recalibrate_preserves_discarded_result(self):
+        source = '''declare dso_local void @PADRecalibrate(i32 noundef) #1
+define void @release_pad() {
+  call void @PADRecalibrate(i32 noundef -268435456) #2
+  ret void
+}
+'''
+        updated = normalize_input_abi('game_main', source)
+        self.assertIn('declare dso_local i32 @PADRecalibrate', updated)
+        self.assertIn('%orre.pad.recalibrate.status = call i32 @PADRecalibrate', updated)
+
+    def test_sampling_rate_changes_only_an_unused_result(self):
+        source = '''declare dso_local i32 @SISetSamplingRate(i32 noundef) #1
+define i32 @init_pad() {
+  %value = call i32 @SISetSamplingRate(i32 noundef 11) #2
+  ret i32 0
+}
+'''
+        updated = normalize_input_abi('game_input_input', source)
+        self.assertIn('declare dso_local void @SISetSamplingRate', updated)
+        self.assertIn('call void @SISetSamplingRate(i32 noundef 11)', updated)
+        self.assertNotIn('%value', updated)
+        with self.assertRaisesRegex(ValueError, '返値が未使用'):
+            normalize_input_abi('game_input_input', source.replace('ret i32 0', 'ret i32 %value'))
+
+    def test_si_probe_uses_the_fixed_argument_type(self):
+        unit = 'game_menu_menu_candidate_r47_80079C1C'
+        source = '''declare dso_local i32 @SIProbe(...) #1
+define i32 @probe_twice() {
+  %first = call i32 (i32) @SIProbe(i32 noundef 1) #2
+  %second = call i32 (i32) @SIProbe(i32 noundef 1) #2
+  ret i32 %second
+}
+'''
+        updated = normalize_input_abi(unit, source)
+        self.assertIn('declare dso_local i32 @SIProbe(i32)', updated)
+        self.assertEqual(updated.count('call i32 @SIProbe(i32 noundef 1)'), 2)
+        with self.assertRaisesRegex(ValueError, '宣言が一致しません'):
+            normalize_input_abi(unit, source.replace('%first = call i32 (i32)', '%first = call i32 (i64)'))
+
+    def test_gx_state_selects_only_verified_argument_widths(self):
+        source = '''declare void @GXSetAlphaUpdate(i32)
+declare void @GXSetCoPlanar(i8 zeroext)
+declare void @GXSetProjection(ptr, i32)
+define void @setup(ptr %matrix) {
+  call void @GXSetAlphaUpdate(i32 1)
+  call void @GXSetCoPlanar(i8 zeroext 0)
+  call void @GXSetProjection(ptr %matrix, i32 1)
+  ret void
+}
+'''
+        updated, names, adapters = adapt_imports('fixture', source)
+        self.assertEqual(names, {'GXSetAlphaUpdate': 'orre_gc6e01_gx_state_GXSetAlphaUpdate_legacy',
+                                 'GXSetCoPlanar': 'orre_gc6e01_gx_state_GXSetCoPlanar'})
+        self.assertEqual(adapters, {'GXSetAlphaUpdate'})
+        self.assertIn('call void @GXSetProjection(ptr %matrix, i32 1)', updated)
+        with self.assertRaisesRegex(ValueError, '単位内の型が混在'):
+            adapt_imports('fixture', source.replace('GXSetAlphaUpdate(i32 1)', 'GXSetAlphaUpdate(i8 zeroext 1)'))
+        with self.assertRaisesRegex(ValueError, 'ABIが一致しません'):
+            adapt_imports('fixture', source.replace('GXSetAlphaUpdate(i32 1)', 'GXSetAlphaUpdate(ptr null)'))
+        with self.assertRaisesRegex(ValueError, '参照形式が一致しません'):
+            adapt_imports('fixture', source + '@callback = global ptr @GXSetAlphaUpdate\n')

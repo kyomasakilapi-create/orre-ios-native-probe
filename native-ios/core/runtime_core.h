@@ -24,6 +24,11 @@ typedef struct {
 } OrreRuntimeEvent;
 typedef struct { uint32_t mode, code; int force_menu; } OrreResetRequest;
 typedef struct {
+    uint16_t first_page[4], end_page[4];
+    uint16_t protection, irq_enable;
+    int initialized;
+} OrreGc6e01Mi;
+typedef struct {
     uint32_t vsync, previous_vsync, retrace, console_step;
     uint32_t whole_retraces;
     unsigned time_generation, whole_generation;
@@ -97,6 +102,9 @@ typedef struct {
     void *wait_context;
     OrreWorkMetrics work_metrics;
     uint64_t work_started[ORRE_WORK_COUNT];
+    OrreGc6e01Mi gc6e01_mi;
+    uint32_t gc6e01_stack_trace;
+    int gc6e01_decrementer_installed;
 } OrreRuntime;
 /* 同時実行は一つ。協調OSスレッドの実行権はos_threads側で制御する。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */
@@ -142,6 +150,8 @@ uint32_t OSGetTick(void);
 int32_t OSDisableInterrupts(void);
 int32_t OSEnableInterrupts(void);
 int32_t OSRestoreInterrupts(int32_t level);
+/* GC6E01の起動時に使う読み書き許可の2呼び出しのみ。32ビットのアドレス語を受け取る。 */
+void OSProtectRange(uint32_t channel, uint32_t address, uint32_t length, uint32_t control);
 void __OSReschedule(void);
 void *OSGetArenaLo(void);
 void *OSGetArenaHi(void);

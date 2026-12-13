@@ -2,6 +2,13 @@ name: 原作XDのiPhone SDK厳格リンク診断
 on:
   workflow_dispatch:
     inputs:
+      title:
+        description: 原作のリンク診断対象
+        type: choice
+        options:
+          - xd
+          - gc6e01
+        default: xd
       mac_runner:
         description: 標準無料のApple Siliconランナー
         type: choice
@@ -25,7 +32,7 @@ permissions:
   contents: read
 jobs:
   check:
-    if: github.event.repository.private == false
+    if: github.event.repository.private == false && inputs.title != 'gc6e01'
     runs-on: ${{ inputs.mac_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
     timeout-minutes: 25
     steps:
@@ -326,5 +333,77 @@ jobs:
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-metal.json
             ${{ runner.temp }}/xd-audit/reports/native-macos-xd-startup.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-device-boot.json
+          retention-days: 1
+          if-no-files-found: ignore
+  check-gc6e01:
+    if: github.event.repository.private == false && inputs.title == 'gc6e01'
+    runs-on: ${{ inputs.mac_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 40
+    steps:
+      - name: 診断ツールを取得
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: 固定版のコンパイラーを取得
+        run: bash scripts/setup_mac_static_compiler.sh
+      - name: 合成RELとApple ldの診断書式を確認
+        run: |
+          python3 -m unittest discover -s native-ios/tests -p 'test_colosseum_*.py'
+          python3 -m unittest discover -s native-ios/tests -p 'test_ir_adaptation.py'
+      - name: MEM1共有マッピングと範囲を検査
+        shell: bash
+        run: |
+          xcrun clang -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access}.c \
+            native-ios/tests/guest_memory_alias_runner.c -o "$RUNNER_TEMP/guest-memory-alias"
+          "$RUNNER_TEMP/guest-memory-alias"
+      - name: 合成ディスクでGC6E01起動セッションの接続と解除を検証
+        run: |
+          set -euo pipefail
+          python3 native-ios/tools/fetch_zstd.py --output "$RUNNER_TEMP/gc6e01-zstd"
+          python3 native-ios/tools/build_disc_library.py --native native-ios \
+            --zstd "$RUNNER_TEMP/gc6e01-zstd" --output "$RUNNER_TEMP/gc6e01-disc-test"
+          python3 native-ios/tools/check_colosseum_boot_session.py \
+            --library "$RUNNER_TEMP/gc6e01-disc-test/libdisc_reader.dylib"
+      - name: iPhone向けの固定Metalアーカイブを構築
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/gc6e01-metal-source"
+          build="$RUNNER_TEMP/gc6e01-metal-build"
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          python3 - "$source" <<'PY'
+          import sys
+          sys.path.insert(0, 'native-ios/tools')
+          from fetch_metal_renderer import fetch
+          from adapt_metal_renderer import adapt
+          source = sys.argv[1]
+          adapt(source, fetch(source), bridge=True, fifo=True, gc6e01=True)
+          PY
+          cmake -S native-ios/renderer-check -B "$build" -G Ninja \
+            -DORRE_RENDERER_SOURCE="$source" -DORRE_RENDERER_BRIDGE=ON -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=17.4 \
+            -DCMAKE_OSX_SYSROOT="$sdk"
+          cmake --build "$build" --target OrreRendererLinkCheck --parallel 3
+      - name: GC6E01のみに固定Metal、REL、Apple SDKの厳格リンクを実施
+        run: |
+          set -euo pipefail
+          python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
+            --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/gc6e01-metal-build" \
+            --rel-zstd-headers "$RUNNER_TEMP/gc6e01-zstd"
+      - name: 合成ゲストでスケジューラーの抑止と再開を検証
+        run: |
+          python3 native-ios/tools/check_os_threads.py \
+            --port "$RUNNER_TEMP/gc6e01-audit/build/native-port-colosseum-pin"
+      - name: 診断JSONを保存
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: gc6e01-apple-sdk-link-report
+          path: ${{ runner.temp }}/gc6e01-audit/reports/gc6e01-apple-sdk-link.json
           retention-days: 1
           if-no-files-found: ignore

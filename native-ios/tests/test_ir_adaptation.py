@@ -217,6 +217,27 @@ entry:
         self.assertRegex(text, r'call void @llvm\.memmove\.p0\.p0\.i32\(ptr %orre\.ios\.\d+, ptr %orre\.ios\.\d+,')
         self.assertIn('call void @register_callback(ptr inttoptr (i32 2147496192 to ptr))', text)
 
+    def test_musyx_linear_interpolation_widens_before_shift(self):
+        fixture = '''define i32 @mix_voice(i32 %left, i32 %right, i32 %phase) nounwind {
+entry:
+  %sub = sub i32 %right, %left
+  %product = mul i32 %sub, %phase
+  %scaled = ashr i32 %product, 16
+  %sample = add i32 %left, %scaled
+  ret i32 %sample
+}
+'''
+        changed = rewrite_musyx_interpolation(fixture + fixture.replace('@mix_voice', '@other'))
+        self.assertIn('%orre.musyx.difference = sext i32 %sub to i64', changed)
+        self.assertIn('%orre.musyx.fraction = zext i32 %phase to i64', changed)
+        self.assertIn('%orre.musyx.term = ashr i64 %orre.musyx.product, 16', changed)
+        self.assertIn('%scaled = trunc i64 %orre.musyx.term to i32', changed)
+        self.assertIn(fixture.replace('@mix_voice', '@other'), changed)
+        self.compile_ir(changed)
+        with self.assertRaisesRegex(ValueError, '線形補間'):
+            rewrite_musyx_interpolation(fixture.replace('%product, 16', '%product, 15'))
+
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

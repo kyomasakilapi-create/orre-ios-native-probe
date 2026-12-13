@@ -3,6 +3,8 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 extern s32 OSCreateThread(void *,void *(*)(void *),void *,void *,u32,s32,u16);
 extern s32 OSResumeThread(void *),OSSuspendThread(void *),OSJoinThread(void *,void *);
 extern s32 OSGetThreadPriority(void *),OSSetThreadPriority(void *,s32),OSDisableInterrupts(void),OSRestoreInterrupts(s32);
+extern s32 OSDisableScheduler(void),OSEnableScheduler(void);
+extern void __OSReschedule(void);
 extern void OSInitThreadQueue(void *),OSSleepThread(void *),OSWakeupThread(void *),OSYieldThread(void);
 extern void *OSGetCurrentThread(void);
 static u8 a[0x318],b[0x318],stack_a[4100],stack_b[4100];
@@ -51,14 +53,23 @@ u32 orre_os_threads_probe(void) {
     ASSERT(!OSJoinThread(b,0) && *(u16 *)(b+0x2c8)==0);
     ASSERT(OSCreateThread(a,higher,0,stack_a+4096,4096,8,1));
     s32 old=OSDisableInterrupts(); ASSERT(old==1);
+    ASSERT(OSDisableScheduler()==0 && OSDisableScheduler()==1);
+    ASSERT(OSDisableInterrupts()==0);
     ASSERT(OSResumeThread(a)==1 && stage==4); ASSERT(OSRestoreInterrupts(old)==0);
+    OSYieldThread(); ASSERT(stage==4 && OSGetCurrentThread()==main_thread);
+    ASSERT(OSEnableScheduler()==2);
+    __OSReschedule(); ASSERT(stage==4);
+    ASSERT(OSEnableScheduler()==1 && stage==4);
+    __OSReschedule();
     ASSERT(stage==5 && OSGetCurrentThread()==main_thread);
+    ASSERT(OSEnableScheduler()==0 && OSDisableScheduler()==-1);
     ASSERT(OSCreateThread(a,suspender,(void *)0x42,stack_a+4096,4096,16,0));
     ASSERT(OSSetThreadPriority(a,16)); ASSERT(!OSSetThreadPriority(a,32));
     ASSERT(OSResumeThread(a)==1); OSYieldThread(); ASSERT(stage==6 && *(u32 *)(a+0x2cc)==1);
     ASSERT(OSResumeThread(a)==1); ASSERT(OSJoinThread(a,&value) && value==0x42);
     ASSERT(stage==7 && OSGetCurrentThread()==main_thread);
     ASSERT(local_address>=0x22000000 && local_address<0x23000000);
+    ASSERT(OSDisableScheduler()==0);
     return failure;
 }
 u32 orre_os_threads_checks(void) { return checks; }
