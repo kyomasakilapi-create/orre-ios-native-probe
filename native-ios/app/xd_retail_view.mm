@@ -1405,11 +1405,11 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
             since(monotonicNow), audio.running, since(audio.queue_first_pcm_ns),
             since(audio.queue_play_ns), since(audio.refill_first_ns), audio.refilling];
     }
-    if (audio.target_buffers) {
+    if (_diagnostics && audio.target_buffers) {
         NSString *minimum = audio.window_minimum_buffers >= 0 ?
             [NSString stringWithFormat:@"%d", audio.window_minimum_buffers] : @"—";
         sample = [sample stringByAppendingFormat:
-            @" ／ キュー世代%u 再構築%u PCM投入%u 最大間隔%.1fms 返却%u 最少%@ 目標割れ+%u 補充域%u 空%u 補充無音%u",
+            @" ／ キュー世代%u 再構築%u PCM投入%u 最大間隔%.1fms 返却%u 最少%@ 目標割れ+%u 補充域%u 全返却%u 補充無音%u",
             audio.session_generation, audio.queue_rebuilds, audio.pcm_enqueued,
             double(audio.pcm_enqueue_max_gap_ns) / 1e6, audio.returned, minimum, audio.window_target_crossings,
             audio.window_shallow_returns, audio.drained, audio.refill_silence];
