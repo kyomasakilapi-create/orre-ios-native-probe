@@ -29,6 +29,8 @@ typedef NS_ENUM(NSUInteger, OrreBootMemorySampleKind) {
 - (void)recordAudioWindowFrom:(NSTimeInterval)start to:(NSTimeInterval)end summary:(NSString *)summary
                        events:(NSArray<NSDictionary *> *)events dropped:(NSUInteger)dropped;
 - (void)recordHeartbeat:(NSString *)summary;
+- (void)recordOfficialJapaneseSummary:(NSString *)summary;
+- (BOOL)writeOfficialHistoryToURL:(NSURL *)url;
 - (void)recordJapaneseSummary:(NSString *)summary;
 - (void)recordResumeResult:(NSString *)result timing:(nullable NSString *)timing;
 - (void)recordPhase:(NSString *)phase;

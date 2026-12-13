@@ -88,7 +88,9 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button, v
         [controller presentViewController:notice animated:YES completion:nil];
         return;
     }
-    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[snapshot] applicationActivities:nil];
+    NSURL *history = [directory URLByAppendingPathComponent:@"Orre-GXXJ01-history.txt"];
+    NSArray *items = [bootLog() writeOfficialHistoryToURL:history] ? @[snapshot, history] : @[snapshot];
+    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:items applicationActivities:nil];
     sheet.popoverPresentationController.barButtonItem = button;
     sheet.completionWithItemsHandler = ^(UIActivityType activity, BOOL completed, NSArray *items, NSError *error) {
         (void)activity; (void)completed; (void)items; (void)error;
@@ -451,7 +453,11 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 
 - (void)updateJapaneseReport {
     OrreXdJapaneseSession *session = [self japaneseSession];
-    if (session) [bootLog() recordJapaneseSummary:[session summaryWithItemIDs:YES]];
+    if (session) {
+        NSString *official = [session officialSummaryWithIDs:YES];
+        if (official) [bootLog() recordOfficialJapaneseSummary:official];
+        [bootLog() recordJapaneseSummary:[session summaryWithItemIDs:YES]];
+    }
 }
 
 - (void)showJapaneseDiagnostics {
@@ -1055,6 +1061,9 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
             NSError *sourceError = nil;
             NSDictionary *source = [self->_store inspectLanguageSource:&sourceError];
             [bootLog() recordPhase:OrreJapaneseSourceStatus(source,sourceError)];
+            NSError *officialError = nil;
+            NSDictionary *official = [self->_store inspectOfficialXdSource:&officialError];
+            [bootLog() recordPhase:OrreOfficialXdSourceStatus(official,officialError)];
             BOOL requested = [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"];
             if (disc) {
                 const OrreDiscRevision revision = disc.revision;
@@ -1078,8 +1087,15 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
                 NSString *packStatus = pack ? [NSString stringWithFormat:@"検証成功 版 %@ ／ %lu件",
                     pack.version, (unsigned long)pack.entryCount] : packError.localizedDescription ?: @"未取り込み";
                 [bootLog() recordGameplayCheckpoint:[@"XD日本語パック " stringByAppendingString:packStatus]];
-                OrreXdJapaneseSession *locale = requested && pack && source && !sourceError
-                    ? [[OrreXdJapaneseSession alloc] initWithPack:pack source:source] : nil;
+                const BOOL officialReady = official && !officialError && disc.title == OrreRetailTitleXD;
+                const BOOL packReady = pack && source && !sourceError;
+                OrreXdJapaneseSession *locale = requested && (officialReady || packReady)
+                    ? [[OrreXdJapaneseSession alloc] initWithPack:pack source:(packReady ? source : nil)
+                            official:(officialReady ? official : nil)
+                             runtime:(officialReady ? [self->_store runtimeForGameID:@"GXXE01" error:NULL] : nil)] : nil;
+                if (![locale officialSummaryWithIDs:NO])
+                    [bootLog() recordOfficialJapaneseSummary:!requested ? @"GXXJ01 正式文｜表示設定オフ" :
+                        officialReady ? @"GXXJ01 正式文｜素材リーダーを開けませんでした" : @"GXXJ01 正式文｜素材未確認"];
                 if (locale) {
                     @synchronized (self) { self->_japanese = locale; }
                     [self updateJapaneseReport];

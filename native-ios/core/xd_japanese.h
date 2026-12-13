@@ -2,6 +2,7 @@
 #define ORRE_XD_JAPANESE_H
 #include <stddef.h>
 #include <stdint.h>
+#include "xd_official_text.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -13,10 +14,16 @@ typedef struct {
     const void *banks[2];  /* BE FontBlock, retained by the boot host */
     size_t sizes[2];
     void *guest_banks[2];
+    const void *official_banks[2];
+    size_t official_sizes[2];
+    void *guest_official_banks[2];
+    void *official_text_pool;
+    size_t official_text_bytes;
     void *text_pool;
     size_t text_bytes;
     void *(*translate)(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent,
-                       OrreXdTextBox box);
+                       OrreXdTextBox box, const void *bank);
+    void (*origin)(void *context, const void *bank, const OrreXdTextOrigin *origin);
     struct { uint32_t key; OrreXdTextBox box; } boxes[128];
 } OrreXdJapanese;
 typedef int (*OrreXdGlyphWidth)(unsigned font, unsigned code);
@@ -39,6 +46,8 @@ OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t ori
 OrreXdJapaneseResult orre_xd_japanese_layout_box_digits(const uint8_t *original, size_t original_size,
     const uint8_t *translation, size_t translation_size, unsigned font, OrreXdGlyphWidth width,
     OrreXdTextBox box, OrreXdTextBox *observed, OrreXdJapaneseWidths *widths, OrreXdBoxDigits digits);
+OrreXdJapaneseResult orre_xd_official_layout(const uint8_t *text, size_t size, unsigned font,
+    OrreXdGlyphWidth width, OrreXdTextBox box, OrreXdJapaneseWidths *widths);
 /* Inserts one line break in an existing page only if it fits the measured dialogue box. */
 size_t orre_xd_japanese_wrap_dialogue(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
     OrreXdTextBox box, uint8_t *output, size_t capacity);
@@ -51,6 +60,7 @@ OrreXdJapaneseResult orre_xd_japanese_fit(const uint8_t *original, size_t origin
 void orre_xd_japanese_glyphs(const uint8_t *text, size_t size, unsigned font,
     void (*visit)(void *context, unsigned font, unsigned code), void *context);
 void *orre_xd_japanese_text_alloc(const void *bytes, size_t size);
+void *orre_xd_official_text_alloc(const void *bytes, size_t size);
 
 #ifdef __cplusplus
 }

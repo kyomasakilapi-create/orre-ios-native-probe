@@ -48,19 +48,49 @@ static void *japanese_copy(OrreRuntime *runtime, const void *bytes, size_t size)
     return target;
 }
 
-void *orre_xd_japanese_text_alloc(const void *bytes, size_t size) {
+static void *text_alloc(const void *bytes, size_t size, int official) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
-    if (!locale || !bytes || !size || size > JapaneseTextBudget - locale->text_bytes) return NULL;
-    if (!locale->text_pool) {
+    if (!locale || !bytes || !size) return NULL;
+    size_t *used = official ? &locale->official_text_bytes : &locale->text_bytes;
+    void **pool = official ? &locale->official_text_pool : &locale->text_pool;
+    if (size > JapaneseTextBudget - *used) return NULL;
+    if (!*pool) {
         uint32_t base = orre_guest_low_alloc(runtime->window, JapaneseTextBudget);
-        locale->text_pool = base ? orre_guest_pointer(runtime->window, base, JapaneseTextBudget) : NULL;
+        *pool = base ? orre_guest_pointer(runtime->window, base, JapaneseTextBudget) : NULL;
     }
-    if (!locale->text_pool) return NULL;
-    uint8_t *pointer = (uint8_t *)locale->text_pool + locale->text_bytes;
+    if (!*pool) return NULL;
+    uint8_t *pointer = (uint8_t *)*pool + *used;
     memcpy(pointer, bytes, size);
-    locale->text_bytes += (size + 1) & ~(size_t)1;
+    *used += (size + 1) & ~(size_t)1;
     return pointer;
+}
+
+void *orre_xd_japanese_text_alloc(const void *bytes, size_t size) { return text_alloc(bytes, size, 0); }
+void *orre_xd_official_text_alloc(const void *bytes, size_t size) { return text_alloc(bytes, size, 1); }
+
+int orre_xd_official_pointer(const void *text) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    return locale && locale->official_text_pool &&
+        (uintptr_t)text - (uintptr_t)locale->official_text_pool < locale->official_text_bytes;
+}
+
+void orre_xd_japanese_origin(const void *bank, unsigned kind, const char *archive, unsigned resource) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    if (!locale || !locale->origin || !bank) return;
+    OrreXdTextOrigin source = {.kind = kind, .resource = resource};
+    if (kind == ORRE_XD_ORIGIN_FSYS) {
+        const char *name = orre_guest_checked(runtime->window, archive, sizeof source.archive - 6, NULL);
+        if (!name) return;
+        const char *end = memchr(name, 0, sizeof source.archive - 6);
+        if (!end || end == name) return;
+        const size_t length = (size_t)(end - name);
+        memcpy(source.archive, name, length);
+        memcpy(source.archive + length, ".fsys", 6);
+    }
+    locale->origin(locale->context, bank, &source);
 }
 
 uint32_t orre_xd_native_text_lines(uint32_t font, uint32_t height);
@@ -75,7 +105,7 @@ void orre_xd_japanese_box(uint32_t key, uint32_t kind, uint32_t width, uint32_t 
     locale->boxes[slot].box = (OrreXdTextBox){kind, width, lines};
 }
 
-uint8_t *orre_xd_japanese_message(uint32_t key, uint32_t font, uint8_t *original) {
+uint8_t *orre_xd_japanese_message(uint32_t key, uint32_t font, uint8_t *original, const void *bank) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
     if (!locale || !locale->translate || font > 1) return original;
@@ -87,18 +117,21 @@ uint8_t *orre_xd_japanese_message(uint32_t key, uint32_t font, uint8_t *original
     OrreXdTextBox box = {0};
     if (locale->boxes[slot].key == key) box = locale->boxes[slot].box;
     if (box.lines) box.lines = orre_xd_native_text_lines(font, box.lines);
-    void *translated = locale->translate(locale->context, key, font, native, extent, box);
+    void *translated = locale->translate(locale->context, key, font, native, extent, box, bank);
     return translated ? translated : original;
 }
 
-void *orre_xd_japanese_glyph(uint32_t font, uint32_t code, uint32_t *entry_offset) {
+static void *glyph_bank(uint32_t font, uint32_t code, uint32_t *entry_offset, int official) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
-    if (!locale || font > 1 || code > 0xffff || !locale->banks[font]) return NULL;
-    if (!locale->guest_banks[font])
-        locale->guest_banks[font] = japanese_copy(runtime, locale->banks[font], locale->sizes[font]);
-    if (!locale->guest_banks[font]) return NULL;
-    uint8_t *bank = (uint8_t *)locale->guest_banks[font] + 8;
+    if (!locale || font > 1 || code > 0xffff) return NULL;
+    const void *source = official ? locale->official_banks[font] : locale->banks[font];
+    const size_t size = official ? locale->official_sizes[font] : locale->sizes[font];
+    void **guest = official ? &locale->guest_official_banks[font] : &locale->guest_banks[font];
+    if (!source) return NULL;
+    if (!*guest) *guest = japanese_copy(runtime, source, size);
+    if (!*guest) return NULL;
+    uint8_t *bank = (uint8_t *)*guest + 8;
     unsigned lo = 0, hi = (unsigned)bank[0] << 8 | bank[1];
     while (lo < hi) {
         unsigned mid = lo + (hi - lo) / 2;
@@ -113,4 +146,12 @@ void *orre_xd_japanese_glyph(uint32_t font, uint32_t code, uint32_t *entry_offse
         }
     }
     return NULL;
+}
+
+void *orre_xd_japanese_glyph(uint32_t font, uint32_t code, uint32_t *entry_offset) {
+    return glyph_bank(font, code, entry_offset, 0);
+}
+
+void *orre_xd_official_glyph(uint32_t font, uint32_t code, uint32_t *entry_offset) {
+    return glyph_bank(font, code, entry_offset, 1);
 }

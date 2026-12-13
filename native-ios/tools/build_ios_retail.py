@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '43'
+BUILD = '44'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -100,7 +100,8 @@ def test_mac_disc(work, zstd):
     japanese = work / 'host-xd-japanese'
     run('xcrun', '--sdk', 'macosx', 'clang', '-std=c11', '-Wall', '-Wextra', '-Werror',
         '-I', NATIVE / 'core', NATIVE / 'tests/xd_japanese_test.c',
-        *(NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c')), '-o', japanese)
+        *(NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c',
+             'xd_official_text.c', 'xd_message_source.c')), '-o', japanese)
     records['XD日本語の字形読込・制御・行幅'] = run(japanese)
     print(records['XD日本語の字形読込・制御・行幅'], flush=True)
     slots = work / 'host-xd-field-slots'
@@ -136,7 +137,7 @@ def compile_app(app, work, root, renderer_source):
     objects = []
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
     sources += XD_TEXT_PACK_SOURCES + [XD_MESSAGE_SOURCE, APP / 'xd_japanese_session.m', APP / 'xd_field_slots.m']
-    sources += [NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c')]
+    sources += [NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c', 'xd_official_text.c')]
     sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', APP / 'xd_touch_view.m', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:
         obj = work / f'{source.stem}.o'

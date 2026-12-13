@@ -30,6 +30,7 @@ typedef struct {
     size_t missing_count[2], untracked[2];
 } OrreXdJapaneseFonts;
 
+int orre_xd_fsys_lzss(const uint8_t *input, size_t size, uint8_t *output, size_t output_size);
 int orre_xd_japanese_fonts_read(OrreDiscReader *reader, const uint16_t *codes[2],
     const size_t counts[2], OrreXdJapaneseFonts *out);
 int orre_xd_japanese_fonts_read_locations(OrreDiscReader *reader, const uint16_t *codes[2],

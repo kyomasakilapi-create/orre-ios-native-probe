@@ -399,6 +399,50 @@ static NSString *EscapeHTML(NSString *value) {
     }
 }
 
+- (NSURL *)officialHistoryDirectory {
+    return [[_url URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"GXXJ01-runs" isDirectory:YES];
+}
+
+- (void)recordOfficialJapaneseSummary:(NSString *)summary {
+    @synchronized (self) {
+        if (!_run || !summary.length || summary.length > 16384 || [_run[@"official"] isEqual:summary]) return;
+        NSURL *directory = [self officialHistoryDirectory];
+        if (!OrrePrepareReportDirectory(directory)) return;
+        NSString *entry = [NSString stringWithFormat:@"build %@ ／ 実行ID %@\n%@\n",
+                           _run[@"build"], _run[@"id"], summary];
+        NSURL *file = [directory URLByAppendingPathComponent:[_run[@"id"] stringByAppendingString:@".txt"]];
+        if ([entry writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL])
+            _run[@"official"] = summary;
+    }
+}
+
+- (BOOL)writeOfficialHistoryToURL:(NSURL *)url {
+    @synchronized (self) {
+        NSFileManager *fm = NSFileManager.defaultManager;
+        NSArray<NSURL *> *files = [fm contentsOfDirectoryAtURL:[self officialHistoryDirectory]
+            includingPropertiesForKeys:@[NSURLFileSizeKey, NSURLIsRegularFileKey]
+            options:NSDirectoryEnumerationSkipsHiddenFiles error:NULL];
+        if (!files.count || ![fm createFileAtPath:url.path contents:nil attributes:nil]) return NO;
+        NSFileHandle *stream = [NSFileHandle fileHandleForWritingToURL:url error:NULL];
+        BOOL wrote = NO;
+        for (NSURL *source in files) {
+            if (![source.pathExtension isEqual:@"txt"] ||
+                ![[NSUUID alloc] initWithUUIDString:source.lastPathComponent.stringByDeletingPathExtension]) continue;
+            NSNumber *size = nil, *regular = nil;
+            if (![source getResourceValue:&regular forKey:NSURLIsRegularFileKey error:NULL] || !regular.boolValue ||
+                ![source getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] || size.unsignedLongLongValue > 65536)
+                continue;
+            NSData *entry = [NSData dataWithContentsOfURL:source];
+            if (!entry.length || ![stream writeData:entry error:NULL]) { wrote = NO; break; }
+            if (![stream writeData:[NSData dataWithBytes:"\n" length:1] error:NULL]) { wrote = NO; break; }
+            wrote = YES;
+        }
+        [stream closeFile];
+        if (!wrote) [fm removeItemAtURL:url error:NULL];
+        return wrote;
+    }
+}
+
 - (void)recordJapaneseSummary:(NSString *)summary {
     @synchronized (self) {
         if (!_run || !summary.length || summary.length > JapaneseLimit ||

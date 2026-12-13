@@ -14,7 +14,8 @@ import sys
 from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
 from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_frame_fifo_submit,
                            adapt_musyx_callback, adapt_musyx_pcm, adapt_musyx_stream)
-from xd_japanese_source import adapt_japanese_dialogue, adapt_japanese_lookup, adapt_japanese_menu
+from xd_japanese_source import (adapt_japanese_dialogue, adapt_japanese_lookup, adapt_japanese_menu,
+                                adapt_official_archive_origin, adapt_official_boot_banks, adapt_official_floor_banks)
 from xd_field_save_source import FIELD_SAVE_ADAPTERS
 from extra_data import NATIVE_DESTRUCTOR
 from xd_symbol_refs import data_references
@@ -114,6 +115,13 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                 if unit == 'game_pxdvs_app_menu_window':
                     adapted = work / source.name
                     adapted.write_text(adapt_japanese_menu(source.read_text(encoding='utf-8')), encoding='utf-8')
+                    source = adapted
+                origin_adapter = {'game_pokecolo': adapt_official_boot_banks,
+                                  'game_floorRead': adapt_official_floor_banks,
+                                  'game_pxdvs_GSAPI_GSfsys_GSfsys2': adapt_official_archive_origin}.get(unit)
+                if origin_adapter:
+                    adapted = work / source.name
+                    adapted.write_text(origin_adapter(source.read_text(encoding='utf-8')), encoding='utf-8')
                     source = adapted
                 if unit in FIELD_SAVE_ADAPTERS:
                     adapted = work / source.name

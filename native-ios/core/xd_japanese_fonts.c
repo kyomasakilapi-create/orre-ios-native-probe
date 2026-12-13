@@ -15,6 +15,7 @@ typedef struct {
     size_t font_bytes;
     int named_shared_rel;
     int explicit_location;
+    int all_glyphs;
 } FontScan;
 
 static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
@@ -37,7 +38,7 @@ static size_t scan_bank(FontScan *scan, const uint8_t *bank, size_t length, Orre
     size_t count = be16(bank);
     size_t entries_end = BankHeader + count * EntryBytes;
     size_t data = orre_read_be32(bank + 4);
-    if (count < (font < 0 || font > 1 ? MinRawGlyphs : 1) || count > 20000 ||
+    if (count < (font < 0 || font > 1 ? (scan->all_glyphs ? 64 : MinRawGlyphs) : 1) || count > 20000 ||
         data < entries_end || data > length) return 0;
 
     size_t end = data;
@@ -85,8 +86,14 @@ static size_t scan_bank(FontScan *scan, const uint8_t *bank, size_t length, Orre
         if (!bytes) continue;
         uint32_t word = orre_read_be32(entry + 4);
         for (int f = 0; f < 2; ++f) {
+            if (scan->all_glyphs && font >= 0 && font <= 1 && f != font) continue;
             // Prefer a bank explicitly tagged for this font. A validated bare bank can supply a missing glyph.
             unsigned rank = f == font ? (scan->explicit_location ? 5 : 3) : font < 0 ? 2 : 1;
+            if (scan->all_glyphs && !scan->priority[f][code]) {
+                scan->priority[f][code] = 1;
+                ++scan->missing[f];
+                ++scan->out->wanted[f];
+            }
             if (!scan->priority[f][code] || scan->priority[f][code] > rank + 1) continue;
             OrreXdFontGlyph *glyph = &scan->glyphs[f][code];
             if (glyph->bitmap && scan->priority[f][code] == rank + 1) continue;
@@ -167,7 +174,7 @@ static void scan_rel(FontScan *scan, const uint8_t *data, size_t size, OrreXdFon
     }
 }
 
-static int uncompress_font(const uint8_t *in, size_t size, uint8_t *out, size_t want) {
+int orre_xd_fsys_lzss(const uint8_t *in, size_t size, uint8_t *out, size_t want) {
     if (size < 16 || memcmp(in, "LZSS", 4) || orre_read_be32(in + 4) != want) return 0;
     uint8_t ring[4096] = {0};
     size_t at = 16, written = 0;
@@ -234,7 +241,7 @@ static uint8_t *read_member(FontScan *scan, OrreDiscReader *reader, const OrreDi
     }
     if (compressed) {
         uint8_t *font = malloc(size);
-        const int ok = font && uncompress_font(raw, stored, font, size);
+        const int ok = font && orre_xd_fsys_lzss(raw, stored, font, size);
         free(raw);
         if (!ok) { free(font); return NULL; }
         raw = font;
@@ -372,16 +379,16 @@ static void scan_locations(FontScan *scan, OrreDiscReader *reader, const OrreDis
 int orre_xd_japanese_fonts_read_locations(OrreDiscReader *reader, const uint16_t *codes[2],
     const size_t counts[2], const OrreXdFontLocation *locations, size_t count, OrreXdJapaneseFonts *out) {
     OrreDiscLayout layout;
-    if (!out || !reader || !orre_disc_reader_inspect(reader, &layout) || strcmp(layout.game_id, "GC6J01")) return 0;
+    if (!out || !reader || !orre_disc_reader_inspect(reader, &layout) || (strcmp(layout.game_id, "GC6J01") && strcmp(layout.game_id, "GXXJ01"))) return 0;
     out->shared_rel_member = -1;
-    FontScan scan = {.out = out};
+    FontScan scan = {.out = out, .all_glyphs = !codes && !strcmp(layout.game_id, "GXXJ01")};
     int result = 0;
     for (unsigned f = 0; f < 2; ++f) {
         scan.glyphs[f] = calloc(65536, sizeof *scan.glyphs[f]);
         scan.priority[f] = calloc(65536, 1);
         scan.origin[f] = calloc(65536, 1);
         if (!scan.glyphs[f] || !scan.priority[f] || !scan.origin[f]) goto done;
-        for (size_t i = 0; i < counts[f]; ++i) {
+        for (size_t i = 0; codes && i < counts[f]; ++i) {
             if (codes[f][i] == 0x20 || codes[f][i] == 0x3000 || scan.priority[f][codes[f][i]]) continue;
             scan.priority[f][codes[f][i]] = 1;
             ++scan.missing[f];

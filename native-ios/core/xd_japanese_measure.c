@@ -214,6 +214,18 @@ OrreXdJapaneseResult orre_xd_japanese_layout(const uint8_t *original, size_t ori
                                              font, width, box, observed, widths, (OrreXdBoxDigits){0});
 }
 
+OrreXdJapaneseResult orre_xd_official_layout(const uint8_t *text, size_t size, unsigned font,
+    OrreXdGlyphWidth width, OrreXdTextBox box, OrreXdJapaneseWidths *widths) {
+    TextSize line;
+    const OrreXdJapaneseResult result = layout_size(text, size, font, width, (OrreXdBoxDigits){0}, &line);
+    if (result != ORRE_XD_JP_OK) return result;
+    *widths = (OrreXdJapaneseWidths){.translated = line.plain, .estimate = line.estimated,
+        .lines = line.lines, .limit = box.width, .line_limit = box.lines, .box_limit = box.width != 0};
+    if (box.width && line.plain > box.width) widths->line_over = line.plain - box.width;
+    if (box.lines && line.lines > box.lines) widths->line_count_over = line.lines - box.lines;
+    return widths->line_over || widths->line_count_over ? ORRE_XD_JP_WIDTH : ORRE_XD_JP_OK;
+}
+
 static int dialogue_break_allowed(unsigned before, unsigned after) {
     if (!before || after == 0x20 || after == 0x3000) return 0;
     switch (before) {

@@ -17,26 +17,48 @@ def adapt_japanese_lookup(text):
     text = insert(text, '    s16 rw = (s16)(GSmsgGetRect(msg) >> 16);', '''    orre_xd_japanese_box(
         msg, h > 0 && h <= 32 ? 3 : 2, w > 0 ? w : 0, h > 0 ? h : 0);
     s16 rw = (s16)(GSmsgGetRect(msg) >> 16);''')
-    text = text.replace(anchor, '''extern "C" u8* orre_xd_japanese_message(u32 key, u32 font, u8* original);
+    text = text.replace(anchor, '''extern "C" u8* orre_xd_japanese_message(u32 key, u32 font, u8* original, const void* bank);
 extern "C" void orre_xd_japanese_box(u32, u32, u32, u32);
 extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
+extern "C" void* orre_xd_official_glyph(u32 font, u32 code, u32* entryOffset);
+extern "C" int orre_xd_official_pointer(const void*);
+extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
 
 '''+anchor)
-    text = text.replace(original, 'return orre_xd_japanese_message(key, bank->font, (u8*)bank + entries[mid].offset);')
+    text = text.replace(original, 'return orre_xd_japanese_message(key, bank->font, (u8*)bank + entries[mid].offset, bank);')
+    text = insert(text, 's32 GSmsgClose(MsgBank* bank)\n{',
+                  's32 GSmsgClose(MsgBank* bank)\n{\n    orre_xd_japanese_origin(bank, 0, 0, 0);')
     lookup = 'static FontEntry* _msgGetCodeInfo(MSG_TASK_WORK* t, u16 code, tagFONT_INFO** out)'
     begin = text.index(lookup + '\n{')
     end = text.index('static inline void msgShadowQuad', begin)
     search = text[begin:end].replace(lookup, lookup[:-1].replace('_msgGetCodeInfo', 'findGlyphWithOrigin') +
                                      ', u32* origin)', 1)
+    body = search.index('\n{') + 2
+    search = search[:body] + '''
+    if (orre_xd_official_pointer(t->base) || orre_xd_official_pointer(t->ip)) {
+        u32 offset = 0;
+        tagFONT_INFO* bank = (tagFONT_INFO*)orre_xd_official_glyph(t->font, code, &offset);
+        if (bank) {
+            if (out) *out = bank;
+            if (origin) *origin = 4;
+            return (FontEntry*)((u8*)bank + offset);
+        }
+    }
+''' + search[body:]
     search = insert(search, '                return e;', '                if (origin) *origin = 1;\n                return e;')
     tail = '    return 0;\n}'
     if search.count(tail) != 1:
         raise ValueError('固定XDの字形検索の末尾が一致しません')
     search = search.replace(tail, '''    u32 entryOffset = 0;
     tagFONT_INFO* supplementalBank = (tagFONT_INFO*)orre_xd_japanese_glyph(t->font, code, &entryOffset);
+    u32 source = 2;
+    if (!supplementalBank) {
+        source = 4;
+        supplementalBank = (tagFONT_INFO*)orre_xd_official_glyph(t->font, code, &entryOffset);
+    }
     if (!supplementalBank) return 0;
     if (out) *out = supplementalBank;
-    if (origin) *origin = 2;
+    if (origin) *origin = source;
     return (FontEntry*)((u8*)supplementalBank + entryOffset);
 }
 
@@ -133,3 +155,33 @@ def adapt_japanese_menu(text):
     return insert(text, '            rect = GSmsgGetRect(item->msg);', '''            if (item->w > 0 && item->h > 0)
                 orre_xd_japanese_box(GC_ADDR32(item->msg), item->h <= 32 ? 3 : 2, item->w, item->h);
             rect = GSmsgGetRect(item->msg);''')
+
+
+def adapt_official_boot_banks(text):
+    from xd_field_save_source import insert
+    for name in ('common_tbl', 'system_error_tbl', 'debug_menu_tbl'):
+        anchor = f'    GSmsgOpen({name});'
+        text = insert(text, anchor, f'    orre_xd_japanese_origin({name}, 1, 0, 0);\n' + anchor)
+    anchor = '    GSmsgOpen((s32*)tableResBiosGetResPtr(1));'
+    text = insert(text, anchor, '    void* sharedText = tableResBiosGetResPtr(1);\n'
+                  '    orre_xd_japanese_origin(sharedText, 2, 0, 0);\n    GSmsgOpen(sharedText);')
+    return 'extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);\n' + text
+
+
+def adapt_official_floor_banks(text):
+    from xd_field_save_source import insert
+    return ('extern "C" void orre_xd_native_fsys_text_origin(unsigned, unsigned, const void*);\n' +
+            insert(text, '        GSmsgOpen(res);',
+                   '        orre_xd_native_fsys_text_origin(group, id, res);\n        GSmsgOpen(res);'))
+
+
+def adapt_official_archive_origin(text):
+    from xd_field_save_source import insert
+    anchor = 'static void _fsysDelBGWork(FsysBG* bg) {'
+    return ('extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);\n' +
+            insert(text, anchor, '''void orre_xd_native_fsys_text_origin(u32 group, u32 resource, const void* bank) {
+    FsysGroup* archive = _fsysGetGROUP(group);
+    if (archive) orre_xd_japanese_origin(bank, 3, (const char*)archive->name, resource);
+}
+
+''' + anchor))

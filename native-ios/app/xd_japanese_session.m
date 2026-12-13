@@ -28,14 +28,52 @@ static int read_font_bytes(void *context, uint64_t offset, void *destination, si
     return 1;
 }
 
+enum { OfficialUsed, OfficialControls, OfficialMissing, OfficialWide, OfficialGlyph,
+       OfficialPack, OfficialEnglish, OfficialOutcomeCount };
+
+static OrreDiscReader *open_disc(NSDictionary *receipt, int *fd) {
+    *fd = -1;
+    NSURL *url = receipt[@"local_url"];
+    if (!url) return NULL;
+    *fd = open(url.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    struct stat info;
+    if (*fd < 0 || fstat(*fd, &info) || !S_ISREG(info.st_mode) ||
+        (uint64_t)info.st_size != [receipt[@"bytes"] unsignedLongLongValue]) return NULL;
+    return orre_disc_reader_open(read_font_bytes, fd, (uint64_t)info.st_size, NULL, 0);
+}
+
+static _Thread_local const OrreXdJapaneseFonts *measuringOfficial;
+
+static int official_width(unsigned font, unsigned code) {
+    if (code == 0x20 || code == 0x3000) return orre_xd_native_glyph_width(font, code);
+    if (font > 1 || !measuringOfficial->bank[font].bytes) return -1;
+    const uint8_t *bank = measuringOfficial->bank[font].bytes + 8;
+    unsigned lo = 0, hi = (unsigned)bank[0] << 8 | bank[1];
+    while (lo < hi) {
+        const unsigned mid = lo + (hi - lo) / 2;
+        const uint8_t *entry = bank + 16 + mid * 8;
+        const unsigned value = (unsigned)entry[0] << 8 | entry[1];
+        if (value == code) return entry[2];
+        if (value < code) lo = mid + 1;
+        else hi = mid;
+    }
+    return -1;
+}
+
 @interface OrreXdJapaneseSession ()
-- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent box:(OrreXdTextBox)box;
+- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
+                   box:(OrreXdTextBox)box bank:(const void *)bank;
+- (void)registerBank:(const void *)bank origin:(const OrreXdTextOrigin *)origin;
 @end
 
-static void *translate(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent, OrreXdTextBox box) {
+static void *translate(void *context, uint32_t key, unsigned font, const uint8_t *source, size_t extent, OrreXdTextBox box, const void *bank) {
     @autoreleasepool {
-        return [(__bridge OrreXdJapaneseSession *)context translateKey:key font:font source:source extent:extent box:box];
+        return [(__bridge OrreXdJapaneseSession *)context translateKey:key font:font source:source extent:extent box:box bank:bank];
     }
+}
+
+static void register_origin(void *context, const void *bank, const OrreXdTextOrigin *origin) {
+    @autoreleasepool { [(__bridge OrreXdJapaneseSession *)context registerBank:bank origin:origin]; }
 }
 
 static BOOL boundedInteger(id value, int minimum, int maximum) {
@@ -93,7 +131,16 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
 
 @implementation OrreXdJapaneseSession {
     OrreXdTextPack *_pack;
-    OrreXdJapaneseFonts _fonts;
+    OrreXdJapaneseFonts _fonts, _officialFonts;
+    int _jpFD, _usFD;
+    OrreDiscReader *_jp, *_us;
+    NSCache<NSString *,NSData *> *_officialCache;
+    NSMutableDictionary<NSValue *,NSData *> *_origins;
+    NSMutableSet<NSString *> *_officialSeen[4][OfficialOutcomeCount];
+    NSMutableSet<NSString *> *_missingGlyphs;
+    NSMutableDictionary<NSNumber *,NSMutableArray<NSString *> *> *_officialExamples;
+    NSMutableSet<NSString *> *_noBank;
+    NSMutableDictionary<NSData *,NSValue *> *_officialText;
     OrreXdJapanese _core;
     NSMutableDictionary<NSData *, NSValue *> *_text;
     NSMutableDictionary<NSNumber *, NSString *> *_sourceComparisons;
@@ -111,9 +158,28 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     NSString *_fontLocationStatus;
 }
 
-- (instancetype)initWithPack:(OrreXdTextPack *)pack source:(NSDictionary *)source {
+- (instancetype)initWithPack:(OrreXdTextPack *)pack source:(NSDictionary *)source
+                        official:(NSDictionary *)official runtime:(NSDictionary *)runtime {
     if (!(self = [super init])) return nil;
     _pack = pack;
+    _jp = open_disc(official, &_jpFD);
+    _usFD = -1;
+    if (_jp) {
+        _us = open_disc(runtime, &_usFD);
+        _officialCache = [NSCache new];
+        _officialCache.totalCostLimit = 20 * 1024 * 1024;
+        _officialCache.countLimit = 48;
+        _noBank = [NSMutableSet set];
+        _origins = [NSMutableDictionary dictionary];
+        _officialText = [NSMutableDictionary dictionary];
+        _officialExamples = [NSMutableDictionary dictionary];
+        _missingGlyphs = [NSMutableSet set];
+        for (unsigned kind = 0; kind < 4; ++kind)
+            for (unsigned outcome = 0; outcome < OfficialOutcomeCount; ++outcome)
+                _officialSeen[kind][outcome] = [NSMutableSet set];
+        const size_t all[2] = {0, 0};
+        orre_xd_japanese_fonts_read(_jp, NULL, all, &_officialFonts);
+    }
     _text = [NSMutableDictionary dictionary];
     _sourceComparisons = [NSMutableDictionary dictionary];
     _widthComparisons = [NSMutableDictionary dictionary];
@@ -157,14 +223,17 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     if (fd >= 0) close(fd);
     _core.context = (__bridge void *)self;
     _core.translate = translate;
+    _core.origin = _jp ? register_origin : NULL;
     for (unsigned font=0; font<2; ++font) {
         _core.banks[font] = _fonts.bank[font].bytes;
         _core.sizes[font] = _fonts.bank[font].size;
+        _core.official_banks[font] = _officialFonts.bank[font].bytes;
+        _core.official_sizes[font] = _officialFonts.bank[font].size;
     }
     return self;
 }
 
-- (OrreXdJapanese *)core { return _fonts.found[0] || _fonts.found[1] ? &_core : NULL; }
+- (OrreXdJapanese *)core { return _jp || _fonts.found[0] || _fonts.found[1] ? &_core : NULL; }
 
 - (NSString *)fontStatus {
     const size_t found = _fonts.found[0]+_fonts.found[1], wanted = _fonts.wanted[0]+_fonts.wanted[1];
@@ -242,7 +311,14 @@ static NSUInteger glyphClass(uint16_t code) {
     }
 }
 
-- (void)dealloc { orre_xd_japanese_fonts_free(&_fonts); }
+- (void)dealloc {
+    orre_xd_japanese_fonts_free(&_fonts);
+    orre_xd_japanese_fonts_free(&_officialFonts);
+    if (_jp) orre_disc_reader_close(_jp);
+    if (_us) orre_disc_reader_close(_us);
+    if (_jpFD >= 0) close(_jpFD);
+    if (_usFD >= 0) close(_usFD);
+}
 
 enum {
     AmbiguousSource = ORRE_XD_JP_ORIGINAL_GLYPH + 1,
@@ -282,7 +358,7 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     [metrics->line appendFormat:@" %u/f%u:%u/%@", ordinal, font, width, label];
 }
 
-- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent box:(OrreXdTextBox)box {
+- (void *)translatePackKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent box:(OrreXdTextBox)box {
     NSUInteger index = ((NSUInteger)key << 1) | font;
     if (![_pack hasGuestCandidateForKey:key font:font]) {
         @synchronized (self) {
@@ -403,6 +479,133 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     return out;
 }
 
+- (void)registerBank:(const void *)bank origin:(const OrreXdTextOrigin *)origin {
+    NSValue *index = [NSValue valueWithPointer:bank];
+    if (origin->kind == ORRE_XD_ORIGIN_UNKNOWN) [_origins removeObjectForKey:index];
+    else _origins[index] = [NSData dataWithBytes:origin length:sizeof *origin];
+}
+
+- (NSData *)officialBankFor:(OrreXdTextOrigin)origin key:(uint32_t)key font:(unsigned)font {
+    NSString *index = [NSString stringWithFormat:@"%u/%u/%s/%u/%u",
+                       origin.kind, origin.resource, origin.archive, key >> 20, font];
+    NSData *bank = [_officialCache objectForKey:index];
+    if (!bank && ![_noBank containsObject:index]) {
+        size_t length = 0;
+        void *bytes = orre_xd_official_bank(_jp, _us, &origin, key >> 20, font, &length);
+        if (bytes) {
+            bank = [NSData dataWithBytesNoCopy:bytes length:length freeWhenDone:YES];
+            [_officialCache setObject:bank forKey:index cost:length];
+        } else if (_noBank.count < 4096) [_noBank addObject:index];
+    }
+    return bank;
+}
+
+typedef struct {
+    __unsafe_unretained NSMutableSet<NSString *> *codes;
+} MissingOfficialGlyphs;
+
+static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
+    MissingOfficialGlyphs *glyphs = context;
+    if (official_width(font, code) <= 0 && glyphs->codes.count < 65536)
+        [glyphs->codes addObject:[NSString stringWithFormat:@"%u/%u", font, code]];
+}
+
+- (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
+                   box:(OrreXdTextBox)box bank:(const void *)bank {
+    if (!_jp) return [self translatePackKey:key font:font source:source extent:extent box:box];
+    OrreXdTextOrigin origin = {0};
+    NSData *registered = _origins[[NSValue valueWithPointer:bank]];
+    if (registered) [registered getBytes:&origin length:sizeof origin];
+    const unsigned kind = origin.kind;
+    NSData *fromDisc = [self officialBankFor:origin key:key font:font];
+    OrreXdMessageSource entry;
+    OrreXdJapaneseWidths widths = {0};
+    unsigned outcome = OfficialMissing;
+    NSString *reason = kind ? @"該当バンク・番号なし" : @"出所未確定";
+    void *output = NULL;
+    if (fromDisc && orre_xd_message_source(fromDisc.bytes, fromDisc.length, key, &entry)) {
+        if (!orre_xd_official_same_controls(source, extent, entry.bytes, entry.length + 2)) {
+            outcome = OfficialControls;
+            reason = @"制御コード不一致";
+        } else {
+            measuringOfficial = &_officialFonts;
+            const OrreXdJapaneseResult fit = orre_xd_official_layout(entry.bytes, entry.length + 2, font,
+                                                                   official_width, box, &widths);
+            if (fit == ORRE_XD_JP_GLYPH) {
+                outcome = OfficialGlyph;
+                reason = @"日本版字形なし";
+                @synchronized (self) {
+                    MissingOfficialGlyphs glyphs = {_missingGlyphs};
+                    orre_xd_japanese_glyphs(entry.bytes, entry.length + 2, font, recordMissingGlyph, &glyphs);
+                }
+            } else if (fit == ORRE_XD_JP_WIDTH) {
+                outcome = OfficialWide;
+                reason = [NSString stringWithFormat:@"枠 %u px／実測 %u px／超過 %u px／%u/%u行",
+                          widths.limit, widths.translated, widths.line_over, widths.lines, widths.line_limit];
+            } else if (fit == ORRE_XD_JP_OK) {
+                NSData *text = [NSData dataWithBytes:entry.bytes length:entry.length + 2];
+                output = [_officialText[text] pointerValue];
+                if (!output) {
+                    output = orre_xd_official_text_alloc(text.bytes, text.length);
+                    if (output) _officialText[text] = [NSValue valueWithPointer:output];
+                }
+                outcome = output ? OfficialUsed : OfficialMissing;
+                reason = output ? nil : @"文章用メモリー上限";
+            }
+            measuringOfficial = NULL;
+        }
+    }
+    void *fallback = output ? NULL : [self translatePackKey:key font:font source:source extent:extent box:box];
+    NSString *label = itemLabel(((NSUInteger)key << 1) | font);
+    NSString *identity = [NSString stringWithFormat:@"%s/%u/%@", origin.archive, origin.resource, label];
+    @synchronized (self) {
+        NSMutableSet *seen = _officialSeen[kind][outcome];
+        if (seen.count < 100000 && ![seen containsObject:identity]) {
+            [seen addObject:identity];
+            if (reason) {
+                NSNumber *index = @(outcome);
+                NSMutableArray *examples = _officialExamples[index];
+                if (!examples) _officialExamples[index] = examples = [NSMutableArray array];
+                if (examples.count < 30) [examples addObject:[NSString stringWithFormat:@"%@ %@", label, reason]];
+            }
+        }
+        if (!output) {
+            NSMutableSet *chosen = _officialSeen[kind][fallback ? OfficialPack : OfficialEnglish];
+            if (chosen.count < 100000) [chosen addObject:identity];
+        }
+    }
+    return output ?: fallback;
+}
+
+- (NSString *)officialSummaryWithIDs:(BOOL)includeIDs {
+    if (!_jp) return nil;
+    @synchronized (self) {
+        size_t banks = 0;
+        for (size_t i = 0; i < _officialFonts.source_count; ++i)
+            if (!_officialFonts.sources[i].rejection && _officialFonts.sources[i].entries > _officialFonts.sources[i].blank) ++banks;
+        NSMutableString *summary = [NSMutableString stringWithFormat:
+            @"GXXJ01 字形｜採用束 %zu（記録上限外 %zu）／ f0 %zu字・f1 %zu字 ／ 使用時の欠字 %lu字",
+            banks, _officialFonts.sources_omitted, _officialFonts.found[0], _officialFonts.found[1],
+            (unsigned long)_missingGlyphs.count];
+        NSArray *origins = @[@"出所未確定", @"DOL", @"common_rel", @"FSYS"];
+        for (unsigned kind = 0; kind < origins.count; ++kind) {
+            [summary appendFormat:@"\n%@｜正式文 %lu ／ 制御不一致 %lu ／ 該当なし %lu ／ はみ出し %lu ／ 欠字 %lu ／ 自前パック %lu ／ 英語 %lu",
+                origins[kind], (unsigned long)_officialSeen[kind][OfficialUsed].count,
+                (unsigned long)_officialSeen[kind][OfficialControls].count,
+                (unsigned long)_officialSeen[kind][OfficialMissing].count,
+                (unsigned long)_officialSeen[kind][OfficialWide].count,
+                (unsigned long)_officialSeen[kind][OfficialGlyph].count,
+                (unsigned long)_officialSeen[kind][OfficialPack].count,
+                (unsigned long)_officialSeen[kind][OfficialEnglish].count];
+        }
+        if (includeIDs)
+            for (NSNumber *kind in @[@(OfficialControls), @(OfficialMissing), @(OfficialWide), @(OfficialGlyph)])
+                if (_officialExamples[kind].count)
+                    [summary appendFormat:@"\n%@", [_officialExamples[kind] componentsJoinedByString:@"\n"]];
+        return summary;
+    }
+}
+
 - (NSString *)summaryWithItemIDs:(BOOL)includeIDs {
     @synchronized (self) {
         NSMutableIndexSet *all = [NSMutableIndexSet indexSet];
@@ -414,6 +617,8 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
         }
         NSMutableString *summary = [NSMutableString stringWithFormat:@"%@\n日本語差し替え %lu件 ／ 英語へ戻した候補 %lu件 ／ 訳文なし %lu件",
             self.fontStatus,(unsigned long)_translated.count,(unsigned long)all.count,(unsigned long)_unlisted.count];
+        NSString *official = [self officialSummaryWithIDs:includeIDs];
+        if (official) [summary insertString:[official stringByAppendingString:@"\n"] atIndex:0];
         [summary appendFormat:@"\n余裕採用 %lu件", (unsigned long)_marginAdopted.count];
         if (reasons.count) [summary appendFormat:@"\n理由別 %@",[reasons componentsJoinedByString:@" ／ "]];
         [summary appendFormat:@"\n最終差し替えID %@ ／ 最終復帰ID %@",_lastTranslation ?: @"なし",_lastFallback ?: @"なし"];

@@ -1,16 +1,18 @@
 /* Invented glyphs and control streams. No disc or text pack is needed. */
 #include "xd_japanese.h"
 #include "xd_japanese_fonts.h"
+#include "xd_message_source.h"
 #include "guest_access.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-struct OrreDiscReader { uint8_t disk[32768], fsys[512]; int common; };
+struct OrreDiscReader { uint8_t disk[32768], fsys[512]; int common, official; };
 
 int orre_disc_reader_inspect(OrreDiscReader *r, OrreDiscLayout *layout) {
-    (void)r;
     *layout = (OrreDiscLayout){.game_id = "GC6J01", .fst_entries = 2};
+    if (r->official) memcpy(layout->game_id, "GXXJ01", 7);
     return 1;
 }
 int orre_disc_reader_read(OrreDiscReader *r, uint64_t offset, void *to, size_t size) {
@@ -26,10 +28,92 @@ int orre_disc_reader_entry(OrreDiscReader *r, uint32_t entry, OrreDiscFile *file
 const char *orre_disc_reader_entry_name(OrreDiscReader *r, uint32_t entry) {
     return entry == 1 ? (r->common ? "common.fsys" : "fixture_font.fsys") : NULL;
 }
+int orre_disc_reader_find(OrreDiscReader *r, const char *name, OrreDiscFile *file) {
+    return !strcmp(name, orre_disc_reader_entry_name(r, 1)) && orre_disc_reader_entry(r, 1, file);
+}
 int orre_disc_reader_read_file(OrreDiscReader *r, uint32_t entry, uint64_t off, void *to, size_t size) {
     if (entry != 1 || off > sizeof r->fsys || size > sizeof r->fsys - off) return 0;
     memcpy(to, r->fsys + off, size);
     return 1;
+}
+
+static void message_bank(uint8_t *bank, unsigned group, unsigned key, unsigned character) {
+    bank[1] = (uint8_t)group;
+    bank[3] = 1;
+    bank[5] = 1;
+    bank[6] = 'J';
+    bank[7] = 'P';
+    orre_write_be32(bank + 16, key);
+    orre_write_be32(bank + 20, 24);
+    bank[24] = character >> 8;
+    bank[25] = character & 255;
+    bank[26] = 0xff;
+    bank[27] = 0xff;
+    bank[28] = 0x34;
+}
+
+static void fsys(OrreDiscReader *disc, uint32_t id, const char *name) {
+    memcpy(disc->fsys, "FSYS", 4);
+    orre_write_be32(disc->fsys + 0x0c, 1);
+    orre_write_be32(disc->fsys + 0x18, 0x40);
+    orre_write_be32(disc->fsys + 0x40, 0x48);
+    orre_write_be32(disc->fsys + 0x48, 0x50);
+    orre_write_be32(disc->fsys + 0x50, id);
+    orre_write_be32(disc->fsys + 0x54, 0x100);
+    orre_write_be32(disc->fsys + 0x58, 0x100);
+    orre_write_be32(disc->fsys + 0x70, 7);
+    orre_write_be32(disc->fsys + 0x74, 0x90);
+    memcpy(disc->fsys + 0x90, name, strlen(name) + 1);
+}
+
+static void official_lookup(void) {
+    OrreDiscReader jp = {0}, us = {0};
+    const uint32_t key = (4u << 20) | 99, source_id = 0x221;
+    fsys(&us, source_id, "fixture_dialogue");
+    fsys(&jp, 0x321, "fixture_dialogue");
+    message_bank(jp.fsys + 0x100, 4, 99, 0x3044);
+    orre_write_be32(jp.disk + 0x420, 0x600);
+    orre_write_be32(jp.disk + 0x600 + 10 * 4, 0x100);
+    orre_write_be32(jp.disk + 0x600 + 0x90 + 10 * 4, 0x100);
+    message_bank(jp.disk + 0x700, 4, 99, 0x3042);
+    const OrreXdTextOrigin dol = {.kind = ORRE_XD_ORIGIN_DOL};
+    OrreXdTextOrigin archive = {.kind = ORRE_XD_ORIGIN_FSYS, .resource = source_id, .archive = "fixture_font.fsys"};
+    size_t size = 0;
+    OrreXdMessageSource entry;
+    uint8_t *bank = orre_xd_official_bank(&jp, &us, &dol, 4, 1, &size);
+    assert(bank && orre_xd_message_source(bank, size, key, &entry) && entry.bytes[1] == 0x42);
+    assert(!orre_xd_message_source(bank, size, key + 1, &entry));
+    free(bank);
+    bank = orre_xd_official_bank(&jp, &us, &archive, 4, 1, &size);
+    assert(bank && orre_xd_message_source(bank, size, key, &entry) && entry.bytes[1] == 0x44);
+    const uint8_t english[] = {0, 'A', 0xff, 0xff, 0x34, 0, 0};
+    const uint8_t other_control[] = {0, 'B', 0xff, 0xff, 0x35, 0, 0};
+    const unsigned english_fallback = orre_xd_official_same_controls(other_control, sizeof other_control,
+                                      entry.bytes, entry.length + 2) ? 0 : 1;
+    assert(english_fallback);
+    assert(orre_xd_official_same_controls(english, sizeof english, entry.bytes, entry.length + 2));
+    assert(!orre_xd_official_same_controls(english, sizeof english, entry.bytes, entry.length + 1));
+    free(bank);
+    jp.fsys[0x90] = 'X';
+    assert(!orre_xd_official_bank(&jp, &us, &archive, 4, 1, &size));
+    jp.fsys[0x90] = 'f';
+    archive.resource++;
+    assert(!orre_xd_official_bank(&jp, &us, &archive, 4, 1, &size));
+    jp.common = 1;
+    fsys(&jp, 0x321, "common_rel");
+    uint8_t *rel = jp.fsys + 0x100;
+    memset(rel, 0, 0x100);
+    orre_write_be32(rel, 1);
+    orre_write_be32(rel + 0x0c, 1);
+    orre_write_be32(rel + 0x10, 0x40);
+    orre_write_be32(rel + 0x1c, 3);
+    orre_write_be32(rel + 0x40, 0x48);
+    orre_write_be32(rel + 0x44, 0x80);
+    message_bank(rel + 0x48, 4, 99, 0x304a);
+    const OrreXdTextOrigin common = {.kind = ORRE_XD_ORIGIN_REL};
+    bank = orre_xd_official_bank(&jp, &us, &common, 4, 1, &size);
+    assert(bank && orre_xd_message_source(bank, size, key, &entry) && entry.bytes[1] == 0x4a);
+    free(bank);
 }
 
 static int width(unsigned font, unsigned code) {
@@ -126,6 +210,12 @@ static void spaces_in_large_banks(void) {
         assert(!actual.sources[i].rejection);
     }
     orre_xd_japanese_fonts_free(&actual);
+    disc.official = 1;
+    const size_t all[2] = {0, 0};
+    assert(orre_xd_japanese_fonts_read(&disc, NULL, all, &actual));
+    assert(actual.found[0] >= 398 && actual.found[1] >= 398);
+    orre_xd_japanese_fonts_free(&actual);
+    disc.official = 0;
     disc.disk[0x700 + 24 + 300 * 8 + 3] = 65;
     assert(orre_xd_japanese_fonts_read(&disc, required, counts, &actual));
     assert(actual.found[0] == BankCount * 2 - 2 && actual.found[1] == BankCount * 2 - 2);
@@ -134,6 +224,7 @@ static void spaces_in_large_banks(void) {
 }
 
 int main(void) {
+    official_lookup();
     scoped_layout();
     static const uint8_t en[] = {0,'X',0,'Y',0xff,0xff,0x20,0,'Z',0,'W',0,0};
     static const uint8_t ja[] = {0x30,0x42,0xff,0xff,0x20,0x30,0x44,0,0};
@@ -311,5 +402,5 @@ int main(void) {
     assert(actual.locations_expected == 2 && actual.locations_validated == 1 && actual.found[1] == 4);
     orre_xd_japanese_fonts_free(&actual);
     spaces_in_large_banks();
-    puts("PASS: XD Japanese DOL/FSYS/REL glyphs, coverage, control fidelity, and width fallback");
+    puts("PASS: XD Japanese DOL/FSYS/REL origins and glyphs, official fallback, control fidelity, and widths");
 }
