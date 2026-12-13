@@ -57,6 +57,10 @@ static void verify(void *, const OrreXdFieldState *value) {
     assert(orre_xd_field_differences(&saved, value) == 0);
     ++verifications;
 }
+static void status(void *, uint32_t value) {
+    assert(value == ORRE_FIELD_NEW_GAME && pending);
+    pending = false;
+}
 static void progress(void *, uint32_t value) { phases.push_back(value); }
 static uint32_t schedule(void *, uint32_t event, uint32_t stage) {
     if (!pending) return 0;
@@ -70,7 +74,7 @@ static uint32_t schedule(void *, uint32_t event, uint32_t stage) {
     if (result && event == ORRE_RESUME_ACCEPT_A) accepts.push_back(stage);
     return result;
 }
-static const OrreXdFieldSave save = {nullptr, nullptr, observeCapture, load, nullptr, nullptr, verify, progress, schedule};
+static const OrreXdFieldSave save = {nullptr, nullptr, observeCapture, load, nullptr, status, verify, progress, schedule};
 
 static void tick(uint64_t delta = 250 * ms) {
     now += delta;
@@ -316,6 +320,11 @@ int main() {
         {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_CARD_ACK});
     run(Run::manualCard, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE}, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE});
     run(Run::ordinary, {}, {}, {});
+    pending = true;
+    runtime.xd_field_phase = ORRE_FIELD_MENU;
+    orre_xd_field_new_game();
+    assert(!pending && !runtime.xd_field_phase);
+    orre_xd_field_new_game();
 
     OrreXdResumeAuto retry{};
     assert(orre_xd_resume_auto_event(&retry, ORRE_RESUME_PROGRESS, ORRE_RESUME_MENU, 0));

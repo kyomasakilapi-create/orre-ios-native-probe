@@ -205,8 +205,7 @@ def adapt_field_title(source):
                     '''            if (yes == 0) {
                 orre_xd_field_new_game();
                 menuTopExit();''')
-    return (RESUME_HEADER + 'extern "C" unsigned orre_xd_field_try_resume();\n'
-            'extern "C" void orre_xd_field_new_game();\n' + source)
+    return RESUME_HEADER + 'extern "C" unsigned orre_xd_field_try_resume();\n' + source
 
 
 def adapt_field_card(source):

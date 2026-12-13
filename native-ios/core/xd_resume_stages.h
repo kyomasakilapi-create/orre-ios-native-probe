@@ -22,6 +22,7 @@ unsigned orre_xd_field_pending(void);
 unsigned orre_xd_field_phase(unsigned phase);
 void orre_xd_field_card_event(int completed, int result);
 void orre_xd_field_card_prompt(int kind);
+void orre_xd_field_new_game(void);
 
 #ifdef __cplusplus
 }

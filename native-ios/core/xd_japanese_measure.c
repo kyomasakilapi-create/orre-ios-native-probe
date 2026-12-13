@@ -1,5 +1,6 @@
 #include "xd_japanese.h"
 #include "xd_message_source.h"
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -286,9 +287,10 @@ static unsigned line_spacing(unsigned line, unsigned cells, unsigned limit) {
     return (line - limit + cells - 2) / (cells - 1);
 }
 
-size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
-    OrreXdTextBox box, uint8_t *output, size_t capacity, unsigned *spacing) {
+static size_t reflow(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, uint8_t *output, size_t capacity, unsigned *spacing, int *row_limit) {
     *spacing = 0;
+    *row_limit = 0;
     if (!text || !output || !box.width || !box.lines || box.kind == ORRE_TEXT_BUTTON || size > capacity) return 0;
     const uint8_t *end = text + size;
     const uint8_t *breaks[32];
@@ -319,7 +321,7 @@ size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, 
                 if (!no_extra_rows) {
                     // Another line would exceed the box. Re-evaluate the original lines for tracking.
                     if (page_rows < box.lines) return 0;
-                    no_extra_rows = 1;
+                    no_extra_rows = *row_limit = 1;
                     line = (ReflowLine){.cursor = text, .font = font};
                     candidate.cursor = NULL;
                     count = compressed = 0;
@@ -351,7 +353,7 @@ size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, 
             }
             page_rows = (code == 0x10000 || code == 0x10001) ? page_rows + 1 : 1;
             if (page_rows > box.lines && !no_extra_rows && count) {
-                no_extra_rows = 1;
+                no_extra_rows = *row_limit = 1;
                 line = (ReflowLine){.cursor = text, .font = font};
                 candidate.cursor = NULL;
                 count = compressed = 0;
@@ -385,6 +387,96 @@ size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, 
         }
     }
     return 0;
+}
+
+static size_t join_lines(const uint8_t *text, size_t size, uint8_t *joined) {
+    uint8_t *target = joined;
+    unsigned previous = 0;
+    Token token;
+    while (size) {
+        const uint8_t *start = text;
+        if (!next_token(&text, &size, &token)) return 0;
+        if (token.code == 0x10000 || token.code == 0x10001) {
+            if (previous > 0x20 && previous < 0x80 && size >= 2 && text[0] == 0 &&
+                text[1] > 0x20 && text[1] < 0x80) {
+                *target++ = 0;
+                *target++ = 0x20;
+            }
+        } else {
+            memmove(target, start, token.size);
+            target += token.size;
+        }
+        if (!token.code) return (size_t)(target - joined);
+        previous = token.code;
+    }
+    return 0;
+}
+
+size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, uint8_t *output, size_t capacity, unsigned *spacing) {
+    int row_limit;
+    const size_t first = reflow(text, size, font, width, box, output, capacity, spacing, &row_limit);
+    if (first || !row_limit || box.lines < 2 || size > 65536) return first;
+
+    // Repack the overflowing page before reducing the distance between glyphs.
+    uint8_t *joined = malloc(size);
+    if (!joined) return 0;
+    uint8_t *target = output;
+    size_t result = 0;
+    const uint8_t *page = text;
+    unsigned page_font = font, next_font = font;
+    size_t remaining = size;
+    Token token;
+    while (next_token(&text, &remaining, &token)) {
+        const unsigned code = token.code;
+        if (code == 0x10007) next_font = token.operands[0];
+        if (code && (code < 0x10002 || !line_break(code))) continue;
+        const size_t page_size = (size_t)(text - page);
+        if (page_size > capacity - result) { result = 0; break; }
+        OrreXdJapaneseWidths original;
+        // A page terminator is kept in its original position relative to the surrounding pages.
+        const unsigned terminator = code ? (unsigned)token.size : 0;
+        memcpy(joined, page, page_size - terminator);
+        if (code) memset(joined + page_size - terminator, 0, 2);
+        const size_t length = page_size - terminator + (code ? 2 : 0);
+        size_t written = page_size;
+        if (orre_xd_official_layout(joined, length, page_font, width, box, &original) != ORRE_XD_JP_OK) {
+            result = 0;
+            break;
+        }
+        if (original.line_over) {
+            const size_t simple = join_lines(joined, length, joined);
+            if (!simple) { result = 0; break; }
+            unsigned tracking;
+            int still_full;
+            size_t fitted = reflow(joined, simple, page_font, width, box, target, capacity - result, &tracking, &still_full);
+            if (!fitted) {
+                OrreXdJapaneseWidths measured;
+                if (orre_xd_official_layout(joined, simple, page_font, width, box, &measured) != ORRE_XD_JP_OK ||
+                    measured.line_over || measured.line_count_over) { result = 0; break; }
+                memcpy(target, joined, simple);
+                fitted = simple;
+            }
+            written = fitted;
+            if (code) {
+                if (written - 2 + token.size > capacity - result) { result = 0; break; }
+                written -= 2;
+                memcpy(target + written, text - token.size, token.size);
+                written += token.size;
+            }
+        } else {
+            memcpy(target, page, page_size);
+        }
+        result += written;
+        if (!code) { *spacing = 0; break; }
+        // Formatting and font state crossing a page stay with the original renderer.
+        if (code == 0x10002 || code == 0x1006d) { result = 0; break; }
+        target += written;
+        page = text;
+        page_font = next_font;
+    }
+    free(joined);
+    return result;
 }
 
 size_t orre_xd_japanese_wrap_dialogue(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,

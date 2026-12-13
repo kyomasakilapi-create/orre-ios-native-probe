@@ -317,6 +317,11 @@ static void official_reflow(void) {
     assert(!orre_xd_official_reflow(line,sizeof line,0,width,box,output,sizeof output,&spacing) && spacing == 2);
     box.lines = 2;
     assert(orre_xd_official_reflow(line,sizeof line,0,width,box,output,sizeof output,&spacing) == sizeof line + 3 && !spacing);
+    const uint8_t uneven[] = {0x30,0x42,0x30,0x44,0xff,0xff,0,0x30,0x4a,0x30,0x4b,
+        0x30,0x4d,0x30,0x4f,0x30,0x50,0,0};
+    box.width = 40;
+    const size_t repacked = orre_xd_official_reflow(uneven,sizeof uneven,0,width,box,output,sizeof output,&spacing);
+    assert(repacked == sizeof uneven && !spacing && output[4] != 0xff && output[8] == 0xff);
     box.kind = ORRE_TEXT_BUTTON;
     assert(!orre_xd_official_reflow(line,sizeof line,0,width,box,output,sizeof output,&spacing) && !spacing);
 }
