@@ -29,6 +29,14 @@ static NSString *receiptField(NSDictionary *receipt, NSString *key) {
     return [[value componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
 }
 
+NSString *OrreOfficialXdSourceStatus(NSDictionary *receipt, NSError *error) {
+    if (!receipt && !error) return @"GXXJ01 素材用ディスク未選択";
+    return [NSString stringWithFormat:@"日本版XD素材｜ID %@ disc %@ rev %@ ／ ファイル %@ B ／ 展開 %@ B ／ DOL SHA-1 %@ ／ %@",
+        receiptField(receipt,@"game_id"), receipt[@"disc_number"] ?: @"—", receipt[@"revision"] ?: @"—",
+        receipt[@"bytes"] ?: @"—", receipt[@"logical_bytes"] ?: @"—", receiptField(receipt,@"dol_sha1"),
+        error ? @"照合失敗" : @"照合成功"];
+}
+
 NSString *OrreJapaneseSourceStatus(NSDictionary *receipt, NSError *error) {
     if (!receipt && !error) return @"GC6J01 素材用ディスク未選択（保存情報なし）";
     NSString *result=error ? [@"照合失敗 " stringByAppendingString:error.localizedDescription] : @"照合成功（ID・版・DOL）";

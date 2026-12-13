@@ -14,6 +14,7 @@ typedef NS_ENUM(NSInteger, OrreDiscRole) {
     OrreDiscLanguageSource,
     OrreDiscColosseumComparison,
     OrreDiscColosseumRuntime,
+    OrreDiscXdOfficialSource,
 };
 // Compilers are app-owned and synchronous. The readers are valid only during this call.
 typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
@@ -37,6 +38,8 @@ typedef NSDictionary<NSString *,NSData *> *(^OrreLanguagePackCompiler)(
 // Returns saved receipt fields even if the referenced disc cannot be verified.
 // A non-nil error distinguishes a failed check from an absent receipt.
 - (NSDictionary *)inspectLanguageSource:(NSError **)error;
+- (NSDictionary *)inspectOfficialXdSource:(NSError **)error;
+- (NSDictionary *)importPickedSourceURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importPickedLanguageSourceURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error;
 - (NSDictionary *)importURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error;

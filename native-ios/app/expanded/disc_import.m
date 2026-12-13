@@ -79,6 +79,7 @@ static NSString *RoleName(OrreDiscRole role) {
     switch (role) {
         case OrreDiscRuntime: return @"runtime";
         case OrreDiscLanguageSource: return @"language-source";
+        case OrreDiscXdOfficialSource: return @"xd-official-source";
         case OrreDiscColosseumComparison: return @"colosseum-comparison";
         case OrreDiscColosseumRuntime: return @"colosseum-runtime";
     }
@@ -88,10 +89,14 @@ static NSString *GameForRole(OrreDiscRole role) {
     switch (role) {
         case OrreDiscRuntime: return @"GXXE01";
         case OrreDiscLanguageSource: return @"GC6J01";
+        case OrreDiscXdOfficialSource: return @"GXXJ01";
         case OrreDiscColosseumComparison:
         case OrreDiscColosseumRuntime: return @"GC6E01";
     }
     return nil;
+}
+static BOOL IsLanguageSource(OrreDiscRole role) {
+    return role == OrreDiscLanguageSource || role == OrreDiscXdOfficialSource;
 }
 static BOOL IsDirectory(NSURL *url) {
     struct stat info;
@@ -209,7 +214,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
 }
 - (BOOL)prepare:(NSError **)error {
     NSURL *sources=[self directoryForRole:OrreDiscLanguageSource];
-    for (NSURL *url in @[self.root,self.inbox,sources]) {
+    for (NSURL *url in @[self.root,self.inbox,sources,[self directoryForRole:OrreDiscXdOfficialSource]]) {
         if (![NSFileManager.defaultManager createDirectoryAtURL:url withIntermediateDirectories:YES attributes:nil error:error] ||
             !IsDirectory(url) || !Exclude(url,error)) {
             if (error && !*error) *error=DiscError(@"素材フォルダをバックアップ対象外にできません。");
@@ -220,13 +225,14 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
 }
 - (NSURL *)directoryForRole:(OrreDiscRole)role {
     return role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ? self.root :
-        [self.root URLByAppendingPathComponent:@"language-sources" isDirectory:YES];
+        [self.root URLByAppendingPathComponent:(role == OrreDiscXdOfficialSource ? @"xd-official-source" : @"language-sources") isDirectory:YES];
 }
 - (NSURL *)manifestForRole:(OrreDiscRole)role {
     NSString *name;
     switch (role) {
         case OrreDiscRuntime: name=@"active-xd.json"; break;
         case OrreDiscLanguageSource: name=@"selected-source.json"; break;
+        case OrreDiscXdOfficialSource: name=@"selected-xd-jp.json"; break;
         case OrreDiscColosseumComparison: name=@"selected-comparison.json"; break;
         case OrreDiscColosseumRuntime: name=@"active-colosseum.json"; break;
         default: return nil;
@@ -248,14 +254,14 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
 - (NSDictionary *)resolveReceipt:(NSDictionary *)receipt role:(OrreDiscRole)role error:(NSError **)error {
     if (![receipt[@"schema_version"] isEqual:@2] ||
         ![receipt[@"role"] isEqual:RoleName(role)] || ![receipt[@"disc_number"] isEqual:@0] ||
-        (receipt[@"legacy_root"] && (role==OrreDiscRuntime || role==OrreDiscColosseumRuntime ||
+        (receipt[@"legacy_root"] && (role==OrreDiscRuntime || role==OrreDiscColosseumRuntime || role==OrreDiscXdOfficialSource ||
          ![receipt[@"legacy_root"] isEqual:@YES])) ||
         ![receipt[@"directory"] isKindOfClass:NSString.class] || ![[NSUUID alloc] initWithUUIDString:receipt[@"directory"]] ||
         ![@[@"disc.iso",@"disc.rvz"] containsObject:receipt[@"filename"]] ||
         !IsDigest(receipt[@"sha256"],64) || !IsDigest(receipt[@"dol_sha1"],40) ||
         ![receipt[@"bytes"] isKindOfClass:NSNumber.class] || [receipt[@"bytes"] unsignedLongLongValue]>UINT64_C(2000000000) ||
         ![GameForRole(role) isEqual:receipt[@"game_id"]] || ![receipt[@"revision"] isEqual:@0] ||
-        ![receipt[@"region"] isEqual:(role==OrreDiscLanguageSource ? @"JP" : @"US")]) {
+        ![receipt[@"region"] isEqual:(IsLanguageSource(role) ? @"JP" : @"US")]) {
         if (error) *error=DiscError(@"ディスク管理情報が不正です。既存ファイルは保持します。"); return nil;
     }
     NSURL *base=receipt[@"legacy_root"] ? self.root : [self directoryForRole:role];
@@ -300,7 +306,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     @synchronized (OrreDiscStore.class) {
         if (![self prepare:error]) return nil;
         NSURL *manifest=[self manifestForRole:role];
-        if (!ReferenceExists(manifest)) return [self migrateLegacyForRole:role error:error];
+        if (!ReferenceExists(manifest)) return role == OrreDiscXdOfficialSource ? nil : [self migrateLegacyForRole:role error:error];
         NSDictionary *receipt=ReadReceipt(manifest,error);
         return receipt ? [self resolveReceipt:receipt role:role error:error] : nil;
     }
@@ -371,12 +377,18 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     return [self currentForRole:OrreDiscLanguageSource error:error];
 }
 - (NSDictionary *)inspectLanguageSource:(NSError **)error {
+    return [self inspectSource:OrreDiscLanguageSource error:error];
+}
+- (NSDictionary *)inspectOfficialXdSource:(NSError **)error {
+    return [self inspectSource:OrreDiscXdOfficialSource error:error];
+}
+- (NSDictionary *)inspectSource:(OrreDiscRole)role error:(NSError **)error {
     @synchronized (OrreDiscStore.class) {
         NSError *failure=nil;
-        NSDictionary *source=[self currentLanguageSource:&failure];
+        NSDictionary *source=[self currentForRole:role error:&failure];
         if (!source) {
             if (error) *error=failure;
-            return failure ? ReadReceipt([self manifestForRole:OrreDiscLanguageSource],NULL) : nil;
+            return failure ? ReadReceipt([self manifestForRole:role],NULL) : nil;
         }
         NSURL *url=source[@"local_url"];
         int fd=open(url.fileSystemRepresentation,O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC);
@@ -389,7 +401,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
             OrreDiscRevision revision;
             if (!reader || !orre_disc_reader_revision(reader,&revision))
                 failure=DiscError(@"素材用ファイルのディスク構造またはDOLを読み取れません。");
-            else if (strcmp(revision.game_id,"GC6J01") || revision.disc_number || revision.revision ||
+            else if (strcmp(revision.game_id,GameForRole(role).UTF8String) || revision.disc_number || revision.revision ||
                      ![Hex(revision.dol_sha1,sizeof(revision.dol_sha1)) isEqual:source[@"dol_sha1"]])
                 failure=DiscError(@"素材用ファイルのID・版・DOLが登録情報と一致しません。");
             if (reader) orre_disc_reader_close(reader);
@@ -400,6 +412,9 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     }
 }
 - (NSDictionary *)importPickedLanguageSourceURL:(NSURL *)source progress:(NSProgress *)progress error:(NSError **)error {
+    return [self importPickedSourceURL:source role:OrreDiscLanguageSource progress:progress error:error];
+}
+- (NSDictionary *)importPickedSourceURL:(NSURL *)source role:(OrreDiscRole)role progress:(NSProgress *)progress error:(NSError **)error {
     NSString *filename=source.lastPathComponent ?: @"不明";
     if (!source.isFileURL) {
         if (error) *error=DiscError(PickedDiscError(filename,nil,DiscError(@"ファイルAppの通常ファイルを選んでください。")));
@@ -415,7 +430,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
                                           error:&coordinationError byAccessor:^(NSURL *readableURL) {
             NSError *problem=nil;
             @synchronized (OrreDiscStore.class) {
-                receipt=[self performImport:readableURL role:OrreDiscLanguageSource pickedName:filename
+                receipt=[self performImport:readableURL role:role pickedName:filename
                                    progress:progress error:&problem];
             }
             failure=problem;
@@ -436,7 +451,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
 }
 - (NSDictionary *)performImport:(NSURL *)source role:(OrreDiscRole)role pickedName:(NSString *)pickedName
                          progress:(NSProgress *)progress error:(NSError **)error {
-    if (!RoleName(role) || (pickedName && role!=OrreDiscLanguageSource)) {
+    if (!RoleName(role) || (pickedName && !IsLanguageSource(role))) {
         if (error) *error=DiscError(@"ディスクの用途が不正です。");
         return nil;
     }
@@ -454,7 +469,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
     NSError *priorError=nil;
     (void)[self currentForRole:role error:&priorError];
     // A new, verified language source can replace a broken reference. The old copy stays in place.
-    if (priorError && role!=OrreDiscLanguageSource) { if (error) *error=priorError; return nil; }
+    if (priorError && !IsLanguageSource(role)) { if (error) *error=priorError; return nil; }
     NSString *identifier=NSUUID.UUID.UUIDString;
     NSURL *directory=[self directoryForRole:role];
     NSURL *stage=[directory URLByAppendingPathComponent:[@"staging-" stringByAppendingString:identifier] isDirectory:YES];
@@ -470,7 +485,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         if (pickedName) {
             pickedGameID=DiscHeaderID(&input,(uint64_t)before.st_size);
             if (![pickedGameID isEqual:GameForRole(role)]) {
-                failure=DiscError(pickedGameID ? @"XD日本語の素材用には GC6J01 を選んでください。" :
+                failure=DiscError(pickedGameID ? [NSString stringWithFormat:@"この用途には %@ を選んでください。", GameForRole(role)] :
                     @"ゲームキューブディスクのヘッダーを読み取れません。");
                 break;
             }
@@ -538,9 +553,9 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         if (!Exclude(installed,&failure) || !Exclude([installed URLByAppendingPathComponent:filename],&failure)) break;
         receipt=@{@"schema_version":@2,@"role":RoleName(role),@"directory":identifier,@"filename":filename,@"game_id":gameID,
                   @"region":revision.game_id[3]=='J' ? @"JP" : @"US",@"disc_number":@(revision.disc_number),
-                  @"revision":@(revision.revision),@"bytes":@(copied),
+                  @"revision":@(revision.revision),@"bytes":@(copied),@"logical_bytes":@(layout.logical_size),
                   @"sha256":sha256,@"dol_sha1":Hex(revision.dol_sha1,20),@"pinned_xd":@(pinned)};
-        if (role==OrreDiscLanguageSource) {
+        if (IsLanguageSource(role)) {
             NSMutableDictionary *sourceReceipt=[receipt mutableCopy];
             sourceReceipt[@"original_filename"]=pickedName ?: source.lastPathComponent;
             receipt=sourceReceipt;

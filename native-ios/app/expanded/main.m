@@ -175,6 +175,8 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic,strong) UILabel *packFeedback;
 @property(nonatomic,strong) UILabel *discStatus;
 @property(nonatomic,strong) UILabel *languageSourceStatus;
+@property(nonatomic,strong) UILabel *officialXdSourceStatus;
+@property(nonatomic) OrreDiscRole pickedSourceRole;
 @property(nonatomic,strong) UILabel *languageSourceFeedback;
 @property(nonatomic,strong) UILabel *installedDiscsStatus;
 @property(nonatomic,strong) UIDocumentPickerViewController *languageSourcePicker;
@@ -214,6 +216,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         case OrreDiscColosseumRuntime: return @"コロシアム 実行用（GC6E01）";
         case OrreDiscColosseumComparison: return @"日本語パック 比較用（GC6E01）";
         case OrreDiscLanguageSource: return @"XD日本語の素材用ディスクを登録（GC6J01）";
+        case OrreDiscXdOfficialSource: return @"XD日本語 正式版の素材（GXXJ01）";
     }
     return nil;
 }
@@ -266,8 +269,12 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"取り込み済みディスク" stack:stack];
     self.installedDiscsStatus = [self label:@"登録なし" stack:stack];
     [self label:@"XDの日本語表示" stack:stack];
-    UIButton *languageDisc = [self button:DiscRoleTitle(OrreDiscLanguageSource) action:@selector(selectLanguageSourceFile) stack:stack];
-    [discControls addObject:languageDisc];
+    UIButton *languageDisc = [self button:DiscRoleTitle(OrreDiscLanguageSource) action:@selector(selectLanguageSourceFile:) stack:stack];
+    languageDisc.tag = OrreDiscLanguageSource;
+    UIButton *officialDisc = [self button:DiscRoleTitle(OrreDiscXdOfficialSource) action:@selector(selectLanguageSourceFile:) stack:stack];
+    officialDisc.tag = OrreDiscXdOfficialSource;
+    self.officialXdSourceStatus = [self label:@"GXXJ01 素材用ディスク：未選択" stack:stack];
+    [discControls addObjectsFromArray:@[languageDisc, officialDisc]];
     self.discControls=discControls;
     self.languageSourceStatus = [self label:@"GC6J01 素材用ディスク：未選択" stack:stack];
     self.languageSourceFeedback = [self label:@"" stack:stack];
@@ -472,7 +479,11 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     if (self.discProgress) return;
     NSError *error=nil;
     NSDictionary *receipt=[self.discStore inspectLanguageSource:&error];
-    self.japaneseSourceReady=receipt!=nil && !error;
+    NSError *officialError=nil;
+    NSDictionary *official=[self.discStore inspectOfficialXdSource:&officialError];
+    const BOOL officialReady=official && !officialError;
+    self.officialXdSourceStatus.text=OrreOfficialXdSourceStatus(official,officialError);
+    self.japaneseSourceReady=(receipt && !error) || officialReady;
     self.languageSourceStatus.text=OrreJapaneseSourceStatus(receipt,error);
     NSMutableArray<NSString *> *installed=[NSMutableArray array];
     if ([self.discStore runtimeForGameID:@"GXXE01" error:NULL])
@@ -481,11 +492,11 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         [installed addObject:@"コロシアム 実行用（GC6E01）"];
     if ([self.discStore currentColosseumComparison:NULL])
         [installed addObject:@"日本語パック 比較用（GC6E01）"];
-    if (self.japaneseSourceReady)
-        [installed addObject:@"XD日本語 素材用（GC6J01）"];
+    if (officialReady) [installed addObject:@"XD日本語 正式版の素材（GXXJ01）"];
+    if (receipt && !error) [installed addObject:@"XD日本語 素材用（GC6J01）"];
     self.installedDiscsStatus.text=installed.count ? [installed componentsJoinedByString:@"\n"] : @"登録なし";
     self.xdJapaneseDisplayStatus.text=OrreJapaneseDisplayStatus(
-        [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"],receipt,error);
+        [NSUserDefaults.standardUserDefaults boolForKey:@"OrreXdJapaneseRequested"],officialReady ? official : receipt, officialReady ? nil : error);
 }
 - (void)selectRuntime:(UIButton *)sender {
     if (self.discProgress || self.xdTextPackProgress) return;
@@ -509,15 +520,18 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     chooser.popoverPresentationController.sourceRect=sender.bounds;
     [self presentViewController:chooser animated:YES completion:nil];
 }
-- (void)selectLanguageSourceFile {
+- (void)selectLanguageSourceFile:(UIButton *)sender {
     if (self.discProgress || self.xdTextPackProgress || self.languageSourcePicker || self.presentedViewController) return;
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc]
         initForOpeningContentTypes:@[UTTypeData] asCopy:NO];
     picker.delegate=self;
     picker.allowsMultipleSelection=NO;
     self.languageSourcePicker=picker;
+    self.pickedSourceRole=(OrreDiscRole)sender.tag;
     [self refreshMediaActions];
-    self.languageSourceFeedback.text=@"ファイルAppで日本版コロシアムのISO・GCM・RVZを選択してください。";
+    self.languageSourceFeedback.text=sender.tag == OrreDiscXdOfficialSource ?
+        @"ファイルAppで日本版XDのISO・GCM・RVZを選択してください。" :
+        @"ファイルAppで日本版コロシアムのISO・GCM・RVZを選択してください。";
     self.languageSourceFeedback.hidden=NO;
     [self presentViewController:picker animated:YES completion:nil];
 }
@@ -557,7 +571,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     if (self.discProgress || self.xdTextPackProgress) return;
     self.discProgress=[NSProgress progressWithTotalUnitCount:1];
     [self refreshMediaActions];
-    UILabel *status=role==OrreDiscLanguageSource ? self.languageSourceFeedback :
+    const BOOL picked=role==OrreDiscLanguageSource || role==OrreDiscXdOfficialSource;
+    UILabel *status=picked ? self.languageSourceFeedback :
         role==OrreDiscColosseumComparison ? self.comparisonStatus : self.discStatus;
     status.hidden=NO;
     status.text=@"ディスクを端末内でコピー・検査中… 中断時は旧ディスクを維持します。";
@@ -567,12 +582,13 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     }];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
         NSError *error=nil;
-        NSDictionary *receipt=role==OrreDiscLanguageSource ?
-            [self.discStore importPickedLanguageSourceURL:url progress:progress error:&error] :
+        NSDictionary *receipt=picked ?
+            [self.discStore importPickedSourceURL:url role:role progress:progress error:&error] :
             [self.discStore importURL:url role:role progress:progress error:&error];
         NSString *message=error.localizedDescription;
-        if (role==OrreDiscLanguageSource && receipt) {
-            NSDictionary *stored=[self.discStore inspectLanguageSource:&error];
+        if (picked && receipt) {
+            NSDictionary *stored=role == OrreDiscXdOfficialSource ? [self.discStore inspectOfficialXdSource:&error] :
+                [self.discStore inspectLanguageSource:&error];
             NSString *identity=[NSString stringWithFormat:@"ファイル名 %@ ／ ディスクID %@",
                 receipt[@"original_filename"],receipt[@"game_id"]];
             if (error || ![receipt[@"directory"] isEqual:stored[@"directory"]]) {
@@ -580,7 +596,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
                     error.localizedDescription ?: @"保存された登録情報を確認できません。"];
                 receipt=nil;
             } else {
-                message=[@"GC6J01 を日本語の素材用として登録しました。\n" stringByAppendingString:identity];
+                message=role == OrreDiscXdOfficialSource ? OrreOfficialXdSourceStatus(stored,nil) :
+                    [@"GC6J01 を日本語の素材用として登録しました。\n" stringByAppendingString:identity];
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -589,9 +606,9 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
             [self refreshMediaActions];
             if (receipt) [self refreshDiscSelection];
             else [self refreshJapaneseSource];
-            if (!receipt || role==OrreDiscLanguageSource)
+            if (!receipt || picked)
                 status.text=message ?: @"選択したディスクの登録情報を確認できません。";
-            if (role==OrreDiscLanguageSource && self.view.window && !self.presentedViewController) {
+            if (picked && self.view.window && !self.presentedViewController) {
                 UIAlertController *notice=[UIAlertController alertControllerWithTitle:
                     (receipt ? @"素材用ディスクの登録完了" : @"素材用ディスクの登録に失敗")
                     message:status.text preferredStyle:UIAlertControllerStyleAlert];
@@ -768,7 +785,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if (controller == self.languageSourcePicker) {
         self.languageSourcePicker = nil;
-        if (urls.count == 1) [self importDisc:urls.firstObject role:OrreDiscLanguageSource];
+        if (urls.count == 1) [self importDisc:urls.firstObject role:self.pickedSourceRole];
         else {
             self.languageSourceFeedback.text = @"素材用ディスクのファイルを1件選択してください。";
             [self refreshMediaActions];

@@ -1095,3 +1095,4 @@
 
 - `codex/xd-engine-audio-audit` の音声キュー計測は `41e7591`、その変更を含む `codex/xd-resume-width-regression` の枠復元・行幅修正は `92e0b58` で無料Mac検証済み。後続は検証結果と実機手順の文書だけなので、両ブランチを含む `55d747c` を土台にした。対象ブランチに未検証のコード変更はない。実機での再確認はbuild 44で行う。 [音声検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49072562797) · [統合検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49084068417)
 - build 44は GXXE01 を実行し、端末に登録された GXXJ01 から文章と字形を読む。絵・動画・日本語キーボードは実機で文章が動いた後の対象。
+- build 44のGXXJ01素材登録を追加。専用の `xd-official-source/selected-xd-jp.json` へ保存し、実行用選択は従来の北米版に限定する。ID・disc 0・rev 0・論理サイズ・構造を検査し、固定ハッシュは置かず登録時に計算したDOL識別値を再照合する。合成GXXJ01の用途分離と既存のGC6J01・GXXE01参照が維持される試験を追加した。次は原作から文章バンクの出所を渡し、日本版バンクと字形の優先読込に接続する。

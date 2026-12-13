@@ -117,6 +117,18 @@ int main(int argc,char **argv) { @autoreleasepool {
     NSDictionary *inspected=[reopened inspectLanguageSource:&error];
     CHECK(!error && [inspected[@"game_id"] isEqual:@"GC6J01"] && [inspected[@"directory"] isEqual:jp[@"directory"]]);
     CHECK([inspected[@"filename"] isEqual:@"disc.iso"] && [inspected[@"original_filename"] isEqual:@"jp-fixture.iso"]);
+    NSMutableData *xdJpFixture=[fixture mutableCopy];
+    memcpy(xdJpFixture.mutableBytes,"GXXJ01",6);
+    NSURL *xdJpURL=[store.inbox URLByAppendingPathComponent:@"xd-jp-fixture.iso"];
+    CHECK([xdJpFixture writeToURL:xdJpURL options:0 error:nil]);
+    CHECK(![store importURL:xdJpURL progress:nil error:&error] && error);
+    CHECK(![store runtimeForGameID:@"GXXJ01" error:NULL]);
+    error=nil;
+    NSDictionary *xdJp=[store importURL:xdJpURL role:OrreDiscXdOfficialSource progress:nil error:&error];
+    CHECK([xdJp[@"game_id"] isEqual:@"GXXJ01"] && [xdJp[@"role"] isEqual:@"xd-official-source"] && !error);
+    CHECK([[reopened inspectOfficialXdSource:&error][@"directory"] isEqual:xdJp[@"directory"]] && !error);
+    CHECK([[reopened inspectLanguageSource:&error][@"directory"] isEqual:jp[@"directory"]] && !error);
+    CHECK([[reopened current:&error][@"directory"] isEqual:first[@"directory"]] && !error);
     NSURL *registeredFile=inspected[@"local_url"];
     NSMutableData *wrongDOL=[jpFixture mutableCopy];
     ((unsigned char *)wrongDOL.mutableBytes)[0x1100] ^= 1;
