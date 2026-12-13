@@ -70,7 +70,7 @@ uint8_t *orre_xd_paired_member(OrreDiscReader *jp, OrreDiscReader *us, const cha
     if (!jp || !us || !archive || !orre_disc_reader_find(us, archive, &original) ||
         !fsys_member(us, original, resource, NULL, 0, &in) ||
         !orre_disc_reader_find(jp, archive, &localized) ||
-        !fsys_member(jp, localized, 0, in.name, in.type, &out)) return NULL;
+        !fsys_member(jp, localized, 0, in.name, in.type, &out) || out.type != in.type) return NULL;
     uint8_t *japanese = load_member(jp, localized, out);
     if (!japanese) return NULL;
     *english = load_member(us, original, in);
@@ -117,6 +117,86 @@ int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit) {
     for (size_t at = 0; at < size - 2; at += 2)
         if (be16(text+at) < 0x20 || be16(text+at) >= 0xfffe) return 0;
     return 1;
+}
+
+enum { FlashHeader = 0x30, TextureHeader = 0x80 };
+typedef struct { size_t offset, length; unsigned tag, id; } TitleImage;
+
+static int title_catalog(const uint8_t *data, size_t size, TitleImage images[ORRE_XD_TITLE_IMAGES], unsigned *count) {
+    *count = 0;
+    if (!data || size < FlashHeader || orre_read_be32(data+0x14)) return 0;
+    unsigned depth = 0;
+    for (size_t pos = FlashHeader; size - pos >= 8;) {
+        const unsigned tag = orre_read_be32(data+pos), length = orre_read_be32(data+pos+4);
+        pos += 8;
+        if (length > size - pos) return 0;
+        const size_t end = pos + length;
+        if (!tag) {
+            if (!depth) return *count != 0;
+            --depth;
+        } else if (tag == 39) {
+            if (length < 4 || depth >= 32) return 0;
+            ++depth;
+        } else if (tag == 20 || tag == 36) {
+            const size_t block = (pos + 31) & ~(size_t)31;
+            if (block > end || end - block < 0x14 || *count >= ORRE_XD_TITLE_IMAGES) return 0;
+            const size_t relative = orre_read_be32(data+block+0x10);
+            if (relative < 0x14 || relative > end - block || end - block - relative < TextureHeader) return 0;
+            const unsigned id = be16(data+block+2);
+            if (!id) return 0;
+            for (unsigned i = 0; i < *count; ++i) if (images[i].id == id) return 0;
+            images[(*count)++] = (TitleImage){block + relative, end - block - relative, tag, id};
+        }
+        pos = end;
+    }
+    return 0;
+}
+
+static int texture_range(size_t available, size_t offset, size_t length) {
+    return offset >= TextureHeader && offset <= available && length <= available - offset;
+}
+
+static int replace_title_image(uint8_t *live, const uint8_t *english, const TitleImage *in,
+                               const uint8_t *japanese, const TitleImage *out) {
+    if (in->tag != out->tag) return 0;
+    const uint8_t *en = english + in->offset, *ja = japanese + out->offset;
+    const unsigned format = orre_read_be32(en+8), mips = en[5];
+    if (!be16(en) || !be16(en+2) || be16(en) > 1024 || be16(en+2) > 1024 || !mips || mips > 8 ||
+        memcmp(en, ja, 6) || memcmp(en+8, ja+8, 8) || memcmp(en+0x28, ja+0x28, 0x28)) return 0;
+    const size_t texture = orre_read_be32(en+0x28), size = orre_read_be32(en+0x4c);
+    if (!size || !texture_range(in->length, texture, size) || !texture_range(out->length, texture, size)) return 0;
+    for (unsigned i = 1; i < mips; ++i) {
+        const size_t mip = orre_read_be32(en+0x28+i*4);
+        if (mip <= texture || mip - texture >= size) return 0;
+    }
+    const size_t palette = orre_read_be32(en+0x48);
+    const size_t palette_size = format == 0 ? 32 : format == 1 ? 512 : format == 0x30 ? 2048 : 0;
+    if (palette && (!palette_size || !texture_range(in->length, palette, palette_size) ||
+                    !texture_range(out->length, palette, palette_size))) return 0;
+    memcpy(live + in->offset + texture, ja + texture, size);
+    if (palette) memcpy(live + in->offset + palette, ja + palette, palette_size);
+    return 1;
+}
+
+OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, const uint8_t *english, size_t english_size,
+    const uint8_t *japanese, size_t japanese_size, unsigned *replaced,
+    uint16_t retained[ORRE_XD_TITLE_IMAGES], unsigned *retained_count) {
+    *replaced = *retained_count = 0;
+    TitleImage in[ORRE_XD_TITLE_IMAGES], out[ORRE_XD_TITLE_IMAGES];
+    unsigned us_count, jp_count;
+    if (!live || !english || memcmp(live, english, english_size) ||
+        !title_catalog(english, english_size, in, &us_count)) return ORRE_TITLE_IMAGE_LAYOUT;
+    if (!title_catalog(japanese, japanese_size, out, &jp_count) || us_count != jp_count) {
+        for (unsigned i = 0; i < us_count; ++i) retained[(*retained_count)++] = (uint16_t)in[i].id;
+        return ORRE_TITLE_IMAGE_COUNT;
+    }
+    for (unsigned i = 0; i < us_count; ++i) {
+        unsigned j = 0;
+        while (j < jp_count && in[i].id != out[j].id) ++j;
+        if (j < jp_count && replace_title_image(live, english, &in[i], japanese, &out[j])) ++*replaced;
+        else retained[(*retained_count)++] = (uint16_t)in[i].id;
+    }
+    return ORRE_TITLE_IMAGE_OK;
 }
 
 static void scan_bank(Search *search, const uint8_t *bytes, size_t size) {

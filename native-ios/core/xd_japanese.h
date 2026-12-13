@@ -28,6 +28,7 @@ typedef struct {
     uint64_t (*label)(void *context, const void *base, unsigned font);
     unsigned (*spacing)(void *context, const void *base);
     void *(*trainer_name)(void *context, const void *table, unsigned row, unsigned original_key, const void *bank);
+    void (*title_images)(void *context, const OrreXdTextOrigin *origin, void *image, size_t extent);
     struct { uint32_t key; OrreXdTextBox box; } boxes[128];
 } OrreXdJapanese;
 typedef int (*OrreXdGlyphWidth)(unsigned font, unsigned code);

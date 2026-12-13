@@ -345,11 +345,60 @@ static void trainer_name_table(void) {
     assert(!orre_xd_plain_name(control,sizeof control,2));
 }
 
+static void title_image_pair(void) {
+    OrreDiscReader us = {0}, jp = {0};
+    fsys(&us, 5, "sample");
+    fsys(&jp, 6, "sample");
+    us.fsys[0x100] = 1;
+    jp.fsys[0x100] = 2;
+    uint8_t *english;
+    size_t english_size, japanese_size;
+    uint8_t *japanese = orre_xd_paired_member(&jp, &us, "fixture_font.fsys", 5, &english,
+                                               &english_size, &japanese_size);
+    assert(japanese && english && english_size == 0x100 && japanese_size == 0x100);
+    assert(*japanese == 2 && *english == 1);
+    free(english);
+    free(japanese);
+    jp.fsys[0x90] = 'w';
+    assert(!orre_xd_paired_member(&jp, &us, "fixture_font.fsys", 5, &english, &english_size, &japanese_size));
+}
+
+static void title_images(void) {
+    uint8_t english[0x108] = {0}, japanese[sizeof english], live[sizeof english];
+    uint16_t retained[ORRE_XD_TITLE_IMAGES];
+    unsigned count, replaced;
+    orre_write_be32(english+0x30, 20);
+    orre_write_be32(english+0x34, 0x100-0x38);
+    english[0x43] = 7;
+    orre_write_be32(english+0x50, 0x20);
+    english[0x61] = 8;
+    english[0x63] = 8;
+    english[0x64] = 4;
+    english[0x65] = 1;
+    orre_write_be32(english+0x68, 0x40);
+    orre_write_be32(english+0x88, 0x80);
+    orre_write_be32(english+0xac, 0x20);
+    memset(english+0xe0, 0x12, 0x20);
+    memcpy(japanese, english, sizeof japanese);
+    memcpy(live, english, sizeof live);
+    memset(japanese+0xe0, 0x34, 0x20);
+    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&replaced,retained,&count) == ORRE_TITLE_IMAGE_OK);
+    assert(replaced == 1 && !count && !memcmp(live,english,0xe0) && live[0xe0] == 0x34 && live[0xff] == 0x34);
+    memcpy(live, english, sizeof live);
+    japanese[0x61] = 16;
+    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&replaced,retained,&count) == ORRE_TITLE_IMAGE_OK);
+    assert(!replaced && count == 1 && retained[0] == 7 && !memcmp(live,english,sizeof live));
+    assert(orre_xd_title_images(live,english,sizeof english,japanese,0x70,&replaced,retained,&count) == ORRE_TITLE_IMAGE_COUNT);
+    assert(!replaced && count == 1 && retained[0] == 7 && !memcmp(live,english,sizeof live));
+}
+
 int main(void) {
     official_lookup();
     official_layout_and_controls();
     official_reflow();
     trainer_name_table();
+    title_image_pair();
+    title_images();
     scoped_layout();
     static const uint8_t en[] = {0,'X',0,'Y',0xff,0xff,0x20,0,'Z',0,'W',0,0};
     static const uint8_t ja[] = {0x30,0x42,0xff,0xff,0x20,0x30,0x44,0,0};

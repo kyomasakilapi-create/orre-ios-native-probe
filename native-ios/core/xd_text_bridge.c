@@ -106,21 +106,34 @@ void *orre_xd_official_trainer_name(const void *table, unsigned row, unsigned or
         ? locale->trainer_name(locale->context, table, row, original_key, bank) : NULL;
 }
 
+static int fsys_origin(OrreRuntime *runtime, OrreXdTextOrigin *origin, const char *archive) {
+    const char *name = orre_guest_checked(runtime->window, archive, sizeof origin->archive - 6, NULL);
+    if (!name) return 0;
+    const char *end = memchr(name, 0, sizeof origin->archive - 6);
+    if (!end || end == name) return 0;
+    const size_t length = (size_t)(end - name);
+    memcpy(origin->archive, name, length);
+    memcpy(origin->archive + length, ".fsys", 6);
+    return 1;
+}
+
 void orre_xd_japanese_origin(const void *bank, unsigned kind, const char *archive, unsigned resource) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
     if (!locale || !locale->origin || !bank) return;
     OrreXdTextOrigin source = {.kind = kind, .resource = resource};
-    if (kind == ORRE_XD_ORIGIN_FSYS) {
-        const char *name = orre_guest_checked(runtime->window, archive, sizeof source.archive - 6, NULL);
-        if (!name) return;
-        const char *end = memchr(name, 0, sizeof source.archive - 6);
-        if (!end || end == name) return;
-        const size_t length = (size_t)(end - name);
-        memcpy(source.archive, name, length);
-        memcpy(source.archive + length, ".fsys", 6);
-    }
-    locale->origin(locale->context, bank, &source);
+    if (kind != ORRE_XD_ORIGIN_FSYS || fsys_origin(runtime, &source, archive))
+        locale->origin(locale->context, bank, &source);
+}
+
+void orre_xd_japanese_title_images(const char *archive, unsigned resource, void *data, unsigned size) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    if (!locale || !locale->title_images || !size) return;
+    OrreXdTextOrigin source = {.kind = ORRE_XD_ORIGIN_FSYS, .resource = resource};
+    void *checked = orre_guest_checked(runtime->window, data, size, NULL);
+    if (checked && fsys_origin(runtime, &source, archive))
+        locale->title_images(locale->context, &source, checked, size);
 }
 
 uint32_t orre_xd_native_text_lines(uint32_t font, uint32_t height);

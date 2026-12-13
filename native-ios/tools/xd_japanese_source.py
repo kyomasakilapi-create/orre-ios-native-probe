@@ -238,18 +238,30 @@ def adapt_official_boot_banks(text):
 
 def adapt_official_floor_banks(text):
     from xd_field_save_source import insert
-    return ('extern "C" void orre_xd_native_fsys_text_origin(unsigned, unsigned, const void*);\n' +
-            insert(text, '        GSmsgOpen(res);',
-                   '        orre_xd_native_fsys_text_origin(group, id, res);\n        GSmsgOpen(res);'))
+    text = insert(text, '        GSmsgOpen(res);',
+                  '        orre_xd_native_fsys_text_origin(group, id, res);\n        GSmsgOpen(res);')
+    text = insert(text, 'void* floorReadGSWPostFunc(u32 group, u32 id) {',
+                  'void* floorReadGSWPostFunc(u32 group, u32 id, u32 size) {')
+    text = insert(text, '    FlashSystemInit(id, res);', '''    if (id == 0x1FE03000)
+        orre_xd_native_title_images(group, id, res, size);
+    FlashSystemInit(id, res);''')
+    return ('extern "C" void orre_xd_native_fsys_text_origin(unsigned, unsigned, const void*);\n'
+            'extern "C" void orre_xd_native_title_images(unsigned, unsigned, void*, unsigned);\n' + text)
 
 
 def adapt_official_archive_origin(text):
     from xd_field_save_source import insert
     anchor = 'static void _fsysDelBGWork(FsysBG* bg) {'
-    return ('extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);\n' +
+    return ('extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);\n'
+            'extern "C" void orre_xd_japanese_title_images(const char*, unsigned, void*, unsigned);\n' +
             insert(text, anchor, '''void orre_xd_native_fsys_text_origin(u32 group, u32 resource, const void* bank) {
     FsysGroup* archive = _fsysGetGROUP(group);
     if (archive) orre_xd_japanese_origin(bank, 3, (const char*)archive->name, resource);
+}
+
+void orre_xd_native_title_images(u32 group, u32 resource, void* data, u32 size) {
+    FsysGroup* archive = _fsysGetGROUP(group);
+    if (archive) orre_xd_japanese_title_images((const char*)archive->name, resource, data, size);
 }
 
 ''' + anchor))

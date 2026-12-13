@@ -15,6 +15,11 @@ uint8_t *orre_xd_paired_member(OrreDiscReader *jp, OrreDiscReader *us, const cha
 uint32_t orre_xd_trainer_name_key(const uint8_t *english, size_t english_size,
     const uint8_t *japanese, size_t japanese_size, unsigned row, unsigned english_key);
 int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit);
+enum { ORRE_XD_TITLE_IMAGES = 30 };
+typedef enum { ORRE_TITLE_IMAGE_OK, ORRE_TITLE_IMAGE_LAYOUT, ORRE_TITLE_IMAGE_COUNT } OrreXdTitleImageResult;
+OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, const uint8_t *english, size_t english_size,
+    const uint8_t *japanese, size_t japanese_size, unsigned *replaced,
+    uint16_t retained[ORRE_XD_TITLE_IMAGES], unsigned *retained_count);
 uint8_t *orre_xd_official_banks(OrreDiscReader *jp, OrreDiscReader *us, const OrreXdTextOrigin *origin,
                               unsigned group, unsigned font, size_t *size);
 /* Reject duplicate keys in separate banks. The returned slice borrows the catalog. */

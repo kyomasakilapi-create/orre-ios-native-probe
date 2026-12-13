@@ -49,6 +49,7 @@ extern int orre_xd_native_official_glyph_width(unsigned font, unsigned code);
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
                    box:(OrreXdTextBox)box bank:(const void *)bank;
 - (void *)trainerNameIn:(const void *)table row:(unsigned)row originalKey:(unsigned)key textBank:(const void *)bank;
+- (void)replaceTitleImages:(const OrreXdTextOrigin *)origin data:(void *)data extent:(size_t)size;
 - (void)registerBank:(const void *)bank origin:(const OrreXdTextOrigin *)origin;
 - (OfficialDrawRange)drawRangeAt:(const void *)cursor;
 - (void)recordDrawAt:(const void *)cursor;
@@ -83,6 +84,12 @@ static unsigned official_spacing(void *context, const void *cursor) {
 static void *official_trainer_name(void *context, const void *table, unsigned row, unsigned key, const void *bank) {
     @autoreleasepool {
         return [(__bridge OrreXdJapaneseSession *)context trainerNameIn:table row:row originalKey:key textBank:bank];
+    }
+}
+
+static void official_title_images(void *context, const OrreXdTextOrigin *origin, void *data, size_t size) {
+    @autoreleasepool {
+        [(__bridge OrreXdJapaneseSession *)context replaceTitleImages:origin data:data extent:size];
     }
 }
 
@@ -150,6 +157,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     NSMutableSet<NSString *> *_missingDecks;
     NSMutableDictionary<NSString *,NSValue *> *_trainerNames;
     NSUInteger _trainerNamesApplied, _trainerNamesFallback;
+    NSString *_titleImageSummary;
     uint64_t _selected[4][ORRE_XD_TEXT_CHOICES], _officialIssues[4][OfficialIssueCount];
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_reportedOfficialIDs;
     NSMutableData *_officialDrawRanges;
@@ -240,6 +248,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     _core.label = _jp ? official_label : NULL;
     _core.spacing = _jp ? official_spacing : NULL;
     _core.trainer_name = _jp && _us ? official_trainer_name : NULL;
+    _core.title_images = _jp && _us ? official_title_images : NULL;
     for (unsigned font=0; font<2; ++font) {
         _core.banks[font] = _fonts.bank[font].bytes;
         _core.sizes[font] = _fonts.bank[font].size;
@@ -570,6 +579,35 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     return name;
 }
 
+- (void)replaceTitleImages:(const OrreXdTextOrigin *)origin data:(void *)data extent:(size_t)size {
+    uint8_t *english = NULL;
+    size_t englishSize, japaneseSize;
+    uint8_t *japanese = orre_xd_paired_member(_jp, _us, origin->archive, origin->resource,
+                                             &english, &englishSize, &japaneseSize);
+    unsigned replaced = 0, count = 0;
+    uint16_t retained[ORRE_XD_TITLE_IMAGES];
+    NSString *reason = nil;
+    if (!japanese) reason = @"同名・同形式のメンバーを照合できない";
+    else if (englishSize > size) reason = @"実行版の領域サイズ不一致";
+    else {
+        OrreXdTitleImageResult result = orre_xd_title_images(data, english, englishSize, japanese, japaneseSize,
+                                                             &replaced, retained, &count);
+        if (result == ORRE_TITLE_IMAGE_LAYOUT) reason = @"タイトル素材の内部形式を照合できない";
+        if (result == ORRE_TITLE_IMAGE_COUNT) reason = @"絵の枚数または日本版の内部形式が異なる";
+    }
+    free(english);
+    free(japanese);
+    NSMutableString *line = [NSMutableString stringWithFormat:@"GXXJ01 絵｜タイトル %08X ／ 差し替え %u枚",
+                              origin->resource, replaced];
+    if (reason) [line appendFormat:@" ／ %@", reason];
+    if (count) {
+        [line appendFormat:@" ／ 英語のまま %u枚（内部ID）", count];
+        for (unsigned i = 0; i < count; ++i) [line appendFormat:@" %04X", retained[i]];
+        if (!reason) [line appendString:@" ／ ID・形式・寸法または画像範囲が異なる"];
+    }
+    @synchronized (self) { _titleImageSummary = [line copy]; }
+}
+
 - (OfficialDrawRange)drawRangeAt:(const void *)cursor {
     const uintptr_t address = (uintptr_t)cursor;
     if (address - _lastDrawRange.start < _lastDrawRange.length) return _lastDrawRange;
@@ -729,6 +767,8 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
                 }
             }
         }
+        if (includeIDs && _jp)
+            [summary appendFormat:@"\n%@", _titleImageSummary ?: @"GXXJ01 絵｜タイトル未照合"];
         if (includeIDs && _jp)
             [summary appendFormat:@"\nGXXJ01 名前表 DECK/DTNR｜差し替え %lu件 ／ 従来の名前 %lu件",
                 (unsigned long)_trainerNamesApplied, (unsigned long)_trainerNamesFallback];
