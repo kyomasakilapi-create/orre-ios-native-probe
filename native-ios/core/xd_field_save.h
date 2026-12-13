@@ -9,7 +9,6 @@ extern "C" {
 
 enum { ORRE_XD_FIELD_SAVE_BYTES = 0x27fd0, ORRE_XD_FIELD_SAVE_SLOTS = 3 };
 enum { ORRE_FIELD_INVALID = 2, ORRE_FIELD_RESTORED };
-enum { ORRE_FIELD_TITLE = 1, ORRE_FIELD_CARD, ORRE_FIELD_MENU, ORRE_FIELD_HANDOFF, ORRE_FIELD_ENTRY };
 typedef struct {
     uint64_t advanced_ns, pressed_ns;
     uint32_t stage, attempts;
