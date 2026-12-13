@@ -201,7 +201,12 @@ def adapt_field_title(source):
             floorClearReturnPoint();
             floorReturnSavePoint();
         }''')
-    return RESUME_HEADER + 'extern "C" unsigned orre_xd_field_try_resume();\n' + source
+    source = insert(source, '            if (yes == 0) {\n                menuTopExit();',
+                    '''            if (yes == 0) {
+                orre_xd_field_new_game();
+                menuTopExit();''')
+    return (RESUME_HEADER + 'extern "C" unsigned orre_xd_field_try_resume();\n'
+            'extern "C" void orre_xd_field_new_game();\n' + source)
 
 
 def adapt_field_card(source):
@@ -259,9 +264,23 @@ def adapt_field_logo(source):
 
 def adapt_field_card_prompt(source):
     anchor = '        _memcardStatusPtr->msgType = _memcardMsgOpen((MEMCARD_MSGTYPE)_memcardStatusPtr->msgType);'
-    return RESUME_HEADER + insert(source, anchor,
-        '        orre_xd_field_card_prompt(_memcardStatusPtr->msgType);\n' + anchor)
+    source = insert(source, anchor, '        orre_xd_field_card_prompt(_memcardStatusPtr->msgType);\n' + anchor)
+    anchor = '    winMsgOpen((s8)_memcardStatusPtr->f5c, msg, 1, 1);\n    if (ask) {'
+    return RESUME_HEADER + insert(source, anchor, '''    // MSG_12 is the read-success notice. It is never a Yes/No question.
+    const bool slotAck = type == MSG_12 && _memcardStatusPtr->kind == 1 &&
+                         orre_xd_field_phase(0) == ORRE_FIELD_TITLE;
+    if (slotAck) orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_CARD_ACK);
+    winMsgOpen((s8)_memcardStatusPtr->f5c, msg, 1, 1);
+    if (slotAck) orre_xd_field_resume_auto(ORRE_RESUME_ACCEPT_A, ORRE_RESUME_CARD_ACK);
+    if (ask) {''')
 
+
+def adapt_field_card_ack(source):
+    anchor = '    return _msgMainSub(t, t->layer, a, b);'
+    return RESUME_HEADER + insert(source, anchor, '''    if (key == 0x81 && t->active == 1 && !b && (t->csrA || t->csrB) &&
+        !(a & 0x30) && orre_xd_field_resume_auto(ORRE_RESUME_PRESS_A, ORRE_RESUME_CARD_ACK))
+        a |= 0x10;
+''' + anchor)
 
 def adapt_field_buttons(source):
     # menuDaemon calls the normal handler only for the active window, at phase 2.
@@ -312,5 +331,6 @@ FIELD_SAVE_ADAPTERS = {
     'game_menuLogoDemo': adapt_field_logo,
     'game_pxdvs_app_menu_menu': adapt_field_buttons,
     'game_pxdvs_app_memcard_memcard': adapt_field_card_prompt,
+    'game_pxdvs_GSAPI_GSmsg_GSmsg': adapt_field_card_ack,
     'game_pxdvs_app_floor_floor': adapt_field_entry,
 }

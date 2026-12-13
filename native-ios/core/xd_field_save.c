@@ -162,6 +162,10 @@ void orre_xd_field_status(uint32_t status) {
     if (save && save->status) save->status(save->context, status);
 }
 
+void orre_xd_field_new_game(void) {
+    if (orre_xd_field_pending()) orre_xd_field_status(ORRE_FIELD_NEW_GAME);
+}
+
 uint32_t orre_xd_field_differences(const OrreXdFieldState *saved, const OrreXdFieldState *actual) {
     uint32_t result = 0;
     if (saved->floor != actual->floor) result |= ORRE_FIELD_MAP;

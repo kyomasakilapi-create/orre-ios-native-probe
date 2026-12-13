@@ -8,7 +8,7 @@ import tempfile
 
 NATIVE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(NATIVE / 'tools'))
-from xd_field_save_source import adapt_field_buttons, adapt_field_card, adapt_field_logo, adapt_field_title
+from xd_field_save_source import adapt_field_card_ack, adapt_field_buttons, adapt_field_card, adapt_field_logo, adapt_field_title
 
 
 def function(source, name):
@@ -23,13 +23,14 @@ def main(port):
     title = adapt_field_card((game / 'menuTitle.cpp').read_text(encoding='utf-8'))
     logo = adapt_field_logo((game / 'menuLogoDemo.cpp').read_text(encoding='utf-8'))
     menu = adapt_field_buttons((game / 'pxdvs/app/menu/menu.cpp').read_text(encoding='utf-8'))
+    message = adapt_field_card_ack((game / 'pxdvs/GSAPI/GSmsg/GSmsg.cpp').read_text(encoding='utf-8'))
     top = adapt_field_title((game / 'menuTop.cpp').read_text(encoding='utf-8'))
     with tempfile.TemporaryDirectory(prefix='orre-resume-test-') as location:
         folder = Path(location)
         names = ('_menuTitleNormalButton', 'menuTitleButton', '_selectMenu', 'menuTitle')
         parts = [function(title, name) for name in names]
         parts += [function(logo, name) for name in ('_menuNintendoWarningButtonNormal', 'menuNintendoWarningButton')]
-        parts += [function(menu, 'menuButtonNormal'), function(top, '_menuTopLoadCheck')]
+        parts += [function(menu, 'menuButtonNormal'), function(top, '_menuTopLoadCheck'), function(message, 'GSmsgMain')]
         (folder / 'title.inc').write_text('\n\n'.join(parts), encoding='utf-8')
         core = NATIVE / 'core'
         subprocess.run(['cc', '-std=c11', '-DORRE_RUNTIME_BUILD', '-I', core, '-c',

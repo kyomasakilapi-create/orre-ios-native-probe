@@ -19,7 +19,7 @@ struct MenuWindow {
     int id, close, back;
     struct { struct { int base, offset; } p; } cursor;
 };
-enum class Run { automatic, drop, lateData, manualData, manualAnimation, cancel, ordinary };
+enum class Run { automatic, drop, lateData, manualData, manualAnimation, manualCard, ordinary };
 
 static OrreRuntime runtime;
 static OrreXdResumeAuto automatic;
@@ -116,7 +116,6 @@ static int menuOpenCustom(int id, int, int, int, int, int) {
     assert(id == 0x11 && frameEnd == 3);
     WinWorkLayout window = {0x11, 0, 0};
     for (;;) {
-        if (mode == Run::cancel && frame == 1) pending = false;
         if (frame == 1) keys.trg = 0x10;
         if (frame == 3 && !pending) {
             ++userPresses;
@@ -133,17 +132,45 @@ static int menuOpenCustom(int id, int, int, int, int, int) {
     }
 }
 static int pokecoloGetRomVersion() { return 0; }
+struct MSG_TASK_WORK { int active, csrA, csrB, layer; };
+static MSG_TASK_WORK message;
+static void *_TargetLayer;
+static int pauseIsPause() { return 0; }
+static void *GSgfxLayerFindByID(int) { return &message; }
+static MSG_TASK_WORK *msgFindTask(int) { return &message; }
+static int _msgMainSub(MSG_TASK_WORK *t, int, unsigned key, bool) {
+    if (key & 0x10) {
+        assert(t->csrA || t->csrB);
+        t->active = 2;
+    }
+    return 0;
+}
+static int GSmsgMain(int layer, int key, unsigned a, bool b);
 static int memcardTaskCall(int, int, int) {
     assert(frame == 4);
     if (pending) assert(automatic.stage == ORRE_RESUME_CARD);
     ++cardReads;
     live[0x140] = 0x36;
+    orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_CARD_ACK);
+    if (mode == Run::manualCard) automatic.manual = 1;
+    message = {1, 0, 0, 0};
+    const auto before = presses.size();
+    GSmsgMain(0, 0x81, 0, false);
+    assert(presses.size() == before && message.active == 1);
+    message.csrA = 1;
+    GSmsgMain(0, 0x82, 0, false);
+    GSmsgMain(0, 0x81, 0, true);
+    assert(presses.size() == before && message.active == 1);
+    const bool human = !pending || automatic.manual;
+    GSmsgMain(0, 0x81, human ? 0x10 : 0, false);
+    assert(message.active == 2 && pending == (mode != Run::ordinary));
+    orre_xd_field_resume_auto(ORRE_RESUME_ACCEPT_A, ORRE_RESUME_CARD_ACK);
     tick();
     return 3;
 }
 static void savedataCreate(int, int) { assert(false); }
 static int gamedatasaveGetStatus(Gamedata *, u32) {
-    if (pending) assert(automatic.stage == ORRE_RESUME_CARD_RETURN);
+    if (pending && !automatic.manual) assert(automatic.stage == ORRE_RESUME_CARD_RETURN);
     ++cardReturns;
     return 0;
 }
@@ -263,10 +290,10 @@ static void run(Run runMode, std::initializer_list<unsigned> expectedPhases,
     assert(phases == std::vector<unsigned>(expectedPhases));
     assert(presses == std::vector<unsigned>(expectedPresses));
     assert(accepts == std::vector<unsigned>(expectedAccepts));
-    const bool restored = mode != Run::ordinary && mode != Run::cancel;
+    const bool restored = mode != Run::ordinary;
     const bool fallback = mode == Run::manualData || mode == Run::manualAnimation;
     assert(titleEffects == 1 && cardReads == 1 && copies == restored && verifications == restored);
-    assert(timeouts == fallback && (userPresses > 0) == (fallback || !restored));
+    assert(timeouts == fallback && (userPresses > 0) == (fallback || !restored || mode == Run::manualCard));
     if (fallback) assert(automatic.stage == (mode == Run::manualData ? ORRE_RESUME_DATA : ORRE_RESUME_MENU_ANIMATION));
 }
 
@@ -276,14 +303,15 @@ int main() {
     const std::initializer_list<unsigned> phases = {ORRE_FIELD_TITLE, ORRE_FIELD_CARD, ORRE_FIELD_MENU,
         ORRE_FIELD_HANDOFF, ORRE_FIELD_ENTRY};
     const std::initializer_list<unsigned> inputs = {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE,
-        ORRE_RESUME_MENU, ORRE_RESUME_DATA};
+        ORRE_RESUME_CARD_ACK, ORRE_RESUME_MENU, ORRE_RESUME_DATA};
     run(Run::automatic, phases, inputs, inputs);
-    run(Run::drop, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_MENU, ORRE_RESUME_MENU, ORRE_RESUME_DATA}, inputs);
+    run(Run::drop, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_CARD_ACK, ORRE_RESUME_MENU, ORRE_RESUME_MENU, ORRE_RESUME_DATA}, inputs);
     run(Run::lateData, phases, inputs, inputs);
-    run(Run::manualData, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_MENU},
-                                {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_MENU});
-    run(Run::manualAnimation, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE}, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE});
-    run(Run::cancel, {ORRE_FIELD_TITLE}, {ORRE_RESUME_WARNING}, {ORRE_RESUME_WARNING});
+    run(Run::manualData, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_CARD_ACK, ORRE_RESUME_MENU},
+                                {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_CARD_ACK, ORRE_RESUME_MENU});
+    run(Run::manualAnimation, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_CARD_ACK},
+        {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE, ORRE_RESUME_CARD_ACK});
+    run(Run::manualCard, phases, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE}, {ORRE_RESUME_WARNING, ORRE_RESUME_TITLE});
     run(Run::ordinary, {}, {}, {});
 
     OrreXdResumeAuto retry{};

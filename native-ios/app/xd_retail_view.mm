@@ -200,7 +200,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (uint32_t)fieldAutomatic:(uint32_t)event stage:(uint32_t)stage;
 - (void)finishResumePresentation;
 - (void)showResumePresentationWithHelp:(BOOL)help;
-- (void)cancelResume;
+- (void)continueResumeManually;
 - (void)expireResume;
 @end
 
@@ -293,7 +293,7 @@ static uint32_t fieldAutomatic(void *context, uint32_t event, uint32_t stage) {
 
 static NSString *resumeStageName(uint32_t stage) {
     static NSString *const stages[] = {@"端末・原作の準備", @"ロゴ", @"警告画面", @"タイトル（194）",
-        @"カード処理中（199はファイル読込）", @"カード処理結果の反映", @"タイトルメニューの演出",
+        @"カード処理中（199はファイル読込）", @"カード読込完了通知（種別12／0081）", @"カード処理結果の反映", @"タイトルメニューの演出",
         @"タイトルメニュー（195）・つづきから", @"データ確認の準備", @"データ確認・はい",
         @"保存地点への移動（197）", @"再入場・主人公の入力待ち", @"移動入力（198）・照合待ち"};
     static_assert(sizeof(stages) / sizeof(stages[0]) == ORRE_RESUME_STAGE_COUNT);
@@ -358,7 +358,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     uint32_t _fieldBuild;
     std::atomic<uint64_t> _fieldReadyAt, _fieldSaveRequest;
     uint64_t _fieldRequestNumber;
-    NSUInteger _fieldWritingSlot;
+    uint64_t _fieldWritingRequest;
     BOOL _fieldSaveBusy;
     OrreXdJapaneseSession *_japanese;
     std::atomic_bool _warningTap;
@@ -524,8 +524,8 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     _controls.translatesAutoresizingMaskIntoConstraints = NO;
     _screen.hidden = _controls.hidden = _resumeLoading.load();
     if (_resumeLoading.load())
-        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"通常起動へ"
-            style:UIBarButtonItemStylePlain target:self action:@selector(cancelResume)];
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"手動で続ける"
+            style:UIBarButtonItemStylePlain target:self action:@selector(continueResumeManually)];
     [self.view addSubview:_controls];
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     NSLayoutConstraint *half = [_controls.heightAnchor constraintEqualToAnchor:safe.heightAnchor multiplier:0.5];
@@ -607,13 +607,14 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 - (uint32_t)fieldBoundary {
     _fieldReadyAt.store(orre_host_monotonic_ns(NULL));
     if (!_fieldSaveRequest.load()) return 0;
-    _fieldWritingSlot = _fieldSaveRequest.exchange(0) & 0xff;
-    return _fieldWritingSlot != 0;
+    _fieldWritingRequest = _fieldSaveRequest.exchange(0);
+    return _fieldWritingRequest != 0;
 }
 
 - (void)fieldCaptured:(const void *)data observation:(const OrreXdFieldState *)input {
-    const NSUInteger slot = _fieldWritingSlot;
-    _fieldWritingSlot = 0;
+    const uint64_t request = _fieldWritingRequest;
+    const NSUInteger slot = request & 0xff;
+    _fieldWritingRequest = 0;
     if (!slot) return;
     NSData *state = data ? [NSData dataWithBytes:data length:ORRE_XD_FIELD_SAVE_BYTES] : nil;
     const OrreXdFieldState observation = input ? *input : OrreXdFieldState{};
@@ -623,7 +624,8 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         BOOL ok = OrreXdFieldSlotWrite(self->_store.root, slot, &disc, self->_fieldBuild, observation, state, &error);
         NSString *message = ok ? [NSString stringWithFormat:@"枠 %lu・地点 %u", (unsigned long)slot, observation.floor] : error.localizedDescription;
         [bootLog() recordGameplayCheckpoint:[NSString stringWithFormat:@"その場セーブ %@　%@", ok ? @"完了" : @"失敗", message]];
-        if (ok) [bootLog() recordPhase:[@"その場セーブ　保存時　" stringByAppendingString:fieldObservation(observation)]];
+        if (ok) [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ　保存時（書込確定 枠%lu・操作%llu）　%@",
+            (unsigned long)slot, (unsigned long long)(request >> 8), fieldObservation(observation)]];
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_fieldSaveBusy = NO;
             [self fieldNotice:ok ? @"保存しました" : @"保存できませんでした" message:message];
@@ -700,7 +702,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     if (!wasHidden && !_resumeHelpVisible) return;
     _resumeHelpVisible = help;
     _screen.hidden = _controls.hidden = NO;
-    _status.text = help ? @"自動の読込が止まりました。手で『つづきから』を選んでください" : @"原作の起動";
+    _status.text = help ? @"保存枠を保持しています。手で『つづきをあそぶ』を選んでください" : @"原作の起動";
     if (_diagnostics && !_warningFinished.load()) [self showWarningButton];
     else [self showFieldMenuButton];
     [self updateInputActivity];
@@ -709,17 +711,15 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     if (wasHidden) [bootLog() recordPhase:help ? @"その場セーブ｜目隠し解除・操作を返却（保存枠保持）" : @"その場セーブ｜画面表示と入力を開放"];
 }
 
-- (void)abandonResume:(NSString *)reason {
-    auto waiting = ResumeAttempt::waiting;
-    if (!_resumeAttempt.compare_exchange_strong(waiting, ResumeAttempt::inactive)) return;
-    const unsigned stage = _originalStage.load(std::memory_order_relaxed);
-    [bootLog() recordResumeResult:[NSString stringWithFormat:@"%@（起動 %u）｜通常起動へ", reason, stage]
-                           timing:nil];
-    [self finishResumePresentation];
-}
-
-- (void)cancelResume {
-    [self abandonResume:@"保存枠の読込を取り消し"];
+- (void)continueResumeManually {
+    if (!_resumeLoading.load() || _resumeAttempt.load() != ResumeAttempt::waiting) return;
+    @synchronized (self) {
+        _resumeAuto.manual = 1;
+        NSString *stage = resumeStageName(_resumeAuto.stage);
+        [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ｜手動操作を選択（枠保持）　%@", stage]];
+        [bootLog() recordResumeResult:[NSString stringWithFormat:@"手動で継続中（%@・枠保持）", stage] timing:nil];
+    }
+    [self showResumePresentationWithHelp:YES];
 }
 
 - (void)expireResume {
@@ -755,7 +755,9 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     for (NSUInteger i = 0; i < labels.count; ++i)
         if (differences & (1u << i)) [fields addObject:labels[i]];
     NSString *result = differences ? [@"不一致 " stringByAppendingString:[fields componentsJoinedByString:@"・"]] : @"すべて一致";
-    [bootLog() recordResumeResult:[NSString stringWithFormat:@"枠 %lu　%@ ／ 保存時 [%@] ／ 復元後 [%@]",
+    [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ　読込後（枠%lu）　%@ ／ %@",
+        (unsigned long)_requestedLoadSlot, fieldObservation(*actual), result]];
+    [bootLog() recordResumeResult:[NSString stringWithFormat:@"枠 %lu　%@ ／ 保存時 [%@] ／ 読込後 [%@]",
         (unsigned long)_requestedLoadSlot, result, fieldObservation(_fieldExpectation), fieldObservation(*actual)]
         timing:[self resumeTimingAt:_resumePlayableAt playable:YES]];
     [self fieldRestoreStatus:differences ? ORRE_FIELD_INVALID : ORRE_FIELD_RESTORED];
@@ -763,6 +765,12 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 
 - (void)fieldRestoreStatus:(uint32_t)status {
     if (!_fieldLoad || _resumeAttempt.exchange(ResumeAttempt::inactive) == ResumeAttempt::inactive) return;
+    if (status == ORRE_FIELD_NEW_GAME) {
+        _fieldLoad = nil;
+        [bootLog() recordResumeResult:@"あたらしくはじめるの確認で保存枠の読込を取り消し" timing:nil];
+        [self finishResumePresentation];
+        return;
+    }
     NSString *message = status == ORRE_FIELD_RESTORED
         ? [NSString stringWithFormat:@"その場セーブ　読込完了　枠 %lu・地点 %u", (unsigned long)_requestedLoadSlot, _fieldLoad.floorID]
         : @"その場セーブ　保存時との一致を確認できませんでした。起動報告を確認してください。";
@@ -1150,7 +1158,11 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
                     NSError *slotError = nil;
                     self->_fieldLoad = OrreXdFieldSlotRead(self->_store.root, self->_requestedLoadSlot,
                         &revision, self->_fieldBuild, &slotError);
-                    if (self->_fieldLoad) self->_fieldExpectation = self->_fieldLoad.observation;
+                    if (self->_fieldLoad) {
+                        self->_fieldExpectation = self->_fieldLoad.observation;
+                        [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ　保存時（読込対象 枠%lu）　%@",
+                            (unsigned long)self->_requestedLoadSlot, fieldObservation(self->_fieldExpectation)]];
+                    }
                     else if (self->_resumeAttempt.exchange(ResumeAttempt::inactive) == ResumeAttempt::waiting) {
                         NSString *reason = slotError.localizedDescription;
                         [bootLog() recordResumeResult:@"読込拒否（保存枠の照合に失敗）" timing:nil];
