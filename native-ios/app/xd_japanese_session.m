@@ -354,7 +354,7 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     if (ordinal > 120) return;
     const uint32_t metric = orre_xd_native_glyph_metric(font, code);
     const unsigned origin = metric >> 16, width = metric & 0xffff;
-    NSString *label = origin == 1 ? @"X" : origin == 2 ? @"J" : origin == 3 ? @"S" : @"未計測";
+    NSString *label = origin == 1 ? @"X" : origin == 2 ? @"J" : origin == 3 ? @"S" : origin == 4 ? @"O" : @"未計測";
     [metrics->line appendFormat:@" %u/f%u:%u/%@", ordinal, font, width, label];
 }
 
@@ -636,7 +636,7 @@ static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
                     [summary appendFormat:@"\n%@", _widthComparisons[item]];
             }
             if (_widthGlyphOrder.count) {
-                [summary appendString:@"\n行幅超過の字ごとの幅（先着10項目、字順/f: px / X=XD字形・J=GC6J01補助字形・S=空白送り）"];
+                [summary appendString:@"\n行幅超過の字ごとの幅（先着10項目、字順/f: px / X=XD字形・J=GC6J01補助字形・S=空白送り・O=GXXJ01字形）"];
                 for (NSNumber *item in _widthGlyphOrder)
                     [summary appendFormat:@"\n%@", _widthGlyphs[item]];
             }

@@ -401,7 +401,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
             OrreDiscRevision revision;
             if (!reader || !orre_disc_reader_revision(reader,&revision))
                 failure=DiscError(@"素材用ファイルのディスク構造またはDOLを読み取れません。");
-            else if (strcmp(revision.game_id,GameForRole(role).UTF8String) || revision.disc_number || revision.revision ||
+            else if (![GameForRole(role) isEqualToString:[NSString stringWithUTF8String:revision.game_id]] || revision.disc_number || revision.revision ||
                      ![Hex(revision.dol_sha1,sizeof(revision.dol_sha1)) isEqual:source[@"dol_sha1"]])
                 failure=DiscError(@"素材用ファイルのID・版・DOLが登録情報と一致しません。");
             if (reader) orre_disc_reader_close(reader);
@@ -526,7 +526,7 @@ static OrreDiscReader *OpenPackInput(NSDictionary *receipt, OrreDiscRole role, N
         char message[256]={0}; OrreDiscLayout layout={0}; OrreDiscRevision revision={0};
         if (candidate>=0) reader=orre_disc_reader_open(ReadAt,&candidate,copied,message,sizeof(message));
         BOOL inspected=reader && orre_disc_reader_inspect(reader,&layout) && orre_disc_reader_revision(reader,&revision);
-        BOOL valid=inspected && orre_import_policy(&layout,&revision,
+        BOOL valid=inspected && orre_import_policy(&layout,&revision, role==OrreDiscXdOfficialSource,
 #ifdef ORRE_DISC_IMPORT_SELFTEST
                    1
 #else

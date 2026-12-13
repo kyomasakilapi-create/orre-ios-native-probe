@@ -46,6 +46,7 @@ int main(void) {
         CHECK(!log.text);
         CHECK([log beginWithVersion:@"0.1.2" build:@"19" pins:@"synthetic" macCoverage:@"合成データ"]);
         CHECK(!log.lastPhase);
+        [log recordOfficialJapaneseSummary:@"GXXJ01 合成初回"];
         [log recordStartupStage:@"ディスク照合済み"];
         [log recordAudioStage:@"音声DMAを開始"];
         [log recordPhase:@"起動 192　転送を要求"];
@@ -64,6 +65,8 @@ int main(void) {
         CHECK(![log beginWithVersion:@"0.1.2" build:@"20"] && [reopened hasUnfinishedRunForBuild:@"19"]);
         log.rejectWrites = NO;
         CHECK([log beginWithVersion:@"0.1.2" build:@"20"]);
+        [log recordOfficialJapaneseSummary:@"GXXJ01 合成次回"];
+        [log recordOfficialJapaneseSummary:@"GXXJ01 合成次回更新"];
         CHECK([reopened hasUnfinishedRunForBuild:@"20"] && ![reopened hasUnfinishedRunForBuild:@"19"]);
         CHECK([reopened.text containsString:@"前回 build 19 / 実行ID "]);
         CHECK([reopened.text containsString:@"前回の起動段階 ディスク照合済み"]);
@@ -211,6 +214,12 @@ int main(void) {
         CHECK([reopened.lastPhase isEqualToString:failure] && [reopened.text containsString:failure]);
         CHECK([log beginWithVersion:@"0.1.2" build:@"27"]);
         CHECK([reopened.text containsString:[@"前回の最終記録 " stringByAppendingString:failure]]);
+        NSURL *official = [folder URLByAppendingPathComponent:@"official-history.txt"];
+        CHECK([reopened writeOfficialHistoryToURL:official]);
+        NSString *historyText = [NSString stringWithContentsOfURL:official encoding:NSUTF8StringEncoding error:NULL];
+        CHECK([historyText containsString:@"GXXJ01 合成初回"] &&
+              [historyText containsString:@"GXXJ01 合成次回更新"] &&
+              ![historyText containsString:@"GXXJ01 合成次回\n"]);
         CHECK([NSFileManager.defaultManager removeItemAtURL:folder error:NULL]);
         printf("PASS: startup log %u checks (90-second schedule)\n", checks);
         return 0;
