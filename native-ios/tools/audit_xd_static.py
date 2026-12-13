@@ -127,6 +127,8 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     adapted = work / source.name
                     adapted.write_text(FIELD_SAVE_ADAPTERS[unit](source.read_text(encoding='utf-8')), encoding='utf-8')
                     source = adapted
+                if unit in FIELD_SAVE_ADAPTERS:
+                    flags += ['-I', Path(__file__).resolve().parents[1] / 'core']
                 compiled = run(CLANG + flags + ['-S', '-emit-llvm', source, '-o', raw], mirror)
                 (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')
                 if compiled.returncode:

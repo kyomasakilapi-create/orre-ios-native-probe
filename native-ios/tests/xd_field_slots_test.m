@@ -63,7 +63,7 @@ static void original_session(FieldFixture *fixture, BOOL save) {
     OrreGuestWindow window = {0};
     OrreRuntime runtime = {0};
     const OrreDiscBoot boot = {.arena_low = 0x80500000, .arena_high = 0x81700000};
-    const OrreXdFieldSave host = {(__bridge void *)fixture, ready, capture, load, expected, NULL, verified, NULL};
+    const OrreXdFieldSave host = {(__bridge void *)fixture, ready, capture, load, expected, NULL, verified, NULL, NULL};
     assert(orre_guest_window_open(&window));
     assert(orre_runtime_bind(&runtime, &window, &boot, fixtureClock, NULL));
     runtime.xd_field_save = &host;
@@ -72,7 +72,7 @@ static void original_session(FieldFixture *fixture, BOOL save) {
     const unsigned char position[] = {19, 37, 83, 0x60};
     const unsigned char party[] = {5, 3, 1, 0, 0, 0};
     if (save) {
-        assert(!orre_xd_field_ready() && !orre_xd_field_skip_intro());
+        assert(!orre_xd_field_ready() && !orre_xd_field_pending());
         orre_write_be32(guest + 0x140 + 0x8e4, 9450);
         memcpy(guest + Position, position, sizeof position);
         memcpy(guest + Party, party, sizeof party);
@@ -84,7 +84,7 @@ static void original_session(FieldFixture *fixture, BOOL save) {
         memset(guest, 0xba, ORRE_XD_FIELD_SAVE_BYTES);
     } else {
         fixture.restore = OrreXdFieldSlotRead(fixture.root, fixture.slot, &disc, Build + 1, NULL);
-        assert(fixture.restore && orre_xd_field_skip_intro());
+        assert(fixture.restore && orre_xd_field_pending());
         assert(orre_xd_field_load(NULL) == Map + fixture.slot);
         assert(!orre_xd_field_load(guest));
         assert(orre_xd_field_phase(ORRE_FIELD_TITLE) == ORRE_FIELD_TITLE);

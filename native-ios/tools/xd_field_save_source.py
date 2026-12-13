@@ -1,6 +1,9 @@
 """固定版のフィールド再入場と、アプリ専用の保存枠を接続する。"""
 
 
+RESUME_HEADER = '#include "xd_resume_stages.h"\n'
+
+
 def insert(source, anchor, replacement):
     if source.count(anchor) != 1:
         raise ValueError('固定版のフィールド保存接続が一致しません: ' + anchor.splitlines()[0])
@@ -20,7 +23,7 @@ void orre_xd_field_status(u32);
 void gamedatasaveSetStatus(void*, u32, u32);
 u32 floorGetPrevFloorID();
 void heroMoveSyncWithHero();
-void pokecoloStartCountPlayTime(u8);
+void orre_xd_startup_checkpoint(u32);
 extern u32* __hsd_rand_seed_hold;
 
 enum { ORRE_FIELD_INVALID = 2, ORRE_FIELD_HANDOFF = 4, ORRE_FIELD_ENTRY = 5 };
@@ -77,19 +80,20 @@ u32 orre_xd_field_try_resume() {
     if (!target) return 0;
     auto* desc = (GSfloor_dd_*)floorDataBiosGetPtr(target);
     void* live = savedataGetStatus(0, 0);
-    if (!desc || floorDataBiosGetFloorKind(desc) != 1 || !live || !orre_xd_field_load(live)) {
+    if (_floorManager->getTaskMode() != FLOOR_TASK_2 || !desc || floorDataBiosGetFloorKind(desc) != 1 ||
+        !live || !orre_xd_field_load(live)) {
         orre_xd_field_status(ORRE_FIELD_INVALID);
         return 0;
     }
     heroMoveSyncWithHero();
     floorSetContinueMode(1);
     orre_xd_field_entry_pose(target, gamedatasaveGetStatus(0, 7));
+    orre_xd_startup_checkpoint(197);
     if (!floorChange(target)) {
         floorSetContinueMode(0);
         orre_xd_field_status(ORRE_FIELD_INVALID);
         return 0;
     }
-    pokecoloStartCountPlayTime(1);
     return 1;
 }
 }
@@ -166,51 +170,123 @@ extern "C" signed char fadeCheck(bool);
 
 
 def adapt_field_title(source):
-    anchor = '    _menuTopWork.battleMode = 0;\n    do {\n        switch (state) {'
-    return 'extern "C" unsigned orre_xd_field_try_resume();\nextern "C" unsigned orre_xd_field_phase(unsigned);\n' + insert(source, anchor, '''    _menuTopWork.battleMode = 0;
-    orre_xd_field_phase(3);
-    if (orre_xd_field_try_resume()) {
-        cursorBiosInit();
-        menuTitleBattleSelectFree();
-        _menuTopWork.select = 1;
-        state = 100;
-    }
-    do {
-        switch (state) {''')
+    anchor = '            n = 0;\n            for (j = 0; j < 5; q++, j++) {'
+    source = insert(source, anchor, '''            orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_MENU);
+            const bool automatic = orre_xd_field_resume_auto(ORRE_RESUME_ENABLED, ORRE_RESUME_MENU) != 0;
+            n = 0;
+            for (j = 0; j < 5; q++, j++) {''')
+    source = insert(source, '                    menuTitleSetSelect(n++, j);',
+                    '''                    if (automatic && j == 1) _menuTopWork.select = n;
+                    menuTitleSetSelect(n++, j);''')
+    source = insert(source, '                case 1:\n                    state = 2;',
+                    '''                case 1:
+                    orre_xd_field_phase(ORRE_FIELD_MENU);
+                    orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_DATA_PREPARE);
+                    state = 2;''')
+    source = insert(source, '''                pokecoloStartCountPlayTime(0);
+                if (gamedatasaveGetStatus(0, 4) != 0) {''',
+                    '''                pokecoloStartCountPlayTime(0);
+                if (gamedatasaveGetStatus(0, 4) != 0 || orre_xd_field_pending()) {''')
+    source = insert(source, '''    if (menuSubOpenYesNo(0, 0x1C2, 0xC0, 1) == 0) {
+        heroMoveSyncWithHero();
+        floorSetContinueMode(1);
+        floorClearReturnPoint();
+        floorReturnSavePoint();''', '''    orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_DATA);
+    const bool automatic = orre_xd_field_resume_auto(ORRE_RESUME_ENABLED, ORRE_RESUME_DATA) != 0;
+    if (menuSubOpenYesNo(0, 0x1C2, 0xC0, automatic ? 0 : 1) == 0) {
+        orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_TRANSITION);
+        if (!orre_xd_field_try_resume()) {
+            heroMoveSyncWithHero();
+            floorSetContinueMode(1);
+            floorClearReturnPoint();
+            floorReturnSavePoint();
+        }''')
+    return RESUME_HEADER + 'extern "C" unsigned orre_xd_field_try_resume();\n' + source
 
 
 def adapt_field_card(source):
-    prefix = ('extern "C" unsigned orre_xd_field_phase(unsigned);\n'
-              'extern "C" unsigned orre_xd_field_skip_intro();\n'
-              'extern "C" void orre_xd_field_card_event(int, int);\n'
-              'extern "C" void orre_xd_field_title_input();\n')
-    # The title window waits for an edge after the Flash "end" frame.
-    # Keep the normal animation and let the original button callback accept the slot.
     anchor = '        if ((s32) (windowGetKeyInfo()->trg & 0x810) != 0) {'
-    source = insert(source, anchor, """        const bool slotAdvance = orre_xd_field_skip_intro() != 0;
-        if (slotAdvance || (s32)(windowGetKeyInfo()->trg & 0x810) != 0) {
-            if (slotAdvance && !((WinWorkLayout*)p0)->pad_a4)
-                orre_xd_field_title_input();""")
+    source = insert(source, anchor, '''        const bool slotAdvance = !((WinWorkLayout*)p0)->pad_a4 &&
+            orre_xd_field_resume_auto(ORRE_RESUME_PRESS_A, ORRE_RESUME_TITLE);
+        if (slotAdvance || (s32)(windowGetKeyInfo()->trg & 0x810) != 0) {''')
+    anchor = '            ((WinWorkLayout*)p0)->pad_a4 = 1U;'
+    source = insert(source, anchor, anchor + '''
+            if (slotAdvance) orre_xd_field_resume_auto(ORRE_RESUME_ACCEPT_A, ORRE_RESUME_TITLE);''')
     source = insert(source, '    _menuTitleSkipFlag = 0;\n    menuTitlePlayBGM();',
-                    '    _menuTitleSkipFlag = 0;\n    orre_xd_field_phase(1);\n    menuTitlePlayBGM();')
+                    '''    _menuTitleSkipFlag = 0;
+    orre_xd_field_phase(ORRE_FIELD_TITLE);
+    orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_TITLE);
+    menuTitlePlayBGM();''')
     source = insert(source, '                var_r3 = memcardTaskCall(1, 2, 0);',
                     '                orre_xd_field_card_event(0, 0);\n'
                     '                var_r3 = memcardTaskCall(1, 2, 0);\n'
                     '                orre_xd_field_card_event(1, var_r3);')
     anchor = '            if (var_r3 == -1) {'
-    return prefix + insert(source, anchor, '            if (var_r3 != -1) orre_xd_field_phase(2);\n' + anchor)
+    source = insert(source, anchor, '            if (var_r3 != -1) orre_xd_field_phase(ORRE_FIELD_CARD);\n' + anchor)
+    anchor = '    FlashSystemSetNowFrameLabel(0x1FE03000, "menu_play");\n    temp_r29 ='
+    source = insert(source, anchor, '''    FlashSystemSetNowFrameLabel(0x1FE03000, "menu_play");
+    orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_MENU_ANIMATION);
+    temp_r29 =''')
+    anchor = '        temp_r31 = FlashSystemGetNowFrame(0x1FE03000);\n        GSthreadSwitch();'
+    source = insert(source, anchor, '''        temp_r31 = FlashSystemGetNowFrame(0x1FE03000);
+        if (temp_r31 < temp_r29 &&
+            orre_xd_field_resume_auto(ORRE_RESUME_MANUAL_AT_STAGE, ORRE_RESUME_MENU_ANIMATION)) {
+            FlashSystemSetNowFrameLabel(0x1FE03000, "menu_end");
+            break;
+        }
+        GSthreadSwitch();''')
+    anchor = '        if (FlashSystemGetNowFrame(0x1FE03000) >= temp_r31) {'
+    source = insert(source, anchor, '''        if (FlashSystemGetNowFrame(0x1FE03000) < temp_r31 &&
+            orre_xd_field_resume_auto(ORRE_RESUME_MANUAL_AT_STAGE, ORRE_RESUME_TITLE))
+            FlashSystemSetNowFrameLabel(0x1FE03000, "end");
+''' + anchor)
+    return RESUME_HEADER + source
 
 
 def adapt_field_logo(source):
     anchor = '    if (_warningSeq == 2) {\n#ifdef COLO_XD'
-    source = insert(source, anchor, '    if (_warningSeq == 2) {\n'
-                    '        if (orre_xd_field_skip_intro() && !w->done) {\n'
-                    '            orre_xd_field_warning_input();\n'
-                    '            w->done = 1;\n'
-                    '            return;\n'
-                    '        }\n#ifdef COLO_XD')
-    return ('extern "C" unsigned orre_xd_field_skip_intro();\n'
-            'extern "C" void orre_xd_field_warning_input();\n' + source)
+    source = insert(source, anchor, '''    orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_WARNING);
+    if (_warningSeq == 2) {
+#ifdef COLO_XD''')
+    anchor = '        if (windowGetKeyInfo()->buttons & 0xFF0) {\n            w->done = 1;'
+    source = insert(source, anchor, '''        const bool slotAdvance = !w->done &&
+            orre_xd_field_resume_auto(ORRE_RESUME_PRESS_A, ORRE_RESUME_WARNING);
+        if (slotAdvance || (windowGetKeyInfo()->buttons & 0xFF0)) {
+            w->done = 1;
+            if (slotAdvance) orre_xd_field_resume_auto(ORRE_RESUME_ACCEPT_A, ORRE_RESUME_WARNING);''')
+    return RESUME_HEADER + source
+
+
+def adapt_field_card_prompt(source):
+    anchor = '        _memcardStatusPtr->msgType = _memcardMsgOpen((MEMCARD_MSGTYPE)_memcardStatusPtr->msgType);'
+    return RESUME_HEADER + insert(source, anchor,
+        '        orre_xd_field_card_prompt(_memcardStatusPtr->msgType);\n' + anchor)
+
+
+def adapt_field_buttons(source):
+    # menuDaemon calls the normal handler only for the active window, at phase 2.
+    source = insert(source, '        keys = windowGetKeyInfo()->trg;\n        if (keys & 0x10) {',
+                    '''        keys = windowGetKeyInfo()->trg;
+        const s32 cursor = node->cursor.p.base + node->cursor.p.offset;
+        u32 stage = ORRE_RESUME_STAGE_COUNT;
+        if (node->id == 0x116 && cursor >= 0 && cursor < 5 && menuTitleGetSelect(cursor) == 1)
+            stage = ORRE_RESUME_MENU;
+        else if (node->id == 0x35 && cursor == 0)
+            stage = ORRE_RESUME_DATA;
+        const bool slotAdvance = !(keys & 0x30) && stage != ORRE_RESUME_STAGE_COUNT &&
+            orre_xd_field_resume_auto(ORRE_RESUME_PRESS_A, stage);
+        if (slotAdvance) keys |= 0x10;
+        if (keys & 0x10) {''')
+    source = insert(source, '            node->back = 1;\n        }\n    }\n}\n\nstatic inline MenuItem* menuItemNext',
+                    '''            node->back = 1;
+        }
+        if (slotAdvance && node->close && !node->back)
+            orre_xd_field_resume_auto(ORRE_RESUME_ACCEPT_A, stage);
+    }
+}
+
+static inline MenuItem* menuItemNext''')
+    return RESUME_HEADER + 'extern "C" short menuTitleGetSelect(int);\n' + source
 
 
 def adapt_field_entry(source):
@@ -234,5 +310,7 @@ FIELD_SAVE_ADAPTERS = {
     'game_menuTop': adapt_field_title,
     'game_menuTitle': adapt_field_card,
     'game_menuLogoDemo': adapt_field_logo,
+    'game_pxdvs_app_menu_menu': adapt_field_buttons,
+    'game_pxdvs_app_memcard_memcard': adapt_field_card_prompt,
     'game_pxdvs_app_floor_floor': adapt_field_entry,
 }
