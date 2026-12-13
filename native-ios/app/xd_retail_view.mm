@@ -19,6 +19,8 @@
 #include <cmath>
 #include <iterator>
 
+extern "C" uint64_t orre_xd_resume_clock_ticks(void);
+
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
 NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
 
@@ -198,6 +200,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)fieldRestoreStatus:(uint32_t)status;
 - (void)fieldProgress:(uint32_t)phase;
 - (uint32_t)fieldAutomatic:(uint32_t)event stage:(uint32_t)stage;
+- (int)resumeFast;
 - (void)finishResumePresentation;
 - (void)showResumePresentationWithHelp:(BOOL)help;
 - (void)continueResumeManually;
@@ -291,6 +294,10 @@ static uint32_t fieldAutomatic(void *context, uint32_t event, uint32_t stage) {
     return [(__bridge OrreRetailController *)context fieldAutomatic:event stage:stage];
 }
 
+static int resumeFast(void *context) {
+    return [(__bridge OrreRetailController *)context resumeFast];
+}
+
 static NSString *resumeStageName(uint32_t stage) {
     static NSString *const stages[] = {@"端末・原作の準備", @"ロゴ", @"警告画面", @"タイトル（194）",
         @"カード処理中（199はファイル読込）", @"カード読込完了通知（種別12／0081）", @"カード処理結果の反映", @"タイトルメニューの演出",
@@ -346,12 +353,14 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     nw_path_monitor_t _networkAtBoot;
     BOOL _diagnostics;
     NSUInteger _requestedLoadSlot;
-    std::atomic_bool _resumeLoading;
+    std::atomic_bool _resumeLoading, _resumeFast;
     std::atomic<ResumeAttempt> _resumeAttempt;
     OrreXdResumeAuto _resumeAuto;
-    uint64_t _resumePauseNs;
+    uint64_t _resumePauseNs, _resumeStageTicks;
+    uint32_t _resumeCardWaitStage;
     BOOL _resumeHelpVisible;
     NSTimeInterval _resumeHostReady, _resumeLogoAt, _resumePhaseAt[ORRE_FIELD_ENTRY + 1], _resumePlayableAt;
+    uint64_t _resumeLogoTicks, _resumePhaseTicks[ORRE_FIELD_ENTRY + 1], _resumePlayableTicks;
     OrreXdFieldSlot *_fieldLoad;
     OrreXdFieldState _fieldExpectation;
     OrreDiscRevision _fieldDisc;
@@ -393,6 +402,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         _diagnostics = diagnostics;
         _requestedLoadSlot = slot;
         _resumeLoading.store(slot != 0);
+        _resumeFast.store(false);
         _resumeAttempt.store(slot ? ResumeAttempt::waiting : ResumeAttempt::inactive);
         _fieldBuild = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue];
         _fieldReadyAt.store(0);
@@ -648,9 +658,17 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 
 - (const OrreXdFieldState *)fieldExpected { return _fieldLoad ? &_fieldExpectation : nullptr; }
 
+- (int)resumeFast {
+    return _resumeFast.load() && !_inBackground.load();
+}
+
 - (void)fieldProgress:(uint32_t)phase {
-    if (_fieldLoad && phase && phase <= ORRE_FIELD_ENTRY && !_resumePhaseAt[phase])
+    if (_fieldLoad && phase && phase <= ORRE_FIELD_ENTRY && !_resumePhaseAt[phase]) {
         _resumePhaseAt[phase] = NSProcessInfo.processInfo.systemUptime;
+        _resumePhaseTicks[phase] = orre_xd_resume_clock_ticks();
+    }
+    if (phase == ORRE_FIELD_HANDOFF && _resumeFast.exchange(false))
+        [bootLog() recordPhase:@"その場セーブ早送り｜枠を受け渡し、通常速度と音声キューの準備へ"];
     if (phase == ORRE_FIELD_ENTRY) [self fieldAutomatic:ORRE_RESUME_PROGRESS stage:ORRE_RESUME_MOVEMENT];
 }
 
@@ -668,6 +686,14 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
                 @"その場セーブ自動入力｜%@ ／ A 未受理 ／ 押し直し %u回", resumeStageName(before.stage), before.attempts - 1]];
         }
         if (event == ORRE_RESUME_PROGRESS) {
+            const uint64_t ticks = orre_xd_resume_clock_ticks();
+            if (_resumeStageTicks && now > before.advanced_ns && ticks >= _resumeStageTicks) {
+                const double wall = (now - before.advanced_ns) / 1e9;
+                const double guest = (ticks - _resumeStageTicks) / 40500000.0;
+                [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ早送り｜%@ ／ 原作 %.3fs ／ 実時間 %.3fs ／ %.2f倍",
+                    resumeStageName(before.stage), guest, wall, guest / wall]];
+            }
+            _resumeStageTicks = ticks;
             [bootLog() recordPhase:[@"その場セーブ自動入力｜段階到達　" stringByAppendingString:resumeStageName(stage)]];
         } else {
             [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ自動入力｜%@ ／ A %@ ／ 押し直し %u回",
@@ -678,17 +704,25 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 }
 
 - (NSString *)resumeTimingAt:(NSTimeInterval)end playable:(BOOL)playable {
-    const auto part = [](NSTimeInterval from, NSTimeInterval to) -> NSString * {
-        return from && to >= from ? [NSString stringWithFormat:@"%.3fs", to - from] : @"—";
+    const auto part = [](NSTimeInterval from, NSTimeInterval to, uint64_t guestFrom = 0,
+                         uint64_t guestTo = 0) -> NSString * {
+        if (!from || to < from) return @"—";
+        const double elapsed = to - from;
+        if (!guestFrom || guestTo < guestFrom || elapsed <= 0)
+            return [NSString stringWithFormat:@"%.3fs", elapsed];
+        return [NSString stringWithFormat:@"%.3fs（%.2f倍）", elapsed, (guestTo - guestFrom) / 40500000.0 / elapsed];
     };
     return [NSString stringWithFormat:@"%@ %@ ／ 端末の準備 %@ ／ 原作初期化 %@ ／ ロゴ・警告 %@ ／ カード %@ ／ メニュー %@ ／ 再入場 %@ ／ 照合まで %@",
         playable ? @"起動から操作可能" : @"起動から失敗", part(_startTime, end),
         part(_startTime, _resumeHostReady), part(_resumeHostReady, _resumeLogoAt),
-        part(_resumeLogoAt, _resumePhaseAt[ORRE_FIELD_TITLE]),
-        part(_resumePhaseAt[ORRE_FIELD_TITLE], _resumePhaseAt[ORRE_FIELD_CARD]),
-        part(_resumePhaseAt[ORRE_FIELD_CARD], _resumePhaseAt[ORRE_FIELD_HANDOFF]),
-        part(_resumePhaseAt[ORRE_FIELD_HANDOFF], _resumePhaseAt[ORRE_FIELD_ENTRY]),
-        part(_resumePhaseAt[ORRE_FIELD_ENTRY], end)];
+        part(_resumeLogoAt, _resumePhaseAt[ORRE_FIELD_TITLE], _resumeLogoTicks, _resumePhaseTicks[ORRE_FIELD_TITLE]),
+        part(_resumePhaseAt[ORRE_FIELD_TITLE], _resumePhaseAt[ORRE_FIELD_CARD],
+             _resumePhaseTicks[ORRE_FIELD_TITLE], _resumePhaseTicks[ORRE_FIELD_CARD]),
+        part(_resumePhaseAt[ORRE_FIELD_CARD], _resumePhaseAt[ORRE_FIELD_HANDOFF],
+             _resumePhaseTicks[ORRE_FIELD_CARD], _resumePhaseTicks[ORRE_FIELD_HANDOFF]),
+        part(_resumePhaseAt[ORRE_FIELD_HANDOFF], _resumePhaseAt[ORRE_FIELD_ENTRY],
+             _resumePhaseTicks[ORRE_FIELD_HANDOFF], _resumePhaseTicks[ORRE_FIELD_ENTRY]),
+        part(_resumePhaseAt[ORRE_FIELD_ENTRY], end, _resumePhaseTicks[ORRE_FIELD_ENTRY], _resumePlayableTicks)];
 }
 
 - (void)finishResumePresentation {
@@ -698,6 +732,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 }
 
 - (void)showResumePresentationWithHelp:(BOOL)help {
+    _resumeFast.store(false);
     const BOOL wasHidden = _resumeLoading.exchange(false);
     if (!wasHidden && !_resumeHelpVisible) return;
     _resumeHelpVisible = help;
@@ -726,7 +761,19 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     if (!_resumeLoading.load() || _resumeAttempt.load() == ResumeAttempt::inactive) return;
     BOOL expired = NO;
     @synchronized (self) {
-        if (!_resumePauseNs && orre_xd_resume_auto_expire(&_resumeAuto, orre_host_monotonic_ns(NULL))) {
+        const uint64_t now = orre_host_monotonic_ns(NULL);
+        const uint32_t stageID = _resumeAuto.stage;
+        if (!_resumePauseNs && stageID >= ORRE_RESUME_CARD && stageID <= ORRE_RESUME_CARD_RETURN &&
+            _resumeCardWaitStage != stageID && now - _resumeAuto.advanced_ns >= UINT64_C(5000000000)) {
+            _resumeCardWaitStage = stageID;
+            NSString *reason = stageID == ORRE_RESUME_CARD ? @"DVD・ローカルカード処理の結果か種別12の入力受付を待機" :
+                stageID == ORRE_RESUME_CARD_ACK ? @"種別12の確認入力の受理または終了を待機" : @"カード処理の結果を受けたタイトルメニューの準備を待機";
+            [bootLog() recordPhase:[NSString stringWithFormat:
+                @"その場セーブ早送り｜カードの進展なし %.3fs ／ %@ ／ %@ ／ A押下 %u回・間隔750ms ／ 起動 %u",
+                (now - _resumeAuto.advanced_ns) / 1e9, resumeStageName(stageID), reason,
+                _resumeAuto.attempts, _originalStage.load()]];
+        }
+        if (!_resumePauseNs && orre_xd_resume_auto_expire(&_resumeAuto, now)) {
             NSString *stage = resumeStageName(_resumeAuto.stage);
             if (_resumeAuto.awaiting_accept) [bootLog() recordPhase:[NSString stringWithFormat:
                 @"その場セーブ自動入力｜%@ ／ A 未受理 ／ 押し直し %u回", stage, _resumeAuto.attempts - 1]];
@@ -749,6 +796,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 - (void)fieldVerified:(const OrreXdFieldState *)actual {
     if (!_fieldLoad || !actual) return;
     _resumePlayableAt = NSProcessInfo.processInfo.systemUptime;
+    _resumePlayableTicks = orre_xd_resume_clock_ticks();
     const uint32_t differences = orre_xd_field_differences(&_fieldExpectation, actual);
     NSMutableArray<NSString *> *fields = [NSMutableArray array];
     NSArray<NSString *> *labels = @[@"地点", @"座標", @"向き", @"手持ち・HP", @"持ち物", @"進行フラグ", @"乱数", @"所持金"];
@@ -1201,12 +1249,15 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
                     fieldRestore, fieldExpected, fieldRestoreStatus, fieldVerified, fieldProgress, fieldAutomatic};
                 const OrreXdBootHost host{(__bridge void *)self, startRenderer, stopRenderer, presentFrame, reportPhase,
                     reportDiagnostic, _diagnostics, takeWarningTap, 1, &pad, reportCallFailure, locale.core, &saves,
-                    frameLifecycle};
+                    frameLifecycle, resumeFast};
                 char detail[512] = {};
                 _originalStage.store(0, std::memory_order_relaxed);
                 _lastMetalWaitStage = ~0u;
                 orre_sms_gx_set_wait_checkpoint(recordMetalWait, (__bridge void *)self);
                 _resumeHostReady = NSProcessInfo.processInfo.systemUptime;
+                @synchronized (self) {
+                    _resumeFast.store(_resumeLoading.load() && _fieldLoad && !_resumeAuto.manual);
+                }
                 int completed = orre_xd_boot_retail(disc.reader, &host, detail, sizeof detail);
                 if (_fieldLoad) [self fieldRestoreStatus:ORRE_FIELD_INVALID];
                 orre_sms_gx_set_wait_checkpoint(nullptr, nullptr);
@@ -1314,6 +1365,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     _originalStage.store(step, std::memory_order_relaxed);
     if (_fieldLoad && step == 153 && !_resumeLogoAt) {
         _resumeLogoAt = NSProcessInfo.processInfo.systemUptime;
+        _resumeLogoTicks = orre_xd_resume_clock_ticks();
         [self fieldAutomatic:ORRE_RESUME_PROGRESS stage:ORRE_RESUME_LOGO];
     }
     if (step == ORRE_XD_PLAYER_UPDATE && _resumeAttempt.load() == ResumeAttempt::copied)

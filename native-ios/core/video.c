@@ -92,7 +92,7 @@ static size_t dispatch(void *context,uint64_t now) {
         v->active=v->committed; v->flush=0;
         if(period(&v->active)!=old_period) { v->next=now+period(&v->active); v->next_half=0; v->field=1; }
     }
-    if(v->present && v->active.configured) {
+    if(v->present && v->active.configured && !orre_xd_resume_fast_active()) {
         VideoConfig *c=&v->active;
         OrreVideoFrame frame={NULL,0,c->width,c->height,stride(c),v->count,c->black || !c->fb,c->fb};
         if(!frame.black) { frame.size=(size_t)frame.stride*frame.height; frame.yuyv=memory(v,c->fb,frame.size); }

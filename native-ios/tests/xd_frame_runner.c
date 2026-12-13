@@ -17,7 +17,19 @@ float colo_xd_unlocked_time(int32_t);
 static uint64_t now;
 static uint32_t callbacks[3], samples;
 static int half[3];
-static unsigned calls, lifecycle;
+static unsigned calls, lifecycle, presented;
+static int fast_resume;
+
+static int resume_fast(void *context) {
+    (void)context;
+    return fast_resume;
+}
+
+static void present(void *context, const OrreVideoFrame *frame) {
+    (void)context;
+    assert(frame->black && frame->retrace == VIGetRetraceCount());
+    ++presented;
+}
 
 static unsigned frame_lifecycle(void *context) {
     (void)context;
@@ -64,29 +76,45 @@ int main(int argc, char **argv) {
     OrreThreads *threads = orre_threads_bind(&runtime, &dispatch, orre_guest_pointer(&window, 0x80012000, 0x318),
         orre_guest_pointer(&window, 0x80012400, ORRE_CONTEXT_SIZE), error, sizeof error);
     assert(threads);
-    OrreVideo *video = orre_video_bind(&runtime, &dispatch, queue, irq, 0, NULL, NULL, error, sizeof error);
+    OrreVideo *video = orre_video_bind(&runtime, &dispatch, queue, irq, 0, present, NULL, error, sizeof error);
     assert(video && colo_fps() == fps);
     runtime.pad_sample = sample;
     VISetPostRetraceCallback((void *)(uintptr_t)entry.address);
+    unsigned char *mode = orre_guest_pointer(&window, 0x80012800, 0x3c);
+    orre_write_be32(mode + 4, (640u << 16) | 480u);
+    orre_write_be32(mode + 8, 480u << 16);
+    orre_write_be32(mode + 12, 640u);
+    orre_write_be32(mode + 16, 480u << 16);
     VIInit();
+    VIConfigure(mode);
+    VISetBlack(1);
+    VIFlush();
 
     // 原作の描画待ちと同じく、実行可能な別スレッドがない状態でOSYieldThreadを呼ぶ。
     now += 20000000;
     OSYieldThread();
-    assert(calls == 1 && VIGetRetraceCount() == 1);
+    assert(calls == 1 && presented == 1 && VIGetRetraceCount() == 1);
     colo_xd_frame_start(VIGetRetraceCount(), 1, 1);
     assert(colo_vi_whole_frame() && callbacks[0] == 1 && !half[0] && !colo_vi_is_half_tick());
     assert(colo_xd_console_frames() == (fps == 120 ? 4u : fps == 30 ? 1u : 2u));
     assert(colo_xd_lock_hold(1) == (fps == 30));
     assert(colo_xd_unlocked_time(1) == (fps == 120 ? 1.0f : 2.0f));
     assert(colo_xd_frame_time(fps == 120 ? 0.49f : 0.98f) == (fps == 120 ? 0.5f : 1.0f));
+    runtime.xd_resume_fast = resume_fast;
+    fast_resume = 1;
+    const uint64_t before_host = now;
+    const uint64_t before_guest = orre_runtime_ticks(&runtime);
     assert(orre_runtime_wait(&runtime));
+    assert(now == before_host && presented == 1 && orre_runtime_ticks(&runtime) > before_guest);
     colo_xd_frame_start(VIGetRetraceCount(), 0, 0);
     colo_xd_frame_whole(1);
     assert(colo_vi_whole_frame() == (fps != 120) && colo_console_frame() == (fps != 120));
     assert(colo_xd_whole_frame_time() == (fps == 120 ? 0u : 1u));
     assert(half[1] == (fps == 120) && callbacks[1] == (fps == 120 ? 1u : 2u));
+    fast_resume = 0;
+    const uint64_t manual_guest = orre_runtime_ticks(&runtime);
     assert(orre_runtime_wait(&runtime));
+    assert(now > before_host && presented == 2 && orre_runtime_ticks(&runtime) > manual_guest);
     assert(calls == 3 && !half[2] && callbacks[2] == (fps == 120 ? 2u : 3u));
     assert(samples == callbacks[2] && VIGetRetraceCount() == callbacks[2]);
     OSDisableInterrupts();

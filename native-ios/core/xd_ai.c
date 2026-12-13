@@ -10,7 +10,7 @@ typedef struct {
     uint32_t address, length, callback;
     int running, heard_pcm;
     int16_t previous_pcm[2];
-    int have_previous_pcm;
+    int have_previous_pcm, resume_suppressed;
     OrreAudioMetrics metrics;
 } AudioInterface;
 
@@ -153,6 +153,13 @@ static uint64_t next_dma(void *context) {
 
 static void submit_pcm(AudioInterface *ai, const unsigned char *bytes, size_t frames) {
     if (!ai->output.submit) return;
+    if (orre_xd_resume_fast_active()) {
+        if (!ai->resume_suppressed && ai->output.stop) ai->output.stop(ai->output.context);
+        ai->resume_suppressed = 1;
+        ai->have_previous_pcm = 0;
+        return;
+    }
+    ai->resume_suppressed = 0;
     const int configured_volume = colo_volume_master();
     const int volume = configured_volume < 0 ? 0 : configured_volume > 256 ? 256 : configured_volume;
     int16_t host[ORRE_AI_BLOCK * 2];

@@ -165,7 +165,18 @@ uint64_t orre_runtime_ticks(OrreRuntime *r) {
     if(now<r->last_ns) now=r->last_ns;
     r->last_ns=now;
     uint64_t ns=now-r->start_ns;
-    return UINT64_C(0x100000)+(ns/1000000000)*40500000+(ns%1000000000)*40500000/1000000000;
+    return UINT64_C(0x100000)+(ns/1000000000)*40500000+(ns%1000000000)*40500000/1000000000
+        + r->xd_resume_extra_ticks;
+}
+
+int orre_xd_resume_fast_active(void) {
+    const OrreRuntime *r = orre_runtime_current();
+    return r && r->xd_resume_fast && r->xd_resume_fast(r->xd_startup_context);
+}
+
+uint64_t orre_xd_resume_clock_ticks(void) {
+    OrreRuntime *r = orre_runtime_current();
+    return r ? orre_runtime_ticks(r) : 0;
 }
 
 int orre_runtime_work_begin(OrreRuntime *r, OrreWorkKind kind) {
@@ -240,7 +251,10 @@ int orre_runtime_wait(OrreRuntime *r) {
     }
     uint64_t delta=deadline-now;
     uint64_t ns=delta>=2025000 ? 50000000 : (delta*1000000000+40499999)/40500000;
-    r->wait(r->wait_context,ns); orre_runtime_poll(r); r->interrupts=saved; return 1;
+    // Keep each emulated deadline visible to its normal interrupt dispatcher.
+    if (orre_xd_resume_fast_active()) r->xd_resume_extra_ticks += delta < 2025000 ? delta : 2025000;
+    else r->wait(r->wait_context,ns);
+    orre_runtime_poll(r); r->interrupts=saved; return 1;
 }
 uint32_t OSGetTick(void) { return (uint32_t)OSGetTime(); }
 int32_t OSDisableInterrupts(void) { OrreRuntime *r=required(); int old=r->interrupts; r->interrupts=0; return old; }

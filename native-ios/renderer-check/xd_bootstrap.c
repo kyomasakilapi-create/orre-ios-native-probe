@@ -77,6 +77,11 @@ static unsigned frame_lifecycle(void *context) {
     return session->host->frame_lifecycle(session->host->context);
 }
 
+static int resume_fast(void *context) {
+    BootSession *session = context;
+    return session->host->resume_fast(session->host->context);
+}
+
 static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     /* 固定移植版の COLO_XD_ARENA_HI。DOLの配置範囲と物理メモリーの公称値は24MiBのまま。 */
     void *ceiling = orre_guest_main(&session->memory, UINT32_C(0x81c00000), 0);
@@ -91,6 +96,7 @@ static int bind_retail_runtime(BootSession *session, const OrreDiscBoot *boot) {
     session->runtime.xd_field_save = session->host->field_save;
     session->runtime.xd_diagnostic_mode = session->host->diagnostic_mode;
     session->runtime.xd_take_warning_a = take_warning_a;
+    if (session->host->resume_fast) session->runtime.xd_resume_fast = resume_fast;
     if (session->host->frame_lifecycle) {
         session->runtime.xd_frame_lifecycle = frame_lifecycle;
         const unsigned generation = frame_lifecycle(session);

@@ -48,6 +48,14 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '    orre_sms_gx_render_event(k ? ORRE_PRIMITIVE_INDICES : ORRE_PRIMITIVE_EMPTY, k ? k : 1, 0);')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void copyEfb(uint32_t ctrl) {',
                   '#include "xd_render_diagnostics.inc"\n\nstatic void copyEfb(uint32_t ctrl) {')
+            patch('ext/sms_gx/src/gx_render.cpp', 'void flushBatch() {',
+                  'extern "C" int orre_xd_resume_fast_active(void) __attribute__((weak_import));\n'
+                  'static bool skipHiddenResumeDraw() {\n'
+                  '    return orre_xd_resume_fast_active && orre_xd_resume_fast_active();\n}\n\n'
+                  'void flushBatch() {\n    if (skipHiddenResumeDraw()) { resetBatch(); return; }')
+            patch('ext/sms_gx/src/gx_render.cpp', 'void executeCopy(uint32_t ctrl) {\n    if (!s_ready) return;\n    flushBatch();',
+                  'void executeCopy(uint32_t ctrl) {\n    if (!s_ready) return;\n    flushBatch();\n'
+                  '    if ((ctrl & (1u << 14)) && skipHiddenResumeDraw()) return;')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void drawBatch() {',
                   'static void recordDiagnosticDraw(uint32_t usedTextures);\n\nstatic void drawBatch() {')
             patch('ext/sms_gx/src/gx_render.cpp', '    for (int m = 0; m < 8; m++) {\n        if (!(used & (1u << m))) continue;',

@@ -58,6 +58,8 @@ typedef struct {
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
     int (*xd_take_warning_a)(void *context);
+    uint64_t xd_resume_extra_ticks;
+    int (*xd_resume_fast)(void *context);
     unsigned (*xd_frame_lifecycle)(void *context); /* odd: background, even: foreground */
     uint32_t battle_seed;
     int battle_seed_active;
@@ -120,6 +122,8 @@ void orre_xd_pad_latched(uint32_t pad);
 uint64_t orre_host_monotonic_ns(void *context);
 void orre_host_wait_ns(void *context,uint64_t nanoseconds);
 uint64_t orre_runtime_ticks(OrreRuntime *runtime);
+int orre_xd_resume_fast_active(void);
+uint64_t orre_xd_resume_clock_ticks(void);
 /* 稼働中の原作実行権を持つスレッドでだけ呼ぶ。各区分の経過時間は重複しうる。 */
 int orre_runtime_work_begin(OrreRuntime *runtime, OrreWorkKind kind);
 void orre_runtime_work_end(OrreRuntime *runtime, OrreWorkKind kind, int started);
