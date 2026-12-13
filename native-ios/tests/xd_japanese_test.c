@@ -76,16 +76,22 @@ static void official_lookup(void) {
     orre_write_be32(jp.disk + 0x600 + 10 * 4, 0x100);
     orre_write_be32(jp.disk + 0x600 + 0x90 + 10 * 4, 0x100);
     message_bank(jp.disk + 0x700, 4, 99, 0x3042);
+    message_bank(jp.disk + 0x740, 4, 101, 0x3046);
     const OrreXdTextOrigin dol = {.kind = ORRE_XD_ORIGIN_DOL};
     OrreXdTextOrigin archive = {.kind = ORRE_XD_ORIGIN_FSYS, .resource = source_id, .archive = "fixture_font.fsys"};
     size_t size = 0;
     OrreXdMessageSource entry;
-    uint8_t *bank = orre_xd_official_bank(&jp, &us, &dol, 4, 1, &size);
-    assert(bank && orre_xd_message_source(bank, size, key, &entry) && entry.bytes[1] == 0x42);
-    assert(!orre_xd_message_source(bank, size, key + 1, &entry));
+    uint8_t *bank = orre_xd_official_banks(&jp, &us, &dol, 4, 1, &size);
+    assert(bank && orre_xd_official_message(bank, size, key, &entry) && entry.bytes[1] == 0x42);
+    assert(!orre_xd_official_message(bank, size, key + 1, &entry));
+    assert(orre_xd_official_message(bank, size, key + 2, &entry) && entry.bytes[1] == 0x46);
     free(bank);
-    bank = orre_xd_official_bank(&jp, &us, &archive, 4, 1, &size);
-    assert(bank && orre_xd_message_source(bank, size, key, &entry) && entry.bytes[1] == 0x44);
+    message_bank(jp.disk + 0x740, 4, 99, 0x3046);
+    bank = orre_xd_official_banks(&jp, &us, &dol, 4, 1, &size);
+    assert(bank && !orre_xd_official_message(bank, size, key, &entry));
+    free(bank);
+    bank = orre_xd_official_banks(&jp, &us, &archive, 4, 1, &size);
+    assert(bank && orre_xd_official_message(bank, size, key, &entry) && entry.bytes[1] == 0x44);
     const uint8_t english[] = {0, 'A', 0xff, 0xff, 0x34, 0, 0};
     const uint8_t other_control[] = {0, 'B', 0xff, 0xff, 0x35, 0, 0};
     const unsigned english_fallback = orre_xd_official_same_controls(other_control, sizeof other_control,
@@ -95,10 +101,10 @@ static void official_lookup(void) {
     assert(!orre_xd_official_same_controls(english, sizeof english, entry.bytes, entry.length + 1));
     free(bank);
     jp.fsys[0x90] = 'X';
-    assert(!orre_xd_official_bank(&jp, &us, &archive, 4, 1, &size));
+    assert(!orre_xd_official_banks(&jp, &us, &archive, 4, 1, &size));
     jp.fsys[0x90] = 'f';
     archive.resource++;
-    assert(!orre_xd_official_bank(&jp, &us, &archive, 4, 1, &size));
+    assert(!orre_xd_official_banks(&jp, &us, &archive, 4, 1, &size));
     jp.common = 1;
     fsys(&jp, 0x321, "common_rel");
     uint8_t *rel = jp.fsys + 0x100;
@@ -111,8 +117,8 @@ static void official_lookup(void) {
     orre_write_be32(rel + 0x44, 0x80);
     message_bank(rel + 0x48, 4, 99, 0x304a);
     const OrreXdTextOrigin common = {.kind = ORRE_XD_ORIGIN_REL};
-    bank = orre_xd_official_bank(&jp, &us, &common, 4, 1, &size);
-    assert(bank && orre_xd_message_source(bank, size, key, &entry) && entry.bytes[1] == 0x4a);
+    bank = orre_xd_official_banks(&jp, &us, &common, 4, 1, &size);
+    assert(bank && orre_xd_official_message(bank, size, key, &entry) && entry.bytes[1] == 0x4a);
     free(bank);
 }
 

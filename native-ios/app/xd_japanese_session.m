@@ -491,7 +491,7 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     NSData *bank = [_officialCache objectForKey:index];
     if (!bank && ![_noBank containsObject:index]) {
         size_t length = 0;
-        void *bytes = orre_xd_official_bank(_jp, _us, &origin, key >> 20, font, &length);
+        void *bytes = orre_xd_official_banks(_jp, _us, &origin, key >> 20, font, &length);
         if (bytes) {
             bank = [NSData dataWithBytesNoCopy:bytes length:length freeWhenDone:YES];
             [_officialCache setObject:bank forKey:index cost:length];
@@ -521,9 +521,9 @@ static void recordMissingGlyph(void *context, unsigned font, unsigned code) {
     OrreXdMessageSource entry;
     OrreXdJapaneseWidths widths = {0};
     unsigned outcome = OfficialMissing;
-    NSString *reason = kind ? @"該当バンク・番号なし" : @"出所未確定";
+    NSString *reason = kind ? @"該当バンク・番号なし、または出所内で重複" : @"出所未確定";
     void *output = NULL;
-    if (fromDisc && orre_xd_message_source(fromDisc.bytes, fromDisc.length, key, &entry)) {
+    if (fromDisc && orre_xd_official_message(fromDisc.bytes, fromDisc.length, key, &entry)) {
         if (!orre_xd_official_same_controls(source, extent, entry.bytes, entry.length + 2)) {
             outcome = OfficialControls;
             reason = @"制御コード不一致";

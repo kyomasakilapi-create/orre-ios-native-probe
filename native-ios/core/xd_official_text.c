@@ -5,9 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MaxSection = 32 * 1024 * 1024, MaxArchiveMembers = 8192, NameSize = 128 };
+enum { MaxSection = 32 * 1024 * 1024, MaxArchiveMembers = 8192, NameSize = 128, MaxCatalog = 8 * 1024 * 1024 };
 typedef struct { uint32_t offset, size, stored, id, type; char name[NameSize]; } Member;
-typedef struct { unsigned group, font, matches; uint8_t *bank; size_t size; } Search;
+typedef struct { unsigned group, font; int failed; uint8_t *catalog; size_t size; } Search;
 
 static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
 
@@ -62,7 +62,7 @@ static uint8_t *load_member(OrreDiscReader *disc, OrreDiscFile file, Member memb
 }
 
 static void scan_bank(Search *search, const uint8_t *bytes, size_t size) {
-    for (size_t at = 0; at + 24 <= size && search->matches < 2; at += 4) {
+    for (size_t at = 0; at + 24 <= size && !search->failed; at += 4) {
         const uint8_t *p = bytes + at;
         const size_t remaining = size - at;
         if (p[6] != 'J' || p[7] != 'P' || p[3] != search->font || be16(p) != search->group) continue;
@@ -82,13 +82,16 @@ static void scan_bank(Search *search, const uint8_t *bytes, size_t size) {
             }
         }
         if (!orre_xd_message_source(p, remaining, (search->group << 20) | last_key, &probe)) continue;
-        ++search->matches;
-        if (search->matches == 1) {
-            search->size = max_offset + probe.length + 2;
-            search->bank = malloc(search->size);
-            if (search->bank) memcpy(search->bank, p, search->size);
-        }
-        at += 16u + count * 8u - 4;
+        const size_t bank_size = max_offset + probe.length + 2;
+        const size_t record_size = 4 + bank_size;
+        if (record_size > MaxCatalog - search->size) { search->failed = 1; return; }
+        uint8_t *catalog = realloc(search->catalog, search->size + record_size);
+        if (!catalog) { search->failed = 1; return; }
+        search->catalog = catalog;
+        orre_write_be32(catalog + search->size, (uint32_t)bank_size);
+        memcpy(catalog + search->size + 4, p, bank_size);
+        search->size += record_size;
+        at += ((bank_size + 3) & ~(size_t)3) - 4;
     }
 }
 
@@ -97,7 +100,7 @@ static void scan_dol(OrreDiscReader *disc, Search *search) {
     if (!orre_disc_reader_read(disc, 0x420, word, sizeof word)) return;
     const uint64_t dol = orre_read_be32(word);
     if (!orre_disc_reader_read(disc, dol, header, sizeof header)) return;
-    for (unsigned i = 7; i < 18 && search->matches < 2; ++i) {
+    for (unsigned i = 7; i < 18 && !search->failed; ++i) {
         const size_t length = orre_read_be32(header+0x90+i*4);
         if (length < 24 || length > MaxSection) continue;
         uint8_t *bytes = malloc(length);
@@ -114,7 +117,7 @@ static void scan_rel(Search *search, const uint8_t *bytes, size_t size) {
     const unsigned version = orre_read_be32(bytes+0x1c);
     if (!version || version > 3 || !sections || sections > 255 ||
         table < 0x40 || table > size || sections > (size-table)/8) return;
-    for (unsigned section = 0; section < sections && search->matches < 2; ++section) {
+    for (unsigned section = 0; section < sections && !search->failed; ++section) {
         const uint8_t *row = bytes+table+section*8;
         const size_t offset = orre_read_be32(row), length = orre_read_be32(row+4);
         if (offset && !(offset & 1) && (offset & ~3u) >= table + sections * 8u &&
@@ -123,7 +126,7 @@ static void scan_rel(Search *search, const uint8_t *bytes, size_t size) {
     }
 }
 
-uint8_t *orre_xd_official_bank(OrreDiscReader *jp, OrreDiscReader *us, const OrreXdTextOrigin *origin,
+uint8_t *orre_xd_official_banks(OrreDiscReader *jp, OrreDiscReader *us, const OrreXdTextOrigin *origin,
                               unsigned group, unsigned font, size_t *size) {
     *size = 0;
     if (!jp || !origin || group > 0xfff || font > 1) return NULL;
@@ -146,9 +149,28 @@ uint8_t *orre_xd_official_bank(OrreDiscReader *jp, OrreDiscReader *us, const Orr
         uint8_t *bytes = load_member(jp, archive, out);
         if (bytes) { scan_bank(&search, bytes, out.size); free(bytes); }
     }
-    if (search.matches != 1 || !search.bank) { free(search.bank); return NULL; }
+    if (search.failed) { free(search.catalog); return NULL; }
     *size = search.size;
-    return search.bank;
+    return search.catalog;
+}
+
+int orre_xd_official_message(const uint8_t *catalog, size_t size, uint32_t key, OrreXdMessageSource *entry) {
+    int found = 0;
+    while (size >= 4) {
+        const size_t length = orre_read_be32(catalog);
+        catalog += 4;
+        size -= 4;
+        if (length < 24 || length > size) return 0;
+        OrreXdMessageSource located;
+        if (orre_xd_message_source(catalog, length, key, &located)) {
+            if (found) return 0;
+            *entry = located;
+            found = 1;
+        }
+        catalog += length;
+        size -= length;
+    }
+    return found && !size;
 }
 
 static int next_control(const uint8_t **text, size_t *size, const uint8_t **control) {
