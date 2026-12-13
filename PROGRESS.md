@@ -1090,3 +1090,8 @@
 - `00009C4C/f0` だけ、実測の会話枠に空き行があり、句読点や小書き文字が行頭に来ない位置で折り返せる場合に、同じページへ改行を1つ加える。再計算で最大幅と行数が両方収まったときだけ使う。既存のページ区切りと差し込み制御は保持する。合成では605pxを535px枠内の2行に収め、空き行や実測幅がない場合は従来の判定を選んだ。実機では折り返し位置とページ送りを確認し、枠寸法調整の必要性を判断する。
 - iPhoneでの確認は待機中。既存の枠1での復元と照合、取消後の通常起動、対象の2項目を確認する。 [実機試験手順](cloud/実機再試験_日本語.md#枠復元と行幅のエンジン修正を含む候補の実機試験)
 - `92e0b58` は、無料Mac Actionsで原作552単位・固定MetalのiPhone厳格リンク未解決0件。警告・タイトル・合成カード・枠の復元、無ディスク90秒、Metal API Validation付きのFIFO再入とAI期限、音声キュー、描画停止14秒で音声DMA毎秒200回、合成日本語の2項目、起動報告72項目が合格した。コードの検証は作業ブランチで行った。 [枠復元と行幅のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49084068417)
+
+## 2026年12月13日（日本時間） — build 44の準備とbuild 43からの差分
+
+- `codex/xd-engine-audio-audit` の音声キュー計測は `41e7591`、その変更を含む `codex/xd-resume-width-regression` の枠復元・行幅修正は `92e0b58` で無料Mac検証済み。後続は検証結果と実機手順の文書だけなので、両ブランチを含む `55d747c` を土台にした。対象ブランチに未検証のコード変更はない。実機での再確認はbuild 44で行う。 [音声検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49072562797) · [統合検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49084068417)
+- build 44は GXXE01 を実行し、端末に登録された GXXJ01 から文章と字形を読む。絵・動画・日本語キーボードは実機で文章が動いた後の対象。
