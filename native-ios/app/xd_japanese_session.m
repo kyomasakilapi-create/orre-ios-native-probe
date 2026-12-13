@@ -30,7 +30,7 @@ static int read_font_bytes(void *context, uint64_t offset, void *destination, si
 
 enum { OfficialNone, OfficialControls, OfficialMissing, OfficialWide, OfficialGlyph,
        OfficialAllocation, OfficialIssueCount };
-typedef struct { uintptr_t start; size_t length; uint32_t key; unsigned font; } OfficialDrawRange;
+typedef struct { uintptr_t start; size_t length; uint32_t key; unsigned font, spacing; } OfficialDrawRange;
 
 static OrreDiscReader *open_disc(NSDictionary *receipt, int *fd) {
     *fd = -1;
@@ -49,6 +49,7 @@ extern int orre_xd_native_official_glyph_width(unsigned font, unsigned code);
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
                    box:(OrreXdTextBox)box bank:(const void *)bank;
 - (void)registerBank:(const void *)bank origin:(const OrreXdTextOrigin *)origin;
+- (OfficialDrawRange)drawRangeAt:(const void *)cursor;
 - (void)recordDrawAt:(const void *)cursor;
 - (NSString *)selectionSummaryWithIDs:(BOOL)includeIDs;
 @end
@@ -65,6 +66,17 @@ static void register_origin(void *context, const void *bank, const OrreXdTextOri
 
 static void official_drawn(void *context, const void *cursor) {
     [(__bridge OrreXdJapaneseSession *)context recordDrawAt:cursor];
+}
+
+static uint64_t official_label(void *context, const void *cursor, unsigned font) {
+    const OfficialDrawRange range = [(__bridge OrreXdJapaneseSession *)context drawRangeAt:cursor];
+    return range.start == (uintptr_t)cursor
+        ? orre_xd_official_label_rows(cursor, range.length, font, orre_xd_native_official_glyph_width) : 0;
+}
+
+static unsigned official_spacing(void *context, const void *cursor) {
+    const OfficialDrawRange range = [(__bridge OrreXdJapaneseSession *)context drawRangeAt:cursor];
+    return range.spacing;
 }
 
 static BOOL boundedInteger(id value, int minimum, int maximum) {
@@ -128,7 +140,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     NSCache<NSString *,NSData *> *_officialCache;
     NSMutableDictionary<NSValue *,NSData *> *_origins;
     uint64_t _selected[4][ORRE_XD_TEXT_CHOICES], _officialIssues[4][OfficialIssueCount];
-    NSMutableSet<NSString *> *_recordedExamples;
+    NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_reportedOfficialIDs;
     NSMutableData *_officialDrawRanges;
     OfficialDrawRange _lastDrawRange;
     NSMutableSet<NSString *> *_missingGlyphs;
@@ -163,7 +175,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
         _officialText = [NSMutableDictionary dictionary];
         _officialExamples = [NSMutableDictionary dictionary];
         _missingGlyphs = [NSMutableSet set];
-        _recordedExamples = [NSMutableSet set];
+        _reportedOfficialIDs = [NSMutableDictionary dictionary];
         _officialDrawRanges = [NSMutableData data];
         const size_t all[2] = {0, 0};
         orre_xd_japanese_fonts_read(_jp, NULL, all, &_officialFonts);
@@ -209,6 +221,8 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     _core.translate = translate;
     _core.origin = _jp ? register_origin : NULL;
     _core.drawn = _jp ? official_drawn : NULL;
+    _core.label = _jp ? official_label : NULL;
+    _core.spacing = _jp ? official_spacing : NULL;
     for (unsigned font=0; font<2; ++font) {
         _core.banks[font] = _fonts.bank[font].bytes;
         _core.sizes[font] = _fonts.bank[font].size;
@@ -476,20 +490,24 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     return bank;
 }
 
-- (void)recordDrawAt:(const void *)cursor {
+- (OfficialDrawRange)drawRangeAt:(const void *)cursor {
     const uintptr_t address = (uintptr_t)cursor;
-    if (address - _lastDrawRange.start < _lastDrawRange.length) return;
+    if (address - _lastDrawRange.start < _lastDrawRange.length) return _lastDrawRange;
     const OfficialDrawRange *ranges = _officialDrawRanges.bytes;
     NSUInteger lo = 0, hi = _officialDrawRanges.length / sizeof *ranges;
     while (lo < hi) {
         const NSUInteger mid = lo + (hi - lo) / 2;
         if (address < ranges[mid].start) hi = mid;
         else if (address - ranges[mid].start >= ranges[mid].length) lo = mid + 1;
-        else {
-            @synchronized (self) { _lastDrawRange = ranges[mid]; }
-            return;
-        }
+        else return ranges[mid];
     }
+    return (OfficialDrawRange){0};
+}
+
+- (void)recordDrawAt:(const void *)cursor {
+    if ((uintptr_t)cursor - _lastDrawRange.start < _lastDrawRange.length) return;
+    const OfficialDrawRange range = [self drawRangeAt:cursor];
+    if (range.length) @synchronized (self) { _lastDrawRange = range; }
 }
 
 typedef struct {
@@ -542,22 +560,33 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
                 }
             } else if (fit == ORRE_XD_JP_OK) {
                 NSData *text = [NSData dataWithBytes:entry.bytes length:entry.length + 2];
-                NSArray *identity = @[@(key), @(font), text];
+                unsigned spacing = 0;
+                if (widths.line_over && box.lines && box.kind != ORRE_TEXT_BUTTON) {
+                    NSMutableData *wrap = [NSMutableData dataWithLength:text.length + 96];
+                    const size_t reflowed = orre_xd_official_reflow(entry.bytes, text.length, font,
+                        orre_xd_native_official_glyph_width, box, wrap.mutableBytes, wrap.length, &spacing);
+                    if (reflowed) {
+                        wrap.length = reflowed;
+                        text = wrap;
+                        orre_xd_official_layout(text.bytes, text.length, font, orre_xd_native_official_glyph_width, box, &widths);
+                    }
+                }
+                NSArray *identity = @[@(key), @(font), @(spacing), text];
                 output = [_officialText[identity] pointerValue];
                 if (!output) {
                     output = orre_xd_official_text_alloc(text.bytes, text.length);
                     if (output) {
                         _officialText[identity] = [NSValue valueWithPointer:output];
-                        const OfficialDrawRange added = {(uintptr_t)output, text.length, key, font};
+                        const OfficialDrawRange added = {(uintptr_t)output, text.length, key, font, spacing};
                         [_officialDrawRanges appendBytes:&added length:sizeof added];
                     }
                 }
                 issue = output ? OfficialNone : OfficialAllocation;
                 reason = output ? nil : @"文章用メモリー上限";
-                if (output && widths.line_over) {
+                if (output && (widths.line_over || widths.line_count_over) && !spacing) {
                     issue = OfficialWide;
-                    reason = [NSString stringWithFormat:@"はみ出し（表示継続）枠 %u px／実測 %u px／超過 %u px",
-                              widths.limit, widths.translated, widths.line_over];
+                    reason = [NSString stringWithFormat:@"はみ出し（表示継続）枠 %u px／実測 %u px／超過 %u px・%u行",
+                              widths.limit, widths.translated, widths.line_over, widths.line_count_over];
                 }
             } else {
                 issue = OfficialControls;
@@ -568,17 +597,18 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
     void *fallback = output ? NULL : [self translatePackKey:key font:font source:source extent:extent box:box];
     @synchronized (self) {
         if (issue != OfficialNone) {
-            ++_officialIssues[kind][issue];
-            NSNumber *index = @(issue);
-            NSMutableArray *examples = _officialExamples[index];
-            if (!examples) _officialExamples[index] = examples = [NSMutableArray array];
-            if (examples.count < 30) {
-                NSString *label = itemLabel(((NSUInteger)key << 1) | font);
-                NSString *identity = [NSString stringWithFormat:@"%u/%s/%u/%@/%u", kind, origin.archive, origin.resource, label, issue];
-                if (![_recordedExamples containsObject:identity]) {
-                    [_recordedExamples addObject:identity];
-                    [examples addObject:[NSString stringWithFormat:@"%@ %@", label, reason]];
-                }
+            const NSUInteger item = ((NSUInteger)key << 1) | font;
+            NSNumber *group = @(kind * OfficialIssueCount + issue);
+            NSMutableIndexSet *reported = _reportedOfficialIDs[group];
+            if (!reported) _reportedOfficialIDs[group] = reported = [NSMutableIndexSet indexSet];
+            if (![reported containsIndex:item]) {
+                [reported addIndex:item];
+                ++_officialIssues[kind][issue];
+                NSNumber *index = @(issue);
+                NSMutableArray *examples = _officialExamples[index];
+                if (!examples) _officialExamples[index] = examples = [NSMutableArray array];
+                if (examples.count < 30)
+                    [examples addObject:[NSString stringWithFormat:@"%@ %@", itemLabel(item), reason]];
             }
         }
         return orre_xd_count_translation(output, fallback, _selected[kind]);
@@ -627,7 +657,7 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
                 origins[kind], (unsigned long long)chosen[ORRE_XD_TEXT_OFFICIAL],
                 (unsigned long long)chosen[ORRE_XD_TEXT_PACK], (unsigned long long)chosen[ORRE_XD_TEXT_ENGLISH]];
             if (includeIDs && _jp) [summary appendFormat:
-                @"\n  正式文の判定｜制御不一致 %llu ／ 該当なし %llu ／ はみ出し %llu ／ 欠字 %llu ／ 格納不可 %llu",
+                @"\n  正式文の判定（出所別のID数）｜制御不一致 %llu ／ 該当なし %llu ／ はみ出し %llu ／ 欠字 %llu ／ 格納不可 %llu",
                 (unsigned long long)issues[OfficialControls], (unsigned long long)issues[OfficialMissing],
                 (unsigned long long)issues[OfficialWide], (unsigned long long)issues[OfficialGlyph],
                 (unsigned long long)issues[OfficialAllocation]];

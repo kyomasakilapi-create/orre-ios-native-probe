@@ -132,7 +132,7 @@ static int menuOpenCustom(int id, int, int, int, int, int) {
     }
 }
 static int pokecoloGetRomVersion() { return 0; }
-struct MSG_TASK_WORK { int active, csrA, csrB, layer; };
+struct MSG_TASK_WORK { int active, csrA, csrB, layer; const uint8_t *ip; };
 static MSG_TASK_WORK message;
 static void *_TargetLayer;
 static int pauseIsPause() { return 0; }
@@ -140,7 +140,7 @@ static void *GSgfxLayerFindByID(int) { return &message; }
 static MSG_TASK_WORK *msgFindTask(int) { return &message; }
 static int _msgMainSub(MSG_TASK_WORK *t, int, unsigned key, bool) {
     if (key & 0x10) {
-        assert(t->csrA || t->csrB);
+        assert(t->csrA || t->csrB || (t->ip && t->ip[2] == 2));
         t->active = 2;
     }
     return 0;
@@ -153,7 +153,7 @@ static int memcardTaskCall(int, int, int) {
     live[0x140] = 0x36;
     orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_CARD_ACK);
     if (mode == Run::manualCard) automatic.manual = 1;
-    message = {1, 0, 0, 0};
+    message = {1, 0, 0, 0, nullptr};
     const auto before = presses.size();
     GSmsgMain(0, 0x81, 0, false);
     assert(presses.size() == before && message.active == 1);
@@ -161,6 +161,9 @@ static int memcardTaskCall(int, int, int) {
     GSmsgMain(0, 0x82, 0, false);
     GSmsgMain(0, 0x81, 0, true);
     assert(presses.size() == before && message.active == 1);
+    const uint8_t endWait[] = {0xff, 0xff, 2, 0, 0};
+    message.csrA = 0;
+    message.ip = endWait;
     const bool human = !pending || automatic.manual;
     GSmsgMain(0, 0x81, human ? 0x10 : 0, false);
     assert(message.active == 2 && pending == (mode != Run::ordinary));

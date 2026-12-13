@@ -25,6 +25,8 @@ typedef struct {
                        OrreXdTextBox box, const void *bank);
     void (*origin)(void *context, const void *bank, const OrreXdTextOrigin *origin);
     void (*drawn)(void *context, const void *cursor);
+    uint64_t (*label)(void *context, const void *base, unsigned font);
+    unsigned (*spacing)(void *context, const void *base);
     struct { uint32_t key; OrreXdTextBox box; } boxes[128];
 } OrreXdJapanese;
 typedef int (*OrreXdGlyphWidth)(unsigned font, unsigned code);
@@ -49,6 +51,12 @@ OrreXdJapaneseResult orre_xd_japanese_layout_box_digits(const uint8_t *original,
     OrreXdTextBox box, OrreXdTextBox *observed, OrreXdJapaneseWidths *widths, OrreXdBoxDigits digits);
 OrreXdJapaneseResult orre_xd_official_layout(const uint8_t *text, size_t size, unsigned font,
     OrreXdGlyphWidth width, OrreXdTextBox box, OrreXdJapaneseWidths *widths);
+/* Measures up to four static label lines, packed into 16-bit widths starting from the low bits. */
+uint64_t orre_xd_official_label_rows(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width);
+/* Inserts line breaks without changing page/ruby controls. If the page already uses all rows,
+ * returns zero bytes and reports the smallest supported letter-spacing reduction. */
+size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, uint8_t *output, size_t capacity, unsigned *spacing);
 /* Inserts one line break in an existing page only if it fits the measured dialogue box. */
 size_t orre_xd_japanese_wrap_dialogue(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
     OrreXdTextBox box, uint8_t *output, size_t capacity);

@@ -295,9 +295,36 @@ static void spaces_in_large_banks(void) {
     orre_xd_japanese_fonts_free(&actual);
 }
 
+static void official_reflow(void) {
+    const uint8_t two_lines[] = {0,'A',0,'B',0xff,0xff,0,0x30,0x42,0,0};
+    assert(orre_xd_official_label_rows(two_lines,sizeof two_lines,0,width) == ((UINT64_C(10) << 16) | 12));
+    assert(!orre_xd_official_label_rows(two_lines,sizeof two_lines-2,0,width));
+    const uint8_t ruby_page[] = {0,'A',0,'B',0xff,0xff,4,0x30,0x42,0xff,0xff,5,
+        0x30,0x44,0xff,0xff,6,0xff,0xff,3,0,'C',0,0};
+    const uint8_t wrapped[] = {0,'A',0,'B',0xff,0xff,0,0xff,0xff,4,0x30,0x42,0xff,0xff,5,
+        0x30,0x44,0xff,0xff,6,0xff,0xff,3,0,'C',0,0};
+    uint8_t output[64];
+    unsigned spacing;
+    OrreXdTextBox box = {ORRE_TEXT_DIALOGUE, 16, 2};
+    assert(orre_xd_official_reflow(ruby_page,sizeof ruby_page,0,width,box,output,sizeof output,&spacing) == sizeof wrapped);
+    assert(!spacing && !memcmp(output,wrapped,sizeof wrapped));
+    OrreXdJapaneseWidths layout;
+    assert(orre_xd_official_layout(output,sizeof wrapped,0,width,box,&layout) == ORRE_XD_JP_OK);
+    assert(!layout.line_over && layout.lines == 2);
+    const uint8_t line[] = {0x30,0x42,0x30,0x44,0x30,0x4a,0x30,0x4b,0,0};
+    box.width = 35;
+    box.lines = 1;
+    assert(!orre_xd_official_reflow(line,sizeof line,0,width,box,output,sizeof output,&spacing) && spacing == 2);
+    box.lines = 2;
+    assert(orre_xd_official_reflow(line,sizeof line,0,width,box,output,sizeof output,&spacing) == sizeof line + 3 && !spacing);
+    box.kind = ORRE_TEXT_BUTTON;
+    assert(!orre_xd_official_reflow(line,sizeof line,0,width,box,output,sizeof output,&spacing) && !spacing);
+}
+
 int main(void) {
     official_lookup();
     official_layout_and_controls();
+    official_reflow();
     scoped_layout();
     static const uint8_t en[] = {0,'X',0,'Y',0xff,0xff,0x20,0,'Z',0,'W',0,0};
     static const uint8_t ja[] = {0x30,0x42,0xff,0xff,0x20,0x30,0x44,0,0};

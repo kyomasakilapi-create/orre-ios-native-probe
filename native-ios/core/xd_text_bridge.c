@@ -87,6 +87,18 @@ void orre_xd_japanese_drawn(const void *base, const void *cursor) {
     else if (official_pointer(locale, base)) locale->drawn(locale->context, base);
 }
 
+uint64_t orre_xd_official_label(const void *text, unsigned font) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    return official_pointer(locale, text) && locale->label ? locale->label(locale->context, text, font) : 0;
+}
+
+unsigned orre_xd_official_spacing(const void *text) {
+    OrreRuntime *runtime = orre_runtime_current();
+    OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
+    return official_pointer(locale, text) && locale->spacing ? locale->spacing(locale->context, text) : 0;
+}
+
 void orre_xd_japanese_origin(const void *bank, unsigned kind, const char *archive, unsigned resource) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;

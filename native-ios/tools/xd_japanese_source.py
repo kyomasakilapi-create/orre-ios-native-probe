@@ -23,6 +23,8 @@ extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" void* orre_xd_official_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" int orre_xd_official_pointer(const void*);
 extern "C" void orre_xd_japanese_drawn(const void*, const void*);
+extern "C" u64 orre_xd_official_label(const void*, unsigned);
+extern "C" unsigned orre_xd_official_spacing(const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
 
 '''+anchor)
@@ -139,8 +141,47 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
     text = insert(text, glyph, glyph + '\n        orre_xd_japanese_drawn(t->base, t->ip);')
     text = insert(text, 'if (code == 0x20) {\n        t->charW = (f32)(t->fontW / 2) * t->scaleX;',
         'if (code == 0x20 || code == 0x3000) {\n        t->charW = (f32)(code == 0x20 ? t->fontW / 2 : t->fontW) * t->scaleX;')
-    return insert(text, 'if (code == 0x20) {\n                t->charW = (f32)(t->fontW / 2) * t->scaleX;',
+    text = insert(text, 'if (code == 0x20) {\n                t->charW = (f32)(t->fontW / 2) * t->scaleX;',
         'if (code == 0x20 || code == 0x3000) {\n                t->charW = (f32)(code == 0x20 ? t->fontW / 2 : t->fontW) * t->scaleX;')
+    anchor = '    t->mode = 1;\n    t->curX = t->x;\n    t->curY = t->y;'
+    text = insert(text, anchor, '''    const unsigned spacing = orre_xd_official_spacing(t->base);
+    u64 labelRows = t->layer == 3 && t->width > 0 && t->height > 0 && t->height <= 80
+        ? orre_xd_official_label(t->base, t->font) : 0;
+    t->mode = 1;
+    t->curX = t->x;
+    t->curY = t->y;
+    s8 labelGap = t->lineSpace;
+    f32 labelScale = t->scaleY;
+    if (labelRows) {
+        const s32 rows = labelRows >> 48 ? 4 : labelRows >> 32 ? 3 : 2;
+        const s32 maxStep = (t->height - t->fontH) / (rows - 1);
+        if (t->fontH > 0) {
+            if (t->height < rows * t->fontH) {
+                t->scaleY = (f32)t->height / (rows * t->fontH);
+                t->lineSpace = 0;
+            } else if (maxStep < t->fontH + t->lineSpace) {
+                t->lineSpace = maxStep - t->fontH;
+            }
+            const f32 textHeight = (rows * t->fontH + (rows - 1) * t->lineSpace) * t->scaleY;
+            labelGap = t->lineSpace;
+            labelScale = t->scaleY;
+            t->curY += (t->height - textHeight) * 0.5f;
+            t->curX += (t->width - (s32)(u16)labelRows) / 2;
+        } else {
+            labelRows = 0;
+        }
+    }''')
+    text = insert(text, '            _msgCallCtrlFunc(t, ctl);\n            if (quote != 0', '''            _msgCallCtrlFunc(t, ctl);
+            if (labelRows) {
+                if (ctl == 0 || ctl == 1) labelRows >>= 16;
+                if (labelRows && (ctl == 0 || ctl == 1 || ctl == 0x53))
+                    t->curX = t->x + (t->width - (s32)(u16)labelRows) / 2;
+                t->lineSpace = labelGap;
+                t->scaleY = labelScale;
+            }
+            if (quote != 0''')
+    return insert(text, '            _msgSetChar(t, code);\n            t->curX += t->charW;', '''            _msgSetChar(t, code);
+            t->curX += t->charW > spacing ? t->charW - spacing : t->charW;''')
 
 
 def adapt_japanese_dialogue(text):

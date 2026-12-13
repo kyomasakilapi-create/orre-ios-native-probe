@@ -277,9 +277,15 @@ def adapt_field_card_prompt(source):
 
 def adapt_field_card_ack(source):
     anchor = '    return _msgMainSub(t, t->layer, a, b);'
-    return RESUME_HEADER + insert(source, anchor, '''    if (key == 0x81 && t->active == 1 && !b && (t->csrA || t->csrB) &&
-        !(a & 0x30) && orre_xd_field_resume_auto(ORRE_RESUME_PRESS_A, ORRE_RESUME_CARD_ACK))
-        a |= 0x10;
+    return RESUME_HEADER + insert(source, anchor, '''    if (key == 0x81 && t->active == 1 && !b && !(a & 0x30) &&
+        orre_xd_field_resume_auto(ORRE_RESUME_ENABLED, ORRE_RESUME_CARD_ACK)) {
+        const u8* next = t->ip;
+        const bool waitForInput = next && next[0] == 0xFF && next[1] == 0xFF &&
+            (next[2] == 2 || next[2] == 3 || next[2] == 0x6D || next[2] == 0x6E);
+        if ((t->csrA || t->csrB || waitForInput) &&
+            orre_xd_field_resume_auto(ORRE_RESUME_PRESS_A, ORRE_RESUME_CARD_ACK))
+            a |= 0x10;
+    }
 ''' + anchor)
 
 def adapt_field_buttons(source):

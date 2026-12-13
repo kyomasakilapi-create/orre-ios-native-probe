@@ -64,7 +64,7 @@ typedef struct { unsigned plain, estimated, expanded, lines; size_t storage; } T
 static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsigned font, OrreXdGlyphWidth width,
                                         OrreXdBoxDigits digits, int pack, TextSize *result) {
     unsigned line = 0, reserves = 0, digit_width = 0, digit_estimate = 0, rows = 1;
-    int quote = 0;
+    int quote = 0, ruby = 0;
     *result = (TextSize){.lines = 1};
     Token token;
     while (next_token(&bytes, &size, &token)) {
@@ -88,9 +88,11 @@ static OrreXdJapaneseResult layout_size(const uint8_t *bytes, size_t size, unsig
             int pixels = width(font, code);
             if (pixels <= 0) return ORRE_XD_JP_GLYPH;
             if (pixels > 1024 || (pack && line > 32768)) return ORRE_XD_JP_WIDTH;
-            line += (unsigned)pixels;
-            if (code == 0x300c) quote = 1;
+            if (pack || ruby != 2) line += (unsigned)pixels;
+            if (code == 0x300c && ruby != 2) quote = 1;
             else if (code == 0x300d) quote = 0;
+        } else if (!pack && code >= 0x10004 && code <= 0x10006) {
+            ruby = code == 0x10006 ? 0 : (int)(code - 0x10003);
         } else if (code == 0x10007) {
             if (pack && token.operands[0] > 1) return ORRE_XD_JP_CONTROL;
             font = token.operands[0];
@@ -244,6 +246,145 @@ static int dialogue_break_allowed(unsigned before, unsigned after) {
     }
     return before == 0x20 || (before >= 0x3000 && before <= 0x9fff) ||
            (after >= 0x3000 && after <= 0x9fff);
+}
+
+uint64_t orre_xd_official_label_rows(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width) {
+    uint64_t result = 0;
+    unsigned line = 0, row = 0;
+    Token token;
+    while (next_token(&text, &size, &token)) {
+        const unsigned code = token.code;
+        if (!code || code == 0x10000 || code == 0x10001) {
+            if (!line || line > 1024 || row >= 4) return 0;
+            result |= (uint64_t)line << (16 * row++);
+            if (!code) return row > 1 ? result : 0;
+            line = 0;
+        } else if (code <= 0xffff) {
+            const int pixels = width(font, code);
+            if (pixels <= 0 || pixels > 1024 || line > 1024) return 0;
+            line += (unsigned)pixels;
+        } else if (code == 0x10007) {
+            // Mixed metrics use the original text placement.
+            if (token.operands[0] != font) return 0;
+        } else if (code != 0x10008 && code != 0x10052 && code != 0x10053 && code != 0x1005b) {
+            return 0;
+        }
+    }
+    return 0;
+}
+
+typedef struct {
+    const uint8_t *cursor;
+    unsigned font;
+    unsigned line, cells, previous;
+    int quote, ruby;
+} ReflowLine;
+
+static unsigned line_spacing(unsigned line, unsigned cells, unsigned limit) {
+    if (line <= limit) return 0;
+    if (cells < 2) return 5;
+    return (line - limit + cells - 2) / (cells - 1);
+}
+
+size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
+    OrreXdTextBox box, uint8_t *output, size_t capacity, unsigned *spacing) {
+    *spacing = 0;
+    if (!text || !output || !box.width || !box.lines || box.kind == ORRE_TEXT_BUTTON || size > capacity) return 0;
+    const uint8_t *end = text + size;
+    const uint8_t *breaks[32];
+    unsigned count = 0, page_rows = 1, compressed = 0;
+    int no_extra_rows = 0;
+    ReflowLine line = {.cursor = text, .font = font}, candidate = {0}, ruby_start = {0};
+    Token token;
+    while (line.cursor < end) {
+        const ReflowLine before = line;
+        size_t remaining = (size_t)(end - line.cursor);
+        if (!next_token(&line.cursor, &remaining, &token)) return 0;
+        const unsigned code = token.code;
+        if (!code || line_break(code)) {
+            if (line.ruby) return 0;
+            if (line.line > box.width) {
+                if (!no_extra_rows && candidate.cursor && count < sizeof breaks / sizeof *breaks &&
+                    page_rows < box.lines) {
+                    breaks[count++] = candidate.cursor;
+                    ++page_rows;
+                    line = candidate;
+                    line.cells = line.previous = 0;
+                    const int indent = line.quote ? width(line.font, 0x3000) : 0;
+                    if (indent < 0) return 0;
+                    line.line = (unsigned)indent;
+                    candidate.cursor = NULL;
+                    continue;
+                }
+                if (!no_extra_rows) {
+                    // Another line would exceed the box. Re-evaluate the original lines for tracking.
+                    if (page_rows < box.lines) return 0;
+                    no_extra_rows = 1;
+                    line = (ReflowLine){.cursor = text, .font = font};
+                    candidate.cursor = NULL;
+                    count = compressed = 0;
+                    page_rows = 1;
+                    continue;
+                }
+                const unsigned needed = line_spacing(line.line, line.cells, box.width);
+                if (needed > compressed) compressed = needed;
+            }
+            if (!code) {
+                if (no_extra_rows) {
+                    if (compressed <= 4) *spacing = compressed;
+                    return 0;
+                }
+                if (!count || count > (capacity - size) / 3) return 0;
+                uint8_t *target = output;
+                const uint8_t *start = text;
+                for (unsigned i = 0; i < count; ++i) {
+                    const size_t span = (size_t)(breaks[i] - start);
+                    memcpy(target, start, span);
+                    target += span;
+                    *target++ = 0xff;
+                    *target++ = 0xff;
+                    *target++ = 0;
+                    start = breaks[i];
+                }
+                memcpy(target, start, (size_t)(end - start));
+                return size + 3 * count;
+            }
+            page_rows = (code == 0x10000 || code == 0x10001) ? page_rows + 1 : 1;
+            if (page_rows > box.lines && !no_extra_rows && count) {
+                no_extra_rows = 1;
+                line = (ReflowLine){.cursor = text, .font = font};
+                candidate.cursor = NULL;
+                count = compressed = 0;
+                page_rows = 1;
+                continue;
+            }
+            const int indent = line.quote ? width(line.font, 0x3000) : 0;
+            if (indent < 0) return 0;
+            line.line = (unsigned)indent;
+            line.cells = line.previous = 0;
+            candidate.cursor = NULL;
+        } else if (code <= 0xffff) {
+            const int pixels = width(line.font, code);
+            if (pixels <= 0 || pixels > 1024) return 0;
+            if (line.ruby == 2) continue;
+            if (line.line <= box.width && dialogue_break_allowed(line.previous, code)) {
+                if (!line.ruby) candidate = before;
+                if (line.ruby == 1 && ruby_start.cursor) candidate = ruby_start;
+            }
+            ruby_start.cursor = NULL;
+            line.line += (unsigned)pixels;
+            ++line.cells;
+            line.previous = code;
+            if (code == 0x300c) line.quote = 1;
+            else if (code == 0x300d) line.quote = 0;
+        } else if (code >= 0x10004 && code <= 0x10006) {
+            if (code == 0x10004) ruby_start = before;
+            line.ruby = code == 0x10006 ? 0 : (int)(code - 0x10003);
+        } else if (code == 0x10007) {
+            line.font = token.operands[0];
+        }
+    }
+    return 0;
 }
 
 size_t orre_xd_japanese_wrap_dialogue(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,
