@@ -369,32 +369,53 @@ static void title_image_pair(void) {
 }
 
 static void title_images(void) {
-    uint8_t english[0x108] = {0}, japanese[sizeof english], live[sizeof english];
-    uint16_t retained[ORRE_XD_TITLE_IMAGES];
-    unsigned count, replaced;
+    uint8_t english[0x300] = {0}, japanese[sizeof english], live[sizeof english];
+    OrreXdTitleImageReport report;
     orre_write_be32(english+0x30, 20);
-    orre_write_be32(english+0x34, 0x100-0x38);
+    orre_write_be32(english+0x34, 0x200-0x38);
     english[0x43] = 7;
     orre_write_be32(english+0x50, 0x20);
-    english[0x61] = 8;
-    english[0x63] = 8;
+    english[0x61] = 4;
+    english[0x63] = 4;
     english[0x64] = 4;
     english[0x65] = 1;
-    orre_write_be32(english+0x68, 0x40);
+    orre_write_be32(english+0x68, 0x44);
     orre_write_be32(english+0x88, 0x80);
     orre_write_be32(english+0xac, 0x20);
     memset(english+0xe0, 0x12, 0x20);
+    orre_write_be32(english+0x200, 32);
+    orre_write_be32(english+0x204, 0xa0);
+    orre_write_be32(english+0x208, 0x25);
+    orre_write_be32(english+0x20c, 1);
+    orre_write_be32(english+0x210, 0x20);
+    english[0x228] = 0x40;
+    orre_write_be32(english+0x28c, 7);
+    orre_write_be32(english+0x290, 1024);
+    orre_write_be32(english+0x29c, 1024);
     memcpy(japanese, english, sizeof japanese);
     memcpy(live, english, sizeof live);
-    memset(japanese+0xe0, 0x34, 0x20);
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&replaced,retained,&count) == ORRE_TITLE_IMAGE_OK);
-    assert(replaced == 1 && !count && !memcmp(live,english,0xe0) && live[0xe0] == 0x34 && live[0xff] == 0x34);
+    memset(japanese+0xe0, 0x34, 0x80);
+    japanese[0x43] = 15;
+    orre_write_be32(japanese+0x28c, 15);
+    orre_write_be32(japanese+0x208, 0x2a);
+    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].matched_id == 15 && report.japanese[0].shape == 0x2a);
+    assert(!memcmp(live,english,0xe0) && live[0xe0] == 0x34 && live[0xff] == 0x34);
     memcpy(live, english, sizeof live);
-    japanese[0x61] = 16;
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&replaced,retained,&count) == ORRE_TITLE_IMAGE_OK);
-    assert(!replaced && count == 1 && retained[0] == 7 && !memcmp(live,english,sizeof live));
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,0x70,&replaced,retained,&count) == ORRE_TITLE_IMAGE_COUNT);
-    assert(!replaced && count == 1 && retained[0] == 7 && !memcmp(live,english,sizeof live));
+    japanese[0x61] = japanese[0x63] = 8;
+    orre_write_be32(japanese+0xac, 0x80);
+    orre_write_be32(japanese+0x290, 512);
+    orre_write_be32(japanese+0x29c, 512);
+    japanese[0x150] = 0x41;
+    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && live[0xe0] == 0x34 && live[0xfc] == 0x41);
+    memcpy(live, english, sizeof live);
+    orre_write_be32(japanese+0x2a0, 9);
+    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(!report.replaced && report.english[0].result == ORRE_TITLE_MATCH_NONE && !memcmp(live,english,sizeof live));
+    assert(orre_xd_title_images(live,english,sizeof english,japanese,0x70,&report) == ORRE_TITLE_IMAGE_COUNT);
+    assert(!report.replaced && report.english_count == 1 && report.english[0].id == 7);
+
 }
 
 int main(void) {

@@ -584,26 +584,37 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     size_t englishSize, japaneseSize;
     uint8_t *japanese = orre_xd_paired_member(_jp, _us, origin->archive, origin->resource,
                                              &english, &englishSize, &japaneseSize);
-    unsigned replaced = 0, count = 0;
-    uint16_t retained[ORRE_XD_TITLE_IMAGES];
+    OrreXdTitleImageReport report = {0};
     NSString *reason = nil;
     if (!japanese) reason = @"同名・同形式のメンバーを照合できない";
     else if (englishSize > size) reason = @"実行版の領域サイズ不一致";
     else {
-        OrreXdTitleImageResult result = orre_xd_title_images(data, english, englishSize, japanese, japaneseSize,
-                                                             &replaced, retained, &count);
-        if (result == ORRE_TITLE_IMAGE_LAYOUT) reason = @"タイトル素材の内部形式を照合できない";
-        if (result == ORRE_TITLE_IMAGE_COUNT) reason = @"絵の枚数または日本版の内部形式が異なる";
+        OrreXdTitleImageResult result = orre_xd_title_images(data, english, englishSize, japanese, japaneseSize, &report);
+        if (result == ORRE_TITLE_IMAGE_LAYOUT) reason = @"実行版の画像目録を確認できない";
+        if (result == ORRE_TITLE_IMAGE_COUNT) reason = @"日本版の画像目録を確認できない";
     }
     free(english);
     free(japanese);
-    NSMutableString *line = [NSMutableString stringWithFormat:@"GXXJ01 絵｜タイトル %08X ／ 差し替え %u枚",
-                              origin->resource, replaced];
+    NSMutableString *line = [NSMutableString stringWithFormat:@"GXXJ01 絵｜タイトル %08X ／ 差し替え %u枚 ／ 英語のまま %u枚",
+        origin->resource, report.replaced, report.english_count - report.replaced];
     if (reason) [line appendFormat:@" ／ %@", reason];
-    if (count) {
-        [line appendFormat:@" ／ 英語のまま %u枚（内部ID）", count];
-        for (unsigned i = 0; i < count; ++i) [line appendFormat:@" %04X", retained[i]];
-        if (!reason) [line appendString:@" ／ ID・形式・寸法または画像範囲が異なる"];
+    NSArray<NSString *> *results = @[@"対応する描画用途・形式・縦横比なし", @"対応候補が複数",
+        @"描画形式・画像範囲または拡縮条件の不一致", @"差し替え"];
+    for (unsigned version = 0; version < 2; ++version) {
+        const unsigned count = version ? report.japanese_count : report.english_count;
+        const OrreXdTitleImageInfo *catalog = version ? report.japanese : report.english;
+        for (unsigned i = 0; i < count; ++i) {
+            const OrreXdTitleImageInfo *image = &catalog[i];
+            [line appendFormat:@"\nタイトル絵 %@ %04X ／ tag %u 形式 %02X ／ %u×%u",
+                version ? @"日" : @"英", image->id, image->tag, image->format, image->width, image->height];
+            if (image->fills)
+                [line appendFormat:@" ／ 図形 %04X ほか塗り %u箇所", image->shape, image->fills];
+            else [line appendString:@" ／ 参照図形未特定"];
+            if (!version) {
+                [line appendFormat:@" ／ %@", results[image->result]];
+                if (image->matched_id) [line appendFormat:@" 日%04X", image->matched_id];
+            }
+        }
     }
     @synchronized (self) { _titleImageSummary = [line copy]; }
 }

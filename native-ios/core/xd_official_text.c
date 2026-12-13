@@ -120,11 +120,39 @@ int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit) {
 }
 
 enum { FlashHeader = 0x30, TextureHeader = 0x80 };
-typedef struct { size_t offset, length; unsigned tag, id; } TitleImage;
+typedef struct { size_t offset, length; uint64_t role; } TitleImage;
 
-static int title_catalog(const uint8_t *data, size_t size, TitleImage images[ORRE_XD_TITLE_IMAGES], unsigned *count) {
+static void title_shape(const uint8_t *shape, size_t size, TitleImage *images,
+                        OrreXdTitleImageInfo *info, unsigned count) {
+    if (size < 0x1c) return;
+    const size_t offset = orre_read_be32(shape + 8), fills = orre_read_be32(shape + 4);
+    if (offset < 0x1c || offset > size || fills > (size - offset) / 0x80) return;
+    for (size_t j = 0; j < fills; ++j) {
+        const uint8_t *style = shape + offset + j * 0x80;
+        if (!(style[0] & 0x40)) continue;
+        const unsigned id = be16(style + 0x66);
+        for (unsigned i = 0; i < count; ++i) {
+            OrreXdTitleImageInfo *image = &info[i];
+            if (image->id != id || !images[i].length) continue;
+            if (!image->fills++) image->shape = orre_read_be32(shape);
+            // Match the drawn size and local placement. Image and shape IDs can differ.
+            uint64_t role = UINT64_C(14695981039346656037);
+            for (unsigned n = 0; n < 6; ++n) {
+                int64_t value = (int32_t)orre_read_be32(style + 0x68 + n * 4);
+                if (n < 4) value *= n < 2 ? image->width : image->height;
+                role = (role ^ (uint64_t)value) * UINT64_C(1099511628211);
+            }
+            images[i].role += role;
+            break;
+        }
+    }
+}
+
+static int title_catalog(const uint8_t *data, size_t size, TitleImage images[ORRE_XD_TITLE_IMAGES],
+                         OrreXdTitleImageInfo info[ORRE_XD_TITLE_IMAGES], unsigned *count) {
     *count = 0;
     if (!data || size < FlashHeader || orre_read_be32(data+0x14)) return 0;
+    size_t limit = 0;
     unsigned depth = 0;
     for (size_t pos = FlashHeader; size - pos >= 8;) {
         const unsigned tag = orre_read_be32(data+pos), length = orre_read_be32(data+pos+4);
@@ -132,7 +160,7 @@ static int title_catalog(const uint8_t *data, size_t size, TitleImage images[ORR
         if (length > size - pos) return 0;
         const size_t end = pos + length;
         if (!tag) {
-            if (!depth) return *count != 0;
+            if (!depth) { limit = pos - 8; break; }
             --depth;
         } else if (tag == 39) {
             if (length < 4 || depth >= 32) return 0;
@@ -144,25 +172,69 @@ static int title_catalog(const uint8_t *data, size_t size, TitleImage images[ORR
             if (relative < 0x14 || relative > end - block || end - block - relative < TextureHeader) return 0;
             const unsigned id = be16(data+block+2);
             if (!id) return 0;
-            for (unsigned i = 0; i < *count; ++i) if (images[i].id == id) return 0;
-            images[(*count)++] = (TitleImage){block + relative, end - block - relative, tag, id};
+            for (unsigned i = 0; i < *count; ++i) if (info[i].id == id) return 0;
+            const uint8_t *texture = data + block + relative;
+            images[*count] = (TitleImage){block + relative, end - block - relative, 0};
+            info[*count] = (OrreXdTitleImageInfo){.id = id, .tag = tag, .width = be16(texture),
+                .height = be16(texture + 2), .format = orre_read_be32(texture + 8)};
+            ++*count;
         }
         pos = end;
     }
-    return 0;
+    if (!limit || !*count) return 0;
+    for (size_t pos = FlashHeader; pos < limit;) {
+        const unsigned tag = orre_read_be32(data+pos), length = orre_read_be32(data+pos+4);
+        pos += 8;
+        if (tag == 2 || tag == 22 || tag == 32) title_shape(data + pos, length, images, info, *count);
+        pos += length;
+    }
+    return 1;
 }
 
 static int texture_range(size_t available, size_t offset, size_t length) {
     return offset >= TextureHeader && offset <= available && length <= available - offset;
 }
 
+static int rescale_title_pixels(uint8_t *live, const uint8_t *en, const TitleImage *in,
+                                const uint8_t *ja, const TitleImage *out, unsigned format) {
+    const unsigned w = be16(en), h = be16(en + 2), jw = be16(ja), jh = be16(ja + 2);
+    if (w * jh != jw * h || en[5] != 1 || ja[5] != 1 ||
+        orre_read_be32(en + 0x48) || orre_read_be32(ja + 0x48)) return 0;
+    unsigned tile;
+    switch (format) {
+        case 0x43: case 0x44: case 0x90: tile = 32; break;
+        case 0x45: tile = 64; break;
+        default: return 0;
+    }
+    const size_t en_offset = orre_read_be32(en + 0x28), ja_offset = orre_read_be32(ja + 0x28);
+    const unsigned en_tiles = (w + 3) / 4, ja_tiles = (jw + 3) / 4;
+    const size_t en_bytes = en_tiles * ((h + 3) / 4) * tile;
+    const size_t ja_bytes = ja_tiles * ((jh + 3) / 4) * tile;
+    if (en_bytes > orre_read_be32(en + 0x4c) || ja_bytes > orre_read_be32(ja + 0x4c) ||
+        !texture_range(in->length, en_offset, en_bytes) || !texture_range(out->length, ja_offset, ja_bytes)) return 0;
+    uint8_t *dst = live + in->offset + en_offset;
+    const uint8_t *src = ja + ja_offset;
+    for (unsigned y = 0; y < h; ++y) {
+        const unsigned sy = y * jh / h;
+        for (unsigned x = 0; x < w; ++x) {
+            const unsigned sx = x * jw / w;
+            const size_t d = (y / 4 * en_tiles + x / 4) * tile + ((y % 4) * 4 + x % 4) * 2;
+            const size_t s = (sy / 4 * ja_tiles + sx / 4) * tile + ((sy % 4) * 4 + sx % 4) * 2;
+            memcpy(dst + d, src + s, 2);
+            if (tile == 64) memcpy(dst + d + 32, src + s + 32, 2);
+        }
+    }
+    return 1;
+}
+
 static int replace_title_image(uint8_t *live, const uint8_t *english, const TitleImage *in,
                                const uint8_t *japanese, const TitleImage *out) {
-    if (in->tag != out->tag) return 0;
     const uint8_t *en = english + in->offset, *ja = japanese + out->offset;
     const unsigned format = orre_read_be32(en+8), mips = en[5];
-    if (!be16(en) || !be16(en+2) || be16(en) > 1024 || be16(en+2) > 1024 || !mips || mips > 8 ||
-        memcmp(en, ja, 6) || memcmp(en+8, ja+8, 8) || memcmp(en+0x28, ja+0x28, 0x28)) return 0;
+    if (!be16(en) || !be16(en+2) || !be16(ja) || !be16(ja+2) || be16(en) > 1024 || be16(en+2) > 1024 ||
+        be16(ja) > 1024 || be16(ja+2) > 1024 || !mips || mips > 8 || memcmp(en+8, ja+8, 8)) return 0;
+    if (memcmp(en, ja, 4)) return rescale_title_pixels(live, en, in, ja, out, format);
+    if (memcmp(en+4, ja+4, 2) || memcmp(en+0x28, ja+0x28, 0x28)) return 0;
     const size_t texture = orre_read_be32(en+0x28), size = orre_read_be32(en+0x4c);
     if (!size || !texture_range(in->length, texture, size) || !texture_range(out->length, texture, size)) return 0;
     for (unsigned i = 1; i < mips; ++i) {
@@ -178,23 +250,50 @@ static int replace_title_image(uint8_t *live, const uint8_t *english, const Titl
     return 1;
 }
 
+static int title_image_match(const OrreXdTitleImageInfo *a, const TitleImage *a_use,
+                             const OrreXdTitleImageInfo *b, const TitleImage *b_use) {
+    if (a->tag != b->tag || a->format != b->format || !a->height || !b->height ||
+        (uint64_t)a->width * b->height != (uint64_t)b->width * a->height) return 0;
+    if (a->fills || b->fills) return a->fills == b->fills && a_use->role == b_use->role;
+    return a->id == b->id && a->width == b->width && a->height == b->height;
+}
+
 OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, const uint8_t *english, size_t english_size,
-    const uint8_t *japanese, size_t japanese_size, unsigned *replaced,
-    uint16_t retained[ORRE_XD_TITLE_IMAGES], unsigned *retained_count) {
-    *replaced = *retained_count = 0;
+    const uint8_t *japanese, size_t japanese_size, OrreXdTitleImageReport *report) {
+    *report = (OrreXdTitleImageReport){0};
     TitleImage in[ORRE_XD_TITLE_IMAGES], out[ORRE_XD_TITLE_IMAGES];
-    unsigned us_count, jp_count;
     if (!live || !english || memcmp(live, english, english_size) ||
-        !title_catalog(english, english_size, in, &us_count)) return ORRE_TITLE_IMAGE_LAYOUT;
-    if (!title_catalog(japanese, japanese_size, out, &jp_count) || us_count != jp_count) {
-        for (unsigned i = 0; i < us_count; ++i) retained[(*retained_count)++] = (uint16_t)in[i].id;
+        !title_catalog(english, english_size, in, report->english, &report->english_count)) {
+        report->english_count = 0;
+        return ORRE_TITLE_IMAGE_LAYOUT;
+    }
+    if (!title_catalog(japanese, japanese_size, out, report->japanese, &report->japanese_count)) {
+        report->japanese_count = 0;
         return ORRE_TITLE_IMAGE_COUNT;
     }
-    for (unsigned i = 0; i < us_count; ++i) {
-        unsigned j = 0;
-        while (j < jp_count && in[i].id != out[j].id) ++j;
-        if (j < jp_count && replace_title_image(live, english, &in[i], japanese, &out[j])) ++*replaced;
-        else retained[(*retained_count)++] = (uint16_t)in[i].id;
+    unsigned candidates[ORRE_XD_TITLE_IMAGES] = {0}, pairs[ORRE_XD_TITLE_IMAGES] = {0};
+    unsigned used[ORRE_XD_TITLE_IMAGES] = {0};
+    for (unsigned i = 0; i < report->english_count; ++i) {
+        for (unsigned j = 0; j < report->japanese_count; ++j) {
+            if (!title_image_match(&report->english[i], &in[i], &report->japanese[j], &out[j])) continue;
+            ++candidates[i];
+            ++used[j];
+            pairs[i] = j;
+        }
+    }
+    for (unsigned i = 0; i < report->english_count; ++i) {
+        OrreXdTitleImageInfo *info = &report->english[i];
+        if (!candidates[i]) continue;
+        const unsigned j = pairs[i];
+        if (candidates[i] != 1 || used[j] != 1) {
+            info->result = ORRE_TITLE_MATCH_AMBIGUOUS;
+            continue;
+        }
+        info->matched_id = report->japanese[j].id;
+        if (replace_title_image(live, english, &in[i], japanese, &out[j])) {
+            info->result = ORRE_TITLE_MATCH_REPLACED;
+            ++report->replaced;
+        } else info->result = ORRE_TITLE_MATCH_LAYOUT;
     }
     return ORRE_TITLE_IMAGE_OK;
 }
