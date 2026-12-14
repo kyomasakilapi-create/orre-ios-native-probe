@@ -11,6 +11,15 @@ def adapt_japanese_lookup(text):
     text = msgFind(key, &bank);
     if (text == 0) {
         GSlogWrite''')
+    print_rect = 's32 GSmsgPrintRect(s32 layer, s32 x, s32 y, s16 w, s16 h, u32 color, u32 msg)'
+    title_rect = 's32 orre_xd_title_label_rect(s32 layer, s32 x, s32 y, s16 w, s16 h, u32 color, u32 msg, s32 top)'
+    text = insert(text, print_rect + '\n{', title_rect + ';\n' + print_rect + '''
+{
+    return orre_xd_title_label_rect(layer, x, y, w, h, color, msg, y);
+}
+''' + title_rect + '\n{')
+    text = insert(text, '    t->y = (f32)y;\n    t->width = w;',
+        '    t->y = (f32)(orre_xd_official_pointer(text) ? top : y);\n    t->width = w;')
     text = insert(text, '    t = &Task;\n    text = msgFind(msg, &bank);', '''    t = &Task;
     orre_xd_japanese_box(msg, h > 0 && h <= 32 ? 3 : 2, w > 0 ? w : 0, h > 0 ? h : 0);
     text = msgFind(msg, &bank);''')
@@ -42,7 +51,7 @@ u16* orre_xd_native_trainer_text(u32 row, u32 key) {
     MsgBank* bank = 0;
     u8* original = msgFindNC(key, &bank, false);
     void* translated = orre_xd_native_trainer_name(row, key, bank, original);
-    return (u16*)(translated ? translated : original);
+    return (u16*)(translated ? translated : msgFindNC(key, &bank));
 }
 
 extern "C" u16* orre_xd_native_trainer_override(u32 row, u32 key) {
@@ -346,7 +355,8 @@ def adapt_trainer_battle(text):
 def adapt_title_sprite_trace(text):
     from xd_field_save_source import insert
     anchor = '        GSmsgPrintRect(layer, sp->x, sp->y, sp->w, sp->h, color, sp->msg);'
-    return ('extern "C" void orre_xd_title_sprite_report(unsigned, unsigned, int, int, int, int, int, int);\n' +
+    return ('extern "C" int orre_xd_title_label_rect(int, int, int, short, short, unsigned, unsigned, int);\n'
+        'extern "C" void orre_xd_title_sprite_report(unsigned, unsigned, int, int, int, int, int, int);\n' +
         insert(text, anchor, '''        s32 labelTop = sp->y;
         if (w->menuID == 0x116) {
             const u32 key = (u32)sp->msg;
@@ -362,4 +372,4 @@ def adapt_title_sprite_trace(text):
             orre_xd_title_sprite_report(key, sp->id, sp->x, sp->y, sp->w, sp->h,
                 item ? item->y : sp->y, labelTop);
         }
-        GSmsgPrintRect(layer, sp->x, labelTop, sp->w, sp->h, color, sp->msg);'''))
+        orre_xd_title_label_rect(layer, sp->x, sp->y, sp->w, sp->h, color, (u32)sp->msg, labelTop);'''))
