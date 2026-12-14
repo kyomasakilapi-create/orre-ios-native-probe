@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 47 に対応。** 配布用IPAのソースは `83d9cd8`。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 48 に対応。** ソースは `c192f88`。検証済みの未署名IPAを非公開配布用に生成中。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## build 48の作業記録
 
@@ -11,7 +11,8 @@
 - タイトル `1FE03000` は内部IDを先に照合する。同じID・形式・寸法では個別の画像領域を検査し、日本版の画像をコピーする。寸法が違う場合は同じ番号の塗り図形との組を優先し、収まらなければ、同じタイトル進行・ラベル・アクションを保てる日本版GSW全体が既存の読込領域に収まる場合に丸ごと使う。どちらも成立しないときは内部IDと理由を報告する。合成試験で別の画像オフセット、寸法の異なる絵・図形の組、GSW全体の採用、進行条件に差がある場合の拒否を確認した。
 - Macの先行検査は30・60・120fpsの再走査・早送りを通過した。固定ソース変換を登録するPythonの構文エラーで中断したため修正し、再検査する。 [先行Mac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49228287145)
 - 次のMac検査では、ボタン配置の計算をアプリ用の日本語計測ファイルへ置いたため、単独Metalの厳格リンクで参照が未解決になった。原作コードと合成試験が直接共有する小さなヘッダーへ移し、固定フロントエンドと合成試験を再確認した。 [単独Metalの検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49228730103)
-- 再開位置。build 48をMacで厳格リンク・無ディスク90秒・合成日本語・保存枠・iPhone SDK検証し、合格したソースをmain経由で配布する。その後コロシアムのG1に戻る。 [build 48の実機手順](cloud/実機再試験_日本語.md#build-48の実機試験)
+- `c192f88` は、Macで原作552単位と固定Metalの厳格リンクが未解決0件・その他のエラー0件。無ディスク90秒、30・60・120fpsの再走査、合成日本語と保存枠、起動報告74項目、iPhone用未署名IPAの生成と検査に合格し、mainへ取り込んだ。 [Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49229907226)
+- 再開位置。mainの同じソースから非公開IPAを保存するMac Actionsの完了を待ち、取得後の照合と手順へのリンク追記を行う。その後コロシアムのG1に戻る。 [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49231565262) [build 48の実機手順](cloud/実機再試験_日本語.md#build-48の実機試験)
 
 ## build 47の作業記録
 
