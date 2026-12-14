@@ -50,7 +50,12 @@ typedef struct {
     uint32_t synth_callbacks, pcm_jumps, pcm_boundary_jumps;
     uint32_t stream_checks, stream_short_checks, stream_max_gap, stream_max_short;
     uint32_t bgm_wait_checks, bgm_max_late_samples;
-    double stream_max_short_ms;
+    uint32_t bgm_half_samples, bgm_position_samples;
+    double stream_max_short_ms, bgm_max_late_ms;
+    uint64_t queue_input_frames, queue_played_frames, queue_padding_frames, queue_starved_ns;
+    uint32_t pcm_ring_depth, pcm_ring_overflows;
+    int32_t output_clock_ppm;
+    int queue_metrics_deferred;
     uint32_t device_rate, queue_rebuilds, session_generation, output_path;
     int32_t queue_status, minimum_buffers;
     int running, dma_active;

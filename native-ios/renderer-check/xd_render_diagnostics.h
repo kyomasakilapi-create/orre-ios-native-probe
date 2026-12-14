@@ -1,5 +1,6 @@
 #ifndef ORRE_XD_RENDER_DIAGNOSTICS_H
 #define ORRE_XD_RENDER_DIAGNOSTICS_H
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -26,7 +27,8 @@ typedef enum {
     ORRE_PIPELINE_CREATE, ORRE_TEXTURE_CONVERT, ORRE_TEXTURE_CACHE_HIT,
     ORRE_EFB_COPY_DISPLAY, ORRE_EFB_COPY_TEXTURE, ORRE_EFB_COPY_REUSE,
     ORRE_ORDERED_DEPTH_CALLS, ORRE_GX_RANGES, ORRE_GX_RANGES_MERGED,
-    ORRE_GEOMETRY_CHECKED, ORRE_GEOMETRY_REPEAT, ORRE_TRACE_COUNT
+    ORRE_GEOMETRY_CHECKED, ORRE_GEOMETRY_REPEAT,
+    ORRE_XF_BATCH_SPLIT, ORRE_BP_BATCH_SPLIT, ORRE_ASYNC_XFB, ORRE_TRACE_COUNT
 } OrreXdRenderEvent;
 
 typedef struct {
@@ -95,6 +97,12 @@ enum {
 };
 // Configure before the first frame, with the renderer bound to the calling thread.
 int orre_sms_gx_configure_quality(int scale, int anisotropy, int msaa, OrreXdRenderQuality *actual);
+void orre_sms_gx_request_scale(int scale);
+int orre_sms_gx_take_scale_result(OrreXdRenderQuality *actual);
+int orre_sms_gx_queue_xfb(const void *address, int *width, int *height);
+int orre_sms_gx_async_xfb_ready(void);
+int orre_sms_gx_take_xfb(void *pixels, size_t bytes);
+void orre_sms_gx_cancel_xfb(void);
 unsigned orre_sms_gx_quality_filters(void);
 void orre_sms_gx_diagnostics_enable(int enable);
 void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *));

@@ -25,8 +25,13 @@ def adapt_bgm_refill_trace(source):
         orre_xd_audio_bgm_refill_wait(len1 + len2 - s->x18 / 2);
     }
 '''
+    position = '''    orre_xd_audio_bgm_position(len1 + len2, s->x18 / 2, s->frq > 0 ? s->frq : 0,
+        master->updated[s->right] != 1 &&
+        (master->ch[0].busy[master->half] != 1 || master->ch[1].busy[other->half] != 1));
+'''
     return ('extern "C" void orre_xd_audio_bgm_refill_wait(unsigned);\n'
-            + source[:start] + callback.replace(gate, gate.replace(marker, trace + marker)))
+            'extern "C" void orre_xd_audio_bgm_position(unsigned, unsigned, unsigned, unsigned);\n'
+            + source[:start] + callback.replace(gate, position + gate.replace(marker, trace + marker)))
 
 
 def adapt_musyx_stream(source):

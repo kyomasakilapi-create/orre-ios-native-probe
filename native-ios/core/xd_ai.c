@@ -33,6 +33,17 @@ void orre_xd_audio_bgm_refill_wait(uint32_t late_samples) {
     if (late_samples > metrics->bgm_max_late_samples) metrics->bgm_max_late_samples = late_samples;
 }
 
+void orre_xd_audio_bgm_position(uint32_t position, uint32_t half, uint32_t rate, uint32_t waiting) {
+    OrreAudioMetrics *metrics = trace_metrics();
+    if (!metrics) return;
+    metrics->bgm_half_samples = half;
+    if (position > metrics->bgm_position_samples) metrics->bgm_position_samples = position;
+    if (waiting && rate && position >= half) {
+        const double late_ms = 1000.0 * (position - half) / rate;
+        if (late_ms > metrics->bgm_max_late_ms) metrics->bgm_max_late_ms = late_ms;
+    }
+}
+
 void orre_xd_audio_stream_backlog(uint32_t before, uint32_t after, uint32_t size, uint32_t rate) {
     OrreAudioMetrics *metrics = trace_metrics();
     if (!metrics || !size || before >= size || after >= size) return;

@@ -81,6 +81,13 @@ void onStateChange() {
         flushBatch();
     }
     forgetProfileGeometry();''')
+            patch(render, 'static void forgetProfileGeometry();\nvoid onStateChange() {',
+                  '''static void forgetProfileGeometry();
+void orreProfileStateChange(OrreXdRenderEvent type) {
+    if (s_bidx.size || s_barenaIdx) orre_sms_gx_render_event(type, 1, 0);
+    onStateChange();
+}
+void onStateChange() {''')
             patch(render, 'static void drawBatch() {\n    GxTimer timer;',
                   'static void recordProfileGeometry();\nstatic void drawBatch() {\n'
                   '    recordProfileGeometry();\n    GxTimer timer;')
@@ -120,6 +127,8 @@ struct Xfb {
     GLuint tex;''')
             patch(render, 'static void efbFree() {',
                   'static void efbFree() {\n    ++s_efbStorageGeneration;')
+            patch(render, '    s_xfbs.clear();\n    s_ready = false;',
+                  '    releaseAsyncXfb();\n    s_xfbs.clear();\n    s_ready = false;')
             patch(render, '    if (disp) {\n        Xfb& xfb = s_xfbs[dest];',
                   '''    if (disp) {
         orre_sms_gx_render_event(ORRE_EFB_COPY_DISPLAY, 1, 0);
@@ -150,6 +159,7 @@ struct Xfb {
     if (disp) {
         pixMetricFrameShown();
         recordProfileFrame();
+        applyScaleAtFrameBoundary();
     }''')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void drawBatch() {',
                   'static void recordDiagnosticDraw(uint32_t usedTextures);\n\nstatic void drawBatch() {')
@@ -233,7 +243,25 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
                   '__builtin_extract_return_addr(__builtin_return_address(0)));\n    va_end(diagnostic);')
             patch('ext/sms_gx/src/gx_fifo.cpp', 'void writeBP(uint32_t value) {',
                   'extern "C" void orre_sms_gx_diagnostics_bp(unsigned, unsigned, uint32_t, int);\n'
+                  'void orreProfileStateChange(OrreXdRenderEvent type);\n'
                   'void writeBP(uint32_t value) {')
+            fifo_path = 'ext/sms_gx/src/gx_fifo.cpp'
+            patch(fifo_path, '    for (uint32_t i = 0; i < count; i++, addr++) {\n        uint32_t v = words[i];',
+                  '''    bool needsFlush = true;
+    const bool combine = orre_sms_gx_optimization();
+    for (uint32_t i = 0; i < count; i++, addr++) {
+        uint32_t v = words[i];
+        const bool changesMemory = addr < XF_MEM_WORDS && g.xfMem[addr] != v;
+        const bool changesRegister = addr >= XF_REG_BASE && addr < XF_REG_BASE + XF_REG_COUNT &&
+                                    g.xfReg[addr - XF_REG_BASE] != v;
+        if ((!combine || needsFlush) && (changesMemory || changesRegister)) {
+            orreProfileStateChange(ORRE_XF_BATCH_SPLIT);
+            needsFlush = false;
+        }''')
+            patch(fifo_path, '            if (g.xfMem[addr] != v) {\n                onStateChange();',
+                  '            if (changesMemory) {')
+            patch(fifo_path, '            if (g.xfReg[r] != v) {\n                onStateChange();',
+                  '            if (changesRegister) {')
             patch('ext/sms_gx/src/gx_fifo.cpp', '    if (reg >= BP_TEV_REG && reg < BP_TEV_REG + 8 && (data & 0x800000)) {',
                   '    if ((reg >= BP_TEV_COLOR_ENV && reg < BP_TEV_REG + 8) ||\n'
                   '        (reg >= BP_TEV_KSEL && reg < BP_TEV_KSEL + 8))\n'
@@ -252,8 +280,8 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
                   '                orre_sms_gx_render_event(ORRE_COPY_SETUP_NO_FLUSH, 1, 0);\n'
                   '                break;\n'
                   '            }\n'
-                  '            onStateChange(); break;\n'
-                  '        default: onStateChange(); break;\n'
+                  '            orreProfileStateChange(ORRE_BP_BATCH_SPLIT); break;\n'
+                  '        default: orreProfileStateChange(ORRE_BP_BATCH_SPLIT); break;\n'
                   '        }')
             patch('ext/sms_gx/src/gx_fifo.cpp', '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
                   '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));\n'

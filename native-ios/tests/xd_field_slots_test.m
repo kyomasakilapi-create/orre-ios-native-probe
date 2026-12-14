@@ -129,8 +129,8 @@ int main(void) {
         assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 2, NULL));
         assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 3, NULL));
         assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 4, NULL));
-        assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 8, NULL));
-        assert(!OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 9, NULL));
+        assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 9, NULL));
+        assert(!OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 10, NULL));
         OrreDiscRevision other = disc;
         other.game_id[0] = 'X';
         assert(!OrreXdFieldSlotRead(fixture.root, 1, &other, Build, NULL));

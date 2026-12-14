@@ -379,6 +379,14 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
             };
             OrreXdRenderSummary reused{}, afterClear{}, restored{};
             result = read(baseline);
+#ifdef ORRE_XD_BOOT_SELFTEST
+            int asyncWidth = 0, asyncHeight = 0;
+            const bool queued = orre_sms_gx_queue_xfb(xfb, &asyncWidth, &asyncHeight);
+            GXDrawDone();
+            result = result && queued && asyncWidth == width && asyncHeight == height &&
+                orre_sms_gx_take_xfb(optimized.data(), optimized.size()) && baseline == optimized;
+            orre_sms_gx_cancel_xfb();
+#endif
             orre_sms_gx_set_profile(1);
             orre_sms_gx_set_optimization(1);
             GXCopyDisp(xfb, GX_TRUE);
@@ -395,6 +403,15 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
             result = result && read(optimized) && cleared == optimized &&
                 orre_sms_gx_diagnostics_take(xfb, &restored) && !restored.events[ORRE_EFB_COPY_REUSE];
             orre_sms_gx_set_profile(0);
+#ifdef ORRE_XD_BOOT_SELFTEST
+            OrreXdRenderQuality changed{};
+            orre_sms_gx_request_scale(2);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 2 && changed.efb_width == 1280;
+            orre_sms_gx_request_scale(1);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 1 && changed.efb_width == 640;
+#endif
             if (!result) std::fprintf(stderr, "EFB reuse: copies=%llu reuse=%llu after clear=%llu restored=%llu\n",
                 static_cast<unsigned long long>(reused.events[ORRE_EFB_COPY_DISPLAY]),
                 static_cast<unsigned long long>(reused.events[ORRE_EFB_COPY_REUSE]),

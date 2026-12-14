@@ -324,7 +324,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"ほかのアプリの音を優先する" stack:prioritySetting];
     [prioritySetting addArrangedSubview:prioritizeAudio];
     [stack addArrangedSubview:prioritySetting];
-    [self label:@"画質の試作（次の原作起動から反映）" stack:stack];
+    [self label:@"画質（次の原作起動から反映）" stack:stack];
+    [self label:@"3倍は実表示より大きく描いて縮小するため、負荷が増えます。" stack:stack];
     UISwitch *renderOptimize = [UISwitch new];
     renderOptimize.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreRenderOptimizeSetting];
     renderOptimize.accessibilityLabel = @"描画の軽量化";
@@ -335,6 +336,16 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"描画の軽量化" stack:renderSetting];
     [renderSetting addArrangedSubview:renderOptimize];
     [stack addArrangedSubview:renderSetting];
+    UISwitch *autoQuality = [UISwitch new];
+    autoQuality.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreRenderAutoSetting];
+    autoQuality.accessibilityLabel = @"30fpsに合わせて描画倍率を自動調整";
+    [autoQuality addTarget:self action:@selector(changeAutoQuality:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *autoSetting = [UIStackView new];
+    autoSetting.spacing = 12;
+    autoSetting.alignment = UIStackViewAlignmentCenter;
+    [self label:@"描画倍率の自動調整（30fps）" stack:autoSetting];
+    [autoSetting addArrangedSubview:autoQuality];
+    [stack addArrangedSubview:autoSetting];
     [self addQualityChoice:@"描画倍率" labels:@[@"1倍", @"2倍", @"3倍"] values:@[@1, @2, @3]
         key:OrreRenderScaleSetting tag:0 stack:stack];
     [self addQualityChoice:@"絵のなめらか表示" labels:@[@"原作設定", @"異方性4x", @"異方性16x"] values:@[@0, @4, @16]
@@ -406,6 +417,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 
 - (void)changeRenderOptimize:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:OrreRenderOptimizeSetting];
+}
+
+- (void)changeAutoQuality:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:OrreRenderAutoSetting];
 }
 
 - (void)changeQualityChoice:(UISegmentedControl *)sender {
@@ -881,6 +896,8 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 @implementation ProbeAppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     (void)application; (void)options;
+    [NSUserDefaults.standardUserDefaults registerDefaults:@{OrreRenderScaleSetting:@2,
+        OrreRenderAnisotropySetting:@4, OrreRenderMsaaSetting:@0, OrreRenderOptimizeSetting:@YES, OrreRenderAutoSetting:@YES}];
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:[ProbeController new]];
     [self.window makeKeyAndVisible]; return YES;
