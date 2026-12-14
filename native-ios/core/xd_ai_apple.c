@@ -44,7 +44,7 @@ typedef struct {
     int16_t *staged;
     int16_t conversion_input[2][(ORRE_AI_BLOCK + 1) * CHANNELS];
     int16_t clock_previous[CHANNELS], last_pcm[CHANNELS];
-    int32_t clock_phase, clock_ppm, clock_error_samples, clock_observations, clock_pending;
+    int32_t clock_phase, clock_ppm, clock_error_samples, clock_observations, clock_pending, clock_last_error;
     bool have_clock_previous, fade_in;
     unsigned input_buffer;
     uint32_t device_rate, queue_frames, staged_frames;
@@ -188,6 +188,7 @@ static void stop(void *context) {
     memset(audio->last_pcm, 0, sizeof audio->last_pcm);
     audio->clock_phase = audio->clock_ppm = audio->clock_error_samples = audio->clock_observations = 0;
     audio->clock_update_at = audio->starvation_started = 0;
+    audio->clock_last_error = 0;
     audio->primed = 0;
     audio->retry_at = audio->running_check_at = 0;
     audio->reported_pcm = 0;
@@ -421,6 +422,7 @@ static void update_clock(AppleAudio *audio, uint64_t now) {
     if (!audio->clock_update_at) audio->clock_update_at = now + UINT64_C(1000000000);
     if (now < audio->clock_update_at) return;
     const int adjustment = 350 * audio->clock_error_samples / audio->clock_observations;
+    audio->clock_last_error = 1000 * audio->clock_error_samples / audio->clock_observations;
     // Positive values stretch PCM. Bleed the integral back towards zero at the target.
     int ppm = (audio->clock_ppm * 7) / 8 + adjustment;
     if (ppm > MAX_CLOCK_PPM) ppm = MAX_CLOCK_PPM;
@@ -663,6 +665,8 @@ static void metrics(void *context, OrreAudioMetrics *summary) {
         audio->starvation_started = now;
     }
     summary->output_clock_ppm = audio->clock_ppm;
+    summary->output_clock_limit_ppm = audio->wake ? MAX_CLOCK_PPM : 0;
+    summary->output_clock_error_millibuffers = audio->clock_last_error;
     summary->output_rail_positive = audio->output_rail_positive;
     summary->output_rail_negative = audio->output_rail_negative;
     summary->route_dispose_ns = audio->route_dispose_ns;

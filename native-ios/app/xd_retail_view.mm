@@ -212,6 +212,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)configureRenderQuality;
 - (NSString *)qualityPreset;
 - (void)showQualityMenu;
+- (void)recordQualityTable;
 - (void)finishResumePresentation;
 - (void)showResumePresentationWithHelp:(BOOL)help;
 - (void)continueResumeManually;
@@ -348,7 +349,7 @@ static NSString *qualityScene(unsigned scene) {
 }
 
 static NSString *qualityResultKey(unsigned scene, int scale, int aniso, int msaa, BOOL optimized) {
-    return [NSString stringWithFormat:@"OrreRenderProfile51.%u.%d.%d.%d.%d", scene, scale, aniso, msaa, optimized];
+    return [NSString stringWithFormat:@"OrreRenderProfile52.%u.%d.%d.%d.%d", scene, scale, aniso, msaa, optimized];
 }
 
 static NSString *thermalLabel(NSProcessInfoThermalState state) {
@@ -702,27 +703,26 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 }
 
 - (void)recordQualityTable {
-    const int msaaValues[] = {0, 2, 4};
-    int aniso;
-    @synchronized (self) { aniso = _renderQuality.anisotropy; }
+    NSMutableArray<NSString *> *table = [NSMutableArray arrayWithObject:
+        @"各30秒 ／ GXバッチ数・Metal発行数とFIFO時間は毎秒 ／ fpsは画面提示"];
     NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
-    [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜組み合わせ表 異方性%dx ／ フィールド・戦闘の各30秒（fps、GPU待ち、Metal描画、目標割れ増加、最高thermalState）", MAX(1, aniso)]];
-    for (int scale = 1; scale <= 3; ++scale) {
-        for (int msaa : msaaValues) {
-            for (int mode = 0; mode <= 1; ++mode) {
-                NSMutableArray<NSString *> *rows = [NSMutableArray arrayWithCapacity:2];
-                for (unsigned scene = 1; scene <= 2; ++scene) {
-                    NSDictionary *row = [settings dictionaryForKey:qualityResultKey(scene, scale, aniso, msaa, mode)];
-                    NSString *value = row ? [NSString stringWithFormat:@"%.1ffps・待ち%.0fms/秒・描画%.0f/秒・目標割れ+%u・%@",
-                        [row[@"fps"] doubleValue], [row[@"wait"] doubleValue], [row[@"draws"] doubleValue],
-                        [row[@"low"] unsignedIntValue], thermalLabel((NSProcessInfoThermalState)[row[@"thermal"] integerValue])] : @"未測定";
-                    [rows addObject:[NSString stringWithFormat:@"%@ %@", qualityScene(scene), value]];
-                }
-                [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜%d倍 MSAA %dx 軽量化%@ ／ %@",
-                    scale, msaa, mode ? @"オン" : @"オフ", [rows componentsJoinedByString:@" ／ "]]];
+    for (int scale = 1; scale <= 2; ++scale) {
+        for (int msaa = 0; msaa <= 2; msaa += 2) {
+            NSMutableArray<NSString *> *rows = [NSMutableArray arrayWithCapacity:2];
+            for (unsigned scene = 1; scene <= 2; ++scene) {
+                NSDictionary *row = [settings dictionaryForKey:qualityResultKey(scene, scale, 4, msaa, YES)];
+                NSString *value = row ? [NSString stringWithFormat:
+                    @"%.1ffps・GX%.0f・Metal%.0f・バッチ/primitive %.3f・FIFO%.0fms・GPU待ち%.0fms・目標割れ+%u・%@",
+                    [row[@"fps"] doubleValue], [row[@"gx"] doubleValue], [row[@"draws"] doubleValue],
+                    [row[@"batchRatio"] doubleValue], [row[@"fifo"] doubleValue], [row[@"wait"] doubleValue],
+                    [row[@"low"] unsignedIntValue], thermalLabel((NSProcessInfoThermalState)[row[@"thermal"] integerValue])] : @"未測定";
+                [rows addObject:[NSString stringWithFormat:@"%@ %@", qualityScene(scene), value]];
             }
+            [table addObject:[NSString stringWithFormat:@"%d倍 MSAA %dx ／ %@", scale, msaa,
+                [rows componentsJoinedByString:@" ／ "]]];
         }
     }
+    [bootLog() recordQualityTable:table];
 }
 
 - (NSString *)qualityPreset {
@@ -745,6 +745,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         _renderQuality = actual;
         _renderOptimized = optimized;
     }
+    [self recordQualityTable];
     _autoQuality = [settings boolForKey:OrreRenderAutoSetting];
     _autoCeiling = MAX(actual.scale, 1);
     const int actualScale = MAX(_renderQuality.scale, 1);
@@ -793,8 +794,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     // Restoration has a longer dwell and is re-evaluated if it fails to hold 30fps.
     _autoStable = fps >= 29.5 && cool ? _autoStable + 1 : 0;
     const int scale = _renderQuality.scale;
-    const int target = scale > 1 && _autoLow >= 3 ? scale - 1 :
-        scale < _autoCeiling && _autoStable >= 30 ? scale + 1 : scale;
+    const int target = orre_gx_scale_for_cadence(scale, _autoCeiling, _autoLow, _autoStable);
     if (target == scale) return;
     _autoLow = _autoStable = 0;
     _autoPendingScale = target;
@@ -828,6 +828,11 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         scene, mode, window.gxDraws / span, draws, count(ORRE_XF_BATCH_SPLIT), count(ORRE_BP_BATCH_SPLIT),
         count(ORRE_GX_RANGES), count(ORRE_GX_RANGES_MERGED), count(ORRE_ORDERED_DEPTH_CALLS),
         count(ORRE_GEOMETRY_REPEAT), count(ORRE_GEOMETRY_CHECKED), count(ORRE_ASYNC_XFB)]];
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜結合・分割の理由 %@・%@ ／ 未使用XF %llu・未使用テクスチャ %llu・遅延同期 %llu を維持 ／ アリーナ範囲 %llu を結合 ／ 頂点形式で分割 %llu ／ バッチ/primitive %.3f",
+        scene, mode, count(ORRE_XF_UNUSED_WRITE), count(ORRE_BP_UNUSED_TEXTURE_WRITE),
+        count(ORRE_TOKEN_BATCH_JOIN), count(ORRE_ARENA_PACKED), count(ORRE_FORMAT_BATCH_SPLIT),
+        count(ORRE_PRIMITIVE) ? double(window.gxDraws) / count(ORRE_PRIMITIVE) : 0]];
     if (window.gxFrames) {
         unsigned order[ORRE_RENDER_STAGE_COUNT];
         for (unsigned i = 0; i < std::size(order); ++i) order[i] = i;
@@ -850,16 +855,23 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
     [settings setObject:@{@"fifo":@(window.fifoMs / span), @"draws":@(draws), @"fps30":@(fps30),
         @"fps":@(window.frames / span), @"wait":@(window.stageNs[ORRE_RENDER_WAIT] / (1e6 * span)),
+        @"gx":@(window.gxDraws / span),
+        @"batchRatio":@(count(ORRE_PRIMITIVE) ? double(window.gxDraws) / count(ORRE_PRIMITIVE) : 0),
+        @"calls":@(count(ORRE_METAL_DRAW_CALL) / span),
         @"low":@(window.lowEvents),
         @"thermal":@(window.peakThermal)} forKey:_renderOptimized ? after : before];
+    [self recordQualityTable];
     NSDictionary *base = [settings dictionaryForKey:before];
     NSDictionary *fast = [settings dictionaryForKey:after];
     if (base && fast) {
         [bootLog() recordPhase:[NSString stringWithFormat:
-            @"画質試作｜前後比較 %@ %@ ／ オフ→オン GP FIFO %.1f→%.1fms/秒 ／ Metal描画 %.0f→%.0f/秒 ／ 表示29.5fps以上 %.0f→%.0f%% ／ 最高thermalState %@→%@",
+            @"画質試作｜前後比較 %@ %@ ／ オフ→オン FIFO %.1f→%.1fms/秒 ／ GXバッチ %.0f→%.0f/秒 ／ Metal発行 %.0f→%.0f/秒 ／ バックエンド描画呼出 %.0f→%.0f/秒 ／ バッチ/primitive %.3f→%.3f ／ 表示 %.1f→%.1ffps ／ 最高温度 %@→%@",
             scene, [self qualityPreset], [base[@"fifo"] doubleValue], [fast[@"fifo"] doubleValue],
+            [base[@"gx"] doubleValue], [fast[@"gx"] doubleValue],
             [base[@"draws"] doubleValue], [fast[@"draws"] doubleValue],
-            [base[@"fps30"] doubleValue], [fast[@"fps30"] doubleValue],
+            [base[@"calls"] doubleValue], [fast[@"calls"] doubleValue],
+            [base[@"batchRatio"] doubleValue], [fast[@"batchRatio"] doubleValue],
+            [base[@"fps"] doubleValue], [fast[@"fps"] doubleValue],
             thermalLabel((NSProcessInfoThermalState)[base[@"thermal"] integerValue]),
             thermalLabel((NSProcessInfoThermalState)[fast[@"thermal"] integerValue])]];
     }
@@ -1895,6 +1907,17 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
             convertedRatio, double(audio.device_rate) / ORRE_AI_RATE, audio.output_clock_ppm,
             serial(audio.queue_played_frames), serial(audio.queue_padding_frames), double(audio.queue_starved_ns) / 1e6,
             audio.pcm_ring_depth, audio.pcm_ring_overflows];
+        if (audio.output_clock_limit_ppm && !audio.queue_metrics_deferred) {
+            const double dmaPpm = sourceRate > 0 ? 1e6 * (ORRE_AI_RATE / sourceRate - 1) : 0;
+            const BOOL limited = abs(audio.output_clock_ppm) == audio.output_clock_limit_ppm;
+            const BOOL noPressure = !audio.window_shallow_returns && !audio.drained && !audio.refill_silence &&
+                !audio.dropped_frames && !audio.pcm_ring_overflows && !audio.window_target_crossings;
+            latestAudio = [latestAudio stringByAppendingFormat:
+                @"\n音声時計｜DMA %.0ff/s・32kHz基準の必要伸長 %+.0fppm ／ 待機・PCM滞留の偏差 %+.2f個 ／ 補正 %+dppm（上限 ±%d、%@） ／ %@",
+                sourceRate, dmaPpm, audio.output_clock_error_millibuffers / 1000.0, audio.output_clock_ppm,
+                audio.output_clock_limit_ppm, limited ? @"到達" : @"範囲内",
+                noPressure ? @"この区間は不足・廃棄なし" : @"待機低下・枯渇・廃棄のいずれかあり"];
+        }
         [summaries addObject:latestAudio];
         if (audio.window_ticks) {
             const auto ms = [](uint64_t ticks) { return double(ticks) / 40500.0; };
@@ -1981,7 +2004,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@ ／ ゲーム時計 %.1f%% ／ 原作ロック間隔 %uリトレース",
         gameFPS, displayFPS, maxGap, touchTiming, 100.0 * gameTimeRate, consoleStep]];
     NSString *sample = [NSString stringWithFormat:
-        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム差 最大%u標本 補充残 %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム消費（通常の半分を含む）最大%u標本 更新前の残り %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
         audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming,

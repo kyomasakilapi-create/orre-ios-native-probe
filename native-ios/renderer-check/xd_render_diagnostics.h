@@ -28,7 +28,9 @@ typedef enum {
     ORRE_EFB_COPY_DISPLAY, ORRE_EFB_COPY_TEXTURE, ORRE_EFB_COPY_REUSE,
     ORRE_ORDERED_DEPTH_CALLS, ORRE_GX_RANGES, ORRE_GX_RANGES_MERGED,
     ORRE_GEOMETRY_CHECKED, ORRE_GEOMETRY_REPEAT,
-    ORRE_XF_BATCH_SPLIT, ORRE_BP_BATCH_SPLIT, ORRE_ASYNC_XFB, ORRE_TRACE_COUNT
+    ORRE_XF_BATCH_SPLIT, ORRE_BP_BATCH_SPLIT, ORRE_ASYNC_XFB,
+    ORRE_XF_UNUSED_WRITE, ORRE_BP_UNUSED_TEXTURE_WRITE, ORRE_TOKEN_BATCH_JOIN, ORRE_ARENA_PACKED,
+    ORRE_FORMAT_BATCH_SPLIT, ORRE_METAL_DRAW_CALL, ORRE_TRACE_COUNT
 } OrreXdRenderEvent;
 
 typedef struct {
@@ -99,6 +101,11 @@ enum {
 int orre_sms_gx_configure_quality(int scale, int anisotropy, int msaa, OrreXdRenderQuality *actual);
 void orre_sms_gx_request_scale(int scale);
 int orre_sms_gx_take_scale_result(OrreXdRenderQuality *actual);
+static inline int orre_gx_scale_for_cadence(int scale, int ceiling, unsigned low, unsigned stable) {
+    if (scale > 1 && low >= 3) return scale - 1;
+    if (scale < ceiling && stable >= 30) return scale + 1;
+    return scale;
+}
 int orre_sms_gx_queue_xfb(const void *address, int *width, int *height);
 int orre_sms_gx_async_xfb_ready(void);
 int orre_sms_gx_take_xfb(void *pixels, size_t bytes);

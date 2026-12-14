@@ -207,6 +207,8 @@ static matrix_float4x4 CubeMatrix(float angle, float aspect) {
 @property(nonatomic) BOOL storageHealthy;
 @property(nonatomic) BOOL autoBootEvaluated;
 @property(nonatomic) float angle;
+@property(nonatomic,strong) UISwitch *renderOptimize, *autoQuality;
+@property(nonatomic,strong) NSMutableArray<UISegmentedControl *> *qualityChoices;
 - (BOOL)persist:(NSError **)error;
 @end
 
@@ -219,6 +221,11 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
         case OrreDiscXdOfficialSource: return @"XD日本語 正式版の素材（GXXJ01）";
     }
     return nil;
+}
+
+static NSDictionary<NSString *, NSNumber *> *recommendedRenderSettings(void) {
+    return @{OrreRenderScaleSetting:@2, OrreRenderAnisotropySetting:@4, OrreRenderMsaaSetting:@0,
+        OrreRenderOptimizeSetting:@YES, OrreRenderAutoSetting:@YES};
 }
 
 @implementation ProbeController
@@ -325,8 +332,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [prioritySetting addArrangedSubview:prioritizeAudio];
     [stack addArrangedSubview:prioritySetting];
     [self label:@"画質（次の原作起動から反映）" stack:stack];
+    [self button:@"おすすめ設定に戻す" action:@selector(resetRecommendedQuality) stack:stack];
     [self label:@"3倍は実表示より大きく描いて縮小するため、負荷が増えます。" stack:stack];
     UISwitch *renderOptimize = [UISwitch new];
+    self.renderOptimize = renderOptimize;
     renderOptimize.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreRenderOptimizeSetting];
     renderOptimize.accessibilityLabel = @"描画の軽量化";
     [renderOptimize addTarget:self action:@selector(changeRenderOptimize:) forControlEvents:UIControlEventValueChanged];
@@ -337,6 +346,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [renderSetting addArrangedSubview:renderOptimize];
     [stack addArrangedSubview:renderSetting];
     UISwitch *autoQuality = [UISwitch new];
+    self.autoQuality = autoQuality;
     autoQuality.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreRenderAutoSetting];
     autoQuality.accessibilityLabel = @"30fpsに合わせて描画倍率を自動調整";
     [autoQuality addTarget:self action:@selector(changeAutoQuality:) forControlEvents:UIControlEventValueChanged];
@@ -346,6 +356,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"描画倍率の自動調整（30fps）" stack:autoSetting];
     [autoSetting addArrangedSubview:autoQuality];
     [stack addArrangedSubview:autoSetting];
+    self.qualityChoices = [NSMutableArray arrayWithCapacity:3];
     [self addQualityChoice:@"描画倍率" labels:@[@"1倍", @"2倍", @"3倍"] values:@[@1, @2, @3]
         key:OrreRenderScaleSetting tag:0 stack:stack];
     [self addQualityChoice:@"絵のなめらか表示" labels:@[@"原作設定", @"異方性4x", @"異方性16x"] values:@[@0, @4, @16]
@@ -413,6 +424,19 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     control.selectedSegmentIndex = selected == NSNotFound ? 0 : selected;
     [control addTarget:self action:@selector(changeQualityChoice:) forControlEvents:UIControlEventValueChanged];
     [stack addArrangedSubview:control];
+    [self.qualityChoices addObject:control];
+}
+
+- (void)resetRecommendedQuality {
+    NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
+    [recommendedRenderSettings() enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSNumber *value, BOOL *stop) {
+        (void)stop;
+        [settings setObject:value forKey:key];
+    }];
+    self.renderOptimize.on = YES;
+    self.autoQuality.on = YES;
+    for (UISegmentedControl *control in self.qualityChoices)
+        control.selectedSegmentIndex = control.tag == 2 ? 0 : 1;
 }
 
 - (void)changeRenderOptimize:(UISwitch *)sender {
@@ -896,8 +920,7 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
 @implementation ProbeAppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
     (void)application; (void)options;
-    [NSUserDefaults.standardUserDefaults registerDefaults:@{OrreRenderScaleSetting:@2,
-        OrreRenderAnisotropySetting:@4, OrreRenderMsaaSetting:@0, OrreRenderOptimizeSetting:@YES, OrreRenderAutoSetting:@YES}];
+    [NSUserDefaults.standardUserDefaults registerDefaults:recommendedRenderSettings()];
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.rootViewController = [[UINavigationController alloc] initWithRootViewController:[ProbeController new]];
     [self.window makeKeyAndVisible]; return YES;

@@ -54,7 +54,7 @@ typedef struct {
     double stream_max_short_ms, bgm_max_late_ms;
     uint64_t queue_input_frames, queue_played_frames, queue_padding_frames, queue_starved_ns;
     uint32_t pcm_ring_depth, pcm_ring_overflows;
-    int32_t output_clock_ppm;
+    int32_t output_clock_ppm, output_clock_error_millibuffers, output_clock_limit_ppm;
     int queue_metrics_deferred;
     uint32_t device_rate, queue_rebuilds, session_generation, output_path;
     int32_t queue_status, minimum_buffers;

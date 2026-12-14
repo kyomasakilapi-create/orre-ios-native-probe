@@ -408,13 +408,44 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
                 orre_sms_gx_diagnostics_take(xfb, &restored) && !restored.events[ORRE_EFB_COPY_REUSE];
             orre_sms_gx_set_profile(0);
 #ifdef ORRE_XD_BOOT_SELFTEST
+            // Replay two cached arena ranges on the same draw state, then compare
+            // the full XFB and the actual Metal encodes with batching disabled/enabled.
+            unsigned char twoCalls[sizeof call * 2];
+            std::memcpy(twoCalls, call, sizeof call);
+            std::memcpy(twoCalls + sizeof call, call, sizeof call);
+            OrreXdRenderSummary separate{}, combined{}, reset{};
+            bool batched = true;
+            for (int mode = 0; mode < 2; ++mode) {
+                orre_sms_gx_set_optimization(mode);
+                GXCopyDisp(xfb, GX_TRUE);
+                orre_sms_gx_diagnostics_take(xfb, &reset);
+                const bool ran = GXPC_FifoRun(twoCalls, sizeof twoCalls) == sizeof twoCalls;
+                GXCopyDisp(xfb, GX_FALSE);
+                batched = ran && read(mode ? optimized : baseline) &&
+                    orre_sms_gx_diagnostics_take(xfb, mode ? &combined : &separate) && batched;
+            }
+            orre_sms_gx_set_optimization(0);
+            const bool same = baseline == optimized;
+            if (!batched || !same || !combined.events[ORRE_ARENA_PACKED] ||
+                combined.events[ORRE_METAL_DRAW] >= separate.events[ORRE_METAL_DRAW]) {
+                std::fprintf(stderr, "GX arena packing: same=%d draws=%llu -> %llu packed=%llu\n",
+                    same, (unsigned long long)separate.events[ORRE_METAL_DRAW],
+                    (unsigned long long)combined.events[ORRE_METAL_DRAW],
+                    (unsigned long long)combined.events[ORRE_ARENA_PACKED]);
+                result = false;
+            }
             OrreXdRenderQuality changed{};
-            orre_sms_gx_request_scale(2);
+            const int down = orre_gx_scale_for_cadence(2, 2, 3, 0);
+            orre_sms_gx_request_scale(down);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 1 && changed.efb_width == 640;
+            const int up = orre_gx_scale_for_cadence(1, 2, 0, 30);
+            orre_sms_gx_request_scale(up);
             GXCopyDisp(xfb, GX_FALSE);
             result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 2 && changed.efb_width == 1280;
             orre_sms_gx_request_scale(1);
             GXCopyDisp(xfb, GX_FALSE);
-            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 1 && changed.efb_width == 640;
+            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 1;
 #endif
             if (!result) std::fprintf(stderr, "EFB reuse: copies=%llu reuse=%llu after clear=%llu restored=%llu\n",
                 static_cast<unsigned long long>(reused.events[ORRE_EFB_COPY_DISPLAY]),

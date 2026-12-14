@@ -6,11 +6,11 @@ def adapt(source,pins,bridge=False,fifo=False):
     if fifo and not bridge:raise ValueError('FIFOには動的メモリー接続が必要です')
     source=Path(source)
     patches=[]
-    def patch(relative,old,new):
+    def patch(relative,old,new,count=1):
         path=source/relative; text=path.read_text(encoding='utf-8')
         previous=next((row for row in patches if row['ファイル']==relative),None)
         expected=previous['変更後SHA256'] if previous else pins['ファイル'][relative]['SHA256']
-        if hashlib.sha256(path.read_bytes()).hexdigest()!=expected or text.count(old)!=1: raise ValueError('固定ソースの変更位置が一致しません: '+relative)
+        if hashlib.sha256(path.read_bytes()).hexdigest()!=expected or text.count(old)!=count: raise ValueError('固定ソースの変更位置が一致しません: '+relative)
         path.write_text(text.replace(old,new),encoding='utf-8',newline='\n')
         if previous: previous['変更後SHA256']=hashlib.sha256(path.read_bytes()).hexdigest()
         else: patches.append({'ファイル':relative,'変更前SHA256':expected,'変更後SHA256':hashlib.sha256(path.read_bytes()).hexdigest()})
@@ -88,11 +88,73 @@ void orreProfileStateChange(OrreXdRenderEvent type) {
     onStateChange();
 }
 void onStateChange() {''')
+            patch(render, 'PrimClass primClass(uint8_t op) {',
+                  '''// The default matrix indices are constant across this pending batch.
+// Explicit per-vertex indices and extended layouts keep the conservative barrier.
+bool orreBatchUsesXfWord(uint32_t addr) {
+    if (!s_bidx.size && !s_barenaIdx) return true;
+    if ((s_bfmt & VF_MTX) || s_efbW != EFB_W || s_split.on) return true;
+    const uint32_t a = g.xfReg[XFR_MATIDX_A], b = g.xfReg[XFR_MATIDX_B];
+    const uint32_t position = a & 63;
+    // The shader's XF upload packs only the first 96 normal words.
+    if (position >= 30) return true;
+    const uint32_t matrices[9] = {position, (a >> 6) & 63, (a >> 12) & 63, (a >> 18) & 63,
+        (a >> 24) & 63, b & 63, (b >> 6) & 63, (b >> 12) & 63, (b >> 18) & 63};
+    if (addr >= 0x400 && addr < 0x460) {
+        for (uint32_t index : matrices)
+            if (index >= 62) return true; // A texture matrix may read across the packed boundary.
+        return addr >= 0x400 + position * 3 && addr < 0x400 + position * 3 + 9;
+    }
+    if (addr >= 256) return true;
+    for (uint32_t index : matrices)
+        if (addr >= index * 4 && addr < index * 4 + 12) return true;
+    return false;
+}
+
+PrimClass primClass(uint8_t op) {''')
+            patch(render, 'if (batchHasVertices() && (cls != s_bclass || fmt != s_bfmt)) flushBatch();',
+                  '''if (batchHasVertices() && (cls != s_bclass || fmt != s_bfmt)) {
+        orre_sms_gx_render_event(ORRE_FORMAT_BATCH_SPLIT, 1, 0);
+        flushBatch();
+    }''', count=3)
             patch(render, 'static void drawBatch() {\n    GxTimer timer;',
                   'static void recordProfileGeometry();\nstatic void drawBatch() {\n'
                   '    recordProfileGeometry();\n    GxTimer timer;')
+            patch(render, '    StreamPiece pc[3];',
+                  '''    const bool earlyFallback = !shaderHasEarlyFragmentTests() && earlyZWritesRejected();
+    static std::vector<uint32_t> packedIndices;
+    packedIndices.clear();
+    const uint32_t step = s_bclass == PRIM_TRIS ? 3 : s_bclass == PRIM_LINES ? 2 : 1;
+    // All arena runs share the vertex buffer and layout. Rebase indices in FIFO order
+    // and append them alongside the XF state so a stream wrap cannot split the upload.
+    bool pack = orre_sms_gx_optimization() && !earlyFallback && !s_bidx.size &&
+                s_segs.size() > 1 && s_barenaIdx <= 65536;
+    if (pack) {
+        for (const BatchSeg& seg : s_segs)
+            if (!seg.arena || !seg.idx || seg.baseVertex < 0 || seg.count % step) { pack = false; break; }
+    }
+    if (pack) {
+        packedIndices.reserve(s_barenaIdx);
+        for (const BatchSeg& seg : s_segs)
+            for (uint32_t i = 0; i < seg.count; ++i)
+                packedIndices.push_back(uint32_t(seg.baseVertex) + seg.idx[i]);
+    }
+    StreamPiece pc[3];''')
+            patch(render, ' + s_bstride + s_bidx.size * 4 + 4;',
+                  ' + s_bstride + (pack ? packedIndices.size() : s_bidx.size) * 4 + 4;')
+            patch(render, '    if (np) s_stream.appendAll(pc, np);',
+                  '    if (pack) pc[np++] = {packedIndices.data(), packedIndices.size() * 4, 4, 0};\n'
+                  '    if (np) s_stream.appendAll(pc, np);')
+            patch(render, '    bool earlyFallback = !shaderHasEarlyFragmentTests() && earlyZWritesRejected();',
+                  '    // earlyFallback was evaluated before planning the shared index upload.')
+            patch(render, '    if (s_segs.empty()) {\n        ranges.push_back',
+                  '''    if (pack) {
+        ranges.push_back(Range{vaoForFormat(s_bfmt), pc[np - 1].at, GLsizei(packedIndices.size()), 0});
+        orre_sms_gx_render_event(ORRE_ARENA_PACKED, uint32_t(s_segs.size() - 1), 0);
+    } else if (s_segs.empty()) {
+        ranges.push_back''')
             patch(render, '    if (earlyFallback) {\n        const ShaderProgram* depthSp',
-                  '''    orre_sms_gx_render_event(ORRE_GX_RANGES, uint32_t(ranges.size()), 0);
+                  '''    orre_sms_gx_render_event(ORRE_GX_RANGES, uint32_t(pack ? s_segs.size() : ranges.size()), 0);
     if (orre_sms_gx_optimization() && !earlyFallback && ranges.size() > 1) {
         const GLsizei step = s_bclass == PRIM_TRIS ? 3 : s_bclass == PRIM_LINES ? 2 : 1;
         size_t kept = 0;
@@ -182,6 +244,7 @@ extern "C" void orre_sms_gx_begin_fifo_sync_batch() {
 extern "C" void orre_sms_gx_end_fifo_sync_batch() {
     s_batchFifoSync = false;
     if (s_fifoSyncTokens.empty()) return;
+    if (orre_sms_gx_optimization()) flushBatch();
     orre_sms_gx_render_event(ORRE_FIFO_SYNC_TOKENS, static_cast<uint32_t>(s_fifoSyncTokens.size()), 0);
     orre_sms_gx_render_event(ORRE_FIFO_SYNC_WAITS, 1, 0);
     orreWaitDrawSync();
@@ -190,9 +253,12 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
 }''')
             patch('ext/sms_gx/src/gx_fifo.cpp',
                   '            flushBatch();\n            drawSyncCallback(g.drawSyncToken);',
-                  '''            flushBatch();
-            if (s_batchFifoSync) s_fifoSyncTokens.push_back(g.drawSyncToken);
-            else {
+                  '''            if (s_batchFifoSync) {
+                if (!orre_sms_gx_optimization()) flushBatch();
+                else orre_sms_gx_render_event(ORRE_TOKEN_BATCH_JOIN, 1, 0);
+                s_fifoSyncTokens.push_back(g.drawSyncToken);
+            } else {
+                flushBatch();
                 orreWaitDrawSync();
                 drawSyncCallback(g.drawSyncToken);
             }''')
@@ -204,6 +270,14 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
                   '        uint8_t op = p[0];')
             patch('ext/sms_gx/src/gx_fifo.cpp', '        for (DlRun& r : e.runs) {',
                   '        for (DlRun& r : e.runs) {\n            orre_sms_gx_service_audio();')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    ArenaRef arena;             // where it is stored for drawing in place',
+                  '    ArenaRef arena;             // where it is stored for drawing in place\n'
+                  '    uint32_t primitives = 0;')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '    DlRun& r = e.runs.back();',
+                  '    DlRun& r = e.runs.back();\n    ++r.primitives;')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '            const uint32_t nidx = uint32_t(r.idx.size());',
+                  '            orre_sms_gx_render_event(ORRE_PRIMITIVE, r.primitives, 0);\n'
+                  '            const uint32_t nidx = uint32_t(r.idx.size());')
             patch('ext/sms_gx/src/gx_fifo.cpp', '            g_traceLastVat = op & 7;',
                   '            g_traceLastVat = op & 7;\n            OrreRenderTimer vertex(ORRE_RENDER_VERTEX);')
             patch('ext/sms_gx/src/gx_render.cpp',
@@ -244,6 +318,22 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
             patch('ext/sms_gx/src/gx_fifo.cpp', 'void writeBP(uint32_t value) {',
                   'extern "C" void orre_sms_gx_diagnostics_bp(unsigned, unsigned, uint32_t, int);\n'
                   'void orreProfileStateChange(OrreXdRenderEvent type);\n'
+                  'bool orreBatchUsesXfWord(uint32_t addr);\n'
+                  '''static bool unusedTextureRegister(uint32_t reg) {
+    // Mode/image/palette selector only. TLUT memory load is handled separately.
+    const uint32_t low = reg & ~0x20u;
+    if (low < BP_TX_MODE0 || low >= BP_TX_TLUT + 4) return false;
+    const uint32_t map = (reg & 3) + ((reg & 0x20) ? 4 : 0);
+    const uint32_t gen = g.bp[BP_GENMODE];
+    for (unsigned i = 0; i < ((gen >> 10) & 15) + 1; ++i) {
+        const uint32_t order = g.bp[BP_TREF + i / 2] >> ((i & 1) * 12);
+        if ((order & 64) && (order & 7) == map) return false;
+    }
+    for (unsigned i = 0; i < 4 && i < ((gen >> 16) & 7); ++i)
+        if (((g.bp[BP_RAS1_IREF] >> (6 * i)) & 7) == map) return false;
+    return true;
+}
+'''
                   'void writeBP(uint32_t value) {')
             fifo_path = 'ext/sms_gx/src/gx_fifo.cpp'
             patch(fifo_path, '    for (uint32_t i = 0; i < count; i++, addr++) {\n        uint32_t v = words[i];',
@@ -254,7 +344,9 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
         const bool changesMemory = addr < XF_MEM_WORDS && g.xfMem[addr] != v;
         const bool changesRegister = addr >= XF_REG_BASE && addr < XF_REG_BASE + XF_REG_COUNT &&
                                     g.xfReg[addr - XF_REG_BASE] != v;
-        if ((!combine || needsFlush) && (changesMemory || changesRegister)) {
+        const bool unused = combine && changesMemory && !orreBatchUsesXfWord(addr);
+        if (unused) orre_sms_gx_render_event(ORRE_XF_UNUSED_WRITE, 1, 0);
+        if ((!combine || needsFlush) && (changesRegister || (changesMemory && !unused))) {
             orreProfileStateChange(ORRE_XF_BATCH_SPLIT);
             needsFlush = false;
         }''')
@@ -281,7 +373,11 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
                   '                break;\n'
                   '            }\n'
                   '            orreProfileStateChange(ORRE_BP_BATCH_SPLIT); break;\n'
-                  '        default: orreProfileStateChange(ORRE_BP_BATCH_SPLIT); break;\n'
+                  '        default:\n'
+                  '            if (orre_sms_gx_optimization() && unusedTextureRegister(reg))\n'
+                  '                orre_sms_gx_render_event(ORRE_BP_UNUSED_TEXTURE_WRITE, 1, 0);\n'
+                  '            else orreProfileStateChange(ORRE_BP_BATCH_SPLIT);\n'
+                  '            break;\n'
                   '        }')
             patch('ext/sms_gx/src/gx_fifo.cpp', '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
                   '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));\n'
@@ -574,6 +670,9 @@ id<MTLRenderPipelineState> createPipeline(Program* p, const VertexLayout* vl, co
                 patch(draw, f'    if ({empty} || !prepareDraw(mode)) return;\n    id<MTLBuffer> ib = indexBuffer();\n    if (!ib) return;',
                       f'    if ({empty} || !prepareDraw(mode)) return;\n    OrreRenderTimer encoding(ORRE_RENDER_METAL);\n    id<MTLBuffer> ib = indexBuffer();\n'
                       '    if (!ib) { orre_sms_gx_render_event(ORRE_METAL_INDEX, 1, 0); return; }')
+            patch(draw, '    if (!ib) { orre_sms_gx_render_event(ORRE_METAL_INDEX, 1, 0); return; }',
+                  '    if (!ib) { orre_sms_gx_render_event(ORRE_METAL_INDEX, 1, 0); return; }\n'
+                  '    orre_sms_gx_render_event(ORRE_METAL_DRAW_CALL, 1, 0);', count=2)
             for suffix in ('\n}\n\n// ------------------------------------------------------------------ glmtl', '\n}\nGLAPI_FN(void, x_glDrawElements)', '\n        }\n}\n\n// shaders'):
                 patch(draw, 'g_stats.draws++;' + suffix,
                       'g_stats.draws++;\n        orre_sms_gx_render_event(ORRE_METAL_DRAW, 1, currentSerial());' + suffix)

@@ -153,6 +153,13 @@ static NSString *ReportText(NSDictionary *run) {
             if ([line isKindOfClass:NSString.class] && [line length] <= 512)
                 text = [text stringByAppendingFormat:@"%@\n", line];
     }
+    NSArray *qualityTable = run[@"qualityTable"];
+    if ([qualityTable isKindOfClass:NSArray.class] && qualityTable.count == 5) {
+        text = [text stringByAppendingString:@"\n画質の組み合わせ表（軽量化オン・異方性4x）\n"];
+        for (id row in qualityTable)
+            if ([row isKindOfClass:NSString.class] && [row length] <= 480)
+                text = [text stringByAppendingFormat:@"%@\n", row];
+    }
     NSArray *periodic = run[@"periodic"];
     if ([periodic isKindOfClass:NSArray.class] && periodic.count <= PeriodicLimit && periodic.count) {
         NSMutableArray<NSString *> *valid = [NSMutableArray array];
@@ -495,6 +502,14 @@ static NSString *EscapeHTML(NSString *value) {
 - (void)recordVideoSummary:(NSString *)summary {
     @synchronized (self) {
         if (_attempt.length + summary.length < VideoTextLimit) [self appendPhase:summary];
+    }
+}
+
+- (void)recordQualityTable:(NSArray<NSString *> *)rows {
+    @synchronized (self) {
+        if (!_run || rows.count != 5) return;
+        _run[@"qualityTable"] = [rows copy];
+        [self checkpoint];
     }
 }
 
