@@ -9,7 +9,8 @@
 - iOSではPCMの転送キュー、変換とAudioQueueへの供給を高優先度のスレッドに移した。ゲームから渡すPCMはコピーし、従来のキュー容量の範囲で目標より2バッファー分（約40ms）多い実PCMを用意して開始する。出力深さとPCMの滞留を見て±1,500ppmで調整する。完全に枯渇したときだけ短いフェードをかけて無音へつなぎ、古いPCMは再生しない。原作のMusyX、DVD/ARAM補充通知、DMA割り込みはゲスト所有スレッドに残した。合成そのものを独立させるにはゲスト音声状態の所有権の分離が必要。
 - 画質の未設定時は2倍・異方性4x・MSAAなし・軽量化オン・自動調整オン。28.5fps未満が3区間続いたら1段下げ、安定した期間が30区間を超えたら指定値まで段階的に戻す。EFBの切替は表示用コピーの境界で行う。30秒比較中は倍率を固定する。組み合わせ表の未測定欄は実機で各構成を計測すると埋まる。
 - build 50の範囲結合とキャッシュを活かし、同じXF書込命令内の再設定を1回のバッチ区切りにまとめた。軽量化オンではXFB読出しをMetalに予約して次のVIで確認する。GPUが遅れた場合は同期経路へ復帰する。描画の分割をXF・BP・深度追加・範囲単位で分ける。実機で4.3万回/秒の主因とFIFO 350ms/秒以下を確認する。 [build 51の試験手順](cloud/実機再試験_日本語.md#build-51の実機試験)
-- 2026-12-14、`73c11b6` は無料Mac Actionsで原作552単位と固定Metalの厳格リンク未解決0件、その他のエラー0件。合成PCMの5分相当の補正、スレッドへの受け渡し、非同期XFBの画素一致、EFB倍率の切替、無ディスク90秒、合成日本語、保存枠、iPhone用IPA検査に合格してmainに取り込んだ。次はmainの配布処理を完了し、配布先からIPAを再取得して照合する。 [作業ブランチの検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49262400634) [mainの検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49264567281)
+- 2026-12-14、`73c11b6` は無料Mac Actionsで原作552単位と固定Metalの厳格リンク未解決0件、その他のエラー0件。合成PCMの5分相当の補正、スレッドへの受け渡し、非同期XFBの画素一致、EFB倍率の切替、無ディスク90秒、合成日本語、保存枠、iPhone用IPA検査に合格してmainに取り込んだ。 [作業ブランチの検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49262400634)
+- mainで再検査を通過し、未署名IPAを非公開リポジトリへ保存した。再取得でZIP CRC、版、未署名arm64、ソースコミットと実行ファイルの照合値を確認。4,773,623バイト、IPA SHA-256 `9ed1d3e0178374e03817a3f29ef654ddea1421f1d97ac577b08eb1dec4f7ac1e`。次は片方の音声経路で既定画質を5分、最高画質を60秒測り、目標割れ・補充期限・体感とFIFO時間を確認する。 [mainの検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49264567281) [本人専用のbuild 51 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/a3b4875ea76b766c2963997d1efa7791dc5950f9/builds/expanded-retail/0.1.2-b51-73c11b625927-9ed1d3e01783/OrreAssetFreeProbe-0.1.2-b51-unsigned.ipa)
 
 ## build 50の作業記録（build 49の3.4追補）
 
