@@ -15,6 +15,7 @@
 #include "xd_ai_apple.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <iterator>
@@ -28,6 +29,7 @@ NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
 NSString *const OrreRenderScaleSetting = @"OrreRenderScalePrototype";
 NSString *const OrreRenderAnisotropySetting = @"OrreRenderAnisotropyPrototype";
 NSString *const OrreRenderMsaaSetting = @"OrreRenderMsaaPrototype";
+NSString *const OrreRenderOptimizeSetting = @"OrreRenderOptimize";
 
 BOOL orre_configure_audio_category(BOOL playInSilentMode, BOOL prioritizeOthers, NSError **error) {
     NSString *category = playInSilentMode ? AVAudioSessionCategoryPlayback :
@@ -328,8 +330,17 @@ struct QualityWindow {
     unsigned scene, generation;
     double seconds, fifoMs, viMs, minimumFPS, maximumGapMs;
     unsigned frames, samples;
+    unsigned gxFrames, shaderCompiles;
+    uint64_t gxDraws;
+    double secondsAt30;
     NSProcessInfoThermalState peakThermal;
+    uint64_t events[ORRE_TRACE_COUNT], stageNs[ORRE_RENDER_STAGE_COUNT];
+    uint64_t textureNs[2], peakFrameNs[ORRE_RENDER_STAGE_COUNT];
 };
+
+static NSString *const renderStages[] = {@"FIFO命令", @"頂点", @"TEV", @"テクスチャ",
+    @"Metal発行", @"GPU完了待ち", @"音声", @"シェーダー", @"パイプライン作成", @"EFBコピー"};
+static_assert(std::size(renderStages) == ORRE_RENDER_STAGE_COUNT);
 
 static NSString *qualityScene(unsigned scene) {
     return scene == 1 ? @"フィールド（地点141付近）" : scene == 2 ? @"戦闘" : @"タイトル";
@@ -350,6 +361,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     UILabel *_status;
     UIImageView *_screen;
     OrreXdRenderQuality _renderQuality;
+    BOOL _renderOptimized;
     std::atomic_uint _qualityRequested;
     QualityWindow _qualityWindow;
     unsigned _qualityFilters;
@@ -685,19 +697,85 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     const int aniso = (int)[settings integerForKey:OrreRenderAnisotropySetting];
     const int msaa = (int)[settings integerForKey:OrreRenderMsaaSetting];
     OrreXdRenderQuality actual{};
+    const BOOL optimized = [settings boolForKey:OrreRenderOptimizeSetting];
+    orre_sms_gx_set_optimization(optimized);
     const int applied = orre_sms_gx_configure_quality(scale, aniso, msaa, &actual);
-    @synchronized (self) { _renderQuality = actual; }
+    @synchronized (self) {
+        _renderQuality = actual;
+        _renderOptimized = optimized;
+    }
     const int actualScale = MAX(_renderQuality.scale, 1);
     [bootLog() recordPhase:[NSString stringWithFormat:
-        @"画質試作｜%@ ／ 原作EFB %d×%d ／ Metal EFB %d×%d ／ EFB→XFBは最近傍 ／ %@",
-        [self qualityPreset], _renderQuality.efb_width / actualScale, _renderQuality.efb_height / actualScale,
+        @"画質試作｜%@ ／ 描画の軽量化 %@ ／ 原作EFB %d×%d ／ Metal EFB %d×%d ／ EFB→XFBは最近傍 ／ %@",
+        [self qualityPreset], optimized ? @"オン" : @"オフ",
+        _renderQuality.efb_width / actualScale, _renderQuality.efb_height / actualScale,
         _renderQuality.efb_width, _renderQuality.efb_height,
         applied ? @"指定どおり" : [NSString stringWithFormat:@"設定値 %d倍・異方性 %dx・MSAA %dx の一部を適用できず",
             MAX(1, scale), MAX(1, aniso), msaa]]];
 }
 
+- (void)recordRenderProfile {
+    const QualityWindow &window = _qualityWindow;
+    const double span = window.seconds;
+    const auto count = [&window](OrreXdRenderEvent event) { return static_cast<unsigned long long>(window.events[event]); };
+    const double draws = count(ORRE_METAL_DRAW) / span;
+    const double fps30 = 100.0 * window.secondsAt30 / span;
+    NSString *scene = qualityScene(window.scene);
+    NSString *mode = _renderOptimized ? @"軽量化オン" : @"軽量化オフ";
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜描画内訳 %@・%@ ／ GXバッチ %.0f/秒 Metal描画 %.0f/秒 ／ GX状態変更 %.0f/秒（分割 %.0f） Metalパイプライン結合 %.0f/秒 ／ 新規シェーダー %u・パイプライン %llu（区間内）",
+        scene, mode, window.gxDraws / span, draws,
+        count(ORRE_GX_STATE_CHANGES) / span, count(ORRE_GX_STATE_SPLITS) / span,
+        count(ORRE_METAL_PIPELINE_BIND) / span, window.shaderCompiles, count(ORRE_PIPELINE_CREATE)]];
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜変換・コピー %@・%@ ／ テクスチャ変換 %llu回 %.1fms ／ 再利用 %llu回 %.1fms（照合含む） ／ EFB→XFB %llu回（省略 %llu） EFB→テクスチャ %llu回 ／ 頂点 %.1fms ／ 表示29.5fps以上 %.0f%%",
+        scene, mode, count(ORRE_TEXTURE_CONVERT), double(window.textureNs[1]) / 1e6,
+        count(ORRE_TEXTURE_CACHE_HIT), double(window.textureNs[0]) / 1e6,
+        count(ORRE_EFB_COPY_DISPLAY), count(ORRE_EFB_COPY_REUSE), count(ORRE_EFB_COPY_TEXTURE),
+        double(window.stageNs[ORRE_RENDER_VERTEX]) / 1e6, fps30]];
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜描画回数の内訳 %@・%@ ／ GX描画範囲 %llu（結合 %llu） ／ 順序維持の追加深度描画 %llu ／ 同じ状態で連続した同一頂点・索引 %llu/%llu（小さいストリーム描画を比較）",
+        scene, mode, count(ORRE_GX_RANGES), count(ORRE_GX_RANGES_MERGED), count(ORRE_ORDERED_DEPTH_CALLS),
+        count(ORRE_GEOMETRY_REPEAT), count(ORRE_GEOMETRY_CHECKED)]];
+    if (window.gxFrames) {
+        unsigned order[ORRE_RENDER_STAGE_COUNT];
+        for (unsigned i = 0; i < std::size(order); ++i) order[i] = i;
+        std::stable_sort(std::begin(order), std::end(order), [&window](unsigned lhs, unsigned rhs) {
+            return window.stageNs[lhs] > window.stageNs[rhs];
+        });
+        NSMutableArray<NSString *> *top = [NSMutableArray array];
+        for (unsigned i = 0; i < 5 && window.stageNs[order[i]]; ++i) {
+            const unsigned stage = order[i];
+            [top addObject:[NSString stringWithFormat:@"%@ %.2f/%.2fms", renderStages[stage],
+                double(window.stageNs[stage]) / (1e6 * window.gxFrames), double(window.peakFrameNs[stage]) / 1e6]];
+        }
+        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜1原作フレームの上位5処理（平均/最大） %@・%@ ／ %@",
+            scene, mode, [top componentsJoinedByString:@" ／ "]]];
+    }
+    if (!window.gxFrames || window.frames == 0) return;
+    const OrreXdRenderQuality &quality = _renderQuality;
+    NSString *key = [NSString stringWithFormat:@"OrreRenderProfile.%u.%d.%d.%d",
+        window.scene, quality.scale, quality.anisotropy, quality.msaa];
+    NSString *before = [key stringByAppendingString:@".off"];
+    NSString *after = [key stringByAppendingString:@".on"];
+    NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
+    [settings setObject:@{@"fifo":@(window.fifoMs / span), @"draws":@(draws), @"fps30":@(fps30),
+        @"thermal":@(window.peakThermal)} forKey:_renderOptimized ? after : before];
+    NSDictionary *base = [settings dictionaryForKey:before];
+    NSDictionary *fast = [settings dictionaryForKey:after];
+    if (base && fast) {
+        [bootLog() recordPhase:[NSString stringWithFormat:
+            @"画質試作｜前後比較 %@ %@ ／ オフ→オン GP FIFO %.1f→%.1fms/秒 ／ Metal描画 %.0f→%.0f/秒 ／ 表示29.5fps以上 %.0f→%.0f%% ／ 最高thermalState %@→%@",
+            scene, [self qualityPreset], [base[@"fifo"] doubleValue], [fast[@"fifo"] doubleValue],
+            [base[@"draws"] doubleValue], [fast[@"draws"] doubleValue],
+            [base[@"fps30"] doubleValue], [fast[@"fps30"] doubleValue],
+            thermalLabel((NSProcessInfoThermalState)[base[@"thermal"] integerValue]),
+            thermalLabel((NSProcessInfoThermalState)[fast[@"thermal"] integerValue])]];
+    }
+}
+
 - (void)sampleQualityFor:(double)seconds frames:(unsigned)frames gap:(double)gap
-            fifo:(double)fifo vi:(double)vi {
+            fifo:(double)fifo vi:(double)vi render:(const OrreXdRenderSummary *)render {
     const unsigned filters = orre_sms_gx_quality_filters();
     if (filters != _qualityFilters) {
         _qualityFilters = filters;
@@ -715,19 +793,32 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         _qualityWindow.scene = request;
         _qualityWindow.generation = generation;
         _qualityWindow.minimumFPS = 1000.0;
-        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜30秒計測開始 ／ %@ ／ %@", qualityScene(request), [self qualityPreset]]];
+        orre_sms_gx_set_profile(1);
+        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜30秒計測開始 ／ %@ ／ %@ ／ 軽量化 %@",
+            qualityScene(request), [self qualityPreset], _renderOptimized ? @"オン" : @"オフ"]];
         return; // The interval before the menu closed belongs to the previous scene.
     }
     if (!_qualityWindow.scene || seconds <= 0) return;
     if (generation != _qualityWindow.generation || (generation & 1)) {
         [bootLog() recordPhase:@"画質試作｜30秒計測を中断（アプリの表示状態が変化）"];
         _qualityWindow = {};
+        orre_sms_gx_set_profile(0);
         return;
     }
     _qualityWindow.seconds += seconds;
     _qualityWindow.fifoMs += fifo;
     _qualityWindow.viMs += vi;
     _qualityWindow.frames += frames;
+    _qualityWindow.gxFrames += render->frames;
+    _qualityWindow.gxDraws += render->draws;
+    _qualityWindow.shaderCompiles += render->shader_compiles;
+    if (frames / seconds >= 29.5) _qualityWindow.secondsAt30 += seconds;
+    for (unsigned i = 0; i < ORRE_TRACE_COUNT; ++i) _qualityWindow.events[i] += render->events[i];
+    for (unsigned i = 0; i < ORRE_RENDER_STAGE_COUNT; ++i) {
+        _qualityWindow.stageNs[i] += render->time_ns[i];
+        _qualityWindow.peakFrameNs[i] = MAX(_qualityWindow.peakFrameNs[i], render->peak_frame_ns[i]);
+    }
+    for (unsigned i = 0; i < 2; ++i) _qualityWindow.textureNs[i] += render->texture_cache_ns[i];
     ++_qualityWindow.samples;
     _qualityWindow.minimumFPS = MIN(_qualityWindow.minimumFPS, frames / seconds);
     _qualityWindow.maximumGapMs = MAX(_qualityWindow.maximumGapMs, gap);
@@ -743,6 +834,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         _qualityWindow.fifoMs / span, _qualityWindow.viMs / span, fps, _qualityWindow.minimumFPS,
         _qualityWindow.maximumGapMs, thermalLabel(thermal), thermalLabel(_qualityWindow.peakThermal),
         maintained ? @"維持" : @"未達"]];
+    [self recordRenderProfile];
     const unsigned sceneBit = 1u << (_qualityWindow.scene - 1);
     _qualityMeasured |= sceneBit;
     _qualityPassing = maintained ? _qualityPassing | sceneBit : _qualityPassing & ~sceneBit;
@@ -753,6 +845,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
             (_qualityPassing & 3) == 3 ? @"両方で維持" : @"両方での維持は未達"]];
     }
     _qualityWindow = {};
+    orre_sms_gx_set_profile(0);
 }
 
 - (void)queueFieldSave:(NSUInteger)slot {
@@ -1330,11 +1423,9 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         const BOOL crossedBackground = background || backgroundGeneration != lastReportedBackground;
         if (controller->_diagnostics && !crossedBackground && (stageMs >= 1000 || stalled) &&
             (!producerStalled || stage != previousStage)) {
-            NSString *const stages[] = {@"FIFO外", @"FIFO命令", @"頂点", @"TEV", @"テクスチャ",
-                @"Metal発行", @"GPU完了待ち", @"音声", @"シェーダー", @"パイプライン作成"};
             [bootLog() recordPhase:[NSString stringWithFormat:
                 @"停止診断｜%u秒 処理 %@ 継続 %llums ／ 前回の計測 %u秒 ／ 映像通知 %u",
-                now, stage < std::size(stages) ? stages[stage] : @"不明",
+                now, !stage ? @"FIFO外" : stage <= std::size(renderStages) ? renderStages[stage - 1] : @"不明",
                 static_cast<unsigned long long>(stageMs), producer, controller->_videoCallbacks.load()]];
             [controller recordMemoryAt:@"描画停止中" kind:OrreBootMemoryPeriodic];
         }
@@ -1771,7 +1862,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     const double maxGap = double(_maxFrameIntervalNs.exchange(0)) / 1e6;
     [self sampleQualityFor:frameWindow frames:deliveredFrames gap:maxGap
         fifo:double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0
-        vi:double(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT]) / 40500.0];
+        vi:double(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT]) / 40500.0 render:&s];
     const uint64_t touchNs = _maxInputDisplayNs.exchange(0);
     NSString *touchTiming = touchNs ? [NSString stringWithFormat:@"%.0fms", double(touchNs) / 1e6] : @"—";
     [summaries addObject:[NSString stringWithFormat:

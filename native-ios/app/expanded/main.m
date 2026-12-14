@@ -325,6 +325,16 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [prioritySetting addArrangedSubview:prioritizeAudio];
     [stack addArrangedSubview:prioritySetting];
     [self label:@"画質の試作（次の原作起動から反映）" stack:stack];
+    UISwitch *renderOptimize = [UISwitch new];
+    renderOptimize.on = [NSUserDefaults.standardUserDefaults boolForKey:OrreRenderOptimizeSetting];
+    renderOptimize.accessibilityLabel = @"描画の軽量化";
+    [renderOptimize addTarget:self action:@selector(changeRenderOptimize:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *renderSetting = [UIStackView new];
+    renderSetting.spacing = 12;
+    renderSetting.alignment = UIStackViewAlignmentCenter;
+    [self label:@"描画の軽量化" stack:renderSetting];
+    [renderSetting addArrangedSubview:renderOptimize];
+    [stack addArrangedSubview:renderSetting];
     [self addQualityChoice:@"描画倍率" labels:@[@"1倍", @"2倍", @"3倍"] values:@[@1, @2, @3]
         key:OrreRenderScaleSetting tag:0 stack:stack];
     [self addQualityChoice:@"絵のなめらか表示" labels:@[@"原作設定", @"異方性4x", @"異方性16x"] values:@[@0, @4, @16]
@@ -392,6 +402,10 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     control.selectedSegmentIndex = selected == NSNotFound ? 0 : selected;
     [control addTarget:self action:@selector(changeQualityChoice:) forControlEvents:UIControlEventValueChanged];
     [stack addArrangedSubview:control];
+}
+
+- (void)changeRenderOptimize:(UISwitch *)sender {
+    [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:OrreRenderOptimizeSetting];
 }
 
 - (void)changeQualityChoice:(UISegmentedControl *)sender {

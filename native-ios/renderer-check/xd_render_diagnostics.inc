@@ -1,10 +1,19 @@
 // gx_render.cpp内のファイル。ここで使う状態はGX/VIの実行権で直列化される。
-static bool s_diagnosticsEnabled, s_sampleNextCopy;
+static bool s_diagnosticsEnabled, s_sampleNextCopy, s_profileEnabled, s_optimizationEnabled;
 static OrreXdRenderSummary s_diagnostics;
-static unsigned s_previousTextureUploads;
+static unsigned s_previousTextureUploads, s_previousShaderCompiles;
+static uint64_t s_profileFrameNs[ORRE_RENDER_STAGE_COUNT];
+static std::vector<uint8_t> s_previousVertices;
+static std::vector<uint32_t> s_previousIndices;
+static bool s_previousGeometry;
+static unsigned s_previousFmt;
+static PrimClass s_previousClass;
 static uint64_t s_frameSequence;
 extern "C" int orre_sms_mtl_supports_samples(unsigned count);
 extern "C" void orre_sms_gx_reset_quality_filters();
+
+extern "C" void orre_sms_gx_set_optimization(int enabled) { s_optimizationEnabled = !!enabled; }
+extern "C" int orre_sms_gx_optimization(void) { return s_optimizationEnabled; }
 
 extern "C" int orre_sms_gx_configure_quality(int scale, int anisotropy, int msaa, OrreXdRenderQuality *actual) {
     scale = scale == 2 || scale == 3 ? scale : 1;
@@ -55,6 +64,22 @@ static uint64_t renderClock() {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+extern "C" void orre_sms_gx_set_profile(int enabled) {
+    s_profileEnabled = !!enabled;
+    std::fill(std::begin(s_profileFrameNs), std::end(s_profileFrameNs), 0);
+    s_previousGeometry = false;
+    s_sampleNextCopy = !s_profileEnabled;
+}
+
+extern "C" uint64_t orre_sms_gx_texture_begin(void) {
+    return s_profileEnabled ? renderClock() : 0;
+}
+
+extern "C" void orre_sms_gx_texture_end(uint64_t start, int converted) {
+    if (start) s_diagnostics.texture_cache_ns[!!converted] += renderClock() - start;
+    orre_sms_gx_render_event(converted ? ORRE_TEXTURE_CONVERT : ORRE_TEXTURE_CACHE_HIT, 1, 0);
+}
+
 extern "C" unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms) {
     const uint64_t state = s_activeRenderStage.load(std::memory_order_relaxed);
     const uint64_t now = renderClock() / 1000000;
@@ -65,7 +90,11 @@ extern "C" unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms) {
 
 static void updateRenderStage(int stage) {
     const uint64_t now = renderClock();
-    if (s_stage >= 0) s_diagnostics.time_ns[s_stage] += now - s_stageStarted;
+    if (s_stage >= 0) {
+        const uint64_t elapsed = now - s_stageStarted;
+        s_diagnostics.time_ns[s_stage] += elapsed;
+        if (s_profileEnabled) s_profileFrameNs[s_stage] += elapsed;
+    }
     s_stageStarted = now;
     s_stage = stage;
     s_activeRenderStage.store(stage < 0 ? 0 :
@@ -90,6 +119,40 @@ extern "C" uint64_t orre_sms_gx_service_audio(void) {
 }
 
 extern "C" int orre_sms_gx_render_measuring(void) { return s_diagnosticsEnabled; }
+
+static void recordProfileFrame() {
+    if (!s_profileEnabled) return;
+    if (s_stage >= 0) updateRenderStage(s_stage);
+    for (unsigned i = 0; i < ORRE_RENDER_STAGE_COUNT; ++i) {
+        s_diagnostics.peak_frame_ns[i] = std::max(s_diagnostics.peak_frame_ns[i], s_profileFrameNs[i]);
+        s_profileFrameNs[i] = 0;
+    }
+    s_previousGeometry = false;
+}
+
+static void forgetProfileGeometry() { s_previousGeometry = false; }
+
+static void recordProfileGeometry() {
+    if (!s_profileEnabled) return;
+    if (s_barenaIdx || !s_bidx.size || !s_bdata.size ||
+        s_bdata.size > 65536 || s_bidx.size > 16384) {
+        s_previousGeometry = false;
+        return;
+    }
+    ++s_diagnostics.events[ORRE_GEOMETRY_CHECKED];
+    if (s_previousGeometry && s_previousFmt == s_bfmt && s_previousClass == s_bclass &&
+        s_previousVertices.size() == s_bdata.size && s_previousIndices.size() == s_bidx.size &&
+        !std::memcmp(s_previousVertices.data(), s_bdata.data, s_bdata.size) &&
+        !std::memcmp(s_previousIndices.data(), s_bidx.data, s_bidx.size * sizeof(uint32_t))) {
+        ++s_diagnostics.events[ORRE_GEOMETRY_REPEAT];
+        return;
+    }
+    s_previousVertices.assign(s_bdata.data, s_bdata.data + s_bdata.size);
+    s_previousIndices.assign(s_bidx.data, s_bidx.data + s_bidx.size);
+    s_previousFmt = s_bfmt;
+    s_previousClass = s_bclass;
+    s_previousGeometry = true;
+}
 
 static void recordDiagnosticDraw(uint32_t usedTextures) {
     if (!s_diagnosticsEnabled) return;
@@ -234,6 +297,8 @@ extern "C" void orre_sms_gx_diagnostics_bp(unsigned tev, unsigned texture, uint3
 extern "C" void orre_sms_gx_diagnostics_enable(int enable) {
     s_diagnosticsEnabled = s_sampleNextCopy = !!enable;
     s_previousTextureUploads = g_statTexUploads;
+    s_previousShaderCompiles = g_statShaderCompiles;
+    orre_sms_gx_set_profile(0);
     s_diagnostics = {};
     s_frameSequence = 0;
     for (auto &submission : s_submissions) submission = {};
@@ -250,6 +315,7 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     if (!s_diagnosticsEnabled || !summary) return 0;
     *summary = s_diagnostics;
     summary->texture_uploads = g_statTexUploads - s_previousTextureUploads;
+    summary->shader_compiles = g_statShaderCompiles - s_previousShaderCompiles;
     // 設定が前のフレームから維持された場合も現在有効なTEV段数と状態を確認する。
     summary->tev_stages = ((g.bp[BP_GENMODE] >> 10) & 15) + 1;
     uint32_t hash = 2166136261u;
@@ -262,11 +328,13 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     if (xfb != s_xfbs.end()) {
         summary->displayed_xfb_exists = 1;
         summary->displayed_frame = xfb->second.diagnosticFrame;
-        glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb->second.tex, 0);
-        summary->displayed_xfb = countDiagnosticPixels(xfb->second.w, xfb->second.h);
-        glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
-        glcInvalidate();
+        if (!s_profileEnabled) {
+            glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb->second.tex, 0);
+            summary->displayed_xfb = countDiagnosticPixels(xfb->second.w, xfb->second.h);
+            glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
+            glcInvalidate();
+        }
     }
     // XFBの同期読出し自身が完了を取り込む。次の時間窓にずらさない。
     std::copy(std::begin(s_diagnostics.events), std::end(s_diagnostics.events), summary->events);
@@ -277,7 +345,8 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     summary->completed_draw_through_frame = s_diagnostics.completed_draw_through_frame;
     summary->completed_draws = s_diagnostics.completed_draws;
     s_previousTextureUploads = g_statTexUploads;
+    s_previousShaderCompiles = g_statShaderCompiles;
     s_diagnostics = {};
-    s_sampleNextCopy = true;
+    s_sampleNextCopy = !s_profileEnabled;
     return 1;
 }

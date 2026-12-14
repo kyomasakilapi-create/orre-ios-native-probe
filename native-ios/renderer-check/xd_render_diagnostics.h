@@ -21,7 +21,12 @@ typedef enum {
     ORRE_METAL_DRAW, ORRE_METAL_COMMIT, ORRE_METAL_COMPLETE, ORRE_METAL_ERROR,
     ORRE_METAL_NO_PROGRAM, ORRE_METAL_LINK, ORRE_METAL_CULL, ORRE_METAL_TARGET,
     ORRE_METAL_PIPELINE, ORRE_METAL_SCISSOR, ORRE_METAL_VERTEX, ORRE_METAL_INDEX,
-    ORRE_METAL_PRESENT, ORRE_FIFO_SYNC_TOKENS, ORRE_FIFO_SYNC_WAITS, ORRE_TRACE_COUNT
+    ORRE_METAL_PRESENT, ORRE_FIFO_SYNC_TOKENS, ORRE_FIFO_SYNC_WAITS,
+    ORRE_GX_STATE_CHANGES, ORRE_GX_STATE_SPLITS, ORRE_METAL_PIPELINE_BIND,
+    ORRE_PIPELINE_CREATE, ORRE_TEXTURE_CONVERT, ORRE_TEXTURE_CACHE_HIT,
+    ORRE_EFB_COPY_DISPLAY, ORRE_EFB_COPY_TEXTURE, ORRE_EFB_COPY_REUSE,
+    ORRE_ORDERED_DEPTH_CALLS, ORRE_GX_RANGES, ORRE_GX_RANGES_MERGED,
+    ORRE_GEOMETRY_CHECKED, ORRE_GEOMETRY_REPEAT, ORRE_TRACE_COUNT
 } OrreXdRenderEvent;
 
 typedef struct {
@@ -30,7 +35,8 @@ typedef struct {
 
 typedef enum {
     ORRE_RENDER_FIFO, ORRE_RENDER_VERTEX, ORRE_RENDER_TEV, ORRE_RENDER_TEXTURE,
-    ORRE_RENDER_METAL, ORRE_RENDER_WAIT, ORRE_RENDER_AUDIO, ORRE_RENDER_SHADER, ORRE_RENDER_PIPELINE, ORRE_RENDER_STAGE_COUNT
+    ORRE_RENDER_METAL, ORRE_RENDER_WAIT, ORRE_RENDER_AUDIO, ORRE_RENDER_SHADER, ORRE_RENDER_PIPELINE,
+    ORRE_RENDER_EFB_COPY, ORRE_RENDER_STAGE_COUNT
 } OrreRenderStage;
 
 typedef struct {
@@ -52,6 +58,8 @@ typedef struct {
     unsigned last_texture_format, last_texture_width, last_texture_height;
     OrreXdTexturePixels texture_pixels;
     uint64_t events[ORRE_TRACE_COUNT], time_ns[ORRE_RENDER_STAGE_COUNT];
+    unsigned shader_compiles;
+    uint64_t texture_cache_ns[2], peak_frame_ns[ORRE_RENDER_STAGE_COUNT];
 } OrreXdRenderSummary;
 
 /* 呼び出しは既存のGX/VIの実行権内。画素は一時的に読み、件数のみを返す。 */
@@ -71,6 +79,11 @@ unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms);
 int orre_sms_gx_begin_stage(OrreRenderStage stage);
 void orre_sms_gx_end_stage(int previous);
 void orre_sms_gx_set_resume_fast(int (*active)(void));
+void orre_sms_gx_set_optimization(int enabled);
+int orre_sms_gx_optimization(void);
+void orre_sms_gx_set_profile(int enabled);
+uint64_t orre_sms_gx_texture_begin(void);
+void orre_sms_gx_texture_end(uint64_t start, int converted);
 typedef struct {
     int scale, anisotropy, msaa, efb_width, efb_height;
 } OrreXdRenderQuality;

@@ -368,6 +368,39 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
             summary.completed_draw_through_frame == summary.displayed_frame &&
             orre_xd_test_scan_textured_xfb(&runtime, xfb, frameWidth, frameHeight, verifyScan, &scan) && scan.ok;
 #endif
+        if (result && fixture == TextureFixture::Opaque) {
+            // Exercise reuse and fallback on the same XFB, including a clear
+            // which must invalidate the saved EFB generation.
+            std::vector<uint8_t> baseline(size_t(width) * height * 4), optimized(baseline.size());
+            const auto read = [&](std::vector<uint8_t> &pixels) {
+                int w = 0, h = 0;
+                return GXPC_ReadXFB(xfb, nullptr, &w, &h) && w == width && h == height &&
+                    GXPC_ReadXFB(xfb, pixels.data(), &w, &h);
+            };
+            OrreXdRenderSummary reused{}, afterClear{}, restored{};
+            result = read(baseline);
+            orre_sms_gx_set_profile(1);
+            orre_sms_gx_set_optimization(1);
+            GXCopyDisp(xfb, GX_TRUE);
+            result = result && read(optimized) && baseline == optimized &&
+                orre_sms_gx_diagnostics_take(xfb, &reused) &&
+                reused.events[ORRE_EFB_COPY_DISPLAY] == 1 && reused.events[ORRE_EFB_COPY_REUSE] == 1;
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && read(optimized) && baseline != optimized &&
+                orre_sms_gx_diagnostics_take(xfb, &afterClear) &&
+                afterClear.events[ORRE_EFB_COPY_DISPLAY] == 1 && !afterClear.events[ORRE_EFB_COPY_REUSE];
+            orre_sms_gx_set_optimization(0);
+            std::vector<uint8_t> cleared(optimized);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && read(optimized) && cleared == optimized &&
+                orre_sms_gx_diagnostics_take(xfb, &restored) && !restored.events[ORRE_EFB_COPY_REUSE];
+            orre_sms_gx_set_profile(0);
+            if (!result) std::fprintf(stderr, "EFB reuse: copies=%llu reuse=%llu after clear=%llu restored=%llu\n",
+                static_cast<unsigned long long>(reused.events[ORRE_EFB_COPY_DISPLAY]),
+                static_cast<unsigned long long>(reused.events[ORRE_EFB_COPY_REUSE]),
+                static_cast<unsigned long long>(afterClear.events[ORRE_EFB_COPY_REUSE]),
+                static_cast<unsigned long long>(restored.events[ORRE_EFB_COPY_REUSE]));
+        }
         if (!result)
             std::fprintf(stderr, "2D GX list: case=%d layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u matched=%u expected=%u\n",
                 int(fixture), objectsReady, fed, listBytes, summary.texture_loads, summary.texture_unmapped,

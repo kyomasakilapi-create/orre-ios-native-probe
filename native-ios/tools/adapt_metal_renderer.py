@@ -39,7 +39,7 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '#ifndef SMS_GX_HAVE_SDL2\n    gx::gamePanelRender(winW, winH);\n#endif\n'
                   '    memset(&s_stats, 0, sizeof(s_stats));')
             patch('ext/sms_gx/src/gx_render.cpp', '#include "gx_game_panel.h"',
-                  '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <chrono>\n#include <cstdarg>\n#include <cstdio>\n#include <cstdlib>')
+                  '#include "gx_game_panel.h"\n#include "xd_render_diagnostics.h"\n#include <chrono>\n#include <cstdarg>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>')
             patch('ext/sms_gx/src/gx_render.cpp', 'void primitiveEnd(uint8_t op, uint32_t n) {\n    if (!s_ready || n == 0) return;',
                   'void primitiveEnd(uint8_t op, uint32_t n) {\n    if (!s_ready || n == 0) {\n'
                   '        orre_sms_gx_render_event(ORRE_PRIMITIVE_EMPTY, 1, 0); return;\n    }')
@@ -71,6 +71,86 @@ static GLuint samplerFor(uint32_t mode0''')
             patch('ext/sms_gx/src/gx_render.cpp', 'void executeCopy(uint32_t ctrl) {\n    if (!s_ready) return;\n    flushBatch();',
                   'void executeCopy(uint32_t ctrl) {\n    if (!s_ready) return;\n    flushBatch();\n'
                   '    if ((ctrl & (1u << 14)) && skipHiddenResumeDraw()) return;')
+            render = 'ext/sms_gx/src/gx_render.cpp'
+            patch(render, 'void onStateChange() {\n    if (s_bidx.size || s_barenaIdx) flushBatch();',
+                  '''static void forgetProfileGeometry();
+void onStateChange() {
+    orre_sms_gx_render_event(ORRE_GX_STATE_CHANGES, 1, 0);
+    if (s_bidx.size || s_barenaIdx) {
+        orre_sms_gx_render_event(ORRE_GX_STATE_SPLITS, 1, 0);
+        flushBatch();
+    }
+    forgetProfileGeometry();''')
+            patch(render, 'static void drawBatch() {\n    GxTimer timer;',
+                  'static void recordProfileGeometry();\nstatic void drawBatch() {\n'
+                  '    recordProfileGeometry();\n    GxTimer timer;')
+            patch(render, '    if (earlyFallback) {\n        const ShaderProgram* depthSp',
+                  '''    orre_sms_gx_render_event(ORRE_GX_RANGES, uint32_t(ranges.size()), 0);
+    if (orre_sms_gx_optimization() && !earlyFallback && ranges.size() > 1) {
+        const GLsizei step = s_bclass == PRIM_TRIS ? 3 : s_bclass == PRIM_LINES ? 2 : 1;
+        size_t kept = 0;
+        for (const Range& range : ranges) {
+            if (kept) {
+                Range& prev = ranges[kept - 1];
+                if (prev.vao == range.vao && prev.base == range.base &&
+                    prev.iOff + size_t(prev.count) * 4 == range.iOff &&
+                    prev.count % step == 0 && range.count % step == 0 &&
+                    range.count <= INT32_MAX - prev.count) {
+                    prev.count += range.count;
+                    continue;
+                }
+            }
+            ranges[kept++] = range;
+        }
+        orre_sms_gx_render_event(ORRE_GX_RANGES_MERGED, uint32_t(ranges.size() - kept), 0);
+        ranges.resize(kept);
+    }
+    if (earlyFallback) {
+        const ShaderProgram* depthSp''')
+            patch(render, '            for (size_t i = 0; i < size_t(r.count); i += step) {',
+                  '            orre_sms_gx_render_event(ORRE_ORDERED_DEPTH_CALLS, uint32_t(r.count / step), 0);\n'
+                  '            for (size_t i = 0; i < size_t(r.count); i += step) {')
+            patch(render, 'struct Xfb {\n    GLuint tex;',
+                  '''static uint64_t s_efbStorageGeneration;
+struct Xfb {
+    uint64_t storageGeneration = 0;
+    uint32_t drawGeneration = 0;
+    uint32_t copiedAtFrame = 0;
+    int sourceX = 0, sourceY = 0;
+    GLuint tex;''')
+            patch(render, 'static void efbFree() {',
+                  'static void efbFree() {\n    ++s_efbStorageGeneration;')
+            patch(render, '    if (disp) {\n        Xfb& xfb = s_xfbs[dest];',
+                  '''    if (disp) {
+        orre_sms_gx_render_event(ORRE_EFB_COPY_DISPLAY, 1, 0);
+        Xfb& xfb = s_xfbs[dest];''')
+            patch(render, '        const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;',
+                  '''        const int y0 = scaled(y), sw = x1 - x0, sh = scaled(y + h) - y0;
+        const bool reuse = orre_sms_gx_optimization() && xfb.tex && xfb.w == sw && xfb.h == sh &&
+            xfb.storageGeneration == s_efbStorageGeneration && xfb.drawGeneration == s_drawGen &&
+            xfb.sourceX == x0 && xfb.sourceY == y0 && s_frameNo - xfb.copiedAtFrame <= 3;
+        xfb.storageGeneration = s_efbStorageGeneration;
+        xfb.drawGeneration = s_drawGen;
+        xfb.sourceX = x0;
+        xfb.sourceY = y0;
+        xfb.copiedAtFrame = s_frameNo;''')
+            patch(render, '        glBindFramebuffer(GL_READ_FRAMEBUFFER, efbReadFbo(x0, y0, x0 + sw, y0 + sh, GL_COLOR_BUFFER_BIT));',
+                  '        if (!reuse) glBindFramebuffer(GL_READ_FRAMEBUFFER, efbReadFbo(x0, y0, x0 + sw, y0 + sh, GL_COLOR_BUFFER_BIT));')
+            patch(render, '        glBlitFramebuffer(x0, y0, x0 + sw, y0 + sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);',
+                  '''        if (reuse) orre_sms_gx_render_event(ORRE_EFB_COPY_REUSE, 1, 0);
+        else glBlitFramebuffer(x0, y0, x0 + sw, y0 + sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);''')
+            patch(render, '    } else {\n        uint32_t fmt = ((ctrl >> 3) & 1)',
+                  '    } else {\n        orre_sms_gx_render_event(ORRE_EFB_COPY_TEXTURE, 1, 0);\n'
+                  '        uint32_t fmt = ((ctrl >> 3) & 1)')
+            patch(render, '    copyEfb(ctrl);\n    if (disp) pixMetricFrameShown();',
+                  '''    {
+        OrreRenderTimer copy(ORRE_RENDER_EFB_COPY);
+        copyEfb(ctrl);
+    }
+    if (disp) {
+        pixMetricFrameShown();
+        recordProfileFrame();
+    }''')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void drawBatch() {',
                   'static void recordDiagnosticDraw(uint32_t usedTextures);\n\nstatic void drawBatch() {')
             patch('ext/sms_gx/src/gx_render.cpp', '    for (int m = 0; m < 8; m++) {\n        if (!(used & (1u << m))) continue;',
@@ -167,6 +247,12 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
                   '        case BP_COPY_STRIDE: case BP_COPY_YSCALE: case BP_LOADTLUT0:\n'
                   '            orre_sms_gx_render_event(ORRE_COPY_SETUP_NO_FLUSH, 1, 0);\n'
                   '            break;\n'
+                  '        case BP_CLEAR_AR: case BP_CLEAR_GB: case BP_CLEAR_Z:\n'
+                  '            if (orre_sms_gx_optimization()) {\n'
+                  '                orre_sms_gx_render_event(ORRE_COPY_SETUP_NO_FLUSH, 1, 0);\n'
+                  '                break;\n'
+                  '            }\n'
+                  '            onStateChange(); break;\n'
                   '        default: onStateChange(); break;\n'
                   '        }')
             patch('ext/sms_gx/src/gx_fifo.cpp', '        g.texImage[map] = static_cast<const uint8_t*>(physToPtr(data << 5));',
@@ -295,6 +381,13 @@ void GXAbortFrame(void) {}''')
             next(row for row in patches if row['ファイル'] == 'ext/sms_gx/src/gx_api.cpp')['変更後SHA256'] = hashlib.sha256(api_path.read_bytes()).hexdigest()
             texture = 'ext/sms_gx/src/gx_texture.cpp'
             patch(texture, '#include "gx_internal.h"', '#include "gx_internal.h"\n#include "xd_render_diagnostics.h"')
+            patch(texture, '    TexEntry& e = s_cache[key];',
+                  '    const uint64_t profileStarted = orre_sms_gx_texture_begin();\n    TexEntry& e = s_cache[key];')
+            patch(texture, '    uint32_t total = 0;\n    {\n        uint32_t lw = w, lh = h;',
+                  '    uint32_t total = orre_sms_gx_optimization() ? e.bytes : 0;\n'
+                  '    if (!total) {\n        uint32_t lw = w, lh = h;')
+            patch(texture, '    bool plain = false;  // not Mario',
+                  '    orre_sms_gx_texture_end(profileStarted, upload);\n    bool plain = false;  // not Mario')
             patch(texture, 'struct TexEntry {\n    GLuint tex = 0;',
                   'struct TexEntry {\n    GLuint tex = 0;\n    OrreXdTexturePixels diagnosticPixels{};')
             patch(texture, '    if (GLuint ct = efbCopyLookup(ptr, &cw, &ch)) {',
@@ -371,6 +464,7 @@ void GXAbortFrame(void) {}''')
                   """static id<MTLRenderPipelineState> orreCreatePipeline(MTLRenderPipelineDescriptor *descriptor,
                                                        NSError **error) {
     OrreRenderTimer timing(ORRE_RENDER_PIPELINE);
+    orre_sms_gx_render_event(ORRE_PIPELINE_CREATE, 1, 0);
     if (!orre_sms_gx_service_audio())
         return [D.dev newRenderPipelineStateWithDescriptor:descriptor error:error];
 
@@ -437,6 +531,8 @@ id<MTLRenderPipelineState> createPipeline(Program* p, const VertexLayout* vl, co
             patch(draw, '    if (!pipe) return false;\n    if (!applyDynamicState()) return false;',
                   '    if (!pipe) { orre_sms_gx_render_event(ORRE_METAL_PIPELINE, 1, 0); return false; }\n'
                   '    if (!applyDynamicState()) { orre_sms_gx_render_event(ORRE_METAL_SCISSOR, 1, 0); return false; }')
+            patch(draw, '        s_cc.pipeline = pipe;',
+                  '        s_cc.pipeline = pipe;\n        orre_sms_gx_render_event(ORRE_METAL_PIPELINE_BIND, 1, 0);')
             patch(draw, '    return bindVertexInput(vl);',
                   '    const bool bound = bindVertexInput(vl);\n'
                   '    if (!bound) orre_sms_gx_render_event(ORRE_METAL_VERTEX, 1, 0);\n    return bound;')
@@ -465,6 +561,37 @@ id<MTLRenderPipelineState> createPipeline(Program* p, const VertexLayout* vl, co
         patch('ext/sms_gx/src/mtl/glmtl_draw.mm',
               '    static PipeKey lastKey;\n    static Program* lastProgram = nullptr;\n    static __unsafe_unretained id<MTLRenderPipelineState> last = nil;\n    if (p == lastProgram && last && !memcmp(&k, &lastKey, sizeof k)) return last;\n', '')
         patch('ext/sms_gx/src/mtl/glmtl_draw.mm','    lastKey = k;\n    lastProgram = p;\n    last = pipe;\n    return pipe;', '    return pipe;')
+        if fifo:
+            impl = 'ext/sms_gx/src/mtl/glmtl_impl.h'
+            patch(impl, 'struct Program {', '''struct Program {
+    uint64_t recentPipelineKey = 0;
+    __unsafe_unretained id<MTLRenderPipelineState> recentPipeline = nil;''')
+            patch(shader, 'void destroyProgramObjects(Program* p) {',
+                  'void destroyProgramObjects(Program* p) {\n    p->recentPipeline = nil;')
+            patch(draw, '    auto it = p->pipelines.find(h);',
+                  '    if (orre_sms_gx_optimization() && p->recentPipeline && p->recentPipelineKey == h) return p->recentPipeline;\n'
+                  '    auto it = p->pipelines.find(h);')
+            patch(draw, ' : (p->pipelines[h] = createPipeline(p, vl, k));\n    return pipe;',
+                  ' : (p->pipelines[h] = createPipeline(p, vl, k));\n'
+                  '    if (orre_sms_gx_optimization()) { p->recentPipelineKey = h; p->recentPipeline = pipe; }\n    return pipe;')
+            patch(draw, 'std::unordered_map<LayoutKey, VertexLayout*, LayoutKeyHash> s_layouts;',
+                  'std::unordered_map<LayoutKey, VertexLayout*, LayoutKeyHash> s_layouts;\n'
+                  'static LayoutKey s_hotLayoutKey;\nstatic const VertexLayout* s_hotLayout;')
+            patch(draw, '    auto it = s_layouts.find(key);\n    if (it != s_layouts.end()) return it->second;',
+                  '''    if (orre_sms_gx_optimization() && s_hotLayout && key == s_hotLayoutKey) return s_hotLayout;
+    auto it = s_layouts.find(key);
+    if (it != s_layouts.end()) {
+        if (orre_sms_gx_optimization()) {
+            s_hotLayoutKey = key;
+            s_hotLayout = it->second;
+        }
+        return it->second;
+    }''')
+            patch(draw, '    s_layouts[key] = L;\n    return L;',
+                  '    s_layouts[key] = L;\n'
+                  '    if (orre_sms_gx_optimization()) { s_hotLayoutKey = key; s_hotLayout = L; }\n    return L;')
+            patch(draw, '    for (auto& kv : s_layouts) delete kv.second;',
+                  '    s_hotLayout = nullptr;\n    for (auto& kv : s_layouts) delete kv.second;')
         patch('ext/sms_gx/src/gx_render.cpp','void shaderShutdown();','void shaderShutdown();\nvoid rendererContextShutdown();')
         patch('ext/sms_gx/src/gx_render.cpp','static bool s_xfDirty = true;','static bool s_xfDirty = true;\nstatic uint64_t s_contextGeneration = 1;')
         patch('ext/sms_gx/src/gx_render.cpp','        static uint32_t cur[3] = {~0u, ~0u, ~0u};',

@@ -28,6 +28,7 @@ struct OrreXdFifo {
     uint64_t generation;
     std::map<uint32_t,Buffer> buffers;
     std::map<uint32_t,uint64_t> versions;
+    std::vector<unsigned char> replayBytes;
     unsigned clients=0;
     uint32_t cpu=0,gpu=0,stop=0,pi=0;
     uint64_t wrapOrigin=0;
@@ -434,7 +435,8 @@ static int run_fifo(OrreXdFifo *s, OrreRenderAudioService audio_service) {
     if(s->armed && s->callback && (s->pending || s->runtime->pending==ORRE_EVENT_LIMIT))return fail(s,"完了通知キューに空きがありません");
     if(s->armed&&s->callback&&s->sequence==UINT32_MAX)return fail(s,"通知世代の上限に達しました");
     const int measured = amount ? orre_runtime_work_begin(s->runtime, ORRE_WORK_FIFO_REPLAY) : 0;
-    std::vector<unsigned char> bytes;
+    std::vector<unsigned char> temporary;
+    auto &bytes = orre_sms_gx_optimization() ? s->replayBytes : temporary;
     try {bytes.resize(static_cast<size_t>(amount));}catch(const std::bad_alloc&){
         orre_runtime_work_end(s->runtime, ORRE_WORK_FIFO_REPLAY, measured);
         return fail(s,"FIFO読取領域を確保できません");
