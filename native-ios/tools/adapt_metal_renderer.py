@@ -275,6 +275,10 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
                   '    uint32_t primitives = 0;')
             patch('ext/sms_gx/src/gx_fifo.cpp', '    DlRun& r = e.runs.back();',
                   '    DlRun& r = e.runs.back();\n    ++r.primitives;')
+            patch('ext/sms_gx/src/gx_fifo.cpp',
+                  '    bool unwritten = trustWriteStamps() && !e.hashAlways && unwrittenSince(data, size, e.checkedClock);',
+                  '    // Native guest stores to FIFO lists may bypass write stamps. Verify the list and indexed inputs.\n'
+                  '    bool unwritten = !s_dlDepth && trustWriteStamps() && !e.hashAlways && unwrittenSince(data, size, e.checkedClock);')
             patch('ext/sms_gx/src/gx_fifo.cpp', '            const uint32_t nidx = uint32_t(r.idx.size());',
                   '            orre_sms_gx_render_event(ORRE_PRIMITIVE, r.primitives, 0);\n'
                   '            const uint32_t nidx = uint32_t(r.idx.size());')
