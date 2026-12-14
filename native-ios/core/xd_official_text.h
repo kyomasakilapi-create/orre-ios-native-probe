@@ -18,7 +18,8 @@ int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit);
 enum { ORRE_XD_TITLE_IMAGES = 30 };
 typedef enum { ORRE_TITLE_IMAGE_OK, ORRE_TITLE_IMAGE_LAYOUT, ORRE_TITLE_IMAGE_COUNT } OrreXdTitleImageResult;
 enum { ORRE_TITLE_MATCH_NONE, ORRE_TITLE_MATCH_AMBIGUOUS, ORRE_TITLE_MATCH_LAYOUT, ORRE_TITLE_MATCH_REPLACED,
-       ORRE_TITLE_MATCH_SHAPE, ORRE_TITLE_MATCH_SHAPE_UNSAFE, ORRE_TITLE_MATCH_ARCHIVE };
+       ORRE_TITLE_MATCH_SHAPE, ORRE_TITLE_MATCH_SHAPE_UNSAFE, ORRE_TITLE_MATCH_ARCHIVE,
+       ORRE_TITLE_MATCH_RESIZED, ORRE_TITLE_MATCH_FORMAT, ORRE_TITLE_MATCH_PAYLOAD };
 typedef struct {
     unsigned id, tag, width, height, format, shape, fills, matched_id, result;
 } OrreXdTitleImageInfo;

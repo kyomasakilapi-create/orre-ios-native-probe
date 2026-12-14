@@ -36,6 +36,7 @@ static s32 _warningSeq;
 static f32 _menuTitleTimer, _menuTitleSeFrame, _menuTitleAutoDemoCount;
 static KeyInfo keys;
 
+extern "C" int orre_xd_resume_fast_active() { return mode == Run::automatic && pending && !automatic.manual; }
 extern "C" OrreRuntime *orre_runtime_current() { return &runtime; }
 extern "C" void *orre_guest_checked(OrreGuestWindow *, const void *data, size_t bytes, uint32_t *) {
     assert(data == live && bytes == sizeof live);

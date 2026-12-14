@@ -58,11 +58,18 @@ typedef struct {
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
     uint32_t xd_text_reported[2][24];
-    unsigned xd_trainer_encounter, xd_trainer_reported;
+    unsigned xd_trainer_encounter;
     struct {
         unsigned row, key;
-        const void *hero_name, *disc_name;
+        const void *hero_name, *disc_name, *bank_name;
     } xd_trainers[8];
+    struct {
+        const void *selected;
+        unsigned parent, code, row, key, length, drawn;
+        uint32_t input_address, disc_address, selected_address;
+        char input_hex[33], selected_hex[33];
+        int reported, has_kana;
+    } xd_trainer_draw[2];
     int (*xd_take_warning_a)(void *context);
     uint64_t xd_resume_extra_ticks;
     uint32_t xd_resume_retraces, xd_resume_waits;

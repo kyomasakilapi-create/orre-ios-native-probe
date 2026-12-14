@@ -146,6 +146,13 @@ static NSString *ReportText(NSDictionary *run) {
         text = [text stringByAppendingFormat:@"\nその場セーブ照合｜%@\n", resume];
     if ([resumeTiming isKindOfClass:NSString.class] && resumeTiming.length <= SampleLimit)
         text = [text stringByAppendingFormat:@"その場セーブ時間｜%@\n", resumeTiming];
+    for (NSString *key in @[@"resumeTrace", @"trainerTrace", @"qualityTrace"]) {
+        NSArray *trace = run[key];
+        if (![trace isKindOfClass:NSArray.class] || trace.count > 40 || !trace.count) continue;
+        for (id line in trace)
+            if ([line isKindOfClass:NSString.class] && [line length] <= 512)
+                text = [text stringByAppendingFormat:@"%@\n", line];
+    }
     NSArray *periodic = run[@"periodic"];
     if ([periodic isKindOfClass:NSArray.class] && periodic.count <= PeriodicLimit && periodic.count) {
         NSMutableArray<NSString *> *valid = [NSMutableArray array];
@@ -338,6 +345,15 @@ static NSString *EscapeHTML(NSString *value) {
     NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
     if (_attempt.length + phase.length + 32 <= TextLimit)
         [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
+    NSString *traceKey = [phase hasPrefix:@"その場セーブ早送り｜"] ? @"resumeTrace" :
+        [phase hasPrefix:@"戦闘文の描画名｜"] ? @"trainerTrace" :
+        [phase hasPrefix:@"画質試作｜"] ? @"qualityTrace" : nil;
+    if (traceKey && phase.length <= 480) {
+        NSMutableArray *trace = [_run[traceKey] mutableCopy] ?: [NSMutableArray array];
+        if (trace.count == 40) [trace removeObjectAtIndex:0];
+        [trace addObject:[NSString stringWithFormat:@"%.3f秒 %@", elapsed, phase]];
+        _run[traceKey] = trace;
+    }
     // 空き容量が足りない場合も前回の完全なチェックポイントが残る。
     if (persist) [self checkpoint];
 }

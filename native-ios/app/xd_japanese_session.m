@@ -546,6 +546,41 @@ static BOOL sameTrainerName(const uint8_t *original, NSData *candidate) {
     return NO;
 }
 
+static BOOL kanaInTrainerName(NSData *name) {
+    const uint8_t *bytes = name.bytes;
+    for (NSUInteger i = 0; i + 1 < name.length; i += 2) {
+        const unsigned glyph = (unsigned)bytes[i] << 8 | bytes[i + 1];
+        if ((glyph >= 0x3041 && glyph <= 0x30ff) || (glyph >= 0x3400 && glyph <= 0x9fff)) return YES;
+    }
+    return NO;
+}
+
+static NSData *kanaTrainerName(NSData *candidate, const uint8_t *original) {
+    const uint8_t *bytes = candidate ? candidate.bytes : original;
+    if (!bytes) return nil;
+    unsigned count = 0;
+    for (; count <= 10; ++count) {
+        if (candidate && 2 * count + 2 > candidate.length) return nil;
+        if (!bytes[2 * count] && !bytes[2 * count + 1]) break;
+    }
+    if (!count || count > 10) return nil;
+    NSString *name = [[NSString alloc] initWithBytes:bytes length:2 * count encoding:NSUTF16BigEndianStringEncoding];
+    NSMutableString *latin = [[[name precomposedStringWithCompatibilityMapping] lowercaseString] mutableCopy];
+    if (!latin.length || [latin rangeOfCharacterFromSet:
+            [[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz"] invertedSet]].location != NSNotFound)
+        return nil;
+    if (!CFStringTransform((__bridge CFMutableStringRef)latin, NULL, CFSTR("Latin-Katakana"), false) ||
+        !latin.length || latin.length > 10) return nil;
+    for (NSUInteger i = 0; i < latin.length; ++i) {
+        const unsigned glyph = [latin characterAtIndex:i];
+        if (glyph < 0x30a1 || glyph > 0x30fe || orre_xd_native_official_glyph_width(0, glyph) <= 0)
+            return nil;
+    }
+    NSMutableData *output = [[latin dataUsingEncoding:NSUTF16BigEndianStringEncoding] mutableCopy];
+    [output increaseLengthBy:2];
+    return output;
+}
+
 - (NSData *)trainerNameText:(uint32_t)key preferred:(OrreXdTextOrigin)origin
                   original:(const uint8_t *)original sawUnchanged:(BOOL *)sawUnchanged {
     NSData *answer = nil;
@@ -594,8 +629,18 @@ static BOOL sameTrainerName(const uint8_t *original, NSData *candidate) {
     if (!text && localized && nameOrigin.kind)
         text = [self trainerNameText:localized preferred:(OrreXdTextOrigin){0}
                           original:original sawUnchanged:&sawUnchanged];
+    const BOOL virtualTrainer = localized == 0x1991 && key == 0x1991;
+    BOOL phonetic = NO;
+    if (virtualTrainer && !kanaInTrainerName(text)) {
+        NSData *kana = kanaTrainerName(text, original);
+        if (kana) {
+            text = kana;
+            phonetic = YES;
+        }
+    }
     void *name = text ? orre_xd_official_text_alloc(text.bytes, text.length) : NULL;
-    NSString *reason = name ? @"日本版の名前" : !decks ? @"同じデッキを照合できない" :
+    NSString *reason = name ? (phonetic ? @"照合したローマ字名から実行時にカナ表記を生成" : @"日本版の名前") :
+        !decks ? @"同じデッキを照合できない" :
         !localized ? @"同じ行のトレーナー種別・モデル・元のキーを照合できない" :
         sawUnchanged ? @"同じ番号の候補は実行版と同じ表記" :
         @"同じ番号の名前が見つからない、または名前欄に収まらない";
@@ -604,7 +649,7 @@ static BOOL sameTrainerName(const uint8_t *original, NSData *candidate) {
                            index, row, key, localized, reason];
         orre_xd_startup_diagnostic(trace.UTF8String);
     }
-    _trainerNames[item] = [NSValue valueWithPointer:name];
+    if (name || !virtualTrainer) _trainerNames[item] = [NSValue valueWithPointer:name];
     @synchronized (self) {
         if (name) ++_trainerNamesApplied;
         else ++_trainerNamesFallback;
@@ -634,7 +679,8 @@ static BOOL sameTrainerName(const uint8_t *original, NSData *candidate) {
     NSArray<NSString *> *results = @[@"対応する描画用途・形式・縦横比なし", @"対応候補が複数",
         @"描画形式・画像範囲または拡縮条件の不一致", @"同じ画像の差し替え",
         @"絵と塗り図形を差し替え", @"寸法変更：図形との対応・領域またはGSWの互換性を確認できない",
-        @"互換性を確認した日本版タイトルGSW"];
+        @"互換性を確認した日本版タイトルGSW", @"実行版の図形へ合わせて拡縮",
+        @"拡縮不可：テクスチャ形式またはパレット形式が異なる", @"拡縮不可：画像領域を検証できない"];
     for (unsigned version = 0; version < 2; ++version) {
         const unsigned count = version ? report.japanese_count : report.english_count;
         const OrreXdTitleImageInfo *catalog = version ? report.japanese : report.english;

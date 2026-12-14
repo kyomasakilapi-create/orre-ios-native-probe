@@ -21,6 +21,7 @@
 
 extern "C" uint64_t orre_xd_resume_clock_ticks(void);
 extern "C" uint64_t orre_xd_resume_clock_events(void);
+extern "C" int orre_xd_resume_fast_active(void);
 
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
 NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
@@ -358,6 +359,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     std::atomic<ResumeAttempt> _resumeAttempt;
     OrreXdResumeAuto _resumeAuto;
     uint64_t _resumePauseNs, _resumeStageTicks, _resumeStageClockEvents;
+    uint32_t _resumeClockStages;
     uint32_t _resumeCardWaitStage;
     BOOL _resumeHelpVisible;
     NSTimeInterval _resumeHostReady, _resumeLogoAt, _resumePhaseAt[ORRE_FIELD_ENTRY + 1], _resumePlayableAt;
@@ -680,6 +682,18 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
             (_resumePauseNs && (event == ORRE_RESUME_PRESS_A || event == ORRE_RESUME_ENABLED))) return 0;
         const OrreXdResumeAuto before = _resumeAuto;
         const uint64_t now = _resumePauseNs ? _resumePauseNs : orre_host_monotonic_ns(NULL);
+        if (event == ORRE_RESUME_PROGRESS && stage < ORRE_RESUME_STAGE_COUNT &&
+            !(_resumeClockStages & (1u << stage))) {
+            _resumeClockStages |= 1u << stage;
+            NSString *reason = orre_xd_resume_fast_active()
+                ? @"有効（ゲスト時計6倍・VI期限を処理、Metal提示とPCM出力を停止）"
+                : _inBackground.load() ? @"無効（バックグラウンド）"
+                : before.manual ? @"無効（手動操作）"
+                : _resumeAttempt.load() == ResumeAttempt::copied ? @"無効（保存枠を受け渡し済み、通常描画と音声を再開）"
+                : !_resumeFast.load() ? @"無効（読込画面の加速フラグがオフ）"
+                : @"無効（原作ランタイムの加速コールバック未接続）";
+            [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ早送り｜開始 %@ ／ %@", resumeStageName(stage), reason]];
+        }
         const uint32_t value = orre_xd_resume_auto_event(&_resumeAuto, event, stage, now);
         if (!value || event == ORRE_RESUME_ENABLED || event == ORRE_RESUME_MANUAL_AT_STAGE) return value;
         if (event == ORRE_RESUME_PROGRESS || event == ORRE_RESUME_PRESS_A) {

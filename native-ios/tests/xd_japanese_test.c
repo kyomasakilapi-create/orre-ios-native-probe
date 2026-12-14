@@ -456,9 +456,17 @@ static void title_images(void) {
     assert(!memcmp(live,japanese,sizeof live));
 
     memcpy(live, english, sizeof live);
-    japanese[0x10] = 1; // Different timeline header, so the archive cannot be swapped.
+    japanese[0x10] = 1; // Different timeline header, so resize the payload to the original shape.
+    japanese[0x63] = 16;
+    orre_write_be32(japanese + 0xac, 0x100);
     assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
-    assert(!report.replaced && report.english[0].result == ORRE_TITLE_MATCH_SHAPE_UNSAFE);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_RESIZED);
+    assert(live[0x61] == 4 && live[0x63] == 4 && live[0xe0] == 0x56);
+    assert(orre_read_be32(live + 0x290) == 1024);
+    memcpy(live, english, sizeof live);
+    orre_write_be32(japanese + 0x88, 0x10000);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(!report.replaced && report.english[0].result == ORRE_TITLE_MATCH_PAYLOAD);
     assert(!memcmp(live,english,sizeof live));
 
 }
