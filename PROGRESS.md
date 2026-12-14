@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 49 に対応。** 検証ソースは `067941a`。非公開配布用の未署名IPAを生成中。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 49 に対応。** 配布用IPAのソースは `067941a`。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## build 49の作業記録
 
@@ -11,7 +11,8 @@
 - 画質試作は既定1倍・原作のテクスチャ設定・MSAAなし。起動時のEFB再構成、原作のミップ条件に沿う異方性、端末が対応するMSAAを接続した。試作の組み合わせと場面ごとの30秒負荷、実表示寸法、見た目の異常、温度状態を報告へ記録する。実機で30fpsを維持する組み合わせは測定待ち。
 - Macの先行検証 `6aca099` は名前・読込・タイトル絵を含む原作552単位の厳格リンク未解決0件、無ディスク90秒、合成日本語と保存枠、IPA検査に合格した。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49241427143)
 - 画質試作を含む `067941a` は、原作552単位と固定Metalの厳格リンク未解決0件・その他のエラー0件、Macの描画倍率と異方性の切替・既定値への復元、無ディスク90秒、合成日本語、保存枠、起動報告とIPA検査に合格し、mainに取り込んだ。 [Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49242356222)
-- 次にやること。mainからの非公開配布が終わったら、取得したIPAの照合と実機手順へのリンク追記を行う。 [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49244505851) [build 49の実機手順](cloud/実機再試験_日本語.md#build-49の実機試験)
+- mainから未署名IPAを本人専用の非公開リポジトリへ保存した。4,763,997バイト、SHA-256 `512967102656b7a9ba1826e9628314c67df6c7e93a0fc1627c2fc6261da157ff`。取得し直してCRC・版・バンドル・ソースコミット・実行ファイルの照合値を確認した。 [本人専用のbuild 49 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/42bc8f189a843051c75c602066a2c95e7fae5732/builds/expanded-retail/0.1.2-b49-067941a97d21-512967102656/OrreAssetFreeProbe-0.1.2-b49-unsigned.ipa) [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49244505851)
+- 次にやること。build 49を実機で試し、VR戦の勝利メッセージの日本語表記、保存枠の全一致と約10秒の目標、タイトル絵7枚の採用方式、フィールド・戦闘で30fpsを維持できる画質設定を確認する。 [build 49の実機手順](cloud/実機再試験_日本語.md#build-49の実機試験)
 
 ## build 48の作業記録
 
