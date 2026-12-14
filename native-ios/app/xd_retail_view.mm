@@ -20,6 +20,7 @@
 #include <iterator>
 
 extern "C" uint64_t orre_xd_resume_clock_ticks(void);
+extern "C" uint64_t orre_xd_resume_clock_events(void);
 
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
 NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
@@ -356,7 +357,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     std::atomic_bool _resumeLoading, _resumeFast;
     std::atomic<ResumeAttempt> _resumeAttempt;
     OrreXdResumeAuto _resumeAuto;
-    uint64_t _resumePauseNs, _resumeStageTicks;
+    uint64_t _resumePauseNs, _resumeStageTicks, _resumeStageClockEvents;
     uint32_t _resumeCardWaitStage;
     BOOL _resumeHelpVisible;
     NSTimeInterval _resumeHostReady, _resumeLogoAt, _resumePhaseAt[ORRE_FIELD_ENTRY + 1], _resumePlayableAt;
@@ -687,13 +688,18 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         }
         if (event == ORRE_RESUME_PROGRESS) {
             const uint64_t ticks = orre_xd_resume_clock_ticks();
+            const uint64_t clockEvents = orre_xd_resume_clock_events();
             if (_resumeStageTicks && now > before.advanced_ns && ticks >= _resumeStageTicks) {
                 const double wall = (now - before.advanced_ns) / 1e9;
                 const double guest = (ticks - _resumeStageTicks) / 40500000.0;
-                [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ早送り｜%@ ／ 原作 %.3fs ／ 実時間 %.3fs ／ %.2f倍",
-                    resumeStageName(before.stage), guest, wall, guest / wall]];
+                [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ早送り｜%@ ／ 原作 %.3fs ／ 実時間 %.3fs ／ %.2f倍 ／ VI %u回 ／ 期限へ進行 %u回 ／ %@",
+                    resumeStageName(before.stage), guest, wall, guest / wall,
+                    (unsigned)(clockEvents >> 32) - (unsigned)(_resumeStageClockEvents >> 32),
+                    (unsigned)clockEvents - (unsigned)_resumeStageClockEvents,
+                    [self resumeFast] ? @"OSGetTime・VI・AIは加速中" : @"通常のOSGetTime"]];
             }
             _resumeStageTicks = ticks;
+            _resumeStageClockEvents = clockEvents;
             [bootLog() recordPhase:[@"その場セーブ自動入力｜段階到達　" stringByAppendingString:resumeStageName(stage)]];
         } else {
             [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ自動入力｜%@ ／ A %@ ／ 押し直し %u回",

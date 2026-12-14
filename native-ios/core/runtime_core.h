@@ -65,6 +65,9 @@ typedef struct {
     } xd_trainers[8];
     int (*xd_take_warning_a)(void *context);
     uint64_t xd_resume_extra_ticks;
+    uint32_t xd_resume_retraces, xd_resume_waits;
+    unsigned xd_resume_clock_generation;
+    int xd_resume_clock_fast;
     int (*xd_resume_fast)(void *context);
     unsigned (*xd_frame_lifecycle)(void *context); /* odd: background, even: foreground */
     uint32_t battle_seed;
@@ -130,6 +133,7 @@ void orre_host_wait_ns(void *context,uint64_t nanoseconds);
 uint64_t orre_runtime_ticks(OrreRuntime *runtime);
 int orre_xd_resume_fast_active(void);
 uint64_t orre_xd_resume_clock_ticks(void);
+uint64_t orre_xd_resume_clock_events(void);
 /* 稼働中の原作実行権を持つスレッドでだけ呼ぶ。各区分の経過時間は重複しうる。 */
 int orre_runtime_work_begin(OrreRuntime *runtime, OrreWorkKind kind);
 void orre_runtime_work_end(OrreRuntime *runtime, OrreWorkKind kind, int started);

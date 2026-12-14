@@ -159,14 +159,29 @@ int orre_runtime_clear_events(OrreRuntime *r) {
     r->head=r->pending=0; return 1;
 }
 void OSInit(void) { required()->initialized=1; }
+static uint64_t clock_ticks(uint64_t ns) {
+    return (ns / 1000000000) * 40500000 + (ns % 1000000000) * 40500000 / 1000000000;
+}
+
 uint64_t orre_runtime_ticks(OrreRuntime *r) {
-    if(!orre_runtime_active(r)) abort();
-    uint64_t now=r->clock(r->clock_context);
-    if(now<r->last_ns) now=r->last_ns;
-    r->last_ns=now;
-    uint64_t ns=now-r->start_ns;
-    return UINT64_C(0x100000)+(ns/1000000000)*40500000+(ns%1000000000)*40500000/1000000000
-        + r->xd_resume_extra_ticks;
+    if (!orre_runtime_active(r)) abort();
+    uint64_t now = r->clock(r->clock_context);
+    if (now < r->last_ns) now = r->last_ns;
+    const uint64_t host_ticks = clock_ticks(now - r->start_ns);
+    if (r->xd_resume_fast && r->xd_resume_fast(r->xd_startup_context)) {
+        const unsigned generation = r->xd_frame_lifecycle ? r->xd_frame_lifecycle(r->xd_startup_context) : 0;
+        if (r->xd_resume_clock_fast && generation == r->xd_resume_clock_generation) {
+            const uint64_t elapsed = host_ticks - clock_ticks(r->last_ns - r->start_ns);
+            // Six times the host rate while the guest is runnable. Avoid adding fast time for a blocking I/O call.
+            if (elapsed <= 2025000) r->xd_resume_extra_ticks += elapsed * 5;
+        }
+        r->xd_resume_clock_generation = generation;
+        r->xd_resume_clock_fast = 1;
+    } else {
+        r->xd_resume_clock_fast = 0;
+    }
+    r->last_ns = now;
+    return UINT64_C(0x100000) + host_ticks + r->xd_resume_extra_ticks;
 }
 
 int orre_xd_resume_fast_active(void) {
@@ -177,6 +192,11 @@ int orre_xd_resume_fast_active(void) {
 uint64_t orre_xd_resume_clock_ticks(void) {
     OrreRuntime *r = orre_runtime_current();
     return r ? orre_runtime_ticks(r) : 0;
+}
+
+uint64_t orre_xd_resume_clock_events(void) {
+    const OrreRuntime *r = orre_runtime_current();
+    return r ? (uint64_t)r->xd_resume_retraces << 32 | r->xd_resume_waits : 0;
 }
 
 int orre_runtime_work_begin(OrreRuntime *r, OrreWorkKind kind) {
@@ -252,8 +272,12 @@ int orre_runtime_wait(OrreRuntime *r) {
     uint64_t delta=deadline-now;
     uint64_t ns=delta>=2025000 ? 50000000 : (delta*1000000000+40499999)/40500000;
     // Keep each emulated deadline visible to its normal interrupt dispatcher.
-    if (orre_xd_resume_fast_active()) r->xd_resume_extra_ticks += delta < 2025000 ? delta : 2025000;
-    else r->wait(r->wait_context,ns);
+    if (orre_xd_resume_fast_active()) {
+        ++r->xd_resume_waits;
+        r->xd_resume_extra_ticks += delta < 2025000 ? delta : 2025000;
+    } else {
+        r->wait(r->wait_context,ns);
+    }
     orre_runtime_poll(r); r->interrupts=saved; return 1;
 }
 uint32_t OSGetTick(void) { return (uint32_t)OSGetTime(); }
