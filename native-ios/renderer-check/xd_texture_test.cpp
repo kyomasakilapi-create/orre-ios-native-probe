@@ -17,6 +17,10 @@ extern "C" {
 #include <cstring>
 #include <vector>
 
+#ifdef ORRE_XD_BOOT_SELFTEST
+namespace gx { void orreWaitDrawSync(); }
+#endif
+
 extern "C" {
 void orre_xd_GXLoadPosMtxImm(const void *, u32);
 void orre_xd_GXLoadNrmMtxImm(const void *, u32);
@@ -382,7 +386,7 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
 #ifdef ORRE_XD_BOOT_SELFTEST
             int asyncWidth = 0, asyncHeight = 0;
             const bool queued = orre_sms_gx_queue_xfb(xfb, &asyncWidth, &asyncHeight);
-            GXDrawDone();
+            gx::orreWaitDrawSync();
             result = result && queued && asyncWidth == width && asyncHeight == height &&
                 orre_sms_gx_take_xfb(optimized.data(), optimized.size()) && baseline == optimized;
             orre_sms_gx_cancel_xfb();

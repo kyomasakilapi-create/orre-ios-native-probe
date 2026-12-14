@@ -3,6 +3,7 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <dispatch/dispatch.h>
 #include <pthread.h>
+#include <pthread/qos.h>
 #include <TargetConditionals.h>
 #include <stdbool.h>
 #include <stdatomic.h>
@@ -758,6 +759,7 @@ static void worker_submit(void *context, const int16_t *samples, size_t frames) 
     relay_phases(&output->sink);
     pthread_mutex_lock(&output->input);
     const bool full = output->count == PCM_RING_BLOCKS;
+    const bool needs_wakeup = output->count == 0;
     if (full) ++output->overflows;
     else {
         PcmBlock *block = &output->ring[(output->head + output->count) % PCM_RING_BLOCKS];
@@ -766,7 +768,7 @@ static void worker_submit(void *context, const int16_t *samples, size_t frames) 
         ++output->count;
     }
     pthread_mutex_unlock(&output->input);
-    if (!full) dispatch_semaphore_signal(output->sink.wake);
+    if (needs_wakeup) dispatch_semaphore_signal(output->sink.wake);
 }
 
 static void worker_stop(void *context) {

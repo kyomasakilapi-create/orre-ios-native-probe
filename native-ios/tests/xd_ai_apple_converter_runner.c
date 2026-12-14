@@ -26,6 +26,7 @@ static OSStatus mock_set_gain(AudioQueueRef queue, AudioQueueParameterID paramet
 #undef AudioQueueSetParameter
 #include <inttypes.h>
 #include <stdio.h>
+#include <time.h>
 
 enum { DEVICE_RATE = 48000, INPUT_FRAMES = 120 * ORRE_AI_BLOCK, BUFFER_FRAMES = 2 * INPUT_FRAMES };
 
