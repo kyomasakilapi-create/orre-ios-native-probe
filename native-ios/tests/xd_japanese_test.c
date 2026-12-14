@@ -306,6 +306,13 @@ static void spaces_in_large_banks(void) {
 static void official_reflow(void) {
     const uint8_t two_lines[] = {0,'A',0,'B',0xff,0xff,0,0x30,0x42,0,0};
     assert(orre_xd_official_label_rows(two_lines,sizeof two_lines,0,width) == ((UINT64_C(10) << 16) | 12));
+    const uint32_t one = orre_xd_label_vertical(43, 18, 3, 1);
+    const uint32_t two = orre_xd_label_vertical(43, 18, 3, 2);
+    const double one_margin = (43 - (one >> 16)) / 2.0;
+    const double two_margin = (43 - ((two >> 16) + (two & 0xffff)) / 2.0) / 2.0;
+    assert(one_margin == 12.5 && 43 - one_margin - 18 == one_margin);
+    assert(two_margin == 2 && 43 - two_margin - 18 - 21 == two_margin);
+    assert(orre_xd_label_vertical(43, 18, 14, 2) == two);
     assert(!orre_xd_official_label_rows(two_lines,sizeof two_lines-2,0,width));
     const uint8_t ruby_page[] = {0,'A',0,'B',0xff,0xff,4,0x30,0x42,0xff,0xff,5,
         0x30,0x44,0xff,0xff,6,0xff,0xff,3,0,'C',0,0};

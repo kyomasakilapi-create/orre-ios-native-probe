@@ -258,7 +258,7 @@ uint64_t orre_xd_official_label_rows(const uint8_t *text, size_t size, unsigned 
         if (!code || code == 0x10000 || code == 0x10001) {
             if (!line || line > 1024 || row >= 4) return 0;
             result |= (uint64_t)line << (16 * row++);
-            if (!code) return row > 1 ? result : 0;
+            if (!code) return result;
             line = 0;
         } else if (code <= 0xffff) {
             const int pixels = width(font, code);
@@ -272,6 +272,17 @@ uint64_t orre_xd_official_label_rows(const uint8_t *text, size_t size, unsigned 
         }
     }
     return 0;
+}
+
+// Both dimensions in the result are expressed in units of 1/rows pixels.
+uint32_t orre_xd_label_vertical(unsigned box, unsigned glyph, unsigned space, unsigned rows) {
+    if (!box || box > 80 || !glyph || glyph > 80 || !rows || rows > 4) return 0;
+    const unsigned available = box > 4 ? box - 4 : box;
+    if (available < rows * glyph) return (available << 16) | available;
+    if (rows == 1) return glyph << 16;
+    const unsigned max_step = (available - glyph) / (rows - 1);
+    const unsigned step = space > max_step - glyph ? max_step : glyph + space;
+    return ((glyph * rows) << 16) | (step * rows);
 }
 
 typedef struct {

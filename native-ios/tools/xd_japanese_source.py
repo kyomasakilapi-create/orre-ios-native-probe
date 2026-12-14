@@ -25,6 +25,7 @@ extern "C" int orre_xd_official_pointer(const void*);
 extern "C" void orre_xd_japanese_drawn(const void*, const void*);
 extern "C" void* orre_xd_native_trainer_name(unsigned, unsigned, const void*);
 extern "C" u64 orre_xd_official_label(const void*, unsigned);
+extern "C" u32 orre_xd_label_vertical(unsigned, unsigned, unsigned, unsigned);
 extern "C" void orre_xd_japanese_label_report(u32, u32, s32, s32, s32, s32);
 extern "C" unsigned orre_xd_official_spacing(const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
@@ -179,18 +180,15 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
     f32 labelY = t->y;
     f32 labelStep = 0.0f;
     f32 labelScale = t->scaleY;
-    if (labelRows && t->fontH > 0) {
-        const s32 rows = labelRows >> 48 ? 4 : labelRows >> 32 ? 3 : 2;
-        const s32 available = t->height > 4 ? t->height - 4 : t->height;
-        const s32 maxStep = (available - t->fontH) / (rows - 1);
-        if (available < rows * t->fontH) {
-            labelScale = (f32)available / (rows * t->fontH);
-            labelStep = t->fontH * labelScale;
-        } else {
-            const s32 nativeStep = t->fontH + (t->lineSpace > 0 ? t->lineSpace : 0);
-            labelStep = nativeStep < maxStep ? nativeStep : maxStep;
-        }
-        const f32 textHeight = t->fontH * labelScale + (rows - 1) * labelStep;
+    const unsigned rows = labelRows >> 48 ? 4 : labelRows >> 32 ? 3 : labelRows >> 16 ? 2 : 1;
+    const bool titleButton = t->key == 0x4449 || t->key == 0x444A;
+    const u32 vertical = labelRows && (rows > 1 || titleButton)
+        ? orre_xd_label_vertical(t->height, t->fontH, t->lineSpace > 0 ? t->lineSpace : 0, rows) : 0;
+    if (vertical) {
+        const f32 lineHeight = (f32)(vertical >> 16) / rows;
+        labelScale = lineHeight / t->fontH;
+        labelStep = (f32)(u16)vertical / rows;
+        const f32 textHeight = lineHeight + (rows - 1) * labelStep;
         labelY += (t->height - textHeight) * 0.5f;
         t->curY = labelY;
         t->yAdjust = 0;
@@ -326,7 +324,20 @@ def adapt_official_trainer(text):
 def adapt_title_sprite_trace(text):
     from xd_field_save_source import insert
     anchor = '        GSmsgPrintRect(layer, sp->x, sp->y, sp->w, sp->h, color, sp->msg);'
-    return ('extern "C" void orre_xd_title_sprite_report(unsigned, unsigned, int, int, int, int);\n' +
-        insert(text, anchor, '''        if (w->menuID == 0x116)
-            orre_xd_title_sprite_report((u32)sp->msg, sp->id, sp->x, sp->y, sp->w, sp->h);
-''' + anchor))
+    return ('extern "C" void orre_xd_title_sprite_report(unsigned, unsigned, int, int, int, int, int, int);\n' +
+        insert(text, anchor, '''        s32 labelTop = sp->y;
+        if (w->menuID == 0x116) {
+            const u32 key = (u32)sp->msg;
+            if (key == 0x4449 || key == 0x444A) {
+                // The BIOS stores separate text rectangles. Share the current first button's row.
+                for (tagSPRITE_WORK* row = w->itemSprites; row; row = row->next) {
+                    if ((u32)row->msg != 0x4449 || row->h != sp->h) continue;
+                    labelTop = row->y;
+                    break;
+                }
+            }
+            MENU_ITEM* item = menuItemBiosGetPtr(w->menuID, sp->id);
+            orre_xd_title_sprite_report(key, sp->id, sp->x, sp->y, sp->w, sp->h,
+                item ? item->y : sp->y, labelTop);
+        }
+        GSmsgPrintRect(layer, sp->x, labelTop, sp->w, sp->h, color, sp->msg);'''))

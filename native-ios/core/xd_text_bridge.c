@@ -116,11 +116,13 @@ void orre_xd_japanese_label_report(uint32_t key, unsigned rows, int box, int lin
     orre_xd_startup_diagnostic(message);
 }
 
-void orre_xd_title_sprite_report(uint32_t key, unsigned sprite, int x, int y, int width, int height) {
+void orre_xd_title_sprite_report(uint32_t key, unsigned sprite, int x, int y, int width, int height,
+                                 int item_y, int label_top) {
     if (!report_text_once(1, key)) return;
-    char message[180];
-    snprintf(message, sizeof message, "タイトル文字｜winSpriteDraw→GSmsgPrintRect %08X ／ スプライト %04X ／ XY %d,%d ／ 枠 %dx%d",
-        key, sprite, x, y, width, height);
+    char message[256];
+    snprintf(message, sizeof message,
+        "タイトル文字｜winSpriteDraw→GSmsgPrintRect %08X ／ スプライト %04X ／ XY %d,%d ／ 枠 %dx%d ／ BIOS Y %d ／ 共通枠上端Y %d",
+        key, sprite, x, y, width, height, item_y, label_top);
     orre_xd_startup_diagnostic(message);
 }
 
