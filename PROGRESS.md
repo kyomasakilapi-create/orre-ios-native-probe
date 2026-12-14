@@ -11,7 +11,7 @@
 - 従来のストリーム差は「ストリーム消費」と表示し、BGMの遅れは補充期限超過で確認する。31950〜31975 f/sのDMAだけを原因と見なすと、32kHzとの差を埋めるには+782〜+1565ppmの伸長が必要で、観測した−1500ppmとは向きが逆。現行の補正は待機が厚い／未変換PCMがたまる方向で負に動く。補正上限と実際のキュー不足を同じ行に出す。build 51の実機結果では上限張り付き中に明確な枯渇は確認されなかったため、上限は維持。 [実機試験手順](cloud/実機再試験_日本語.md#build-52の実機試験)
 - 2026-12-14、`b377e88` は共通検査、固定ソースへの差分適用、GX・FIFO・テクスチャと合成検査コードの構文検査を通過。標準無料Mac Actionsで厳格リンク・合成画素比較・iPhone用IPAを検証する。次はMac検証の結果を確認し、通過したソースをmainへ取り込んで非公開配布を行う。 [macOS 26の検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49350926854) [macOS 15の検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49352011292)
 - 初回のMac画素比較で、原作が主に使うFIFO命令0x40がAPI側の検証付きキャッシュを通らず、毎回解析していることを確認した。軽量化オンではFIFOからも同じキャッシュを使う。オフでは既存のAPI経路で蓄積した2範囲を個別発行し、オンでは同じリストを原作と同じFIFO経路で1回に結合する合成試験にした。実機での寄与率は次の30秒比較で確認する。
-- 修正版 `532682e` はFIFOリストと参照する頂点データを再利用のたびに照合し、ローカルで固定ソースへの差分適用とC++構文検査を通過した。macOS 26は2回とも、GitHubのARM64ランナー容量不足で実行前に終了した。次はmacOS 15の再試行結果を確認する。 [修正版のmacOS 26](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49356653938) [修正版のmacOS 15](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49357850989)
+- 修正版 `532682e` はFIFOリストと参照する頂点データを再利用のたびに照合し、ローカルで固定ソースへの差分適用とC++構文検査を通過した。macOS 26・15は各2回とも、GitHubのARM64ランナー容量不足で実行前に終了した。build 52の変更は `codex/xd-build52-batching` に保存。次は修正版のMac検証から再開する。合成画素比較とiPhone用IPA検査に合格後、mainに取り込んで非公開配布する。 [修正版のmacOS 26](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49356653938) [修正版のmacOS 15](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49357850989)
 
 ## build 51の作業記録
 
