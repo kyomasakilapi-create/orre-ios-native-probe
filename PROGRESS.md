@@ -9,7 +9,8 @@
 - 軽量化スイッチは既定オフ。同じVAOと基準頂点で連続する完全なプリミティブの描画範囲を結合し、コピー専用のクリア設定でバッチを分割しない。頂点レイアウトとMetalパイプラインの直近参照、テクスチャの検証済み寸法に対応するバイト数、FIFO受け渡し用の領域を再利用する。テクスチャと頂点データの検証は従来どおり行う。
 - 同じEFB世代・座標・寸法の内容が同じXFB割当に残っているときは、EFB→XFBのブリットを省略できる。VIへの提示、クリア、EFB→テクスチャの書き戻しは従来どおり。合成検査ではコピーを省略しても画素が一致すること、クリア後にコピーが必要になること、オフへ戻すと従来経路に戻ることを確かめる。
 - GPをゲームCPUと別のスレッドに移すには、GX状態の所有権に加え、ゲストの頂点・テクスチャの読出し、EFBの書き戻し、GX完了割り込み、待機中の音声DMAの順序を扱う必要がある。今回は既存のMetal／シェーダーの並行経路を使い、GPの移設は保留。地点141付近で目標の250ms/秒に届くか、描画発行数の主因、実機の画素と発熱は30秒の前後比較で確認する。 [実機手順](cloud/実機再試験_日本語.md#build-50の実機試験)
-- 作業ブランチの無料Mac Actionsで、原作552単位と固定Metalの厳格リンク未解決0件、合成画素・コピーの省略と復帰、無ディスク90秒、合成日本語と保存枠、iPhone用未署名IPAの検査に合格した。`a8c3167` をmainに取り込み、mainで再検査と非公開配布を開始した。次は配布先からIPAを取り直して版と照合値を確認する。 [作業ブランチのMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49249583104) [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49251774952)
+- 作業ブランチの無料Mac Actionsで、原作552単位と固定Metalの厳格リンク未解決0件、合成画素・コピーの省略と復帰、無ディスク90秒、合成日本語と保存枠、iPhone用未署名IPAの検査に合格した。描画負荷4秒と停止14秒を挟む合成試験では、音声DMAを毎秒200回維持した。 [作業ブランチのMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49249583104)
+- `a8c3167` をmainに取り込み、再検査を通過した未署名IPAを非公開リポジトリに保存した。配布先から再取得して、版、未署名arm64、ZIPのCRC、ソースコミットと実行ファイルの照合値を確認した。4,767,038バイト、IPA SHA-256 `df23e99b3099c8b41d9e95551362ef63db11c8de61cf61b54641081a39beca45`。次はiPhoneで地点141付近・戦闘を各30秒測り、タイトルを含む3場面の見た目を比較する。 [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49251774952) [本人専用のbuild 50 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/e73aa3826f73649a0a5fc2600641c70cf399dc4c/builds/expanded-retail/0.1.2-b50-a8c31674e9fd-df23e99b3099/OrreAssetFreeProbe-0.1.2-b50-unsigned.ipa)
 
 ## build 49の作業記録
 
