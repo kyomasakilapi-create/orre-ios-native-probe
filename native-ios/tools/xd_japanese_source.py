@@ -35,7 +35,6 @@ extern "C" void orre_xd_japanese_drawn(const void*, const void*);
 extern "C" void* orre_xd_native_trainer_name(unsigned, unsigned, const void*, const void*);
 extern "C" const void* orre_xd_trainer_insert(unsigned, const void*, unsigned, int);
 extern "C" u64 orre_xd_official_label(const void*, unsigned);
-extern "C" u32 orre_xd_label_vertical(unsigned, unsigned, unsigned, unsigned);
 extern "C" void orre_xd_japanese_label_report(u32, u32, s32, s32, s32, s32);
 extern "C" unsigned orre_xd_official_spacing(const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
@@ -229,7 +228,7 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
                 t->scaleY = labelScale;
             }
             if (quote != 0''')
-    return insert(text, '            _msgSetChar(t, code);\n            t->curX += t->charW;', '''            _msgSetChar(t, code);
+    return '#include "xd_label_layout.h"\n' + insert(text, '            _msgSetChar(t, code);\n            t->curX += t->charW;', '''            _msgSetChar(t, code);
             t->curX += t->charW > spacing ? t->charW - spacing : t->charW;''')
 
 

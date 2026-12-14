@@ -55,7 +55,6 @@ OrreXdJapaneseResult orre_xd_official_layout(const uint8_t *text, size_t size, u
     OrreXdGlyphWidth width, OrreXdTextBox box, OrreXdJapaneseWidths *widths);
 /* Measures up to four static label lines, packed into 16-bit widths starting from the low bits. */
 uint64_t orre_xd_official_label_rows(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width);
-uint32_t orre_xd_label_vertical(unsigned box, unsigned glyph, unsigned space, unsigned rows);
 /* Inserts line breaks without changing page/ruby controls. If the page already uses all rows,
  * returns zero bytes and reports the smallest supported letter-spacing reduction. */
 size_t orre_xd_official_reflow(const uint8_t *text, size_t size, unsigned font, OrreXdGlyphWidth width,

@@ -1,5 +1,6 @@
 /* Invented glyphs and control streams. No disc or text pack is needed. */
 #include "xd_japanese.h"
+#include "xd_label_layout.h"
 #include "xd_japanese_fonts.h"
 #include "xd_message_source.h"
 #include "guest_access.h"
