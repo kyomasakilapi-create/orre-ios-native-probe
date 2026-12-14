@@ -219,7 +219,13 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
     bool initialized = renderer && GXInit(window.mem1 + 0x40000, 0x10000);
 #ifdef ORRE_XD_BOOT_SELFTEST
     if (initialized && fixture == TextureFixture::Opaque) {
-        initialized = testGuestDisplayLists(runtime, window) && GXInit(window.mem1 + 0x40000, 0x10000);
+        OrreXdRenderQuality quality{};
+        const bool scaled = orre_sms_gx_configure_quality(2, 4, 0, &quality) &&
+            quality.efb_width == 1280 && quality.efb_height == 1056 && quality.anisotropy == 4;
+        const bool reset = orre_sms_gx_configure_quality(1, 0, 0, &quality) &&
+            quality.efb_width == 640 && quality.efb_height == 528 && !quality.anisotropy && !quality.msaa;
+        if (!scaled || !reset) std::fputs("GX quality prototype: 2x configuration or baseline restoration failed\n", stderr);
+        initialized = scaled && reset && testGuestDisplayLists(runtime, window) && GXInit(window.mem1 + 0x40000, 0x10000);
         if (!initialized)
             std::fputs("GX list capture: raw FIFO recording, bounds, replay or restoration failed\n", stderr);
     }

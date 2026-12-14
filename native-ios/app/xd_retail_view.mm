@@ -25,6 +25,9 @@ extern "C" int orre_xd_resume_fast_active(void);
 
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
 NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
+NSString *const OrreRenderScaleSetting = @"OrreRenderScalePrototype";
+NSString *const OrreRenderAnisotropySetting = @"OrreRenderAnisotropyPrototype";
+NSString *const OrreRenderMsaaSetting = @"OrreRenderMsaaPrototype";
 
 BOOL orre_configure_audio_category(BOOL playInSilentMode, BOOL prioritizeOthers, NSError **error) {
     NSString *category = playInSilentMode ? AVAudioSessionCategoryPlayback :
@@ -203,6 +206,9 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)fieldProgress:(uint32_t)phase;
 - (uint32_t)fieldAutomatic:(uint32_t)event stage:(uint32_t)stage;
 - (int)resumeFast;
+- (void)configureRenderQuality;
+- (NSString *)qualityPreset;
+- (void)showQualityMenu;
 - (void)finishResumePresentation;
 - (void)showResumePresentationWithHelp:(BOOL)help;
 - (void)continueResumeManually;
@@ -222,10 +228,13 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 }
 @end
 
-static int startRenderer(void *) {
+static int startRenderer(void *context) {
     if (!glmtl::init({})) return 0;
     GXPC_SetAutoPresent(0);
-    if (GXPC_Init(glmtl::getProc, 1)) return 1;
+    if (GXPC_Init(glmtl::getProc, 1)) {
+        [(__bridge OrreRetailController *)context configureRenderQuality];
+        return 1;
+    }
     glmtl::shutdown();
     return 0;
 }
@@ -315,10 +324,38 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
 
 enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 
+struct QualityWindow {
+    unsigned scene, generation;
+    double seconds, fifoMs, viMs, minimumFPS, maximumGapMs;
+    unsigned frames, samples;
+    NSProcessInfoThermalState peakThermal;
+};
+
+static NSString *qualityScene(unsigned scene) {
+    return scene == 1 ? @"フィールド（地点141付近）" : scene == 2 ? @"戦闘" : @"タイトル";
+}
+
+static NSString *thermalLabel(NSProcessInfoThermalState state) {
+    switch (state) {
+        case NSProcessInfoThermalStateNominal: return @"通常";
+        case NSProcessInfoThermalStateFair: return @"やや高い";
+        case NSProcessInfoThermalStateSerious: return @"高い";
+        case NSProcessInfoThermalStateCritical: return @"非常に高い";
+        default: return @"未確認";
+    }
+}
+
 @implementation OrreRetailController {
     OrreDiscStore *_store;
     UILabel *_status;
     UIImageView *_screen;
+    OrreXdRenderQuality _renderQuality;
+    std::atomic_uint _qualityRequested;
+    QualityWindow _qualityWindow;
+    unsigned _qualityFilters;
+    unsigned _qualityMeasured, _qualityPassing;
+    CGSize _qualityOutputSize;
+    CGSize _qualityPanelSize;
     OrreTouchPad *_touchPad;
     OrreTouchView *_controls;
     uint64_t _inputStartNs;
@@ -406,6 +443,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         _requestedLoadSlot = slot;
         _resumeLoading.store(slot != 0);
         _resumeFast.store(false);
+        _qualityRequested.store(0);
         _resumeAttempt.store(slot ? ResumeAttempt::waiting : ResumeAttempt::inactive);
         _fieldBuild = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue];
         _fieldReadyAt.store(0);
@@ -565,8 +603,12 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 
 - (void)showFieldMenuButton {
     if (_resumeLoading.load()) return;
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"保存枠"
+    UIBarButtonItem *slots = [[UIBarButtonItem alloc] initWithTitle:@"保存枠"
         style:UIBarButtonItemStylePlain target:self action:@selector(showFieldMenu)];
+    UIBarButtonItem *quality = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gauge.with.dots.needle.33percent"]
+        style:UIBarButtonItemStylePlain target:self action:@selector(showQualityMenu)];
+    quality.accessibilityLabel = @"画質の試作";
+    self.navigationItem.leftBarButtonItems = @[slots, quality];
 }
 
 - (void)fieldNotice:(NSString *)title message:(NSString *)message {
@@ -598,6 +640,119 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     }
     [menu addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)showQualityMenu {
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"画質の試作"
+        message:_diagnostics ? @"計測を始めたら、同じ場所・場面で30秒待ってください。" :
+            @"負荷の計測には、起動メニューの「原作起動の診断モード」をオンにしてください。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    for (unsigned scene = 1; scene <= 3; ++scene) {
+        UIAlertAction *measure = [UIAlertAction actionWithTitle:[qualityScene(scene) stringByAppendingString:@"を30秒計測"]
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                self->_qualityRequested.store(scene);
+            }];
+        measure.enabled = _diagnostics;
+        [menu addAction:measure];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:@"表示の異常を記録" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) {
+            UIAlertController *mark = [UIAlertController alertControllerWithTitle:@"表示が崩れた場所"
+                message:nil preferredStyle:UIAlertControllerStyleAlert];
+            for (unsigned scene = 1; scene <= 3; ++scene) {
+                [mark addAction:[UIAlertAction actionWithTitle:qualityScene(scene) style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *choice) {
+                        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜表示異常 ／ %@ ／ %@", qualityScene(scene), [self qualityPreset]]];
+                    }]];
+            }
+            [mark addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self presentViewController:mark animated:YES completion:nil]; });
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (NSString *)qualityPreset {
+    @synchronized (self) {
+        return [NSString stringWithFormat:@"EFB %d倍 ／ 異方性 %dx ／ MSAA %dx",
+            MAX(1, _renderQuality.scale), MAX(1, _renderQuality.anisotropy), _renderQuality.msaa];
+    }
+}
+
+- (void)configureRenderQuality {
+    NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
+    const int scale = (int)[settings integerForKey:OrreRenderScaleSetting];
+    const int aniso = (int)[settings integerForKey:OrreRenderAnisotropySetting];
+    const int msaa = (int)[settings integerForKey:OrreRenderMsaaSetting];
+    OrreXdRenderQuality actual{};
+    const int applied = orre_sms_gx_configure_quality(scale, aniso, msaa, &actual);
+    @synchronized (self) { _renderQuality = actual; }
+    const int actualScale = MAX(_renderQuality.scale, 1);
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜%@ ／ 原作EFB %d×%d ／ Metal EFB %d×%d ／ EFB→XFBは最近傍 ／ %@",
+        [self qualityPreset], _renderQuality.efb_width / actualScale, _renderQuality.efb_height / actualScale,
+        _renderQuality.efb_width, _renderQuality.efb_height,
+        applied ? @"指定どおり" : [NSString stringWithFormat:@"設定値 %d倍・異方性 %dx・MSAA %dx の一部を適用できず",
+            MAX(1, scale), MAX(1, aniso), msaa]]];
+}
+
+- (void)sampleQualityFor:(double)seconds frames:(unsigned)frames gap:(double)gap
+            fifo:(double)fifo vi:(double)vi {
+    const unsigned filters = orre_sms_gx_quality_filters();
+    if (filters != _qualityFilters) {
+        _qualityFilters = filters;
+        [bootLog() recordPhase:[NSString stringWithFormat:
+            @"画質試作｜使用したGXフィルター 拡大 %@%@ ／ 縮小 %@%@ ／ ミップ %@%@%@ ／ 効果用ミップ %@（本来のLOD）",
+            filters & ORRE_MAG_NEAREST ? @"最近傍 " : @"", filters & ORRE_MAG_LINEAR ? @"線形" : @"",
+            filters & ORRE_MIN_NEAREST ? @"最近傍 " : @"", filters & ORRE_MIN_LINEAR ? @"線形" : @"",
+            filters & ORRE_MIP_NONE ? @"なし " : @"", filters & ORRE_MIP_NEAREST ? @"最近傍レベル " : @"",
+            filters & ORRE_MIP_LINEAR ? @"レベル間線形" : @"", filters & ORRE_MIP_EFFECT ? @"あり" : @"未検出"]];
+    }
+    const unsigned request = _qualityRequested.exchange(0);
+    const unsigned generation = [self frameLifecycle];
+    if (request) {
+        _qualityWindow = {};
+        _qualityWindow.scene = request;
+        _qualityWindow.generation = generation;
+        _qualityWindow.minimumFPS = 1000.0;
+        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜30秒計測開始 ／ %@ ／ %@", qualityScene(request), [self qualityPreset]]];
+        return; // The interval before the menu closed belongs to the previous scene.
+    }
+    if (!_qualityWindow.scene || seconds <= 0) return;
+    if (generation != _qualityWindow.generation || (generation & 1)) {
+        [bootLog() recordPhase:@"画質試作｜30秒計測を中断（アプリの表示状態が変化）"];
+        _qualityWindow = {};
+        return;
+    }
+    _qualityWindow.seconds += seconds;
+    _qualityWindow.fifoMs += fifo;
+    _qualityWindow.viMs += vi;
+    _qualityWindow.frames += frames;
+    ++_qualityWindow.samples;
+    _qualityWindow.minimumFPS = MIN(_qualityWindow.minimumFPS, frames / seconds);
+    _qualityWindow.maximumGapMs = MAX(_qualityWindow.maximumGapMs, gap);
+    const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
+    if (thermal > _qualityWindow.peakThermal) _qualityWindow.peakThermal = thermal;
+    if (_qualityWindow.seconds < 30.0) return;
+    const double span = _qualityWindow.seconds;
+    const double fps = _qualityWindow.frames / span;
+    const BOOL maintained = fps >= 29.5 && _qualityWindow.minimumFPS >= 28.0;
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜%@ %@ ／ %.1f秒 %u区間 ／ GP FIFO %.1fms/秒 ／ VI提示 %.1fms/秒 ／ 表示 平均%.1f 最低%.1ffps ／ 最大間隔 %.1fms ／ thermalState 最終%@・最高%@ ／ 30fps %@",
+        qualityScene(_qualityWindow.scene), [self qualityPreset], span, _qualityWindow.samples,
+        _qualityWindow.fifoMs / span, _qualityWindow.viMs / span, fps, _qualityWindow.minimumFPS,
+        _qualityWindow.maximumGapMs, thermalLabel(thermal), thermalLabel(_qualityWindow.peakThermal),
+        maintained ? @"維持" : @"未達"]];
+    const unsigned sceneBit = 1u << (_qualityWindow.scene - 1);
+    _qualityMeasured |= sceneBit;
+    _qualityPassing = maintained ? _qualityPassing | sceneBit : _qualityPassing & ~sceneBit;
+    if ((_qualityMeasured & 3) == 3) {
+        [bootLog() recordPhase:[NSString stringWithFormat:
+            @"画質試作｜組み合わせ判定 %@ ／ フィールド %@ ／ 戦闘 %@ ／ 30fps %@",
+            [self qualityPreset], _qualityPassing & 1 ? @"維持" : @"未達", _qualityPassing & 2 ? @"維持" : @"未達",
+            (_qualityPassing & 3) == 3 ? @"両方で維持" : @"両方での維持は未達"]];
+    }
+    _qualityWindow = {};
 }
 
 - (void)queueFieldSave:(NSUInteger)slot {
@@ -1602,9 +1757,10 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         }
     }
     const unsigned displayed = _uiFrames.load();
+    const unsigned deliveredFrames = displayed - _previousDisplayedFrames;
     const double frameWindow = _previousDisplaySample ? now - _previousDisplaySample : now - _startTime;
     const double gameFPS = frameWindow > 0 ? s.frames / frameWindow : 0;
-    const double displayFPS = frameWindow > 0 ? (displayed - _previousDisplayedFrames) / frameWindow : 0;
+    const double displayFPS = frameWindow > 0 ? deliveredFrames / frameWindow : 0;
     const OrreRuntime *runtime = orre_runtime_current();
     const double gameRetraces = runtime ? runtime->xd_frame.game_retraces : _previousGameRetraces;
     const double gameTimeRate = frameWindow > 0 ? (gameRetraces - _previousGameRetraces) / (frameWindow * (60000.0 / 1001)) : 0;
@@ -1613,6 +1769,9 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     _previousDisplayedFrames = displayed;
     _previousDisplaySample = now;
     const double maxGap = double(_maxFrameIntervalNs.exchange(0)) / 1e6;
+    [self sampleQualityFor:frameWindow frames:deliveredFrames gap:maxGap
+        fifo:double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0
+        vi:double(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT]) / 40500.0];
     const uint64_t touchNs = _maxInputDisplayNs.exchange(0);
     NSString *touchTiming = touchNs ? [NSString stringWithFormat:@"%.0fms", double(touchNs) / 1e6] : @"—";
     [summaries addObject:[NSString stringWithFormat:
@@ -1693,6 +1852,25 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     if (!_pendingImage) return;
     _screen.image = _pendingImage;
     _pendingImage = nil;
+    CGImageRef frameImage = _screen.image.CGImage;
+    if (frameImage) {
+        const CGSize xfb = CGSizeMake(CGImageGetWidth(frameImage), CGImageGetHeight(frameImage));
+        const CGSize viewport = _screen.bounds.size;
+        UIScreen *deviceScreen = _screen.window.screen;
+        const CGFloat scale = deviceScreen.scale * MIN(viewport.width / xfb.width, viewport.height / xfb.height);
+        const CGSize output = CGSizeMake(round(xfb.width * scale), round(xfb.height * scale));
+        if (output.width > 0 && output.height > 0 &&
+            (!CGSizeEqualToSize(xfb, _qualityOutputSize) || !CGSizeEqualToSize(output, _qualityPanelSize))) {
+            _qualityOutputSize = xfb;
+            _qualityPanelSize = output;
+            const CGSize device = deviceScreen.nativeBounds.size;
+            [bootLog() recordPhase:[NSString stringWithFormat:
+                @"画質試作｜XFB %.0f×%.0f ／ iPhone内の実表示 %.0f×%.0f画素（パネル %.0f×%.0f） ／ UIKit拡大 %@・縮小 %@",
+                xfb.width, xfb.height, output.width, output.height, device.width, device.height,
+                [_screen.layer.magnificationFilter isEqualToString:kCAFilterNearest] ? @"最近傍" : @"線形",
+                [_screen.layer.minificationFilter isEqualToString:kCAFilterNearest] ? @"最近傍" : @"線形"]];
+        }
+    }
     const uint64_t now = orre_host_monotonic_ns(nullptr);
     // UI state has one writer. The game thread drains these samples for the boot report.
     if (_lastShownFrameNs) {
@@ -1740,7 +1918,8 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         }
         int width = 0, height = 0;
         if (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) ||
-            width <= 0 || height <= 0 || width > 1024 || height > 1024) {
+            width <= 0 || height <= 0 || width > MAX(1024, _renderQuality.efb_width) ||
+            height > MAX(1024, _renderQuality.efb_height)) {
             [self captureFrame:frame image:nullptr reason:@"XFBの寸法を取得できない"];
             if (!_xfbReadFailure) {
                 _xfbReadFailure = YES;

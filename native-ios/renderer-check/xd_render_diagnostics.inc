@@ -3,6 +3,24 @@ static bool s_diagnosticsEnabled, s_sampleNextCopy;
 static OrreXdRenderSummary s_diagnostics;
 static unsigned s_previousTextureUploads;
 static uint64_t s_frameSequence;
+extern "C" int orre_sms_mtl_supports_samples(unsigned count);
+extern "C" void orre_sms_gx_reset_quality_filters();
+
+extern "C" int orre_sms_gx_configure_quality(int scale, int anisotropy, int msaa, OrreXdRenderQuality *actual) {
+    scale = scale == 2 || scale == 3 ? scale : 1;
+    anisotropy = anisotropy == 4 || anisotropy == 16 ? anisotropy : 0;
+    const int requestedMsaa = msaa == 2 || msaa == 4 ? msaa : 0;
+    const int supportedMsaa = requestedMsaa && orre_sms_mtl_supports_samples(requestedMsaa) ? requestedMsaa : 0;
+    const bool resized = rendererResize(static_cast<float>(scale), supportedMsaa);
+    textureResetSamplers(resized ? static_cast<float>(anisotropy) : 0);
+    orre_sms_gx_reset_quality_filters();
+    actual->scale = static_cast<int>(efbScale());
+    actual->anisotropy = static_cast<int>(textureAniso());
+    actual->msaa = rendererMsaa();
+    rendererEfbSize(&actual->efb_width, &actual->efb_height);
+    return resized && actual->msaa == requestedMsaa && actual->anisotropy == anisotropy;
+}
+
 struct DiagnosticSubmission {
     uint64_t serial, first, last, draws;
 };

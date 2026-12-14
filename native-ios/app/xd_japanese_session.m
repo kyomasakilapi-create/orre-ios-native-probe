@@ -569,7 +569,7 @@ static NSData *kanaTrainerName(NSData *candidate, const uint8_t *original) {
     if (!latin.length || [latin rangeOfCharacterFromSet:
             [[NSCharacterSet characterSetWithCharactersInString:@"abcdefghijklmnopqrstuvwxyz"] invertedSet]].location != NSNotFound)
         return nil;
-    if (!CFStringTransform((__bridge CFMutableStringRef)latin, NULL, CFSTR("Latin-Katakana"), false) ||
+    if (!CFStringTransform((__bridge CFMutableStringRef)latin, NULL, CFSTR("Latin-Katakana"), NO) ||
         !latin.length || latin.length > 10) return nil;
     for (NSUInteger i = 0; i < latin.length; ++i) {
         const unsigned glyph = [latin characterAtIndex:i];

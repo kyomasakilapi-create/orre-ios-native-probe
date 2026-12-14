@@ -324,6 +324,13 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [self label:@"ほかのアプリの音を優先する" stack:prioritySetting];
     [prioritySetting addArrangedSubview:prioritizeAudio];
     [stack addArrangedSubview:prioritySetting];
+    [self label:@"画質の試作（次の原作起動から反映）" stack:stack];
+    [self addQualityChoice:@"描画倍率" labels:@[@"1倍", @"2倍", @"3倍"] values:@[@1, @2, @3]
+        key:OrreRenderScaleSetting tag:0 stack:stack];
+    [self addQualityChoice:@"絵のなめらか表示" labels:@[@"原作設定", @"異方性4x", @"異方性16x"] values:@[@0, @4, @16]
+        key:OrreRenderAnisotropySetting tag:1 stack:stack];
+    [self addQualityChoice:@"ギザギザ消し" labels:@[@"なし", @"MSAA 2x", @"MSAA 4x"] values:@[@0, @2, @4]
+        key:OrreRenderMsaaSetting tag:2 stack:stack];
     [self label:@"タッチ操作" stack:stack];
     [self button:@"入力テスト" action:@selector(openInputTest) stack:stack];
     [self button:@"操作の設定" action:@selector(openTouchSettings) stack:stack];
@@ -374,6 +381,27 @@ static NSString *DiscRoleTitle(OrreDiscRole role) {
     [super viewDidDisappear:animated];
     self.metalView.paused = YES;
 }
+- (void)addQualityChoice:(NSString *)title labels:(NSArray<NSString *> *)labels values:(NSArray<NSNumber *> *)values
+                     key:(NSString *)key tag:(NSInteger)tag stack:(UIStackView *)stack {
+    [self label:title stack:stack];
+    UISegmentedControl *control = [[UISegmentedControl alloc] initWithItems:labels];
+    control.accessibilityLabel = title;
+    control.tag = tag;
+    NSInteger saved = [NSUserDefaults.standardUserDefaults integerForKey:key];
+    NSUInteger selected = [values indexOfObject:@(saved)];
+    control.selectedSegmentIndex = selected == NSNotFound ? 0 : selected;
+    [control addTarget:self action:@selector(changeQualityChoice:) forControlEvents:UIControlEventValueChanged];
+    [stack addArrangedSubview:control];
+}
+
+- (void)changeQualityChoice:(UISegmentedControl *)sender {
+    NSArray<NSString *> *keys = @[OrreRenderScaleSetting, OrreRenderAnisotropySetting, OrreRenderMsaaSetting];
+    static const NSInteger values[][3] = {{1, 2, 3}, {0, 4, 16}, {0, 2, 4}};
+    const NSInteger index = sender.selectedSegmentIndex;
+    if (sender.tag < 0 || sender.tag >= (NSInteger)keys.count || index < 0 || index >= 3) return;
+    [NSUserDefaults.standardUserDefaults setInteger:values[sender.tag][index] forKey:keys[sender.tag]];
+}
+
 - (void)changeDiagnostics:(UISwitch *)sender {
     [NSUserDefaults.standardUserDefaults setBool:sender.on forKey:@"OrreDiagnostics"];
 }

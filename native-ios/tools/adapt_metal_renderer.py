@@ -48,6 +48,21 @@ def adapt(source,pins,bridge=False,fifo=False):
                   '    orre_sms_gx_render_event(k ? ORRE_PRIMITIVE_INDICES : ORRE_PRIMITIVE_EMPTY, k ? k : 1, 0);')
             patch('ext/sms_gx/src/gx_render.cpp', 'static void copyEfb(uint32_t ctrl) {',
                   '#include "xd_render_diagnostics.inc"\n\nstatic void copyEfb(uint32_t ctrl) {')
+            patch('ext/sms_gx/src/mtl/glmtl_device.mm', 'Device D;', '''Device D;
+extern "C" int orre_sms_mtl_supports_samples(unsigned count) {
+    return D.dev && [D.dev supportsTextureSampleCount:count];
+}''')
+            patch('ext/sms_gx/src/gx_texture.cpp', 'static GLuint samplerFor(uint32_t mode0',
+                  '''static unsigned s_qualityFilters;
+extern "C" unsigned orre_sms_gx_quality_filters() { return s_qualityFilters; }
+extern "C" void orre_sms_gx_reset_quality_filters() { s_qualityFilters = 0; }
+static GLuint samplerFor(uint32_t mode0''')
+            patch('ext/sms_gx/src/gx_texture.cpp', '    glSamplerParameteri(smp, GL_TEXTURE_MIN_FILTER, minf);',
+                  '''    s_qualityFilters |= ((mode0 >> 4) & 1 ? ORRE_MAG_LINEAR : ORRE_MAG_NEAREST) |
+        (lin ? ORRE_MIN_LINEAR : ORRE_MIN_NEAREST) |
+        (levels <= 1 || !mip ? ORRE_MIP_NONE : mip == 1 ? ORRE_MIP_NEAREST : ORRE_MIP_LINEAR);
+    if (effectMips) s_qualityFilters |= ORRE_MIP_EFFECT;
+    glSamplerParameteri(smp, GL_TEXTURE_MIN_FILTER, minf);''')
             patch('ext/sms_gx/src/gx_render.cpp', 'void flushBatch() {',
                   'static int (*s_resumeFast)();\n'
                   'extern "C" void orre_sms_gx_set_resume_fast(int (*active)()) { s_resumeFast = active; }\n'

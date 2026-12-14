@@ -71,6 +71,18 @@ unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms);
 int orre_sms_gx_begin_stage(OrreRenderStage stage);
 void orre_sms_gx_end_stage(int previous);
 void orre_sms_gx_set_resume_fast(int (*active)(void));
+typedef struct {
+    int scale, anisotropy, msaa, efb_width, efb_height;
+} OrreXdRenderQuality;
+enum {
+    ORRE_MAG_NEAREST = 1u << 0, ORRE_MAG_LINEAR = 1u << 1,
+    ORRE_MIN_NEAREST = 1u << 2, ORRE_MIN_LINEAR = 1u << 3,
+    ORRE_MIP_NONE = 1u << 4, ORRE_MIP_NEAREST = 1u << 5, ORRE_MIP_LINEAR = 1u << 6,
+    ORRE_MIP_EFFECT = 1u << 7
+};
+// Configure before the first frame, with the renderer bound to the calling thread.
+int orre_sms_gx_configure_quality(int scale, int anisotropy, int msaa, OrreXdRenderQuality *actual);
+unsigned orre_sms_gx_quality_filters(void);
 void orre_sms_gx_diagnostics_enable(int enable);
 void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *));
 int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderSummary *summary);
