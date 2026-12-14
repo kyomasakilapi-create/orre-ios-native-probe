@@ -299,6 +299,9 @@ extern "C" void orre_sms_gx_end_fifo_sync_batch() {
                   '            orre_sms_gx_render_event(ORRE_LIST_FIFO, 1, 0);\n'
                   '            if (!dl || s_dlDepth >= 4) orre_sms_gx_render_event(ORRE_LIST_REJECT, 1, 0);\n'
                   '            if (s_dlDepth < 4 && dl) {')
+            patch('ext/sms_gx/src/gx_fifo.cpp', '                runCommands(dl, sz);',
+                  '                if (orre_sms_gx_optimization()) callDisplayList(dl, sz);\n'
+                  '                else runCommands(dl, sz);')
             patch('ext/sms_gx/src/gx_fifo.cpp', '            logmsg("unknown FIFO opcode',
                   '            orre_sms_gx_render_event(ORRE_FIFO_UNKNOWN, 1, 0);\n            logmsg("unknown FIFO opcode')
             patch('ext/sms_gx/src/gx_fifo.cpp', '    return uint32_t(p - start);',

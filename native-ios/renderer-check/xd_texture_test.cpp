@@ -414,19 +414,27 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
             std::memcpy(twoCalls, call, sizeof call);
             std::memcpy(twoCalls + sizeof call, call, sizeof call);
             OrreXdRenderSummary separate{}, combined{}, reset{};
+            GXCallDisplayList(list, listBytes); // Warm the validated cache without changing the test state.
             bool batched = true;
             for (int mode = 0; mode < 2; ++mode) {
                 orre_sms_gx_set_optimization(mode);
                 GXCopyDisp(xfb, GX_TRUE);
                 orre_sms_gx_diagnostics_take(xfb, &reset);
-                const bool ran = GXPC_FifoRun(twoCalls, sizeof twoCalls) == sizeof twoCalls;
+                bool ran = true;
+                if (mode)
+                    ran = GXPC_FifoRun(twoCalls, sizeof twoCalls) == sizeof twoCalls;
+                else {
+                    GXCallDisplayList(list, listBytes);
+                    GXCallDisplayList(list, listBytes);
+                }
                 GXCopyDisp(xfb, GX_FALSE);
                 batched = ran && read(mode ? optimized : baseline) &&
                     orre_sms_gx_diagnostics_take(xfb, mode ? &combined : &separate) && batched;
             }
             orre_sms_gx_set_optimization(0);
             const bool same = baseline == optimized;
-            if (!batched || !same || !combined.events[ORRE_ARENA_PACKED] ||
+            if (!batched || !same || combined.events[ORRE_LIST_CACHED_RUN] != 2 ||
+                !combined.events[ORRE_ARENA_PACKED] ||
                 combined.events[ORRE_METAL_DRAW] >= separate.events[ORRE_METAL_DRAW]) {
                 std::fprintf(stderr, "GX arena packing: same=%d draws=%llu -> %llu packed=%llu\n",
                     same, (unsigned long long)separate.events[ORRE_METAL_DRAW],
