@@ -50,7 +50,7 @@ extern int orre_xd_native_official_glyph_width(unsigned font, unsigned code);
 @interface OrreXdJapaneseSession ()
 - (void *)translateKey:(uint32_t)key font:(unsigned)font source:(const uint8_t *)source extent:(size_t)extent
                    box:(OrreXdTextBox)box bank:(const void *)bank;
-- (void *)trainerNameIn:(const void *)table row:(unsigned)row originalKey:(unsigned)key textBank:(const void *)bank;
+- (void *)trainerNameIn:(const void *)table row:(unsigned)row originalKey:(unsigned)key textBank:(const void *)bank original:(const uint8_t *)original;
 - (void)replaceTitleImages:(const OrreXdTextOrigin *)origin data:(void *)data extent:(size_t)size;
 - (void)registerBank:(const void *)bank origin:(const OrreXdTextOrigin *)origin;
 - (OfficialDrawRange)drawRangeAt:(const void *)cursor;
@@ -83,9 +83,9 @@ static unsigned official_spacing(void *context, const void *cursor) {
     return range.spacing;
 }
 
-static void *official_trainer_name(void *context, const void *table, unsigned row, unsigned key, const void *bank) {
+static void *official_trainer_name(void *context, const void *table, unsigned row, unsigned key, const void *bank, const void *original) {
     @autoreleasepool {
-        return [(__bridge OrreXdJapaneseSession *)context trainerNameIn:table row:row originalKey:key textBank:bank];
+        return [(__bridge OrreXdJapaneseSession *)context trainerNameIn:table row:row originalKey:key textBank:bank original:original];
     }
 }
 
@@ -536,7 +536,18 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     return pair;
 }
 
-- (NSData *)trainerNameText:(uint32_t)key preferred:(OrreXdTextOrigin)origin {
+static BOOL sameTrainerName(const uint8_t *original, NSData *candidate) {
+    if (!original || !candidate) return NO;
+    const uint8_t *bytes = candidate.bytes;
+    for (size_t i = 0; i + 1 < candidate.length; i += 2) {
+        if (original[i] != bytes[i] || original[i + 1] != bytes[i + 1]) return NO;
+        if (!bytes[i] && !bytes[i + 1]) return YES;
+    }
+    return NO;
+}
+
+- (NSData *)trainerNameText:(uint32_t)key preferred:(OrreXdTextOrigin)origin
+                  original:(const uint8_t *)original sawUnchanged:(BOOL *)sawUnchanged {
     NSData *answer = nil;
     // Use the registered source of the original name. Without it, require an unambiguous shared name.
     OrreXdTextOrigin shared[] = {{.kind = ORRE_XD_ORIGIN_DOL}, {.kind = ORRE_XD_ORIGIN_REL}};
@@ -549,6 +560,10 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
             if (!bank || !orre_xd_official_message(bank.bytes, bank.length, key, &found)) continue;
             if (!orre_xd_plain_name(found.bytes, found.length + 2, 10)) return nil;
             NSData *name = [NSData dataWithBytes:found.bytes length:found.length + 2];
+            if (sameTrainerName(original, name)) {
+                *sawUnchanged = YES;
+                continue;
+            }
             if (answer && ![answer isEqualToData:name]) return nil;
             answer = name;
         }
@@ -556,7 +571,7 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     return answer;
 }
 
-- (void *)trainerNameIn:(const void *)table row:(unsigned)row originalKey:(unsigned)key textBank:(const void *)bank {
+- (void *)trainerNameIn:(const void *)table row:(unsigned)row originalKey:(unsigned)key textBank:(const void *)bank original:(const uint8_t *)original {
     NSData *registered = _origins[[NSValue valueWithPointer:table]];
     if (!registered || row >= 5000) return NULL;
     OrreXdTextOrigin origin;
@@ -573,12 +588,16 @@ static void appendGlyphMetric(void *context, unsigned font, unsigned code) {
     NSArray<NSData *> *decks = [self trainerDeck:origin index:index];
     const uint32_t localized = orre_xd_trainer_name_key(decks.firstObject.bytes, decks.firstObject.length,
         decks.lastObject.bytes, decks.lastObject.length, row, key);
-    NSData *text = localized ? [self trainerNameText:localized preferred:nameOrigin] : nil;
+    BOOL sawUnchanged = NO;
+    NSData *text = localized
+        ? [self trainerNameText:localized preferred:nameOrigin original:original sawUnchanged:&sawUnchanged] : nil;
     if (!text && localized && nameOrigin.kind)
-        text = [self trainerNameText:localized preferred:(OrreXdTextOrigin){0}];
+        text = [self trainerNameText:localized preferred:(OrreXdTextOrigin){0}
+                          original:original sawUnchanged:&sawUnchanged];
     void *name = text ? orre_xd_official_text_alloc(text.bytes, text.length) : NULL;
     NSString *reason = name ? @"日本版の名前" : !decks ? @"同じデッキを照合できない" :
         !localized ? @"同じ行のトレーナー種別・モデル・元のキーを照合できない" :
+        sawUnchanged ? @"同じ番号の候補は実行版と同じ表記" :
         @"同じ番号の名前が見つからない、または名前欄に収まらない";
     if (_trainerNames.count < 24) {
         NSString *trace = [NSString stringWithFormat:@"名前表 DECK/DTNR｜%@ ／ 行 %u ／ 英キー %04X ／ 日キー %04X ／ %@",

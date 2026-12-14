@@ -57,7 +57,12 @@ typedef struct {
     unsigned xd_field_phase;
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
-    uint32_t xd_text_reported[3][24];
+    uint32_t xd_text_reported[2][24];
+    unsigned xd_trainer_encounter, xd_trainer_reported;
+    struct {
+        unsigned row, key;
+        const void *hero_name, *disc_name;
+    } xd_trainers[8];
     int (*xd_take_warning_a)(void *context);
     uint64_t xd_resume_extra_ticks;
     int (*xd_resume_fast)(void *context);

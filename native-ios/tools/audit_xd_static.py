@@ -14,7 +14,7 @@ import sys
 from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
 from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_frame_fifo_submit,
                            adapt_musyx_callback, adapt_musyx_pcm, adapt_musyx_stream)
-from xd_japanese_source import (adapt_japanese_dialogue, adapt_japanese_lookup, adapt_japanese_menu, adapt_title_sprite_trace,
+from xd_japanese_source import (adapt_japanese_dialogue, adapt_japanese_lookup, adapt_japanese_menu, adapt_title_sprite_trace, adapt_trainer_battle,
                                 adapt_official_archive_origin, adapt_official_deck, adapt_official_trainer, adapt_official_boot_banks, adapt_official_floor_banks)
 from xd_field_save_source import FIELD_SAVE_ADAPTERS
 from extra_data import NATIVE_DESTRUCTOR
@@ -118,8 +118,9 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     source = adapted
                 origin_adapter = {'game_pokecolo': adapt_official_boot_banks,
                                   'game_pxdvs_app_deck_deck': adapt_official_deck,
-                                  'game_pxdvs_app_menu_winSprite': adapt_title_sprite_trace,
+                                  'game_pxdvs_app_menu_winSprite': adapt_title_sprite_trace, adapt_trainer_battle,
                                   'game_pxdvs_app_fight_fightTrainer': adapt_official_trainer,
+                                  'game_pxdvs_app_fight_fight': adapt_trainer_battle,
                                   'game_floorRead': adapt_official_floor_banks,
                                   'game_pxdvs_GSAPI_GSfsys_GSfsys2': adapt_official_archive_origin}.get(unit)
                 if origin_adapter:
