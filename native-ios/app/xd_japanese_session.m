@@ -622,7 +622,7 @@ static BOOL sameTrainerName(const uint8_t *original, NSData *candidate) {
     if (!japanese) reason = @"同名・同形式のメンバーを照合できない";
     else if (englishSize > size) reason = @"実行版の領域サイズ不一致";
     else {
-        OrreXdTitleImageResult result = orre_xd_title_images(data, english, englishSize, japanese, japaneseSize, &report);
+        OrreXdTitleImageResult result = orre_xd_title_images(data, size, english, englishSize, japanese, japaneseSize, &report);
         if (result == ORRE_TITLE_IMAGE_LAYOUT) reason = @"実行版の画像目録を確認できない";
         if (result == ORRE_TITLE_IMAGE_COUNT) reason = @"日本版の画像目録を確認できない";
     }
@@ -632,7 +632,9 @@ static BOOL sameTrainerName(const uint8_t *original, NSData *candidate) {
         origin->resource, report.replaced, report.english_count - report.replaced];
     if (reason) [line appendFormat:@" ／ %@", reason];
     NSArray<NSString *> *results = @[@"対応する描画用途・形式・縦横比なし", @"対応候補が複数",
-        @"描画形式・画像範囲または拡縮条件の不一致", @"差し替え"];
+        @"描画形式・画像範囲または拡縮条件の不一致", @"同じ画像の差し替え",
+        @"絵と塗り図形を差し替え", @"寸法変更：図形との対応・領域またはGSWの互換性を確認できない",
+        @"互換性を確認した日本版タイトルGSW"];
     for (unsigned version = 0; version < 2; ++version) {
         const unsigned count = version ? report.japanese_count : report.english_count;
         const OrreXdTitleImageInfo *catalog = version ? report.japanese : report.english;

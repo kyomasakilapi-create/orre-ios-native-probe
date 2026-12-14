@@ -413,7 +413,7 @@ static void title_images(void) {
     japanese[0x43] = 15;
     orre_write_be32(japanese+0x28c, 15);
     orre_write_be32(japanese+0x208, 0x2a);
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
     assert(report.replaced == 1 && report.english[0].matched_id == 15 && report.japanese[0].shape == 0x2a);
     assert(!memcmp(live,english,0xe0) && live[0xe0] == 0x34 && live[0xff] == 0x34);
     memcpy(live, english, sizeof live);
@@ -422,14 +422,43 @@ static void title_images(void) {
     orre_write_be32(japanese+0x290, 512);
     orre_write_be32(japanese+0x29c, 512);
     japanese[0x150] = 0x41;
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
     assert(report.replaced == 1 && live[0xe0] == 0x34 && live[0xfc] == 0x41);
     memcpy(live, english, sizeof live);
     orre_write_be32(japanese+0x2a0, 9);
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
     assert(!report.replaced && report.english[0].result == ORRE_TITLE_MATCH_NONE && !memcmp(live,english,sizeof live));
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,0x70,&report) == ORRE_TITLE_IMAGE_COUNT);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,0x70,&report) == ORRE_TITLE_IMAGE_COUNT);
     assert(!report.replaced && report.english_count == 1 && report.english[0].id == 7);
+
+    memcpy(japanese, english, sizeof japanese);
+    memcpy(live, english, sizeof live);
+    // Same ID and size, different local payload address and fill transform.
+    orre_write_be32(japanese+0x88, 0xa0);
+    memset(japanese+0x100, 0x56, 0x20);
+    orre_write_be32(japanese+0x290, 768);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_REPLACED);
+    assert(live[0xe0] == 0x56 && live[0xff] == 0x56 && orre_read_be32(live+0x290) == 1024);
+
+    memcpy(live, english, sizeof live);
+    japanese[0x61] = japanese[0x63] = 8;
+    orre_write_be32(japanese+0xac, 0x80);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_SHAPE);
+    assert(live[0x61] == 8 && live[0x100] == 0x56 && orre_read_be32(live+0x290) == 768);
+
+    memcpy(live, english, sizeof live);
+    orre_write_be32(japanese+0x204, 0xa8);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_ARCHIVE);
+    assert(!memcmp(live,japanese,sizeof live));
+
+    memcpy(live, english, sizeof live);
+    japanese[0x10] = 1; // Different timeline header, so the archive cannot be swapped.
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(!report.replaced && report.english[0].result == ORRE_TITLE_MATCH_SHAPE_UNSAFE);
+    assert(!memcmp(live,english,sizeof live));
 
 }
 

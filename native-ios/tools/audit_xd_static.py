@@ -118,7 +118,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     source = adapted
                 origin_adapter = {'game_pokecolo': adapt_official_boot_banks,
                                   'game_pxdvs_app_deck_deck': adapt_official_deck,
-                                  'game_pxdvs_app_menu_winSprite': adapt_title_sprite_trace, adapt_trainer_battle,
+                                  'game_pxdvs_app_menu_winSprite': adapt_title_sprite_trace,
                                   'game_pxdvs_app_fight_fightTrainer': adapt_official_trainer,
                                   'game_pxdvs_app_fight_fight': adapt_trainer_battle,
                                   'game_floorRead': adapt_official_floor_banks,

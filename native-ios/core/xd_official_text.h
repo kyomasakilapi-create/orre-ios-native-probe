@@ -17,7 +17,8 @@ uint32_t orre_xd_trainer_name_key(const uint8_t *english, size_t english_size,
 int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit);
 enum { ORRE_XD_TITLE_IMAGES = 30 };
 typedef enum { ORRE_TITLE_IMAGE_OK, ORRE_TITLE_IMAGE_LAYOUT, ORRE_TITLE_IMAGE_COUNT } OrreXdTitleImageResult;
-enum { ORRE_TITLE_MATCH_NONE, ORRE_TITLE_MATCH_AMBIGUOUS, ORRE_TITLE_MATCH_LAYOUT, ORRE_TITLE_MATCH_REPLACED };
+enum { ORRE_TITLE_MATCH_NONE, ORRE_TITLE_MATCH_AMBIGUOUS, ORRE_TITLE_MATCH_LAYOUT, ORRE_TITLE_MATCH_REPLACED,
+       ORRE_TITLE_MATCH_SHAPE, ORRE_TITLE_MATCH_SHAPE_UNSAFE, ORRE_TITLE_MATCH_ARCHIVE };
 typedef struct {
     unsigned id, tag, width, height, format, shape, fills, matched_id, result;
 } OrreXdTitleImageInfo;
@@ -25,7 +26,7 @@ typedef struct {
     unsigned english_count, japanese_count, replaced;
     OrreXdTitleImageInfo english[ORRE_XD_TITLE_IMAGES], japanese[ORRE_XD_TITLE_IMAGES];
 } OrreXdTitleImageReport;
-OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, const uint8_t *english, size_t english_size,
+OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, size_t capacity, const uint8_t *english, size_t english_size,
     const uint8_t *japanese, size_t japanese_size, OrreXdTitleImageReport *report);
 uint8_t *orre_xd_official_banks(OrreDiscReader *jp, OrreDiscReader *us, const OrreXdTextOrigin *origin,
                               unsigned group, unsigned font, size_t *size);
