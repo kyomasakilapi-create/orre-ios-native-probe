@@ -506,7 +506,7 @@ static NSDictionary<NSString *, NSNumber *> *recommendedRenderSettings(void) {
     if (self.discProgress || self.xdTextPackProgress || self.xdTextPackPicker || self.languageSourcePicker || !self.runtimeButton.enabled) return;
     NSDictionary *selection=[self.discStore selectedRuntime:NULL];
     if ([selection[@"game_id"] isEqual:@"GC6E01"]) {
-        self.discStatus.text=@"北米版コロシアムを選択済み。エンジンの接続を検証中です。";
+        [self.navigationController pushViewController:orre_create_colosseum_boot_view(self.discStore) animated:YES];
         return;
     }
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"OrreTouchSetupOpened"];

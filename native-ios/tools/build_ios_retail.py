@@ -20,7 +20,7 @@ EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
 VERSION = '0.1.2'
-BUILD = '53'
+BUILD = '54'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -252,7 +252,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
     required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_xd_startup_checkpoint', '_orre_disc_reader_open',
                 '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc',
-                '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view',
+                '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view', '_orre_create_colosseum_boot_view',
                 '_OBJC_CLASS_$_OrreXdTextPack', '_OBJC_CLASS_$_OrreXdTextPackStore'}
     if not required <= symbols:
         raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')

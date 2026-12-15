@@ -147,6 +147,7 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button, v
 }
 
 @interface OrreBootLogController : UIViewController
+- (void)reloadReport;
 @end
 
 @implementation OrreBootLogController {
@@ -176,6 +177,10 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button, v
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self reloadReport];
+}
+
+- (void)reloadReport {
     NSString *text = bootLog().text;
     _logText.text = text ?: @"原作を起動すると、ここにログが表示されます。";
     self.navigationItem.rightBarButtonItem.enabled = text.length != 0;
@@ -185,6 +190,114 @@ static void shareReport(UIViewController *controller, UIBarButtonItem *button, v
 @end
 
 UIViewController *orre_create_xd_boot_log_view(void) { return [OrreBootLogController new]; }
+
+static void recordBootMemory(NSString *moment, OrreBootMemorySampleKind kind) {
+    task_vm_info_data_t memory{};
+    mach_msg_type_number_t count = TASK_VM_INFO_REV4_COUNT;
+    const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&memory), &count);
+    NSString *usage = @"物理フットプリントを取得できません";
+    if (result == KERN_SUCCESS && count >= TASK_VM_INFO_REV1_COUNT) {
+        const auto mib = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024 * 1024); };
+        NSString *peak = count >= TASK_VM_INFO_REV3_COUNT && memory.ledger_phys_footprint_peak > 0
+            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.ledger_phys_footprint_peak)] : @"未取得";
+        NSString *remaining = count >= TASK_VM_INFO_REV4_COUNT && memory.limit_bytes_remaining > 0
+            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.limit_bytes_remaining)] : @"0 または未取得";
+        usage = [NSString stringWithFormat:@"物理フットプリント %.1f MiB プロセス最大 %@ アプリ割当余裕 %@",
+            mib(memory.phys_footprint), peak, remaining];
+    }
+    [bootLog() recordMemorySummary:[NSString stringWithFormat:@"メモリー計測｜%@｜%@", moment, usage] kind:kind];
+}
+
+static NSString *prepareColosseumBoot(OrreDiscStore *store) {
+    OrreBootLog *log = bootLog();
+    NSError *error = nil;
+    OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:store gameID:@"GC6E01" error:&error];
+    if (!disc) return [NSString stringWithFormat:@"GC6E01 ディスク照合で停止。%@",
+                       error.localizedDescription ?: @"北米版GC6E01 rev0を確認できません。"];
+
+    [log recordStartupStage:@"GC6E01 固定版ディスク照合済み。MEM1を準備中。"];
+    OrreGuestWindow memory{};
+    if (!orre_guest_window_open(&memory))
+        return @"GC6E01 メモリー確保で停止。原作用のMEM1を確保できませんでした。";
+    OrreDiscBoot boot{};
+    OrreDiscDolMap map{};
+    const bool loaded = orre_disc_reader_load_mem1_with_map(disc.reader, memory.mem1,
+                                                            ORRE_MEM1_SIZE, &boot, &map);
+    recordBootMemory(@"GC6E01 MEM1配置後", OrreBootMemoryLaunch);
+    orre_guest_window_close(&memory);
+
+    if (!loaded) {
+        const char *reason = orre_disc_reader_error(disc.reader);
+        return [NSString stringWithFormat:@"GC6E01 DOL配置で停止。%@",
+                (reason ? [NSString stringWithUTF8String:reason] : nil) ?: @"セクションを配置できませんでした。"];
+    }
+    [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 DOL起動入口 %08X ／ MEM1配置 %zu領域",
+                             boot.entry, map.count]];
+    NSError *sourceError = nil;
+    NSDictionary *source = [store inspectLanguageSource:&sourceError];
+    [log recordPhase:OrreJapaneseSourceStatus(source, sourceError)];
+    return @"GC6E01 原作呼出し前で停止。iPhoneアプリのARM64起動セッションは接続作業中です。";
+}
+
+@interface OrreColosseumBootController : OrreBootLogController
+- (instancetype)initWithStore:(OrreDiscStore *)store;
+@end
+
+@implementation OrreColosseumBootController {
+    OrreDiscStore *_store;
+    BOOL _started;
+}
+
+- (instancetype)initWithStore:(OrreDiscStore *)store {
+    if ((self = [super init])) _store = store;
+    return self;
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (_started) return;
+    _started = YES;
+    self.title = @"コロシアムの起動";
+    NSBundle *bundle = NSBundle.mainBundle;
+    OrreBootLog *log = bootLog();
+    if (![log beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
+                         build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]
+                          pins:[bundle objectForInfoDictionaryKey:@"OrreRuntimePins"] ?: @"未記録"
+                   macCoverage:[bundle objectForInfoDictionaryKey:@"OrreMacCoverage"] ?: @"未記録"]) {
+        UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"起動報告を保存できません"
+            message:@"端末の空き容量を確認してください。" preferredStyle:UIAlertControllerStyleAlert];
+        [notice addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:notice animated:YES completion:nil];
+        return;
+    }
+    [log recordStartupStage:@"GC6E01 コロシアムの起動入口。ディスクを照合中。"];
+    [self reloadReport];
+    self.navigationItem.rightBarButtonItem.enabled = NO;
+    self.navigationItem.hidesBackButton = YES;
+    UIGestureRecognizer *backGesture = self.navigationController.interactivePopGestureRecognizer;
+    const BOOL restoreGesture = backGesture.enabled;
+    backGesture.enabled = NO;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *reason;
+        @autoreleasepool {
+            recordBootMemory(@"GC6E01 起動入口", OrreBootMemoryLaunch);
+            reason = prepareColosseumBoot(self->_store);
+            [log recordStartupStage:reason];
+            [log recordVideoSummary:@"GC6E01 G1〜G4 未到達 ／ fps・GPU待ち・合成不足 未計測"];
+            [log finishWithState:@"GC6E01 起動診断終了"];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.navigationItem.hidesBackButton = NO;
+            backGesture.enabled = restoreGesture;
+            [self reloadReport];
+        });
+    });
+}
+@end
+
+UIViewController *orre_create_colosseum_boot_view(OrreDiscStore *store) {
+    return [[OrreColosseumBootController alloc] initWithStore:store];
+}
 
 struct OrreRetailPad {
     OrreTouchPad *touch;
@@ -558,20 +671,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 }
 
 - (void)recordMemoryAt:(NSString *)moment kind:(OrreBootMemorySampleKind)kind {
-    task_vm_info_data_t memory{};
-    mach_msg_type_number_t count = TASK_VM_INFO_REV4_COUNT;
-    const kern_return_t result = task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&memory), &count);
-    NSString *usage = @"物理フットプリントを取得できません";
-    if (result == KERN_SUCCESS && count >= TASK_VM_INFO_REV1_COUNT) {
-        const auto mib = [](uint64_t bytes) { return static_cast<double>(bytes) / (1024 * 1024); };
-        NSString *peak = count >= TASK_VM_INFO_REV3_COUNT && memory.ledger_phys_footprint_peak > 0
-            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.ledger_phys_footprint_peak)] : @"未取得";
-        NSString *remaining = count >= TASK_VM_INFO_REV4_COUNT && memory.limit_bytes_remaining > 0
-            ? [NSString stringWithFormat:@"%.1f MiB", mib(memory.limit_bytes_remaining)] : @"0 または未取得";
-        usage = [NSString stringWithFormat:@"物理フットプリント %.1f MiB プロセス最大 %@ アプリ割当余裕 %@",
-            mib(memory.phys_footprint), peak, remaining];
-    }
-    [bootLog() recordMemorySummary:[NSString stringWithFormat:@"メモリー計測｜%@｜%@", moment, usage] kind:kind];
+    recordBootMemory(moment, kind);
 }
 
 - (void)didReceiveMemoryWarning {
