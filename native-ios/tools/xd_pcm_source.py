@@ -181,12 +181,14 @@ def adapt_mix_sound_cue(source):
 
 
 def adapt_mix_cry_cue(source):
-    call = '    return pokemonDB_GetVoice(pokemon_GetPokemonDataId(fightOutPokemonGetPokemonPtr(fop)));'
-    if source.count(call) != 1:
+    call = (r'^(    )return (\(u32\)\s*)?'
+            r'(pokemonDB_GetVoice\(pokemon_GetPokemonDataId\(fightOutPokemonGetPokemonPtr\(fop\)\)\));$')
+    source, count = re.subn(call, lambda m: f'{m[1]}u32 sound = {m[2] or ""}{m[3]};\n'
+                                           f'{m[1]}orre_xd_mix_probe_cry(sound);\n'
+                                           f'{m[1]}return sound;', source, flags=re.MULTILINE)
+    if count != 1:
         raise ValueError('固定版の戦闘鳴き声箇所が一致しません')
-    return ('extern "C" void orre_xd_mix_probe_cry(unsigned);\n'
-            + source.replace(call, '    u32 sound = pokemonDB_GetVoice(pokemon_GetPokemonDataId(fightOutPokemonGetPokemonPtr(fop)));\n'
-                                  '    orre_xd_mix_probe_cry(sound);\n    return sound;'))
+    return 'extern "C" void orre_xd_mix_probe_cry(unsigned);\n' + source
 
 
 def adapt_battle_audio_trace(source):

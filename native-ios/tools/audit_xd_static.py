@@ -151,7 +151,9 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             text = arm.read_text(encoding='utf-8')
             audio_hook = {'musyx_runtime_hw_dolphin': 'orre_xd_audio_synth_callback',
                           'musyx_runtime_stream': 'orre_xd_audio_stream_backlog',
-                          'game_pxdvs_GSAPI_GSsnd_sndStream': 'orre_xd_audio_bgm_refill_wait'}.get(unit)
+                          'game_pxdvs_GSAPI_GSsnd_sndStream': 'orre_xd_audio_bgm_refill_wait',
+                          'game_pxdvs_GSAPI_GSsnd_GSsnd': 'orre_xd_mix_probe_cue',
+                          'game_pxdvs_app_fight_fightPokemon': 'orre_xd_mix_probe_cry'}.get(unit)
             if audio_hook and f'call void @{audio_hook}(' not in text:
                 raise ValueError('音声計測の既存IRを再生成してください: ' + unit)
             if unit == 'port_musyx_dsp' and any(f'call void @{name}(' not in text
