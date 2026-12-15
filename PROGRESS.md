@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-**現在の `main` は 0.1.2 / build 51 に対応。** build 51のソースは `73c11b6`。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
+**現在の `main` は 0.1.2 / build 52 に対応。** build 52のソースは `b155fdb`。新規作業は `main` からブランチを切り、検証済みの変更を `main` に取り込んでから IPA を作る。 [ブランチ一覧](docs/build34-branches.md)
 
 ## build 52の作業記録
 
@@ -13,6 +13,9 @@
 - 初回のMac画素比較で、原作が主に使うFIFO命令0x40がAPI側の検証付きキャッシュを通らず、毎回解析していることを確認した。軽量化オンではFIFOからも同じキャッシュを使う。オフでは既存のAPI経路で蓄積した2範囲を個別発行し、オンでは同じリストを原作と同じFIFO経路で1回に結合する合成試験にした。実機での寄与率は次の30秒比較で確認する。
 - 修正版 `532682e` はFIFOリストと参照する頂点データを再利用のたびに照合し、ローカルで固定ソースへの差分適用とC++構文検査を通過した。macOS 26・15は各2回とも、GitHubのARM64ランナー容量不足で実行前に終了した。build 52の変更は `codex/xd-build52-batching` に保存。次は修正版のMac検証から再開する。合成画素比較とiPhone用IPA検査に合格後、mainに取り込んで非公開配布する。 [修正版のmacOS 26](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49356653938) [修正版のmacOS 15](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49357850989)
 - 2026-12-15、macOS 26の再試行で発行数2→1を確認したが、アリーナの絶対インデックスを使う試行は画素比較に不合格。結合対象の頂点と相対インデックスを通常のバッチ用バッファーに詰める方式へ切り替えた。未使用のテクスチャ設定を挟む同じFIFO命令を、オン・オフの両方で実行して画素と発行数を比較する。
+
+- `b155fdb` は無料Mac Actionsで原作552単位と固定Metalの厳格リンク未解決0件、まとめ描きの合成画素一致とMetal発行2回→1回、無ディスク90秒、合成日本語と保存枠、IPA検査に合格した。検証済みの同じコミットをmainに取り込んだ。 [作業ブランチのMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49473165054)
+- mainからの再検査と非公開配布を開始した。次はIPAの保存を確認し、配布先から再取得して版・未署名arm64・ZIP CRC・ソースと実行ファイルの照合値を検証する。 [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49474905666)
 
 ## build 51の作業記録
 
