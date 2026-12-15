@@ -4,6 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from colosseum_g1_aliases import abi, verify_pointer_uses
 from colosseum_registry_aliases import plan
 
 
@@ -35,6 +36,15 @@ class RegistryAliases(unittest.TestCase):
             with self.subTest(call=call):
                 self.assertEqual(plan([('provider', provider), ('caller', declaration + valid + call)])[2], 0)
         self.assertEqual(plan([('a', provider), ('b', provider), ('caller', declaration + valid)])[2], 0)
+
+    def test_battle_table_address_stays_a_word_until_its_table_reader(self):
+        name = 'fightKindDataBiosGetPtr__c2137'
+        getter = f'  %record = call i32 @{name}(i32 noundef %kind)'
+        source, target = abi('i32 i32'), abi('ptr zeroext-i16')
+        reader = '  %flag = call i32 @fightKindDataBiosGetBossFlag__c2185(i32 noundef %record)'
+        verify_pointer_uses(name, getter + '\n' + reader, getter, source, target)
+        with self.assertRaisesRegex(ValueError, '未確認'):
+            verify_pointer_uses(name, getter + '\n  %index = add i32 %record, 4', getter, source, target)
 
 
 if __name__ == '__main__':

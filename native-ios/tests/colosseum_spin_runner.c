@@ -4,6 +4,7 @@
 
 void colo_spin(void);
 uint32_t __cvt_fp2unsigned(float);
+int32_t colo_online_floor_status(uint32_t);
 
 typedef struct {
     OrreRuntime *runtime;
@@ -56,6 +57,7 @@ int main(void) {
     assert(__cvt_fp2unsigned(7.875f) == 7 && __cvt_fp2unsigned(0x1p31f) == UINT32_C(0x80000000));
     assert(__cvt_fp2unsigned(0x1.fffffep31f) == UINT32_C(0xffffff00));
     assert(__cvt_fp2unsigned(0x1p32f) == UINT32_MAX && __cvt_fp2unsigned(INFINITY) == UINT32_MAX);
+    assert(colo_online_floor_status(0) == -1 && colo_online_floor_status(0x5f) == -1);
 
     assert(orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);

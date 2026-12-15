@@ -116,7 +116,78 @@ POINTER_ROWS = """
     wazaGetMaxPP__c1816 game_pokemon_range_exact_80123E70 1 zeroext-i8 zeroext-i16 zeroext-i8 => zeroext-i8 i32 zeroext-i8
     wazaGetStatus__c230 game_waza 1 i32 i32 i32 i32 i32 => i32 ptr zeroext-i16 zeroext-i16 i32
 """
-POINTER_ALIASES = frozenset(line.split()[0] for line in POINTER_ROWS.strip().splitlines())
+# The battle-floor dependencies reached by the title's battle menu.
+FLOOR_ROWS = """
+    fightEncountDataBiosGetFightFloorDataId__c2112 game_fight_floor_exact_801F4460 1 i32 i32 => i32 ptr
+    fightEncountDataBiosGetFightKind__c2119 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightEncountDataBiosGetPtr__c2108 game_fight_floor_exact_801F4460 3 i32 i32 => ptr zeroext-i16
+    fightEncountDataBiosGetTrainer__c2116 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightFloorBiosGetFightSidePtr__c2199 game_fight_floor_exact_801F4460 1 ptr ptr i32 => ptr ptr zeroext-i16
+    fightFloorBiosGetJoutaiPtr__c2197 game_fight_floor_exact_801F4460 1 ptr ptr i32 => ptr ptr zeroext-i16
+    fightFloorDataBiosGetPtr__c2060 game_fight_floor_exact_801F4460 1 ptr i32 => ptr zeroext-i16
+    fightFloorGetStatus__c2053 game_fight_floor_candidate_801F1B14 1 i32 ptr i32 i32 zeroext-i16 => i32 ptr i32 i32 i32
+    fightFloorGetStatus__c2053 game_fight_floor_candidate_801F2B5C 1 i32 ptr i32 i32 zeroext-i16 => i32 ptr i32 i32 i32
+    fightFloorGetStatus__c2053 game_fight_floor_candidate_801F37B0 1 i32 ptr i32 i32 zeroext-i16 => i32 ptr i32 i32 i32
+    fightFloorGetStatus__c2053 game_fight_floor_candidate_801F61EC 1 i32 ptr i32 i32 zeroext-i16 => i32 ptr i32 i32 i32
+    fightFloorGetStatus__c2053 game_fight_floor_exact_801F4460 1 i32 ptr i32 i32 zeroext-i16 => i32 ptr i32 i32 i32
+    fightFloorLoopValidFightOutPokemon__c2080 game_fight_floor_exact_801F4460 2 void ptr ptr ptr i32 => zeroext-i8 ptr ptr ptr zeroext-i8
+    fightKindDataBiosGetBackSaveDataFlag__c2141 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetBossFlag__c2185 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetCallFlag__c2153 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDarkpokemonHypermodeFlag__c2191 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDoBadgeCheckFlag__c2144 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDoCriticalAttackFlag__c2175 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDoHizukiAiFlag__c2177 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDoHizukiMiyaburiFlag__c2179 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDoItemSoubiTokukoutokubouupFlag__c2181 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDoZukanMitaFlag__c2146 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDoZukanTukamaetaFlag__c2148 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDorobouFlag__c2187 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetDrawFlag__c2159 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetGetExpFlag__c2162 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetGetFriendFlag__c2171 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetGetInfectPokerusFlag__c2173 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetGetNekoniKobanFlag__c2169 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetGetOkaneFlag__c2167 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetHostEnemyMsgFlag__c2195 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetKeikentihueruFlag__c2183 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetMonohiroiFlag__c2189 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetName__c2139 game_fight_floor_exact_801F4460 1 i32 i32 => i32 ptr
+    fightKindDataBiosGetNigeruFlag__c2156 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetOkanePoolFlag__c2165 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetPokemonStatusMenuSubbarFlag__c2193 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightKindDataBiosGetPtr__c2137 game_fight_floor_exact_801F4460 26 i32 i32 => ptr zeroext-i16
+    fightKindDataBiosGetUseItemFlag__c2150 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightSideCheckValid__c18 game_fight_floor_candidate_801F1B14 1 i32 ptr => i32 i32
+    fightSideCheckValid__c18 game_fight_floor_candidate_801F2B5C 1 i32 ptr => i32 i32
+    fightSideCheckValid__c18 game_fight_floor_candidate_801F37B0 1 i32 ptr => i32 i32
+    fightSideCheckValid__c18 game_fight_floor_candidate_801F61EC 1 i32 ptr => i32 i32
+    fightSideCheckValid__c18 game_fight_floor_exact_801F4460 1 i32 ptr => i32 i32
+    fightSideGetValidFightTrainerPtr__c1385 game_fight_floor_candidate_801F37B0 1 ptr ptr zeroext-i16 => i32 i32 zeroext-i16
+    fightSideGetValidFightTrainerPtr__c1385 game_fight_floor_exact_801F4460 1 ptr ptr zeroext-i16 => i32 i32 zeroext-i16
+    fightTrainerGetValidFightOutPokemonPtr__c1406 game_fight_floor_candidate_801F37B0 1 ptr ptr zeroext-i16 => ptr ptr i32
+    fightTrainerGetValidFightOutPokemonPtr__c1406 game_fight_floor_exact_801F4460 1 ptr ptr zeroext-i16 => ptr ptr i32
+    fightTypeDataBiosGetEntryPokemonNum__c2130 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightTypeDataBiosGetFightoutPokemonNum__c2132 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightTypeDataBiosGetName__c2125 game_fight_floor_exact_801F4460 1 i32 i32 => i32 ptr
+    fightTypeDataBiosGetPtr__c2122 game_fight_floor_exact_801F4460 4 i32 i32 => ptr zeroext-i16
+    fightTypeDataBiosGetTrainerNum__c2128 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i8 ptr
+    fightTypeGetFightSideFightOutPokemonMax__c2135 game_fight_floor_exact_801F4460 1 i32 i32 => zeroext-i16 zeroext-i16
+    fn_8011B67C__c2072 game_fight_floor_exact_801F4460 1 i32 ptr i32 => i32 ptr zeroext-i16
+    heroGetStatus__c661 game_hero_savedata_exact_80129280 1 ptr ptr i32 i32 => i32 ptr i32 i32
+    joutaiDataBiosGetStatusKind__c2068 game_fight_floor_exact_801F4460 2 i32 i32 => zeroext-i16 zeroext-i16
+    pokemonCheckValid__c717 game_hero_savedata_exact_80129280 1 i32 ptr => zeroext-i8 ptr
+    pokemonGetStatus__c2088 game_fight_floor_exact_801F4460 11 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonSetWazaStatus__c1800 game_pokemon_range_exact_801229F4 1 signext-i8 ptr zeroext-i16 ptr => signext-i8 ptr i32 zeroext-i8
+    statusCheckWriteJoutaiDataId__c2076 game_fight_floor_exact_801F4460 1 i32 ptr i32 => i32 ptr zeroext-i16
+    std103_battleGetResult__c2092 game_fight_floor_exact_801F4460 1 i32 => zeroext-i16
+"""
+POINTER_ALIASES = frozenset(line.split()[0] for line in (POINTER_ROWS.rstrip() + FLOOR_ROWS).strip().splitlines())
+TABLE_GETTERS = {
+    'fightEncountDataBiosGet': 'fightEncountDataBiosGetPtr__c2108',
+    'fightKindDataBiosGet': 'fightKindDataBiosGetPtr__c2137',
+    'fightTypeDataBiosGet': 'fightTypeDataBiosGetPtr__c2122',
+}
 VARIADIC = 'menuOpenCustom'
 PLAYTIME = 'fn_80005748'
 UNSIGNED_CONVERSION = '__cvt_fp2unsigned'
@@ -132,7 +203,7 @@ def abi(words):
 
 
 def specs():
-    for row in (ROWS.rstrip() + POINTER_ROWS).strip().splitlines():
+    for row in (ROWS.rstrip() + POINTER_ROWS.rstrip() + FLOOR_ROWS).strip().splitlines():
         alias, unit, count, signature = row.split(maxsplit=3)
         source, destination = signature.split(' => ')
         yield alias, unit, int(count), abi(source), abi(destination)
@@ -161,6 +232,9 @@ def wrapper(alias, source, destination):
             operation = f'inttoptr i64 %{name}.address to ptr'
         elif before.kind == 'ptr' and after.kind == 'i32':
             operation = f'ptrtoint ptr {value} to i32'
+        elif alias == 'pokemonSetWazaStatus__c1800' and name == 'arg2' and before.kind == 'ptr' and after.kind == 'i8':
+            # The caller forwards the replacement flag (0 or 1) through a pointer declaration.
+            operation = f'ptrtoint ptr {value} to i8'
         elif before.kind == 'i32' and after.kind in ('i8', 'i16'):
             operation = f'trunc i32 {value} to {after.kind}'
         elif before.kind in ('i8', 'i16') and after.kind == 'i32' and before.extension:
@@ -212,17 +286,26 @@ def normalize_playtime(text):
 
 
 def verify_pointer_uses(alias, body, call, source, destination):
-    if source.result.kind == 'ptr' and destination.result.kind != 'ptr':
+    table = next((prefix for prefix in TABLE_GETTERS if alias.startswith(prefix)), None)
+    integer_result = source.result.kind == 'ptr' and destination.result.kind != 'ptr'
+    if integer_result or (table and alias == TABLE_GETTERS[table]):
         result = re.match(r'\s*(%[-.\w]+) = call ', call)
         if not result:
-            raise ValueError('GC6E01の数値として使う戻り値を確認できません: ' + alias)
+            raise ValueError('GC6E01の戻り値の使用先を確認できません: ' + alias)
         reference = re.compile(re.escape(result[1]) + r'(?![-.\w])')
         assignment = re.compile(r'^\s*' + re.escape(result[1]) + r' = ')
         uses = [line for line in body.splitlines() if reference.search(line) and not assignment.match(line)]
-        cast = r' +%[-.\w]+ = ptrtoint ptr ' + re.escape(result[1]) + r' to i32'
-        if not uses or any(not re.fullmatch(cast, line) for line in uses):
-            raise ValueError('GC6E01の数値がポインターとして使われています: ' + alias)
+        if table:
+            # An address from the typed getter remains a logical word until the matching table reader.
+            expected = (r' +%[-.\w]+ = call i32 (?:\(i32\) )?@' + table + r'(?!Ptr__c)\w+__c\d+'
+                        r'\(i32 (?:noundef )?' + re.escape(result[1]) + r'\)(?: #\d+)?')
+        else:
+            expected = r' +%[-.\w]+ = ptrtoint ptr ' + re.escape(result[1]) + r' to i32'
+        if not uses or any(not re.fullmatch(expected, line) for line in uses):
+            raise ValueError('GC6E01の戻り値に未確認の使い方があります: ' + alias)
 
+    if not source.arguments:
+        return
     parameters = re.search('@' + alias + r'\((.*)\)(?: #\d+)?$', call)
     arguments = split_top(parameters[1])
     for original, expected, param in zip(source.arguments, destination.arguments, arguments, strict=True):
@@ -241,7 +324,17 @@ def verify_pointer_uses(alias, body, call, source, destination):
             if alias.startswith('pokemonCreate__c') and re.fullmatch(
                     r'call i32 @gamedataGetStatus__c(?:1563|1661)\(i32 noundef 0, i32 noundef 1\) #\d+', definition[1]):
                 continue
+            if table and re.fullmatch(r'call i32 (?:\(i32\) )?@' + TABLE_GETTERS[table] +
+                                      r'\(i32 [^()]+\)(?: #\d+)?', definition[1]):
+                continue
+            # The attack-Pokémon accessor returns a logical address loaded in guest byte order.
+            if alias == 'pokemonGetStatus__c2088' and re.fullmatch(
+                    r'call i32 @fightFloorBiosGetAttackPokemonPtr__c2096\(ptr [^()]+\)(?: #\d+)?', definition[1]):
+                continue
         if definition and original.kind == 'ptr':
+            if expected.kind == 'i8' and not (alias == 'pokemonSetWazaStatus__c1800' and
+                                                '@pokemonOboeWaza(' in body.splitlines()[0]):
+                raise ValueError('GC6E01の技の置換フラグの呼出元が一致しません: ' + alias)
             pointer = re.fullmatch(r'inttoptr i64 (%[-.\w]+) to ptr', definition[1])
             if pointer and re.search(r'^ +' + re.escape(pointer[1]) +
                                      r' = select i1 %[-.\w]+, i64 0, i64 %[-.\w]+$', body, re.M):
@@ -266,7 +359,7 @@ def rewrite_callers(units):
                     line = line.replace(', ...)', ')', 1)
                 definitions[target].append(parse_signature(line)[1])
 
-    declarations, wrappers = {}, []
+    declarations, wrappers = {}, {}
     for alias, unit, expected, source, destination in rows:
         target = alias.rsplit('__c', 1)[0]
         if definitions[target] != [destination]:
@@ -304,8 +397,10 @@ def rewrite_callers(units):
         by_unit[unit] = text
         declaration, body = wrapper(alias, source, destination)
         declarations[target] = declaration
-        wrappers.append(body)
-    return by_unit, '\n'.join(['@orre_guest_base = external global i64', *declarations.values(), *wrappers]) + '\n'
+        if alias in wrappers and wrappers[alias] != body:
+            raise ValueError('GC6E01の別名の呼出ABIが単位間で一致しません: ' + alias)
+        wrappers[alias] = body
+    return by_unit, '\n'.join(['@orre_guest_base = external global i64', *declarations.values(), *wrappers.values()]) + '\n'
 
 
 def build_g1_aliases(units, directory, compiler):

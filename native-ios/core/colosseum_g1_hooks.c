@@ -46,6 +46,11 @@ void *colo_gen4_item_row(uint16_t number) {
 
 int32_t colo_online_rand(void) { return -1; }
 
+int32_t colo_online_floor_status(uint32_t field) {
+    (void)field;
+    return -1;
+}
+
 void colo_spin(void) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) return;
