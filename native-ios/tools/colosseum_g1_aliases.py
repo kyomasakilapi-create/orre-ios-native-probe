@@ -51,6 +51,46 @@ ROWS = """
     windowCheckCursor__c726 game_menuSub 1 void i32 i32 => i32 i32 zeroext-i8
     windowGetActiveID__c542 game_menuSub 1 ptr => i32
 """
+# Newly reachable calls whose ABI differences are scalar widths or discarded results.
+ROWS = ROWS.rstrip() + """
+    GSmsgGetText__c120 game_pcbox_r54_80134EF0_suffix 1 void ptr i32 i32 => ptr ptr i32 i32
+    fn_80119E10__c1958 game_field_exact_8011B444 2 zeroext-i16 i32 => zeroext-i16 zeroext-i16
+    fn_80119F90__c2025 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i16
+    fn_80119F90__c2056 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i16
+    fn_80119FB0__c2019 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i8
+    fn_80119FB0__c2052 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i8
+    fn_80119FB0__c970 game_field_candidate_8011B2C0 2 void ptr i32 => void ptr zeroext-i8
+    fn_80119FC0__c2013 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i8
+    fn_80119FC0__c2047 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i8
+    fn_80119FD0__c1002 game_field_candidate_8011B2C0 2 void ptr signext-i8 => void ptr zeroext-i8
+    fn_80119FD0__c2007 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i8
+    fn_80119FD0__c2042 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i8
+    fn_80119FE0__c2002 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i16
+    fn_80119FE0__c2036 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i16
+    fn_80119FF0__c1997 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i16
+    fn_80119FF0__c2031 game_field_exact_8011B444 1 void ptr i32 => void ptr zeroext-i16
+    fn_8011A030__c1036 game_field_candidate_8011B2C0 1 i32 ptr => zeroext-i8 ptr
+    fn_8011A090__c1952 game_field_exact_8011B444 4 i32 ptr => zeroext-i16 ptr
+    fn_80142A88__c313 game_pcbox_r54_80134EF0_suffix 1 void ptr i32 => void ptr zeroext-i16
+    joutaiDataBiosGetMaxStack__c839 game_field_candidate_8011B2C0 1 i32 zeroext-i16 => zeroext-i8 zeroext-i16
+    joutaiDataBiosGetStatusKind__c1073 game_fight_out_pokemon_exact_802096E8 1 zeroext-i16 i32 => zeroext-i16 zeroext-i16
+    joutaiDataBiosGetStatusKind__c1940 game_field_exact_8011B444 1 i32 zeroext-i16 => zeroext-i16 zeroext-i16
+    joutaiDataBiosGetStatusKind__c1970 game_field_exact_8011B444 1 i32 zeroext-i16 => zeroext-i16 zeroext-i16
+    joutaiDataBiosGetStatusKind__c1985 game_field_exact_8011B444 2 i32 zeroext-i16 => zeroext-i16 zeroext-i16
+    joutaiDataBiosGetStatusKind__c252 game_fight_out_pokemon_exact_802096E8 1 i32 i32 => zeroext-i16 zeroext-i16
+    joutaiDataBiosGetStatusKind__c340 game_fight_out_pokemon_exact_802096E8 1 zeroext-i16 i32 => zeroext-i16 zeroext-i16
+    joutaiDataBiosGetStatusKind__c681 game_field_candidate_8011B2C0 1 i32 zeroext-i16 => zeroext-i16 zeroext-i16
+    joutaiDataBiosGetStatusKind__c689 game_fight_out_pokemon_exact_802096E8 1 i32 i32 => zeroext-i16 zeroext-i16
+    pokemonBiosGetPokemonWazaPtr__c400 game_pokemon_data 1 ptr ptr i32 i32 => ptr ptr zeroext-i16 zeroext-i8
+    pokemonBiosGetPokemonWazaPtr__c673 game_pokemon_data 2 ptr ptr i32 i32 => ptr ptr zeroext-i16 zeroext-i8
+    pokemonCreateRndFit__c1597 game_hero_pokemon 1 i32 ptr i32 i32 i32 i32 => i32 ptr signext-i8 signext-i8 signext-i8 i32
+    pokemonCreateRndFit__c1684 game_hero_pokemon 1 i32 ptr i32 i32 i32 i32 => i32 ptr signext-i8 signext-i8 signext-i8 i32
+    pokemonInitAry__c224 game_pcbox_r54_80134EF0_suffix 1 void ptr i32 => void ptr zeroext-i16
+    pokemonWazaGetMaxPP__c314 game_pokemon_data 1 i32 ptr i32 => i32 ptr zeroext-i16
+    wazaDataBiosGetPtr__c121 game_pokemon_data 1 ptr i32 => ptr zeroext-i16
+    wazaDataBiosSetTypeId__c319 game_waza 1 void ptr i32 zeroext-i8 => void ptr zeroext-i16 zeroext-i8
+    wazaGetStatus__c1136 game_fight_out_pokemon_exact_802096E8 1 i32 ptr i32 i32 i32 => i32 ptr zeroext-i16 zeroext-i16 i32
+"""
 VARIADIC = 'menuOpenCustom'
 PLAYTIME = 'fn_80005748__c1286'
 
