@@ -322,7 +322,11 @@ static int callback_address(void *pointer,uint32_t *address) {
     return orre_guest_logical(current->runtime->window,pointer,address) && orre_dispatch_lookup(current->dispatch,(uintptr_t)pointer)!=NULL;
 }
 static int post(OrreDvdHandle *h,unsigned char *info,uint32_t callback,int32_t result) {
+#if defined(ORRE_GC6E01_COMPLETIONS)
+    if(!orre_runtime_enqueue_completion(current->runtime,done,h,result,h->serial,0)) return 0;
+#else
     if(!orre_runtime_enqueue(current->runtime,done,h,result,h->serial)) return 0;
+#endif
     h->pending=1; h->callback=callback; ++current->pending;
     orre_write_be32(info+0xc,1); orre_write_be32(info+0x28,callback); orre_write_be32(info+0x38,callback); return 1;
 }

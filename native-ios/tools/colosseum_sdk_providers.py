@@ -166,6 +166,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             options = ['-fno-omit-frame-pointer', '-mno-omit-leaf-frame-pointer']
         elif g1_matrix and unit == 'xd_gs_threads':
             options = ['-DORRE_GC6E01_GS_THREADS', '-D_DARWIN_C_SOURCE']
+        elif g1_matrix and unit == 'xd_aram':
+            options = ['-DORRE_GC6E01_COMPLETIONS']
         elif g1_matrix and unit == 'xd_dsp':
             options = ['-DORRE_GC6E01_DSP']
         elif unit == 'colosseum_message_queue':

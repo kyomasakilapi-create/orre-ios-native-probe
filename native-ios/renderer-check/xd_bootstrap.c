@@ -845,7 +845,7 @@ static void audio_test_ring_callback(void) {
     }
     orre_xd_musyx_output(destination, left, right);
     fixture->dsp_ready = 0;
-    runtime->dsp_resume = (OrreRuntimeEvent){audio_test_dsp_ready, fixture, 0, 0, 0};
+    runtime->dsp_resume = (OrreRuntimeEvent){.function=audio_test_dsp_ready,.context=fixture};
 }
 
 static int audio_test_during_ring_wait(OrreRuntime *runtime, AudioFixture *fixture) {

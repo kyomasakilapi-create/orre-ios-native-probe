@@ -11,6 +11,7 @@ import shlex
 import subprocess
 import sys
 
+from colosseum_g1_aliases import normalize_playtime
 from rewrite_ios_ir import bind_render_pre_update_timing, original_data_address, rewrite
 from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_colosseum_musyx_callback, adapt_frame_fifo_submit,
                            adapt_mix_cry_cue, adapt_mix_fx_allocation, adapt_mix_sound_cue, adapt_musyx_callback,
@@ -229,8 +230,11 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             try:
                 if xd and unit == 'game_pxdvs_GSAPI_GSgfxM_render':
                     text = bind_render_pre_update_timing(text)
-                ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
-                                       allow_variadic=allow_variadic, rel_ranges=regions), encoding='utf-8', newline='\n')
+                text = rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
+                               allow_variadic=allow_variadic, rel_ranges=regions)
+                if not xd and unit == 'game_main':
+                    text = normalize_playtime(text)
+                ios.write_text(text, encoding='utf-8', newline='\n')
             except ValueError as error:
                 result.update(状態='iOS適応失敗', 詳細=str(error)); return result
             backend = run(CLANG + ['--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',

@@ -105,5 +105,9 @@ void ARQPostRequest(void *request, uint32_t owner, uint32_t direction, uint32_t 
     orre_write_be32(record + 20, destination);
     orre_write_be32(record + 24, length);
     orre_write_be32(record + 28, callback_address);
+#if defined(ORRE_GC6E01_COMPLETIONS)
+    if (function && !orre_runtime_enqueue_completion(runtime, arq_complete, function, 0, request_address, 1)) abort();
+#else
     if (function && !orre_runtime_enqueue_first(runtime, arq_complete, function, 0, request_address)) abort();
+#endif
 }

@@ -21,6 +21,7 @@ typedef struct {
     int32_t result;
     uint32_t token;
     uint64_t queued_at;
+    int completion;
 } OrreRuntimeEvent;
 typedef struct { uint32_t mode, code; int force_menu; } OrreResetRequest;
 typedef struct {
@@ -130,6 +131,10 @@ int orre_runtime_active(const OrreRuntime *runtime);
 int orre_runtime_unbind(OrreRuntime *runtime);
 int orre_runtime_enqueue(OrreRuntime *runtime, OrreEventFunction function, void *context, int32_t result, uint32_t token);
 int orre_runtime_enqueue_first(OrreRuntime *runtime, OrreEventFunction function, void *context, int32_t result, uint32_t token);
+/* Console async completions can be serviced by a GC6E01 busy wait with IRQs masked. */
+int orre_runtime_enqueue_completion(OrreRuntime *runtime, OrreEventFunction function, void *context,
+                                    int32_t result, uint32_t token, int first);
+size_t orre_runtime_poll_completions(OrreRuntime *runtime);
 size_t orre_runtime_poll(OrreRuntime *runtime);
 /* 原作実行権内のGX処理からAIだけを進め、次の確認までのnsを返す。0は無効。 */
 uint64_t orre_runtime_service_render_audio(void *runtime);

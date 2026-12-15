@@ -25,7 +25,11 @@ static void report_task(void *context, int32_t offset, uint32_t generation) {
 }
 
 static void notify(OrreRuntime *runtime, int32_t offset) {
+#if defined(ORRE_GC6E01_DSP)
+    if (!orre_runtime_enqueue_completion(runtime, report_task, runtime, offset, runtime->dsp_generation, 0)) abort();
+#else
     if (!orre_runtime_enqueue(runtime, report_task, runtime, offset, runtime->dsp_generation)) abort();
+#endif
 }
 
 void *DSPAddTask(void *task) {
@@ -70,7 +74,7 @@ void DSPSendMailToDSP(uint32_t mail) {
     if (!destination) abort();
     colo_musyx_mix(destination);
     runtime->dsp_mixing = 0;
-    runtime->dsp_resume = (OrreRuntimeEvent){report_task, runtime, 0x2c, runtime->dsp_generation, 0};
+    runtime->dsp_resume = (OrreRuntimeEvent){.function=report_task,.context=runtime,.result=0x2c,.token=runtime->dsp_generation};
 }
 
 

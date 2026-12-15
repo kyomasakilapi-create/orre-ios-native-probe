@@ -73,16 +73,58 @@ int orre_runtime_unbind(OrreRuntime *r) {
 int orre_runtime_enqueue(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {
     if (!orre_runtime_active(r) || !fn || r->pending==ORRE_EVENT_LIMIT) return 0;
     size_t tail=(r->head+r->pending)%ORRE_EVENT_LIMIT;
-    r->events[tail]=(OrreRuntimeEvent){fn,context,result,token,0}; ++r->pending; return 1;
+    r->events[tail]=(OrreRuntimeEvent){.function=fn,.context=context,.result=result,.token=token}; ++r->pending; return 1;
 }
 int orre_runtime_enqueue_first(OrreRuntime *r, OrreEventFunction fn, void *context, int32_t result, uint32_t token) {
     if (!orre_runtime_active(r) || !fn || r->pending == ORRE_EVENT_LIMIT) return 0;
     r->head = (r->head + ORRE_EVENT_LIMIT - 1) % ORRE_EVENT_LIMIT;
     const uint64_t queued_at = r->xd_diagnostic_mode ? orre_runtime_ticks(r) : 0;
-    r->events[r->head] = (OrreRuntimeEvent){fn, context, result, token, queued_at};
+    r->events[r->head] = (OrreRuntimeEvent){.function=fn,.context=context,.result=result,.token=token,.queued_at=queued_at};
     ++r->pending;
     return 1;
 }
+int orre_runtime_enqueue_completion(OrreRuntime *r, OrreEventFunction fn, void *context,
+                                    int32_t result, uint32_t token, int first) {
+    int queued = first ? orre_runtime_enqueue_first(r, fn, context, result, token) :
+                         orre_runtime_enqueue(r, fn, context, result, token);
+    if (queued) {
+        const size_t offset = first ? 0 : r->pending - 1;
+        r->events[(r->head + offset) % ORRE_EVENT_LIMIT].completion = 1;
+    }
+    return queued;
+}
+
+size_t orre_runtime_poll_completions(OrreRuntime *r) {
+    if (!orre_runtime_active(r)) return 0;
+    const int interrupts = r->interrupts, polling = r->polling;
+    r->polling = 1;
+    size_t count = 0;
+    for (size_t budget = r->pending + 1; budget; --budget) {
+        size_t offset = 0;
+        for (; offset < r->pending; ++offset)
+            if (r->events[(r->head + offset) % ORRE_EVENT_LIMIT].completion) break;
+        OrreRuntimeEvent event;
+        if (offset < r->pending) {
+            event = r->events[(r->head + offset) % ORRE_EVENT_LIMIT];
+            --r->pending;
+            for (; offset < r->pending; ++offset)
+                r->events[(r->head + offset) % ORRE_EVENT_LIMIT] =
+                    r->events[(r->head + offset + 1) % ORRE_EVENT_LIMIT];
+        } else if (!r->audio_dispatching && r->dsp_resume.function) {
+            event = r->dsp_resume;
+            r->dsp_resume = (OrreRuntimeEvent){0};
+        } else {
+            break;
+        }
+        r->interrupts = interrupts;
+        event.function(event.context, event.result, event.token);
+        ++count;
+    }
+    r->interrupts = interrupts;
+    r->polling = polling;
+    return count;
+}
+
 static size_t dispatch_audio(OrreRuntime *r, uint64_t now) {
     const int interrupts = r->interrupts;
     r->interrupts = 0;

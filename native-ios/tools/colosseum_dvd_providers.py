@@ -135,7 +135,7 @@ def build_selected_dvd_provider(core, output, compiler):
     provider = output / 'dvd-init.ll'
     checked = output / 'dvd-init-selected.ll'
     built = output / 'dvd-init.o'
-    command = [*compiler, '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror']
+    command = [*compiler, '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_GC6E01_COMPLETIONS']
     subprocess.run([*command, '-S', '-emit-llvm', core / 'dvd_services.c', '-o', provider], check=True)
     source = replace_symbols(provider.read_text(encoding='utf-8'), {'DVDReadPrio': 'DVDRead'})
     checked.write_text(select_rules(source, DVD_EXPORTS), encoding='utf-8')
