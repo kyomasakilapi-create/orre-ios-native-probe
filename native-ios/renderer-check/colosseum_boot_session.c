@@ -80,10 +80,11 @@ int orre_gc6e01_boot_session_unbind(OrreGc6e01BootSession *session) {
 
 static int bind_prepared(OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo,
                          OrreDiscReader *reader, const OrreDiscDolMap *dol, const OrreExtraState *extra,
-                         uint32_t bss_size, const OrreGc6e01BootVideo *video, void *draw_interrupt_context) {
+                         uint32_t bss_size, const OrreGc6e01BootVideo *video, void *draw_interrupt_context,
+                         const OrreFunctionEntry *functions, size_t function_count) {
     uint32_t queue, video_irq, draw_irq;
     if (!session || session->runtime || !orre_gc6e01_arena_ready(runtime) || runtime->polling ||
-        orre_xd_fifo_window(fifo) != runtime->window || !dol || !dol->count ||
+        orre_xd_fifo_window(fifo) != runtime->window || !dol || !dol->count || !functions || !function_count ||
         dol->count > ORRE_DISC_DOL_REGION_LIMIT || !extra || extra->phase != 1 || !video ||
         !checked_storage(runtime->window, video->queue, 8, &queue) ||
         !checked_storage(runtime->window, video->interrupt_context, ORRE_CONTEXT_SIZE, &video_irq) ||
@@ -97,8 +98,7 @@ static int bind_prepared(OrreGc6e01BootSession *session, OrreRuntime *runtime, O
         !orre_guest_mem1(runtime->window, bss->address, bss->size) ||
         (uint64_t)GC6E01_GX_INIT_FIFO + GC6E01_GX_FIFO_SIZE > (uint64_t)bss->address + bss->size) return 0;
     void *object = orre_guest_mem1(runtime->window, GC6E01_GX_INIT_FIFO, GC6E01_GX_FIFO_SIZE);
-    if (!object || !orre_xd_fifo_sdk_bind_game(fifo, object, orre_colosseum_functions,
-                                              orre_colosseum_function_count, extra)) return 0;
+    if (!object || !orre_xd_fifo_sdk_bind_game(fifo, object, functions, function_count, extra)) return 0;
 
     session->runtime = runtime;
     session->dispatch = orre_xd_fifo_sdk_game_dispatch();
@@ -121,13 +121,22 @@ static int bind_prepared(OrreGc6e01BootSession *session, OrreRuntime *runtime, O
     return 0;
 }
 
-int orre_gc6e01_boot_session_bind(OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo,
-                                  OrreDiscReader *reader, const OrreDiscDolMap *dol, const OrreExtraState *extra,
-                                  const OrreGc6e01BootVideo *video, void *draw_interrupt_context) {
+int orre_gc6e01_boot_session_bind_with_functions(
+    OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo, OrreDiscReader *reader,
+    const OrreDiscDolMap *dol, const OrreExtraState *extra, const OrreGc6e01BootVideo *video,
+    void *draw_interrupt_context, const OrreFunctionEntry *functions, size_t function_count) {
     OrreDiscRevision revision;
     OrreDiscLayout layout;
     if (!session || session->runtime || !reader ||
         !orre_disc_reader_revision(reader, &revision) || !orre_disc_revision_is_pinned_colosseum(&revision) ||
         !orre_disc_reader_inspect(reader, &layout)) return 0;
-    return bind_prepared(session, runtime, fifo, reader, dol, extra, layout.bss_size, video, draw_interrupt_context);
+    return bind_prepared(session, runtime, fifo, reader, dol, extra, layout.bss_size, video, draw_interrupt_context,
+                         functions, function_count);
+}
+
+int orre_gc6e01_boot_session_bind(OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo,
+                                  OrreDiscReader *reader, const OrreDiscDolMap *dol, const OrreExtraState *extra,
+                                  const OrreGc6e01BootVideo *video, void *draw_interrupt_context) {
+    return orre_gc6e01_boot_session_bind_with_functions(session, runtime, fifo, reader, dol, extra, video,
+        draw_interrupt_context, orre_colosseum_functions, orre_colosseum_function_count);
 }

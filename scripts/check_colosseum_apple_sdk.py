@@ -30,7 +30,7 @@ def report_failure_location(output):
 
 def link_summary(result):
     phases = ('all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots',
-              'entry_and_title_roots', 'boot_session_and_rel_roots')
+              'entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_session_and_rel_roots')
     return [f'{phase}: 未解決 {result[phase]["undefined_count"]}、重複 {result[phase]["duplicate_count"]}、'
             f'終了コード {result[phase]["exit_code"]}' for phase in phases if phase in result]
 

@@ -25,6 +25,7 @@ from xd_static_tools import compiler, compiler_include, linker
 
 
 BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', 'orre_gc6e01_boot_session_unbind')
+BOOT_SERVICE_ROOTS = ('orre_gc6e01_boot_session_bind_with_functions', 'orre_gc6e01_boot_session_unbind')
 TITLE_ROOTS = ('fn_80020618', 'titleMenuMain')
 
 
@@ -271,6 +272,9 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                 command, directory, objects, True, apple_options=apple_options,
                 roots=(*roots, *TITLE_ROOTS), name='entry-title')
             result['boot_session'] = {'test_roots': list(BOOT_SESSION_ROOTS), 'boot_called': False}
+            result['boot_services_and_rel_roots'] = strict_link(
+                command, directory, objects, True, apple_options=apple_options,
+                roots=(*roots, *BOOT_SERVICE_ROOTS), name='boot-services-rel')
             result['boot_session_and_rel_roots'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=(*roots, *BOOT_SESSION_ROOTS), name='boot-session-rel')
@@ -279,7 +283,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         dvd_symbols = {'_DVDInit', *('_' + symbol for symbol in DVD_ROOTS)}
         phases = ['all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots']
         if boot_session_included:
-            phases.extend(('entry_and_title_roots', 'boot_session_and_rel_roots'))
+            phases.extend(('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_session_and_rel_roots'))
         for phase in phases:
             link = result[phase]
             conflicts = dvd_symbols.intersection(link['undefined_symbols'] + link['duplicate_symbols'])
@@ -289,7 +293,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     labels = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel else ())
     if boot_session_included:
-        labels += ('entry_and_title_roots', 'boot_session_and_rel_roots')
+        labels += ('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_session_and_rel_roots')
     for label in labels:
         counts = result[label]
         print(f'{label}: 未解決 {counts["undefined_count"]}、重複 {counts["duplicate_count"]}')

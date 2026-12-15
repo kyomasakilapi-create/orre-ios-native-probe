@@ -37,6 +37,11 @@ typedef struct {
 int orre_gc6e01_boot_session_bind(OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo,
                                   OrreDiscReader *reader, const OrreDiscDolMap *dol, const OrreExtraState *extra,
                                   const OrreGc6e01BootVideo *video, void *draw_interrupt_context);
+/* 呼出側が所有する関数表を使う。全表をリンクに含めないサービス単体の検査にも使える。 */
+int orre_gc6e01_boot_session_bind_with_functions(
+    OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo, OrreDiscReader *reader,
+    const OrreDiscDolMap *dol, const OrreExtraState *extra, const OrreGc6e01BootVideo *video,
+    void *draw_interrupt_context, const OrreFunctionEntry *functions, size_t function_count);
 /* 原作と追加サービスを止めた後、FIFOやゲスト窓の破棄前に呼ぶ。
  * VI待機中のスレッドが残っている場合は解除を拒否する。失敗時はsessionを保持する。 */
 int orre_gc6e01_boot_session_unbind(OrreGc6e01BootSession *session);

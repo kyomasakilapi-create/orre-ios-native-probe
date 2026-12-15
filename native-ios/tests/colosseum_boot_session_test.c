@@ -188,31 +188,43 @@ int main(int argc, char **argv) {
     void *video_queue = orre_guest_mem1(&window, 0x80010800, 8);
     retrace.interrupt_context = orre_guest_mem1(&window, 0x80010900, ORRE_CONTEXT_SIZE);
     OrreGc6e01BootVideo video = {video_queue, retrace.interrupt_context, 0, present_frame, &retrace};
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     OSSetArenaHi(orre_guest_main(&window, 0x81c00000, 0));
 
     CHECK(!orre_gc6e01_boot_session_bind(&session, &runtime, &fifo, reader, &dol, &extra, &video, draw_context));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0xf00, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0xf00, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     OrreDiscDolMap outside_bss = dol;
     outside_bss.regions[dol.count - 1].address = 0x803fb000;
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &outside_bss, &extra, 0x1000, &video, draw_context));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, NULL, &dol, &extra, 0x1000, &video, draw_context));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, NULL));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, video_queue));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &outside_bss, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, NULL, &dol, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, NULL,
+                         orre_colosseum_functions, orre_colosseum_function_count));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, video_queue,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     if (window.mem1_uncached) {
         void *alias = window.mem1_uncached + 0x10900;
-        CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, alias));
+        CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, alias,
+                             orre_colosseum_functions, orre_colosseum_function_count));
     }
     reject_draw_bind = 1;
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     reject_draw_bind = 0;
     video.dtv = 2;
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     video.dtv = 0;
     CHECK(!session.runtime && !orre_dispatch_current() && !orre_gc6e01_rel_runtime_current() && !sdk.failed_lookup);
     CHECK(!DVDGetCurrentDiskID() && !draw_runtime && !runtime.source_count);
 
-    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000,
+                         &video, draw_context, NULL, 0));
+    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     CHECK(init_fifo == orre_guest_mem1(&window, 0x803fcd58, 0x80));
     CHECK(session.dispatch == orre_dispatch_current() && session.dvd.dispatch == session.dispatch &&
           session.rel.dispatch == session.dispatch && orre_gc6e01_rel_runtime_current() == &session.rel &&
@@ -231,7 +243,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     CHECK(!orre_runtime_unbind(&runtime));
-    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     CHECK(!orre_runtime_poll(&runtime) && !retrace.presented);
     void *game_context = orre_guest_mem1(&window, 0x80010c00, ORRE_CONTEXT_SIZE);
     OSSetCurrentContext(game_context);
@@ -285,7 +298,8 @@ int main(int argc, char **argv) {
     runtime.xd_diagnostic_mode = 0;
     now = 51000000;
     CHECK(!orre_runtime_poll(&runtime) && retrace.post == 2);
-    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context));
+    CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
+                         orre_colosseum_functions, orre_colosseum_function_count));
     CHECK(!VIGetRetraceCount() && !VIGetCurrentFrameBuffer());
     CHECK(!sdk.failed_lookup && orre_gc6e01_boot_session_unbind(&session) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
