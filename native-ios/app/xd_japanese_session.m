@@ -1,6 +1,7 @@
 #import "xd_japanese_session.h"
 #import "expanded/xd_text_pack.h"
 #import <CoreFoundation/CoreFoundation.h>
+#import <dispatch/dispatch.h>
 #include "xd_japanese_fonts.h"
 #include "xd_message_source.h"
 #include <errno.h>
