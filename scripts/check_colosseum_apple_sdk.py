@@ -28,6 +28,13 @@ def report_failure_location(output):
                 print(f'{path.relative_to(REPO)}:{location[2]} {location[3]}', flush=True)
 
 
+def link_summary(result):
+    phases = ('all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots',
+              'entry_and_title_roots', 'boot_session_and_rel_roots')
+    return [f'{phase}: 未解決 {result[phase]["undefined_count"]}、重複 {result[phase]["duplicate_count"]}、'
+            f'終了コード {result[phase]["exit_code"]}' for phase in phases if phase in result]
+
+
 def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
     root, cache = root.resolve(), cache.resolve()
     if root.exists():
@@ -90,14 +97,8 @@ def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
                   dol_entries=entries['dol_entries'], rel_entries=entries['rel_candidates'], rom_input=False)
     (report.parent / 'gc6e01-apple-sdk-link.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     print('対象 GC6E01 / iPhone SDK ' + result['iphoneos_sdk_version'])
-    phases = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel_zstd_headers else ())
-    if 'entry_and_title_roots' in result:
-        phases += ('entry_and_title_roots',)
-    if 'boot_session_and_rel_roots' in result:
-        phases += ('boot_session_and_rel_roots',)
-    for phase in phases:
-        link = result[phase]
-        print(f'{phase}: 未解決 {link["undefined_count"]}、重複 {link["duplicate_count"]}、終了コード {link["exit_code"]}')
+    for line in link_summary(result):
+        print(line)
     if title := result.get('entry_and_title_roots'):
         symbols = [symbol for symbol in title['undefined_symbols']
                    if re.fullmatch(r'[A-Za-z_.$][A-Za-z0-9_.$]*', symbol)]

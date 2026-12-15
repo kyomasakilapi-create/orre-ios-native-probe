@@ -402,6 +402,25 @@ jobs:
           python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
             --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/gc6e01-metal-build" \
             --rel-zstd-headers "$RUNNER_TEMP/gc6e01-zstd"
+      - name: GC6E01のリンク結果をジョブ要約に記録
+        run: |
+          python3 - "$RUNNER_TEMP/gc6e01-audit/reports/gc6e01-apple-sdk-link.json" <<'PY'
+          from pathlib import Path
+          import json
+          import os
+          import re
+          import sys
+          from scripts.check_colosseum_apple_sdk import link_summary
+          report = json.loads(Path(sys.argv[1]).read_text())
+          lines = link_summary(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('## GC6E01 iPhone SDK\n\n' + ''.join(f'- {line}\n' for line in lines))
+          for line in lines:
+              print(f'::notice title=GC6E01 strict link::{line}')
+          for symbol in report.get('entry_and_title_roots', {}).get('undefined_symbols', []):
+              if re.fullmatch(r'[A-Za-z_.$][A-Za-z0-9_.$]*', symbol):
+                  print(f'G1 未解決シンボル {symbol}')
+          PY
       - name: 合成ゲストでスケジューラーの抑止と再開を検証
         run: |
           python3 native-ios/tools/check_os_threads.py \
