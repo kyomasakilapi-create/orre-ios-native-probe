@@ -33,7 +33,7 @@ typedef struct {
     int fast_forward_held, fast_forward_latched;
 } OrreXdFrameTiming;
 typedef enum {
-    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_ARAM_COPY, ORRE_WORK_COUNT
+    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_ARAM_COPY, ORRE_WORK_FX_LOAD, ORRE_WORK_COUNT
 } OrreWorkKind;
 typedef struct {
     uint64_t ticks[ORRE_WORK_COUNT], max_arq_delay_ticks;
@@ -96,6 +96,7 @@ typedef struct {
     uint32_t (*serial_probe)(void *context, unsigned channel);
     void (*serial_retrace)(void *context, uint64_t now, uint64_t period, unsigned tv_format);
     uint32_t dsp_task, dsp_generation;
+    OrreRuntimeEvent dsp_resume;
     int dsp_initialized, dsp_receiving_list, dsp_mixing;
     uint32_t shadow_side_table, shadow_side_size;
     uint32_t reset_head, reset_code;
@@ -111,7 +112,7 @@ typedef struct {
     OrreWaitNanoseconds wait;
     void *wait_context;
     OrreWorkMetrics work_metrics;
-    uint64_t work_started[ORRE_WORK_COUNT];
+    uint64_t work_started[ORRE_WORK_COUNT], work_ended[ORRE_WORK_COUNT];
 } OrreRuntime;
 /* 同時実行は一つ。協調OSスレッドの実行権はos_threads側で制御する。
  * clock/contextとwindowはunbindまで保持する。callbackはpollを呼んだスタック上で動く。 */

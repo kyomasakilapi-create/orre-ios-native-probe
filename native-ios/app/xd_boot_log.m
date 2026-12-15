@@ -3,8 +3,8 @@
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
-       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 512,
-       AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 300,
+       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 600,
+       AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 400,
        JapaneseLimit = 60000, WidthHistoryLimit = 3, WidthArchiveLength = 24000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
@@ -101,7 +101,7 @@ static NSString *AudioWindows(NSDictionary *run) {
     if (![events isKindOfClass:NSArray.class] || events.count > AudioEventLimit ||
         ![windows isKindOfClass:NSArray.class] || windows.count > AudioWindowLimit || !events.count) return nil;
     NSMutableString *text = [NSMutableString stringWithFormat:
-        @"\n技の開始・補充無音の前後2秒（省略されたイベント %@件）\n", run[@"audioEventsDropped"] ?: @0];
+        @"\n音のタイムラインと技・補充無音の前後2秒（省略されたイベント %@件）\n", run[@"audioEventsDropped"] ?: @0];
     for (NSDictionary *event in events) {
         if (![event isKindOfClass:NSDictionary.class]) continue;
         double first = [event[@"first"] doubleValue], last = [event[@"last"] doubleValue];
@@ -110,6 +110,7 @@ static NSString *AudioWindows(NSDictionary *run) {
         [text appendFormat:@"%.3f秒 %@", first, label];
         if (last > first) [text appendFormat:@"（最終 %.3f秒）", last];
         [text appendString:@"\n"];
+        if (event[@"includeWindows"] && ![event[@"includeWindows"] boolValue]) continue;
         double earliest = NSNotFound, covered = 0;
         for (NSDictionary *window in windows) {
             if (![window isKindOfClass:NSDictionary.class]) continue;

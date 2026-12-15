@@ -13,7 +13,7 @@ import sys
 
 from rewrite_ios_ir import bind_render_pre_update_timing, rewrite
 from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_frame_fifo_submit,
-                           adapt_mix_cry_cue, adapt_mix_sound_cue, adapt_musyx_callback,
+                           adapt_mix_cry_cue, adapt_mix_fx_allocation, adapt_mix_sound_cue, adapt_musyx_callback,
                            adapt_musyx_jump_probe, adapt_musyx_pcm, adapt_musyx_stream)
 from xd_japanese_source import (adapt_japanese_dialogue, adapt_japanese_lookup, adapt_japanese_menu, adapt_title_sprite_trace, adapt_trainer_battle,
                                 adapt_official_archive_origin, adapt_official_deck, adapt_official_trainer, adapt_official_boot_banks, adapt_official_floor_banks)
@@ -93,6 +93,7 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     source = adapted
                 audio_adapter = {'musyx_runtime_hw_dolphin': adapt_musyx_callback,
                                  'musyx_runtime_stream': adapt_musyx_stream,
+                                 'musyx_runtime_synth': adapt_mix_fx_allocation,
                                  'game_pxdvs_GSAPI_GSsnd_sndStream': adapt_bgm_refill_trace,
                                  'game_pxdvs_GSAPI_GSsnd_GSsnd': adapt_mix_sound_cue,
                                  'game_pxdvs_app_fight_fightPokemon': adapt_mix_cry_cue}.get(unit)
@@ -151,11 +152,14 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             text = arm.read_text(encoding='utf-8')
             audio_hook = {'musyx_runtime_hw_dolphin': 'orre_xd_audio_synth_callback',
                           'musyx_runtime_stream': 'orre_xd_audio_stream_backlog',
+                          'musyx_runtime_synth': 'orre_xd_audio_fx_fail',
                           'game_pxdvs_GSAPI_GSsnd_sndStream': 'orre_xd_audio_bgm_refill_wait',
                           'game_pxdvs_GSAPI_GSsnd_GSsnd': 'orre_xd_mix_probe_cue',
                           'game_pxdvs_app_fight_fightPokemon': 'orre_xd_mix_probe_cry'}.get(unit)
             if audio_hook and f'call void @{audio_hook}(' not in text:
                 raise ValueError('音声計測の既存IRを再生成してください: ' + unit)
+            if unit == 'musyx_runtime_hw_dolphin' and 'call void @orre_xd_audio_musyx_ring(' not in text:
+                raise ValueError('MusyXの転送バッファーの既存IRを再生成してください')
             if unit == 'port_musyx_dsp' and any(f'call void @{name}(' not in text
                                                for name in ('orre_xd_musyx_output', 'orre_xd_musyx_voices',
                                                             'orre_xd_mix_probe_voice', 'orre_xd_mix_probe_aux')):

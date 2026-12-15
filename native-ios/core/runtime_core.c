@@ -88,6 +88,11 @@ static size_t dispatch_audio(OrreRuntime *r, uint64_t now) {
     r->interrupts = 0;
     r->audio_dispatching = 1;
     const size_t count = r->audio.dispatch(r->audio.context, now);
+    // The port's DSP mix runs synchronously inside the DMA callback. Deliver its completion
+    // on the guest owner after that callback unwinds, even inside a masked GX wait.
+    const OrreRuntimeEvent completion = r->dsp_resume;
+    r->dsp_resume = (OrreRuntimeEvent){0};
+    if (completion.function) completion.function(completion.context, completion.result, completion.token);
     r->audio_dispatching = 0;
     r->interrupts = interrupts;
     return count;
@@ -207,7 +212,9 @@ int orre_runtime_work_begin(OrreRuntime *r, OrreWorkKind kind) {
 
 void orre_runtime_work_end(OrreRuntime *r, OrreWorkKind kind, int started) {
     if (!started) return;
-    r->work_metrics.ticks[kind] += orre_runtime_ticks(r) - r->work_started[kind];
+    const uint64_t ended = orre_runtime_ticks(r);
+    r->work_metrics.ticks[kind] += ended - r->work_started[kind];
+    r->work_ended[kind] = ended;
     r->work_started[kind] = 0;
 }
 

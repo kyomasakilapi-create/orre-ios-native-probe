@@ -17,7 +17,11 @@ struct OrreMixProbe {
     int16_t limited[ORRE_AI_BLOCK * 2];
     OrreMixJumpNote pending[ORRE_MIX_PROBE_LIMIT];
     uint64_t now, second;
-    struct { uint64_t at; uint32_t vid, sound, effect, cry; } cues[128];
+    struct {
+        uint64_t at;
+        uint32_t vid, sound, effect, cry, move, sequence;
+        unsigned playing, seen, stopped;
+    } cues[128];
     uint64_t cry_at;
     uint32_t cry_sound, cue_head;
     unsigned pending_count, samples_this_second;
@@ -37,6 +41,50 @@ static AudioInterface *probe_interface(void) {
     return runtime && runtime->xd_diagnostic_mode ? runtime->audio.context : NULL;
 }
 
+static void trace_fx(AudioInterface *ai, unsigned kind, uint64_t at, unsigned sound,
+                     unsigned effect, unsigned detail, unsigned move, unsigned sequence) {
+    if (!ai->probe || !move) return;
+    const uint64_t second = at / UINT64_C(1000000000);
+    if (ai->fx_trace_second != second) {
+        ai->fx_trace_second = second;
+        ai->fx_trace_count = 0;
+    }
+    if (ai->fx_trace_count++ >= 12) {
+        ++ai->metrics.trace_dropped;
+        return;
+    }
+    trace_event(&ai->metrics, (OrreAudioTraceEvent){.first_ns=at, .last_ns=at, .kind=kind,
+        .value=effect, .detail=detail, .move=move, .sequence=sequence, .sound=sound});
+}
+
+static unsigned recent_move(const AudioInterface *ai, uint64_t at) {
+    return ai->diagnostic_move_at && at - ai->diagnostic_move_at < UINT64_C(5000000000)
+        ? ai->diagnostic_move : 0;
+}
+
+void orre_xd_audio_fx_request(uint32_t sound, uint32_t effect) {
+    AudioInterface *ai = probe_interface();
+    if (!ai) return;
+    ai->fx_failure = ORRE_FX_UNKNOWN;
+    ++ai->metrics.fx_requested;
+    const uint64_t at = orre_host_monotonic_ns(NULL);
+    trace_fx(ai, ORRE_AUDIO_TRACE_FX_REQUEST, at, sound, effect, 0, recent_move(ai, at), ai->diagnostic_sequence);
+}
+
+void orre_xd_audio_fx_fail(uint32_t effect, uint32_t reason) {
+    (void)effect;
+    AudioInterface *ai = probe_interface();
+    if (ai) ai->fx_failure = reason;
+}
+
+int orre_xd_audio_fx_load_begin(void) {
+    return orre_runtime_work_begin(orre_runtime_current(), ORRE_WORK_FX_LOAD);
+}
+
+void orre_xd_audio_fx_load_end(int measured) {
+    if (measured) orre_runtime_work_end(orre_runtime_current(), ORRE_WORK_FX_LOAD, measured);
+}
+
 void orre_xd_mix_probe_cry(uint32_t sound) {
     AudioInterface *ai = probe_interface();
     if (!ai || !ai->probe) return;
@@ -46,10 +94,20 @@ void orre_xd_mix_probe_cry(uint32_t sound) {
 
 void orre_xd_mix_probe_cue(uint32_t vid, uint32_t sound, uint32_t effect) {
     AudioInterface *ai = probe_interface();
-    if (!ai || !ai->probe || vid == UINT32_MAX) return;
+    if (!ai || !ai->probe) return;
+    const uint64_t now = orre_host_monotonic_ns(NULL);
+    const unsigned move = recent_move(ai, now);
+    if (vid == UINT32_MAX) {
+        ++ai->metrics.fx_failed;
+        trace_fx(ai, ORRE_AUDIO_TRACE_FX_FAILED, now, sound, effect, ai->fx_failure, move, ai->diagnostic_sequence);
+        return;
+    }
+    trace_fx(ai, ORRE_AUDIO_TRACE_FX_ALLOCATED, now, sound, effect, vid, move, ai->diagnostic_sequence);
     OrreMixProbe *p = ai->probe;
     const unsigned i = p->cue_head++ % 128;
-    const uint64_t now = orre_host_monotonic_ns(NULL);
+    p->cues[i].move = move;
+    p->cues[i].sequence = ai->diagnostic_sequence;
+    p->cues[i].playing = p->cues[i].seen = p->cues[i].stopped = 0;
     p->cues[i].at = now;
     p->cues[i].vid = vid;
     p->cues[i].sound = sound;
@@ -75,6 +133,7 @@ int orre_xd_mix_probe_begin(void) {
         p->samples_this_second = 0;
     }
     memset(p->aux, 0, sizeof p->aux);
+    for (unsigned i = 0; i < 128; ++i) p->cues[i].seen = 0;
     for (unsigned i = 0; i < ORRE_MIX_PROBE_VOICES; ++i) {
         p->voices[i].before = p->voices[i].present;
         p->voices[i].present = 0;
@@ -98,13 +157,27 @@ void orre_xd_mix_probe_voice(uint32_t slot, uint32_t voice, uint32_t sample, uin
     if (continued) kind = v->note.kind;
     v->note = (OrreMixVoiceNote){.slot=slot, .voice=voice, .sample=sample, .format=format, .kind=kind,
                                .to_end=end, .since_start=age, .flags=change, .sound=sound, .effect=effect};
-    if (kind == 2 && sound == UINT32_MAX && vid != UINT32_MAX)
+    if ((kind == 2 || kind == 3) && vid != UINT32_MAX)
         for (unsigned offset = 1; offset <= 128 && offset <= p->cue_head; ++offset) {
             const unsigned i = (p->cue_head - offset) % 128;
             if (p->cues[i].vid != vid) continue;
             v->note.sound = p->cues[i].sound;
             v->note.effect = p->cues[i].effect;
             if (p->cues[i].cry) v->note.kind = 3;
+            if (p->cues[i].move && !p->cues[i].stopped) {
+                for (unsigned frame = 0; frame < ORRE_AI_BLOCK; ++frame) {
+                    const unsigned char *row = bytes + (frame * PROBE_WORDS + PROBE_FLAGS) * 4;
+                    if (!(orre_read_be32(row) & ORRE_MIX_PLAYING)) continue;
+                    p->cues[i].seen = 1;
+                    if (!p->cues[i].playing) {
+                        p->cues[i].playing = 1;
+                        ++ai->metrics.fx_played;
+                        trace_fx(ai, ORRE_AUDIO_TRACE_FX_PLAY, p->now, p->cues[i].sound, p->cues[i].effect,
+                            vid, p->cues[i].move, p->cues[i].sequence);
+                    }
+                    break;
+                }
+            }
             break;
         }
     v->present = 1;
@@ -257,6 +330,13 @@ static void finish_mix_probe(AudioInterface *ai, const int64_t *raw) {
             voice->note.flags |= entry[PROBE_FLAGS] & ORRE_MIX_LOOPING;
             break;
         }
+    }
+    for (unsigned i = 0; i < 128; ++i) {
+        if (!p->cues[i].playing || p->cues[i].stopped || p->cues[i].seen) continue;
+        p->cues[i].stopped = 1;
+        ++ai->metrics.fx_stopped;
+        trace_fx(ai, ORRE_AUDIO_TRACE_FX_STOP, p->now, p->cues[i].sound, p->cues[i].effect,
+            p->cues[i].vid, p->cues[i].move, p->cues[i].sequence);
     }
     p->capture = 0;
     p->have_tail = 1;

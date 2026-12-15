@@ -3,11 +3,19 @@ import re
 
 
 def adapt_musyx_callback(source):
-    call = '  userCallback();'
-    if source.count(call) != 1:
-        raise ValueError('固定版MusyXのフレームコールバックが一致しません')
-    return 'extern void orre_xd_audio_synth_callback(void);\n' + source.replace(
-        call, '  orre_xd_audio_synth_callback();\n' + call)
+    hooks = ('extern void orre_xd_audio_synth_callback(void);\n'
+             'extern void orre_xd_audio_synth_blocked(unsigned);\n'
+             'extern void orre_xd_audio_musyx_ring(void*);\n')
+    for old, new in (
+        ('  userCallback();', '  orre_xd_audio_synth_callback();\n  userCallback();'),
+        ('  if (salLogicActive) {', '  if (salLogicActive) {\n    orre_xd_audio_synth_blocked(2);'),
+        ('    salLogicIsWaiting = 1;', '    orre_xd_audio_synth_blocked(1);\n    salLogicIsWaiting = 1;'),
+        ('    userCallback = callback;', '    orre_xd_audio_musyx_ring(salAIBufferBase);\n    userCallback = callback;'),
+    ):
+        if source.count(old) != 1:
+            raise ValueError('固定版MusyXのDMA通知箇所が一致しません')
+        source = source.replace(old, new)
+    return hooks + source
 
 
 def adapt_bgm_refill_trace(source):
@@ -173,11 +181,40 @@ static u32 orreProbeFrames[FRAME][5];''')
 
 
 def adapt_mix_sound_cue(source):
-    call = '    w->voice = sndFXStartEx(d->fxid, vol, w->pan, 0);'
-    if source.count(call) != 1:
-        raise ValueError('固定版GSsndの効果音開始箇所が一致しません')
-    return ('extern "C" void orre_xd_mix_probe_cue(unsigned, unsigned, unsigned);\n'
-            + source.replace(call, call + '\n    orre_xd_mix_probe_cue(w->voice, id, d->fxid);'))
+    start = source.index('static u8 _sndPlaySE(SndData* d, u32 id, u8 vol) {')
+    end = source.index('\nstatic u8 _sndPlayBGM(', start)
+    function = source[start:end]
+    for old, new in (
+        ('    SndWork* w;', '    SndWork* w;\n    orre_xd_audio_fx_request(id, d->fxid);'),
+        ('        GSsndOpen(id, 0, 0);', '        int measured = orre_xd_audio_fx_load_begin();\n'
+         '        GSsndOpen(id, 0, 0);\n        orre_xd_audio_fx_load_end(measured);'),
+        ('    if (!w) {', '    if (!w) {\n        orre_xd_audio_fx_fail(d->fxid, 3);\n'
+         '        orre_xd_mix_probe_cue(0xFFFFFFFFu, id, d->fxid);'),
+        ('    w->voice = sndFXStartEx(d->fxid, vol, w->pan, 0);',
+         '    w->voice = sndFXStartEx(d->fxid, vol, w->pan, 0);\n'
+         '    orre_xd_mix_probe_cue(w->voice, id, d->fxid);'),
+    ):
+        if function.count(old) != 1:
+            raise ValueError('固定版GSsndの効果音開始箇所が一致しません')
+        function = function.replace(old, new)
+    hooks = ('extern "C" void orre_xd_mix_probe_cue(unsigned, unsigned, unsigned);\n'
+             'extern "C" void orre_xd_audio_fx_request(unsigned, unsigned);\n'
+             'extern "C" void orre_xd_audio_fx_fail(unsigned, unsigned);\n'
+             'extern "C" int orre_xd_audio_fx_load_begin(void);\n'
+             'extern "C" void orre_xd_audio_fx_load_end(int);\n')
+    return hooks + source[:start] + function + source[end:]
+
+
+def adapt_mix_fx_allocation(source):
+    start = source.index('u32 synthFXStart(')
+    end = source.index('\n#if MUSY_VERSION >= MUSY_VERSION_CHECK(2, 0, 1)\nint synthCheckFXRealloc', start)
+    function = source[start:end]
+    marker = '  return v;'
+    if function.count(marker) != 1:
+        raise ValueError('固定版MusyXの効果音確保箇所が一致しません')
+    function = function.replace(marker, '  if (v == 0xFFFFFFFFu) orre_xd_audio_fx_fail(fid, fx == NULL ? 1 : 2);\n' + marker)
+    return ('extern void orre_xd_audio_fx_fail(unsigned, unsigned);\n'
+            + source[:start] + function + source[end:])
 
 
 def adapt_mix_cry_cue(source):

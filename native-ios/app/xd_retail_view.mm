@@ -2007,21 +2007,54 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         audioWindowSummary = [NSString stringWithFormat:
             @"FIFO %.1fms ／ DMA %u（最大間隔 %.1fms） ／ DSPボイス %@ ／ DVD %.1fms"
              " ／ ARAM %u回 %.1fms ／ ARQ通知 %u回 最大待ち %.1fms ／ 待機 %u/%u%@"
-             " ／ 描画ms 命令%.1f 頂点%.1f TEV%.1f 素材%.1f Metal%.1f 待ち%.1f",
+             " ／ 描画ms 命令%.1f 頂点%.1f TEV%.1f 素材%.1f Metal%.1f 待ち%.1f"
+             " ／ 合成%u 不足%u 未更新PCM%u ／ 効果音 要求%u 失敗%u 再生%u 停止%u",
             ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]), audio.dma_dispatches, ms(audio.dma_max_gap_ticks),
             voices, ms(audio.work.ticks[ORRE_WORK_DVD_READ]), audio.work.aram_copies,
             ms(audio.work.ticks[ORRE_WORK_ARAM_COPY]), audio.work.arq_completions,
             ms(audio.work.max_arq_delay_ticks), audio.queued, audio.target_buffers,
             audioWindow > 2.0 ? @" ／ 2秒超の計測区間（中断等を含む）" : @"",
             renderMS(ORRE_RENDER_FIFO), renderMS(ORRE_RENDER_VERTEX), renderMS(ORRE_RENDER_TEV),
-            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT)];
+            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT),
+            audio.synth_callbacks, audio.dma_synth_missed, audio.dma_stale,
+            audio.fx_requested, audio.fx_failed, audio.fx_played, audio.fx_stopped];
         NSArray<NSString *> *routes = @[@"その他", @"スピーカー", @"Bluetooth A2DP"];
         for (unsigned i = 0; i < audio.trace_count; ++i) {
             const OrreAudioTraceEvent &event = audio.trace[i];
-            NSString *name = event.kind == ORRE_AUDIO_TRACE_MOVE
-                ? [NSString stringWithFormat:@"技ID %u 演出 %u 開始", event.value, event.detail]
-                : [NSString stringWithFormat:@"%@ 補充無音 %uバッファー", routes[event.value < routes.count ? event.value : ORRE_AUDIO_ROUTE_OTHER], event.detail];
-            [trace addObject:@{@"first":@(sinceBoot(event.first_ns)), @"last":@(sinceBoot(event.last_ns)), @"label":name}];
+            NSString *name;
+            BOOL includeWindows = YES;
+            if (event.kind == ORRE_AUDIO_TRACE_MOVE) {
+                name = [NSString stringWithFormat:@"技ID %u 演出 %u 開始", event.value, event.detail];
+            } else if (event.kind == ORRE_AUDIO_TRACE_SILENCE) {
+                name = [NSString stringWithFormat:@"%@ 補充無音 %uバッファー",
+                    routes[event.value < routes.count ? event.value : ORRE_AUDIO_ROUTE_OTHER], event.detail];
+            } else if (event.kind == ORRE_AUDIO_TRACE_DMA) {
+                NSString *const phases[] = {@"FIFO・描画待ち", @"DVD", @"VI", @"描画準備", @"ARAM", @"効果音の読込"};
+                static_assert(std::size(phases) == ORRE_WORK_COUNT);
+                NSMutableArray<NSString *> *work = [NSMutableArray array];
+                for (unsigned k = 0; k < ORRE_WORK_COUNT; ++k)
+                    if (event.value & (1u << k)) [work addObject:phases[k]];
+                NSString *reason = event.flags & ORRE_AUDIO_SYNTH_DSP_PENDING ? @"DSP完了待ち" :
+                    event.flags & ORRE_AUDIO_SYNTH_ACTIVE ? @"合成コールバック実行中" : @"保留理由なし";
+                name = [NSString stringWithFormat:
+                    @"DMA 合成%@ ／ PCM %@ ／ %@ ／ 原作スレッド %08X ／ 処理 %@ ／ 通知待ち %u件",
+                    event.flags & ORRE_AUDIO_DMA_NO_SYNTH ? @"なし" : @"あり",
+                    event.flags & ORRE_AUDIO_DMA_STALE ? @"未更新・フェード" : @"通常",
+                    reason, event.thread, work.count ? [work componentsJoinedByString:@"・"] : @"分類なし", event.detail];
+                includeWindows = NO;
+            } else {
+                NSString *const phases[] = {@"要求", @"確保", @"確保失敗", @"再生", @"停止"};
+                NSString *const reasons[] = {@"不明", @"効果音表に未登録", @"MusyXの声部開始失敗", @"音源を開けない", @"原作が失敗を返した"};
+                NSString *detail = event.kind == ORRE_AUDIO_TRACE_FX_FAILED
+                    ? reasons[MIN(event.detail, 4u)]
+                    : event.kind == ORRE_AUDIO_TRACE_FX_REQUEST ? @"" : [NSString stringWithFormat:@"VID %u", event.detail];
+                name = [NSString stringWithFormat:@"技ID %u 演出 %u 音ID %u 効果ID %u %@ %@",
+                    event.move, event.sequence, event.sound, event.value,
+                    phases[event.kind - ORRE_AUDIO_TRACE_FX_REQUEST], detail];
+                includeWindows = NO;
+            }
+            [trace addObject:@{@"first":@(sinceBoot(event.first_ns)), @"last":@(sinceBoot(event.last_ns)),
+                @"label":name, @"includeWindows":@(includeWindows)}];
         }
     }
     const unsigned displayed = _uiFrames.load();
@@ -2046,14 +2079,15 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@ ／ ゲーム時計 %.1f%% ／ 原作ロック間隔 %uリトレース",
         gameFPS, displayFPS, maxGap, touchTiming, 100.0 * gameTimeRate, consoleStep]];
     NSString *sample = [NSString stringWithFormat:
-        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム消費（通常の半分を含む）最大%u標本 更新前の残り %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム消費（通常の半分を含む）最大%u標本 更新前の残り %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u 不足%u フェード%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
         audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming,
         100.0 * gameTimeRate, consoleStep, renderMS(ORRE_RENDER_WAIT), v(ORRE_METAL_COMMIT), v(ORRE_FIFO_SYNC_TOKENS), v(ORRE_FIFO_SYNC_WAITS),
         audio.stream_max_gap, audio.stream_short_checks, audio.stream_checks, audio.stream_max_short, audio.stream_max_short_ms,
         audio.bgm_wait_checks, audio.bgm_max_late_ms,
-        audio.synth_callbacks, audio.dma_dispatches, audio.pcm_jumps, audio.pcm_boundary_jumps,
+        audio.synth_callbacks, audio.dma_dispatches, audio.dma_synth_missed, audio.dma_stale,
+        audio.pcm_jumps, audio.pcm_boundary_jumps,
         audio.mix_limited_blocks, audio.mix_blocks];
     const uint64_t resumed = _foregroundAudioNs.load();
     const uint64_t monotonicNow = orre_host_monotonic_ns(NULL);

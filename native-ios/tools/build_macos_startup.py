@@ -131,6 +131,9 @@ def build(root, zstd, renderer_source):
     fade_ready = 'ORRE_XD_START logo-fade-ready' in milestones
     audio_ready = 'ORRE_XD_START audio-dma-ready' in milestones
     audio_render_stall = 'ORRE_XD_AUDIO_RENDER_STALL 4s 700-900ms + 14s 200 DMA/s 32000 PCM frames/s' in milestones
+    fresh_dma = 'ORRE_XD_AUDIO_FRESH_DMA completion, one injected miss and no replay' in milestones
+    smooth_limit = 'ORRE_XD_AUDIO_SMOOTH_LIMIT fixed headroom and stereo envelope' in milestones
+    jump_probe = 'ORRE_XD_AUDIO_JUMP_PROBE loop/stop/steal/aux and 17-point boundary capture' in milestones
     audio_mix = next((line.removeprefix('ORRE_XD_AUDIO_MIX ') for line in milestones
                       if line.startswith('ORRE_XD_AUDIO_MIX ')), None)
     color_lighting = next((line.removeprefix('GX guest color words: ') for line in milestones
@@ -181,6 +184,8 @@ def build(root, zstd, renderer_source):
               '材質クラスの継承初期化': material_ready,
               '警告画面の時間切れ': warning_ready, 'ロゴのフェード進行': fade_ready,
               '合成PCMの音声DMA': audio_ready, '合成MusyX混合の計測': audio_mix,
+              '合成DMAの完了通知・未更新時のフェード': fresh_dma, '固定余裕とリミッター': smooth_limit,
+              '合成MusyXの跳びの切り分け': jump_probe,
               'Metal API Validation付きのFIFO再入・AI期限': metal_wait_ready,
               '描画負荷4秒と停止14秒の音声DMA毎秒200回': audio_render_stall,
               'ADPCM予測値のバッファー読み取り': stream_ready,
@@ -217,7 +222,8 @@ def build(root, zstd, renderer_source):
             raise RuntimeError('Macの描画計測の同期通知検査が失敗しました')
         if not material_ready:
             raise RuntimeError('Macの材質クラス初期化検査が失敗しました')
-        if not (warning_ready and fade_ready and audio_ready and audio_mix and audio_render_stall):
+        if not (warning_ready and fade_ready and audio_ready and audio_mix and audio_render_stall and
+                fresh_dma and smooth_limit and jump_probe):
             raise RuntimeError('Macの警告画面・フェード・音声DMA・混合クリップ検査が失敗しました')
         if not (fifo_diagnostics and pixel_ready and texture_tev_ready and texture_objects and
                 color_lighting and opening_lighting and texture_vi and tap_ready):
