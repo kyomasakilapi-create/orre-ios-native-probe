@@ -1,10 +1,12 @@
 """固定版のDVD初期化とファイル参照を共有DVDサービスへ接続する。"""
 import hashlib
+from itertools import count
 import json
 from pathlib import Path
 import re
 import subprocess
 
+from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_battle_rules import check_selected_rules, select_rules
 
@@ -19,6 +21,8 @@ DVD_FILE_ABI = {
     'DVDOpen': Signature(I32, (PTR, PTR)),
     'DVDGetCurrentDiskID': Signature(PTR, ()),
     'DVDGetCommandBlockStatus': Signature(I32, (PTR,)),
+    'DVDClose': Signature(I32, (PTR,)),
+    'DVDRead': Signature(I32, (PTR, PTR, I32, I32, I32)),
 }
 DVD_FILE_CALLERS = {
     'DVDConvertPathToEntrynum': {'game_gs_dvd_candidate_80167E64': 1},
@@ -27,18 +31,52 @@ DVD_FILE_CALLERS = {
     'DVDGetCurrentDiskID': {'game_fsys_fsys_system_8017AAA4': 1, 'game_gs_dvd_r47_prefix': 1,
                             'game_menu_menu_candidate_80073E8C_gc20': 1, 'game_menu_menu_candidate_r47_80079C1C': 1},
     'DVDGetCommandBlockStatus': {'game_gs_dvd_candidate_80167040': 1},
+    'DVDClose': {'dolphin_thp_THPPlayer': 7, 'game_gs_dvd_candidate_80167E64': 1,
+                 'game_menu_menu_candidate_80073E8C_gc20': 2, 'game_menu_menu_candidate_r47_80079C1C': 2},
+    'DVDRead': {'dolphin_thp_THPPlayer': 6, 'dolphin_thp_THPRead': 1, 'game_gs_dvd_candidate_80167E64': 1,
+                'game_menu_menu_candidate_80073E8C_gc20': 2, 'game_menu_menu_candidate_r47_80079C1C': 1},
 }
 DVD_ABI = {DVD_INIT: DVD_INIT_ABI, **DVD_FILE_ABI}
 DVD_CALLERS = {DVD_INIT: dict.fromkeys(DVD_INIT_CALLERS, 1), **DVD_FILE_CALLERS}
+VOID_CLOSE_UNITS = DVD_FILE_CALLERS['DVDClose'].keys() - {'dolphin_thp_THPPlayer'}
+VOID_CLOSE_DECLARE = re.compile(r'^(declare (?:dso_local )?)void (?=@DVDClose\()', re.M)
+VOID_CLOSE_CALL = re.compile(r'^( +)((?:(?:tail|notail) )?call )void (?=@DVDClose\()', re.M)
+
 DVD_ROOTS = ('orre_dvd_bind', 'orre_dvd_shutdown')
 DVD_EXPORTS = {*DVD_ABI, *DVD_ROOTS, 'orre_dvd_unbind'}
 DVD_IMPORTS = {
-    'abort', 'free', 'memcmp', 'bcmp', 'memset', 'orre_disc_reader_inspect',
+    'abort', 'free', 'memcmp', 'bcmp', 'memset', '__memcpy_chk', '__memset_chk', 'orre_disc_reader_inspect',
     'orre_runtime_active', 'orre_runtime_remove_events', 'orre_guest_pointer',
     'orre_write_be32', 'orre_dispatch_lookup',
     'orre_disc_reader_entry', 'orre_disc_reader_find', 'orre_guest_checked',
-    'orre_guest_string', 'orre_read_be32', 'orre_runtime_poll',
+    'orre_guest_string', 'orre_read_be32', 'orre_runtime_poll', 'orre_disc_reader_read',
+    'orre_runtime_work_begin', 'orre_runtime_work_end',
 }
+
+
+def normalize_dvd_close(units, output, compiler):
+    replacements = {}
+    for unit in sorted(VOID_CLOSE_UNITS):
+        original, digest = units[unit]
+        source = original.read_bytes()
+        if hashlib.sha256(source).hexdigest() != digest:
+            raise ValueError('固定版のDVDクローズ呼出元が一致しません: ' + unit)
+        # Name the discarded results so they do not consume an LLVM unnamed value number.
+        text = source.decode('utf-8')
+        if '%orre.dvd.close.' in text:
+            raise ValueError('DVDクローズの一時変数名が固定版と重複しています: ' + unit)
+        text, declarations = VOID_CLOSE_DECLARE.subn(r'\g<1>i32 ', text)
+        indices = count()
+        text, calls = VOID_CLOSE_CALL.subn(
+            lambda match: f'{match[1]}%orre.dvd.close.{next(indices)} = {match[2]}i32 ', text)
+        if declarations != 1 or calls != DVD_FILE_CALLERS['DVDClose'][unit]:
+            raise ValueError('固定版の戻り値なしDVDCloseの呼出し数が一致しません: ' + unit)
+        path = output / (unit + '.ll')
+        path.write_text(text, encoding='utf-8')
+        obj = path.with_suffix('.o')
+        subprocess.run([*compiler, '-O2', '-Wno-override-module', '-c', path, '-o', obj], check=True)
+        replacements[unit] = obj
+    return replacements
 
 
 def verify_dvd_calls(units, signatures=DVD_ABI, expected=DVD_CALLERS):
@@ -99,7 +137,8 @@ def build_selected_dvd_provider(core, output, compiler):
     built = output / 'dvd-init.o'
     command = [*compiler, '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror']
     subprocess.run([*command, '-S', '-emit-llvm', core / 'dvd_services.c', '-o', provider], check=True)
-    checked.write_text(select_rules(provider.read_text(encoding='utf-8'), DVD_EXPORTS), encoding='utf-8')
+    source = replace_symbols(provider.read_text(encoding='utf-8'), {'DVDReadPrio': 'DVDRead'})
+    checked.write_text(select_rules(source, DVD_EXPORTS), encoding='utf-8')
     optimized = subprocess.check_output([*compiler, '-O2', '-x', 'ir', '-S', '-emit-llvm', checked, '-o', '-'],
                                         text=True)
     check_selected_rules(optimized, DVD_EXPORTS, DVD_IMPORTS)
@@ -119,9 +158,14 @@ APPLE_IOS_CLANG = ('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-mi
 
 
 def build_dvd_providers(units, core, output, zstd, *, compiler=APPLE_IOS_CLANG):
-    calls = verify_dvd_calls(units)
-    sources = pinned_zstd_sources(zstd.resolve())
     output.mkdir(exist_ok=True)
+    replacements = normalize_dvd_close(units, output, compiler)
+    checked_units = dict(units)
+    for unit, obj in replacements.items():
+        path = obj.with_suffix('.ll')
+        checked_units[unit] = (path, hashlib.sha256(path.read_bytes()).hexdigest())
+    calls = verify_dvd_calls(checked_units)
+    sources = pinned_zstd_sources(zstd.resolve())
     objects = [build_selected_dvd_provider(core, output, compiler)]
     common = [*compiler, '-O2', '-std=c11', '-DZSTD_DISABLE_ASM', '-DZSTD_LEGACY_SUPPORT=0',
               '-I', zstd / 'lib']
@@ -130,6 +174,6 @@ def build_dvd_providers(units, core, output, zstd, *, compiler=APPLE_IOS_CLANG):
         flags = ['-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations'] if source.stem == 'disc_reader' else []
         subprocess.run([*common, *flags, '-c', source, '-o', obj], check=True)
         objects.append(obj)
-    return objects, {'verified_calls': calls[DVD_INIT],
+    return replacements, objects, {'verified_calls': calls[DVD_INIT],
                      'verified_file_calls': {name: calls[name] for name in DVD_FILE_ABI}, 'test_roots': list(DVD_ROOTS),
                      'scope': 'strict_link_diagnostic', 'boot_called': False}

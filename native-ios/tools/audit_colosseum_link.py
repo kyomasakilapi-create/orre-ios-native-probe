@@ -220,7 +220,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         objects[rel_index] = replacement
         objects.extend(providers)
         if iphoneos_sdk:
-            disc_objects, dvd = build_dvd_providers(units, core, directory / 'dvd-providers', rel_zstd_headers)
+            changed_dvd, disc_objects, dvd = build_dvd_providers(units, core, directory / 'dvd-providers', rel_zstd_headers)
+            replace_units(objects, order, units, changed_dvd)
             objects.extend(disc_objects)
     apple_options = sdk_link_options(iphoneos_sdk) if iphoneos_sdk else None
     command = APPLE_LD if apple_options else linker(root, ld)
