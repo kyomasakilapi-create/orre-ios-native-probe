@@ -361,6 +361,13 @@ jobs:
             native-ios/core/{guest_window,guest_access}.c \
             native-ios/tests/guest_memory_alias_runner.c -o "$RUNNER_TEMP/guest-memory-alias"
           "$RUNNER_TEMP/guest-memory-alias"
+      - name: GC6E01の協調スレッドの中断・再開と終了を検査
+        run: |
+          xcrun clang -arch arm64 -std=c11 -O2 -Wall -Wextra -Werror -DORRE_RUNTIME_BUILD \
+            -DORRE_GC6E01_GS_THREADS -D_DARWIN_C_SOURCE -Inative-ios/core \
+            native-ios/core/{guest_window,guest_access,runtime_core,function_dispatch,extra_image,xd_gs_threads}.c \
+            native-ios/core/xd_gs_context_arm64.S native-ios/tests/colosseum_gs_threads_runner.c -o "$RUNNER_TEMP/gc6e01-gs-threads"
+          "$RUNNER_TEMP/gc6e01-gs-threads"
       - name: 合成ディスクでGC6E01起動セッションの接続と解除を検証
         run: |
           set -euo pipefail

@@ -11,7 +11,12 @@
 #include <dlfcn.h>
 #endif
 
-enum { GS_THREADS = 20, GS_STACK_SIZE = 512 * 1024, GS_CONTEXT_WORDS = 20 };
+#if defined(ORRE_GC6E01_GS_THREADS)
+enum { GS_THREADS = 256 };
+#else
+enum { GS_THREADS = 20 };
+#endif
+enum { GS_STACK_SIZE = 512 * 1024, GS_CONTEXT_WORDS = 20 };
 
 typedef struct {
     void *stack_pointer;
@@ -29,6 +34,9 @@ typedef struct {
 typedef struct {
     XdGsThread slots[GS_THREADS];
     XdGsThread *running;
+#if defined(ORRE_GC6E01_GS_THREADS)
+    uint32_t gc6_resume_sequence;
+#endif
 } XdGsThreads;
 
 void orre_gs_swap(void **from, void *const *to);
@@ -269,12 +277,12 @@ void colo_gsthread_switch(void) {
     OrreRuntime *current = runtime();
     XdGsThreads *threads = current->xd_gs_threads;
     XdGsThread *thread = threads ? threads->running : NULL;
-    if (!thread) abort();
+    if (!thread || thread->native_owner != &native_thread_identity) return;
     unsigned char *regs = orre_guest_pointer(current->window, thread->gc6_context, GC6_GS_EXIT + 4);
     if (!regs) abort();
     // The fixed scheduler treats the saved entry as opaque until it resumes.
     // Use a guest word that cannot be mistaken for a static DOL entry address.
-    thread->gc6_resume = UINT32_C(0xc0de0000) | (uint32_t)(thread - threads->slots);
+    thread->gc6_resume = UINT32_C(0xc0000000) | (++threads->gc6_resume_sequence & UINT32_C(0x0fffffff));
     orre_write_be32(regs + GC6_GS_ENTRY, thread->gc6_resume);
     PortGSthread_SwitchToScheduler();
 }
