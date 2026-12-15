@@ -7,7 +7,8 @@
 - build 51の実行 `9A479F8F` では、戦闘中にPCMの跳び209回と制限478ブロックを記録した。跳びの大半は5msブロックの内部にあり、補充無音・目標割れ・BGM補充待ちは0。現行リミッターはブロック内で共通の一定ゲインを使うため、ブロック内の隣接標本の差は拡大しない。ブロックをまたぐゲイン変化は別に調べる。既存の実機報告から個々のボイスや補助バスの原因は特定できていない。
 - 診断モードで、ボイスのドライ出力、補助バスの戻り、最終ミックス、制限後を比較する。半スケール以上の跳びを1秒最大3件検出し、前後各8標本とボイス情報を起動報告に残す。各ボイスに元のPCM形式、ARAM位置、音程、開始からの経過と終端までの見積もり、ループ・停止・再割当を記録する。戦闘の技IDは時刻で関連づけ、鳴き声は鳴き声要求と効果音開始IDの一致で識別する。制限前後のRMS・ピークと既存の出力変換後の上限値も確認できる。
 - 直近16件を保持し、取りこぼした件数も表示する。標本とボイスの数値は端末の起動報告で確認する。出力は報告の書き込みキューへ渡す。ホストの合成データでループ・終端・ボイス再割当・補助バス、ブロックをまたぐ17標本を確認した。固定版への計測箇所の適用を確認済み。
-- Mac検証に合格してmainに入ったbuild 52（`b155fdb`）を基準に診断候補を作る。次はMacの検証と実機で計測の精度・負荷を確認する。跳びの発生段階と音源が確認できたら該当経路を直し、リミッターの変更と変換後のクリップ検査を続ける。 [戦闘音の実機確認](cloud/実機再試験_日本語.md#build-53の戦闘音の実機確認)
+- 次はbuild 51と同じ音量・戦闘で雑音が出たときの報告を取得し、最初に跳んだ段階と音源を確かめる。原因が確認できた経路を直し、リミッターの変更と変換後のクリップ検査を続ける。 [戦闘音の実機確認](cloud/実機再試験_日本語.md#build-53の戦闘音の実機確認)
+- `b155fdb` を基準にした診断候補 `436ab3b` は、Macで原作552単位と固定Metalの厳格リンク未解決0件、跳びの合成試験、まとめ描きの画素比較、無ディスク90秒、合成日本語、保存枠、IPA検査に合格した。本人専用のリポジトリに保存し、再取得して版・未署名arm64・ZIP CRC・ソースと実行ファイルの照合値を確認した。4,786,546バイト、IPA SHA-256 `ed32194998f98179629e73addb6a6cd5e67f4ebc1e3ff599af2b1123a3bb30a9`。診断候補のコードは作業ブランチ `codex/xd-build53-battle-audio` にある。 [Mac検証と非公開配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49475567165) [本人専用のbuild 53診断IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8ad58e9a3705c75df511f96d6b4b50d0750cc1df/builds/expanded-retail/0.1.2-b53-436ab3bebcd4-ed32194998f9/OrreAssetFreeProbe-0.1.2-b53-unsigned.ipa)
 
 ## build 52の作業記録
 
@@ -21,6 +22,8 @@
 - 修正版 `532682e` はFIFOリストと参照する頂点データを再利用のたびに照合し、ローカルで固定ソースへの差分適用とC++構文検査を通過した。macOS 26・15は各2回とも、GitHubのARM64ランナー容量不足で実行前に終了した。build 52の変更は `codex/xd-build52-batching` に保存。次は修正版のMac検証から再開する。合成画素比較とiPhone用IPA検査に合格後、mainに取り込んで非公開配布する。 [修正版のmacOS 26](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49356653938) [修正版のmacOS 15](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49357850989)
 - 2026-12-15、macOS 26の再試行で発行数2→1を確認したが、アリーナの絶対インデックスを使う試行は画素比較に不合格。結合対象の頂点と相対インデックスを通常のバッチ用バッファーに詰める方式へ切り替えた。未使用のテクスチャ設定を挟む同じFIFO命令を、オン・オフの両方で実行して画素と発行数を比較する。
 
+- `b155fdb` は無料Mac Actionsで原作552単位と固定Metalの厳格リンク未解決0件、まとめ描きの合成画素一致とMetal発行2回→1回、無ディスク90秒、合成日本語と保存枠、IPA検査に合格した。検証済みの同じコミットをmainに取り込んだ。 [作業ブランチのMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49473165054)
+- mainの再検査に合格し、未署名IPAを本人専用リポジトリへ保存した。再取得して版・未署名arm64・ZIP CRC・ソースと実行ファイルの照合値を確認した。4,778,678バイト、IPA SHA-256 `6db97853d6a8b576bc5031f55f570d7ea3d14153153dca1ad88df9e19bea2364`。次は地点141付近と戦闘でまとめ描きの前後比較と表示を確認する。 [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49474905666) [本人専用のbuild 52 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8b7def8c35a4e0ead322065ef26abdad5284bd77/builds/expanded-retail/0.1.2-b52-b155fdb66653-6db97853d6a8/OrreAssetFreeProbe-0.1.2-b52-unsigned.ipa)
 
 ## build 51の作業記録
 
