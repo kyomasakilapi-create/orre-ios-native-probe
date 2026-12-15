@@ -12,6 +12,7 @@
 - 2026-12-14、`b377e88` は共通検査、固定ソースへの差分適用、GX・FIFO・テクスチャと合成検査コードの構文検査を通過。標準無料Mac Actionsで厳格リンク・合成画素比較・iPhone用IPAを検証する。次はMac検証の結果を確認し、通過したソースをmainへ取り込んで非公開配布を行う。 [macOS 26の検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49350926854) [macOS 15の検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49352011292)
 - 初回のMac画素比較で、原作が主に使うFIFO命令0x40がAPI側の検証付きキャッシュを通らず、毎回解析していることを確認した。軽量化オンではFIFOからも同じキャッシュを使う。オフでは既存のAPI経路で蓄積した2範囲を個別発行し、オンでは同じリストを原作と同じFIFO経路で1回に結合する合成試験にした。実機での寄与率は次の30秒比較で確認する。
 - 修正版 `532682e` はFIFOリストと参照する頂点データを再利用のたびに照合し、ローカルで固定ソースへの差分適用とC++構文検査を通過した。macOS 26・15は各2回とも、GitHubのARM64ランナー容量不足で実行前に終了した。build 52の変更は `codex/xd-build52-batching` に保存。次は修正版のMac検証から再開する。合成画素比較とiPhone用IPA検査に合格後、mainに取り込んで非公開配布する。 [修正版のmacOS 26](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49356653938) [修正版のmacOS 15](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49357850989)
+- 2026-12-15、macOS 26の再試行で発行数2→1を確認したが、アリーナの絶対インデックスを使う試行は画素比較に不合格。結合対象の頂点と相対インデックスを通常のバッチ用バッファーに詰める方式へ切り替えた。未使用のテクスチャ設定を挟む同じFIFO命令を、オン・オフの両方で実行して画素と発行数を比較する。
 
 ## build 51の作業記録
 

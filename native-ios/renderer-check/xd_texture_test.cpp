@@ -410,23 +410,21 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
 #ifdef ORRE_XD_BOOT_SELFTEST
             // Replay two cached arena ranges on the same draw state, then compare
             // the full XFB and the actual Metal encodes with batching disabled/enabled.
-            unsigned char twoCalls[sizeof call * 2];
+            unsigned char twoCalls[sizeof call * 2 + 5];
             std::memcpy(twoCalls, call, sizeof call);
-            std::memcpy(twoCalls + sizeof call, call, sizeof call);
+            const unsigned char unusedSampler[] = {0x61, 0xa0, 0, 0, 1};
+            const unsigned char resetSampler[] = {0x61, 0xa0, 0, 0, 0};
+            std::memcpy(twoCalls + sizeof call, unusedSampler, sizeof unusedSampler);
+            std::memcpy(twoCalls + sizeof call + sizeof unusedSampler, call, sizeof call);
             OrreXdRenderSummary separate{}, combined{}, reset{};
             GXCallDisplayList(list, listBytes); // Warm the validated cache without changing the test state.
             bool batched = true;
             for (int mode = 0; mode < 2; ++mode) {
                 orre_sms_gx_set_optimization(mode);
+                batched = batched && GXPC_FifoRun(resetSampler, sizeof resetSampler) == sizeof resetSampler;
                 GXCopyDisp(xfb, GX_TRUE);
                 orre_sms_gx_diagnostics_take(xfb, &reset);
-                bool ran = true;
-                if (mode)
-                    ran = GXPC_FifoRun(twoCalls, sizeof twoCalls) == sizeof twoCalls;
-                else {
-                    GXCallDisplayList(list, listBytes);
-                    GXCallDisplayList(list, listBytes);
-                }
+                const bool ran = GXPC_FifoRun(twoCalls, sizeof twoCalls) == sizeof twoCalls;
                 GXCopyDisp(xfb, GX_FALSE);
                 batched = ran && read(mode ? optimized : baseline) &&
                     orre_sms_gx_diagnostics_take(xfb, mode ? &combined : &separate) && batched;
@@ -434,6 +432,7 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
             orre_sms_gx_set_optimization(0);
             const bool same = baseline == optimized;
             if (!batched || !same || combined.events[ORRE_LIST_CACHED_RUN] != 2 ||
+                combined.events[ORRE_BP_UNUSED_TEXTURE_WRITE] != 1 ||
                 !combined.events[ORRE_ARENA_PACKED] ||
                 combined.events[ORRE_METAL_DRAW] >= separate.events[ORRE_METAL_DRAW]) {
                 std::fprintf(stderr, "GX arena packing: same=%d draws=%llu -> %llu packed=%llu\n",

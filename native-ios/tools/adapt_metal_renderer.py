@@ -122,39 +122,35 @@ PrimClass primClass(uint8_t op) {''')
                   '    recordProfileGeometry();\n    GxTimer timer;')
             patch(render, '    StreamPiece pc[3];',
                   '''    const bool earlyFallback = !shaderHasEarlyFragmentTests() && earlyZWritesRejected();
-    static std::vector<uint32_t> packedIndices;
-    packedIndices.clear();
     const uint32_t step = s_bclass == PRIM_TRIS ? 3 : s_bclass == PRIM_LINES ? 2 : 1;
-    // All arena runs share the vertex buffer and layout. Rebase indices in FIFO order
-    // and append them alongside the XF state so a stream wrap cannot split the upload.
     bool pack = orre_sms_gx_optimization() && !earlyFallback && !s_bidx.size &&
-                s_segs.size() > 1 && s_barenaIdx <= 65536;
+                s_segs.size() > 1 && s_barenaIdx <= 65536 && s_barenaVerts <= 65536;
     if (pack) {
         for (const BatchSeg& seg : s_segs)
-            if (!seg.arena || !seg.idx || seg.baseVertex < 0 || seg.count % step) { pack = false; break; }
+            if (!seg.arena || !seg.verts || !seg.idx || seg.count % step) { pack = false; break; }
     }
+    const uint32_t packedRanges = pack ? uint32_t(s_segs.size()) : 0;
     if (pack) {
-        packedIndices.reserve(s_barenaIdx);
-        for (const BatchSeg& seg : s_segs)
-            for (uint32_t i = 0; i < seg.count; ++i)
-                packedIndices.push_back(uint32_t(seg.baseVertex) + seg.idx[i]);
+        // Use the regular streamed upload for both vertices and indices. Keep
+        // decoded vertices in FIFO order and use indices relative to this upload.
+        for (const BatchSeg& seg : s_segs) {
+            const size_t bytes = size_t(seg.nverts) * s_bstride;
+            memcpy(s_bdata.reserve(bytes), seg.verts, bytes);
+            s_bdata.size += bytes;
+            uint32_t* indices = s_bidx.reserve(seg.count);
+            for (uint32_t i = 0; i < seg.count; ++i) indices[i] = s_bcount + seg.idx[i];
+            s_bidx.size += seg.count;
+            s_bcount += seg.nverts;
+        }
+        s_segs.clear();
+        s_barenaIdx = s_barenaVerts = 0;
+        orre_sms_gx_render_event(ORRE_ARENA_PACKED, packedRanges - 1, 0);
     }
     StreamPiece pc[3];''')
-            patch(render, ' + s_bstride + s_bidx.size * 4 + 4;',
-                  ' + s_bstride + (pack ? packedIndices.size() : s_bidx.size) * 4 + 4;')
-            patch(render, '    if (np) s_stream.appendAll(pc, np);',
-                  '    if (pack) pc[np++] = {packedIndices.data(), packedIndices.size() * 4, 4, 0};\n'
-                  '    if (np) s_stream.appendAll(pc, np);')
             patch(render, '    bool earlyFallback = !shaderHasEarlyFragmentTests() && earlyZWritesRejected();',
-                  '    // earlyFallback was evaluated before planning the shared index upload.')
-            patch(render, '    if (s_segs.empty()) {\n        ranges.push_back',
-                  '''    if (pack) {
-        ranges.push_back(Range{vaoForFormat(s_bfmt), pc[np - 1].at, GLsizei(packedIndices.size()), 0});
-        orre_sms_gx_render_event(ORRE_ARENA_PACKED, uint32_t(s_segs.size() - 1), 0);
-    } else if (s_segs.empty()) {
-        ranges.push_back''')
+                  '    // earlyFallback was evaluated before planning the shared upload.')
             patch(render, '    if (earlyFallback) {\n        const ShaderProgram* depthSp',
-                  '''    orre_sms_gx_render_event(ORRE_GX_RANGES, uint32_t(pack ? s_segs.size() : ranges.size()), 0);
+                  '''    orre_sms_gx_render_event(ORRE_GX_RANGES, uint32_t(pack ? packedRanges : ranges.size()), 0);
     if (orre_sms_gx_optimization() && !earlyFallback && ranges.size() > 1) {
         const GLsizei step = s_bclass == PRIM_TRIS ? 3 : s_bclass == PRIM_LINES ? 2 : 1;
         size_t kept = 0;
