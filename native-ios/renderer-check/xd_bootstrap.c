@@ -618,6 +618,9 @@ static int audio_test_smooth_limit(OrreRuntime *runtime) {
         audio_test_mix_word(right + 8 * i, 16000);
     }
     OrreAudioMetrics report;
+    // Let the envelope recover from the separate wide-accumulator fixture.
+    orre_xd_musyx_output(pcm, left, right);
+    if (!orre_ai_take_metrics(&report)) return 0;
     orre_xd_musyx_output(pcm, left, right);
     if (!orre_ai_take_metrics(&report) || report.mix_limited_blocks ||
         (orre_read_be32(pcm) >> 16) != 27628 ||
