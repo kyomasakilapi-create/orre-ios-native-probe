@@ -1261,15 +1261,25 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 }
 
 - (void)shareLog {
-    [self updateJapaneseReport];
-    [bootLog() recordPhase:[self touchReport]];
+    UIBarButtonItem *button = self.navigationItem.rightBarButtonItem;
+    button.enabled = NO;
     __weak OrreRetailController *weakSelf = self;
-    shareReport(self, self.navigationItem.rightBarButtonItem, ^(BOOL sharing) {
+    void (^share)(void) = ^{
+        button.enabled = YES;
         OrreRetailController *controller = weakSelf;
-        if (!controller) return;
-        controller->_sharingReport = sharing;
-        [controller updateInputActivity];
-    });
+        if (!controller.view.window || controller.presentedViewController) return;
+        [controller updateJapaneseReport];
+        [bootLog() recordPhase:[controller touchReport]];
+        shareReport(controller, button, ^(BOOL sharing) {
+            OrreRetailController *active = weakSelf;
+            if (!active) return;
+            active->_sharingReport = sharing;
+            [active updateInputActivity];
+        });
+    };
+    OrreXdJapaneseSession *session = [self japaneseSession];
+    if (session) [session finishDialogueDimensions:share];
+    else share();
 }
 
 - (void)reportBackground:(NSNotification *)notification {
@@ -1639,7 +1649,8 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 OrreXdJapaneseSession *locale = requested && (officialReady || packReady)
                     ? [[OrreXdJapaneseSession alloc] initWithPack:pack source:(packReady ? source : nil)
                             official:(officialReady ? official : nil)
-                             runtime:(officialReady ? [self->_store runtimeForGameID:@"GXXE01" error:NULL] : nil)] : nil;
+                             runtime:(officialReady ? [self->_store runtimeForGameID:@"GXXE01" error:NULL] : nil)
+                             diagnostics:self->_diagnostics] : nil;
                 if (![locale officialSummaryWithIDs:NO])
                     [bootLog() recordOfficialJapaneseSummary:!requested ? @"GXXJ01 正式文｜表示設定オフ" :
                         officialReady ? @"GXXJ01 正式文｜素材リーダーを開けませんでした" : @"GXXJ01 正式文｜素材未確認"];
@@ -1671,6 +1682,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 if (_fieldLoad) [self fieldRestoreStatus:ORRE_FIELD_INVALID];
                 orre_sms_gx_set_wait_checkpoint(nullptr, nullptr);
                 controls.physical.dispose(controls.physical.context);
+                [locale finishDialogueDimensions:nil];
                 [self updateJapaneseReport];
                 if (completed) message = @"原作が終了しました。";
                 else {

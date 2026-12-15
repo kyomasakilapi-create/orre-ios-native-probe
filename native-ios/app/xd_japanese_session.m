@@ -148,6 +148,81 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     return rows;
 }
 
+static NSString *const DialogueDimensionsCache = @"OrreXdDialogueDimensionsV1";
+
+typedef struct {
+    const OrreXdFontBank *banks;
+    __unsafe_unretained NSMutableDictionary<NSNumber *, NSNumber *> *characters, *pixels, *rows;
+    unsigned unmeasurable;
+} DialogueCounts;
+
+static void countDimension(NSMutableDictionary<NSNumber *, NSNumber *> *histogram, unsigned value) {
+    NSNumber *key = @(value);
+    histogram[key] = @([histogram[key] unsignedIntValue] + 1);
+}
+
+static int dialogueAdvance(void *context, unsigned font, unsigned code) {
+    DialogueCounts *counts = context;
+    return font < 2 ? orre_xd_font_bank_advance(&counts->banks[font], code) : -1;
+}
+
+static void dialogueLine(void *context, unsigned characters, int pixels) {
+    DialogueCounts *counts = context;
+    countDimension(counts->characters, characters);
+    if (pixels >= 0) countDimension(counts->pixels, (unsigned)pixels);
+    else ++counts->unmeasurable;
+}
+
+static void dialoguePage(void *context, unsigned rows) {
+    countDimension(((DialogueCounts *)context)->rows, rows);
+}
+
+static NSString *dialogueDistribution(NSDictionary<NSNumber *, NSNumber *> *histogram) {
+    NSArray<NSNumber *> *values = [[histogram allKeys] sortedArrayUsingSelector:@selector(compare:)];
+    NSUInteger total = 0;
+    for (NSNumber *n in values) total += histogram[n].unsignedIntegerValue;
+    const NSUInteger ranks[] = {(total + 1) / 2, total / 2 + 1, (total * 9 + 9) / 10};
+    unsigned selected[3] = {0}, next = 0;
+    NSUInteger seen = 0;
+    for (NSNumber *n in values) {
+        seen += histogram[n].unsignedIntegerValue;
+        while (next < 3 && seen >= ranks[next]) selected[next++] = n.unsignedIntValue;
+    }
+    return [NSString stringWithFormat:@"%lu件 %.1f / %u / %u", (unsigned long)total,
+        (selected[0] + selected[1]) / 2.0, selected[2], values.lastObject.unsignedIntValue];
+}
+
+static NSString *measureDialogue(NSDictionary<NSArray *, NSData *> *samples,
+                                  const OrreXdFontBank banks[2], NSUInteger dropped) {
+    NSMutableDictionary *characters = [NSMutableDictionary dictionary], *pixels = [NSMutableDictionary dictionary];
+    NSMutableDictionary *rows = [NSMutableDictionary dictionary];
+    NSMutableIndexSet *widths = [NSMutableIndexSet indexSet];
+    DialogueCounts counts = {banks, characters, pixels, rows, 0};
+    unsigned kinds[4] = {0};
+    for (NSArray *identity in samples) {
+        NSData *bytes = samples[identity];
+        unsigned flags;
+        if (orre_xd_japanese_dialogue_samples(bytes.bytes, bytes.length, [identity[1] unsignedIntValue],
+                dialogueAdvance, dialogueLine, dialoguePage, &counts, &flags)) {
+            ++kinds[flags];
+            [widths addIndex:[identity[3] unsignedIntegerValue]];
+        }
+    }
+    if (!widths.count) return nil;
+    NSMutableArray *boxes = [NSMutableArray array];
+    [widths enumerateIndexesUsingBlock:^(NSUInteger value, BOOL *stop) {
+        [boxes addObject:[@(value) stringValue]];
+        if (boxes.count == 32) *stop = YES;
+    }];
+    return [NSString stringWithFormat:
+        @"GXXJ01 会話寸法｜行文字数 %@ ／ 行幅 px %@ ／ ページ行数 %@（中央値 / 90%% / 最大）"
+        @"\n会話枠実測 px %@ ／ 幅未計測 %u行 ／ 採取上限 %lu件"
+        @"\n会話文の件数（ルビ / その他の制御）｜無 / 無 %u ／ 有 / 無 %u ／ 無 / 有 %u ／ 有 / 有 %u",
+        dialogueDistribution(characters), dialogueDistribution(pixels), dialogueDistribution(rows),
+        [boxes componentsJoinedByString:@", "], counts.unmeasurable, (unsigned long)dropped,
+        kinds[0], kinds[1], kinds[2], kinds[3]];
+}
+
 @implementation OrreXdJapaneseSession {
     OrreXdTextPack *_pack;
     OrreXdJapaneseFonts _fonts, _officialFonts;
@@ -160,6 +235,11 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
     NSMutableDictionary<NSString *,NSValue *> *_trainerNames;
     NSUInteger _trainerNamesApplied, _trainerNamesFallback;
     NSString *_titleImageSummary;
+    BOOL _dialogueCaptureEnabled;
+    NSString *_dialogueImport, *_dialogueSummary;
+    NSMutableDictionary<NSArray *, NSData *> *_dialogueSamples;
+    NSUInteger _dialogueBytes, _dialogueDropped;
+    dispatch_group_t _dialogueJob;
     uint64_t _selected[4][ORRE_XD_TEXT_CHOICES], _officialIssues[4][OfficialIssueCount];
     NSMutableDictionary<NSNumber *, NSMutableIndexSet *> *_reportedOfficialIDs;
     NSMutableIndexSet *_officialSelectedIDs[4];
@@ -182,7 +262,7 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
 }
 
 - (instancetype)initWithPack:(OrreXdTextPack *)pack source:(NSDictionary *)source
-                        official:(NSDictionary *)official runtime:(NSDictionary *)runtime {
+                        official:(NSDictionary *)official runtime:(NSDictionary *)runtime diagnostics:(BOOL)diagnostics {
     if (!(self = [super init])) return nil;
     _pack = pack;
     _jp = open_disc(official, &_jpFD);
@@ -206,6 +286,17 @@ static NSArray *fontLocations(OrreXdFontLocation entries[OrreXdFontSourceCapacit
         _officialDrawRanges = [NSMutableData data];
         const size_t all[2] = {0, 0};
         orre_xd_japanese_fonts_read(_jp, NULL, all, &_officialFonts);
+        if (diagnostics && [official[@"directory"] isKindOfClass:NSString.class]) {
+            _dialogueImport = [official[@"directory"] copy];
+            NSDictionary *cached = [NSUserDefaults.standardUserDefaults dictionaryForKey:DialogueDimensionsCache];
+            NSString *summary = cached[@"summary"];
+            if ([cached[@"import"] isEqual:_dialogueImport] && [summary isKindOfClass:NSString.class] &&
+                summary.length && summary.length <= 2048) _dialogueSummary = summary;
+            else {
+                _dialogueCaptureEnabled = YES;
+                _dialogueSamples = [NSMutableDictionary dictionary];
+            }
+        }
     }
     _text = [NSMutableDictionary dictionary];
     _sourceComparisons = [NSMutableDictionary dictionary];
@@ -337,6 +428,46 @@ static NSUInteger glyphClass(uint16_t code) {
             if (last != first) [summary appendFormat:@"–%04X", last];
         }
     }
+}
+
+- (void)sampleDialogue:(OrreXdMessageSource)entry origin:(NSData *)origin box:(OrreXdTextBox)box {
+    if (!_dialogueCaptureEnabled || box.kind != ORRE_TEXT_DIALOGUE ||
+        !box.width || box.width > 2048 || !origin) return;
+    @synchronized (self) {
+        if (!_dialogueSamples) return;
+        NSArray *identity = @[origin, @(entry.font), @(entry.key | (entry.group << 20)), @(box.width)];
+        if (_dialogueSamples[identity]) return;
+        const NSUInteger bytes = entry.length + 2;
+        if (_dialogueSamples.count >= 4096 || bytes > 2 * 1024 * 1024 - _dialogueBytes) {
+            ++_dialogueDropped;
+            return;
+        }
+        _dialogueSamples[identity] = [NSData dataWithBytes:entry.bytes length:bytes];
+        _dialogueBytes += bytes;
+    }
+}
+
+- (void)finishDialogueDimensions:(void (^)(void))completion {
+    dispatch_group_t job;
+    @synchronized (self) {
+        if (_dialogueSamples.count) {
+            NSDictionary *samples = _dialogueSamples;
+            const NSUInteger dropped = _dialogueDropped;
+            _dialogueSamples = nil;
+            _dialogueJob = dispatch_group_create();
+            dispatch_group_async(_dialogueJob, dispatch_get_global_queue(QOS_CLASS_BACKGROUND, 0), ^{
+                NSString *summary = measureDialogue(samples, self->_officialFonts.bank, dropped);
+                if (!summary) return;
+                [NSUserDefaults.standardUserDefaults setObject:@{@"import":self->_dialogueImport, @"summary":summary}
+                                                        forKey:DialogueDimensionsCache];
+                @synchronized (self) { self->_dialogueSummary = summary; }
+            });
+        }
+        job = _dialogueJob;
+    }
+    if (!completion) return;
+    if (job) dispatch_group_notify(job, dispatch_get_main_queue(), completion);
+    else completion();
 }
 
 - (void)dealloc {
@@ -792,6 +923,7 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
                         [_officialDrawRanges appendBytes:&added length:sizeof added];
                     }
                 }
+                if (output) [self sampleDialogue:entry origin:registered box:box];
                 issue = output ? OfficialNone : OfficialAllocation;
                 reason = output ? nil : @"文章用メモリー上限";
                 if (output && (widths.line_over || widths.line_count_over) && !spacing) {
@@ -832,7 +964,10 @@ static NSString *controlDifferenceLabel(const OrreXdControlDifference *differenc
 
 - (NSString *)officialSummaryWithIDs:(BOOL)includeIDs {
     if (!_jp) return nil;
-    return [self selectionSummaryWithIDs:includeIDs];
+    @synchronized (self) {
+        NSString *summary = [self selectionSummaryWithIDs:includeIDs];
+        return _dialogueSummary ? [summary stringByAppendingFormat:@"\n%@", _dialogueSummary] : summary;
+    }
 }
 
 - (NSString *)selectionSummaryWithIDs:(BOOL)includeIDs {

@@ -135,6 +135,52 @@ static int dialogue_width(unsigned font, unsigned code) {
     return code == 0x3044 ? 5 : width(font, code);
 }
 
+typedef struct {
+    unsigned characters[4], rows[2], lines, pages;
+    int pixels[4];
+} DialogueFixture;
+
+static int sample_advance(void *context, unsigned font, unsigned code) {
+    (void)context;
+    if (code == 0x3046) return -1;
+    return font ? 15 : 10;
+}
+
+static void sample_line(void *context, unsigned characters, int pixels) {
+    DialogueFixture *fixture = context;
+    assert(fixture->lines < 4);
+    fixture->characters[fixture->lines] = characters;
+    fixture->pixels[fixture->lines++] = pixels;
+}
+
+static void sample_page(void *context, unsigned rows) {
+    DialogueFixture *fixture = context;
+    assert(fixture->pages < 2);
+    fixture->rows[fixture->pages++] = rows;
+}
+
+static void dialogue_samples(void) {
+    const uint8_t message[] = {
+        0x30,0x42, 0xff,0xff,0x04, 0x30,0x42, 0xff,0xff,0x05, 0x30,0x46, 0xff,0xff,0x06,
+        0xff,0xff,0x00, 0x30,0x44, 0xff,0xff,0x02,
+        0xff,0xff,0x07,1, 0x30,0x42, 0xff,0xff,0x00, 0x30,0x46, 0,0
+    };
+    DialogueFixture fixture = {0};
+    unsigned flags = 0;
+    assert(!orre_xd_japanese_dialogue_samples(message, sizeof message - 1, 0,
+        sample_advance, sample_line, sample_page, &fixture, &flags));
+    assert(fixture.lines == 0 && fixture.pages == 0);
+    assert(orre_xd_japanese_dialogue_samples(message, sizeof message, 0,
+        sample_advance, sample_line, sample_page, &fixture, &flags));
+    assert(fixture.lines == 4 && fixture.pages == 2);
+    assert(fixture.rows[0] == 2 && fixture.rows[1] == 2);
+    assert(fixture.characters[0] == 2 && fixture.characters[1] == 1 &&
+           fixture.characters[2] == 1 && fixture.characters[3] == 1);
+    assert(fixture.pixels[0] == 20 && fixture.pixels[1] == 10 &&
+           fixture.pixels[2] == 15 && fixture.pixels[3] == -1);
+    assert(flags == (ORRE_XD_DIALOGUE_RUBY | ORRE_XD_DIALOGUE_OTHER_CONTROL));
+}
+
 static void official_layout_and_controls(void) {
     const uint8_t plain[] = {0,'A',0xff,0xff,0x13,0xff,0xff,0x34,0,0};
     const uint8_t styled[] = {0xff,0xff,0x07,1,0xff,0xff,0x34,0xff,0xff,0x09,7,
@@ -473,6 +519,7 @@ static void title_images(void) {
 
 int main(void) {
     official_lookup();
+    dialogue_samples();
     official_layout_and_controls();
     official_reflow();
     trainer_name_table();

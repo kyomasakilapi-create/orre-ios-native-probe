@@ -43,4 +43,6 @@ OrreXdFontBankResult orre_xd_font_bank_from_source(OrreXdFontCell destination,
     const uint16_t *required, size_t required_count, const uint8_t *source, size_t source_size,
     OrreXdFontBank *output);
 
+/* Advance of a literal in an already validated official font bank, or -1 if absent. */
+int orre_xd_font_bank_advance(const OrreXdFontBank *bank, unsigned code);
 #endif

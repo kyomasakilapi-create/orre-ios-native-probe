@@ -30,6 +30,9 @@ int main(void) {
     OrreXdFontBank bank = {0};
     CHECK(orre_xd_font_bank_build(cell, required, 3, glyphs, 3, &bank) == ORRE_XD_FONT_BANK_OK);
     CHECK(bank.size == sizeof(expected) && memcmp(bank.bytes, expected, bank.size) == 0);
+    CHECK(orre_xd_font_bank_advance(&bank, 0x20) == 9 && orre_xd_font_bank_advance(&bank, 0x3000) == 18);
+    CHECK(orre_xd_font_bank_advance(&bank, 0x3042) == 3 && orre_xd_font_bank_advance(&bank, 0x4e00) == 1);
+    CHECK(orre_xd_font_bank_advance(&bank, 0x3044) == -1);
     unsigned char *const first = bank.bytes;
     CHECK(orre_xd_font_bank_build(cell, required, 3, glyphs, 3, &bank) == ORRE_XD_FONT_BANK_INVALID);
     CHECK(bank.bytes == first && bank.size == sizeof(expected));

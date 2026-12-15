@@ -92,6 +92,26 @@ static uint16_t read_be16(const uint8_t *bytes) {
     return (uint16_t)((uint16_t)bytes[0] << 8 | bytes[1]);
 }
 
+int orre_xd_font_bank_advance(const OrreXdFontBank *font, unsigned code) {
+    if (!font || !font->bytes || font->size < FontHeaderSize + BankHeaderSize || code > UINT16_MAX) return -1;
+    const uint8_t *bank = font->bytes + FontHeaderSize;
+    if (code == 0x20 || code == 0x3000) {
+        const int cell = font->bytes[2];
+        return cell ? (code == 0x20 ? cell / 2 : cell) : -1;
+    }
+    size_t lo = 0, hi = read_be16(bank);
+    if (hi > (font->size - FontHeaderSize - BankHeaderSize) / EntrySize) return -1;
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        const uint8_t *entry = bank + BankHeaderSize + mid * EntrySize;
+        const unsigned found = read_be16(entry);
+        if (code == found) return entry[2] && entry[3] ? entry[2] : -1;
+        if (code < found) hi = mid;
+        else lo = mid + 1;
+    }
+    return -1;
+}
+
 OrreXdFontBankResult orre_xd_font_bank_from_source(OrreXdFontCell destination,
     const uint16_t *required, size_t required_count, const uint8_t *source, size_t source_size,
     OrreXdFontBank *output) {

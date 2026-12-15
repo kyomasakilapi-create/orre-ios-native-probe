@@ -38,6 +38,15 @@ typedef enum {
 } OrreXdJapaneseResult;
 
 /* Guest message bytes are big-endian. The SHA-256 payload excludes the terminator. */
+enum { ORRE_XD_DIALOGUE_RUBY = 1, ORRE_XD_DIALOGUE_OTHER_CONTROL = 2 };
+typedef int (*OrreXdDialogueAdvance)(void *context, unsigned font, unsigned code);
+typedef void (*OrreXdDialogueLine)(void *context, unsigned characters, int pixels);
+typedef void (*OrreXdDialoguePage)(void *context, unsigned lines);
+/* Literal text and ruby bases only. Substitutions are evaluated by the game.
+ * A negative width means the official font could not measure that line. */
+int orre_xd_japanese_dialogue_samples(const uint8_t *text, size_t bytes, unsigned font,
+    OrreXdDialogueAdvance advance, OrreXdDialogueLine line, OrreXdDialoguePage page, void *context, unsigned *flags);
+
 size_t orre_xd_japanese_payload_size(const uint8_t *guest, size_t size);
 typedef struct {
     unsigned original, translated, line_over, control_over;

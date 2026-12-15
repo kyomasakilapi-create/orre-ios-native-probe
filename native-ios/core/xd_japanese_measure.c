@@ -46,6 +46,47 @@ static int line_break(unsigned code) {
            code == 0x1006d || code == 0x1006e;
 }
 
+int orre_xd_japanese_dialogue_samples(const uint8_t *text, size_t bytes, unsigned font,
+    OrreXdDialogueAdvance advance, OrreXdDialogueLine line, OrreXdDialoguePage page, void *context, unsigned *flags) {
+    if (!text || !advance || !line || !page || !flags || bytes <= 2 || bytes > 65538 ||
+        orre_xd_japanese_payload_size(text, bytes) != bytes - 2) return 0;
+    unsigned characters = 0, rows = 0;
+    int pixels = 0, ruby = 0, quote = 0;
+    *flags = 0;
+    Token token;
+    while (next_token(&text, &bytes, &token)) {
+        const unsigned code = token.code;
+        if (!code || line_break(code)) {
+            if (code) *flags |= ORRE_XD_DIALOGUE_OTHER_CONTROL;
+            if (code || characters || rows) {
+                line(context, characters, pixels);
+                ++rows;
+            }
+            if (code != 0x10000 && code != 0x10001) {
+                if (rows) page(context, rows);
+                if (!code) return 1;
+                rows = 0;
+            }
+            characters = 0;
+            pixels = quote ? advance(context, font, 0x3000) : 0;
+        } else if (code >= 0x10004 && code <= 0x10006) {
+            *flags |= ORRE_XD_DIALOGUE_RUBY;
+            ruby = code == 0x10005;
+        } else if (code > 0xffff) {
+            *flags |= ORRE_XD_DIALOGUE_OTHER_CONTROL;
+            if (code == 0x10007) font = token.operands[0];
+        } else if (!ruby) {
+            const int width = advance(context, font, code);
+            if (width <= 0 || width > 1024) pixels = -1;
+            else if (pixels >= 0) pixels += width;
+            if (code == 0x300c) quote = 1;
+            else if (code == 0x300d) quote = 0;
+            ++characters;
+        }
+    }
+    return 0;
+}
+
 static unsigned substitution_cells(unsigned code) {
     if (code >= 0x0d && code <= 0x14) {
         if (code == 0x0d || code == 0x0e) return 32;
