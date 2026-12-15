@@ -17,6 +17,7 @@ from colosseum_gx_light import build_gx_light_providers
 from colosseum_gx_matrix_inputs import build_gx_matrix_input_providers
 from colosseum_gx_state import build_gx_state_providers
 from colosseum_host_log_cache import build_host_log_cache_providers
+from colosseum_registry_aliases import build_registry_aliases
 from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link_providers
 from colosseum_renderer_ir import compile_abi_sources
 from colosseum_sdk_providers import build_sdk_providers
@@ -205,6 +206,11 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     replace_units(objects, order, units, changed_g1)
                     objects.append(g1_aliases)
                     runtime['g1_alias_units'] = sorted(changed_g1)
+                    changed_registry, registry_aliases, registry_count = build_registry_aliases(units, directory, toolchain)
+                    replace_units(objects, order, units, changed_registry)
+                    if registry_aliases:
+                        objects.append(registry_aliases)
+                    runtime['registry_aliases'] = {'functions': registry_count, 'units': len(changed_registry)}
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',

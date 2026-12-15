@@ -417,9 +417,11 @@ jobs:
               summary.write('## GC6E01 iPhone SDK\n\n' + ''.join(f'- {line}\n' for line in lines))
           for line in lines:
               print(f'::notice title=GC6E01 strict link::{line}')
-          for symbol in report.get('entry_and_title_roots', {}).get('undefined_symbols', []):
-              if re.fullmatch(r'[A-Za-z_.$][A-Za-z0-9_.$]*', symbol):
-                  print(f'G1 未解決シンボル {symbol}')
+          for phase, label in (('entry_and_title_roots', 'G1'),
+                               ('boot_services_and_rel_roots', '起動サービス')):
+              for symbol in report.get(phase, {}).get('undefined_symbols', []):
+                  if re.fullmatch(r'[A-Za-z_.$][A-Za-z0-9_.$]*', symbol):
+                      print(f'{label} 未解決シンボル {symbol}')
           PY
       - name: 合成ゲストでスケジューラーの抑止と再開を検証
         run: |
