@@ -217,7 +217,8 @@ def verify_pointer_uses(alias, body, call, source, destination):
         if not result:
             raise ValueError('GC6E01の数値として使う戻り値を確認できません: ' + alias)
         reference = re.compile(re.escape(result[1]) + r'(?![-.\w])')
-        uses = [line for line in body.splitlines() if reference.search(line) and '@' + alias + '(' not in line]
+        assignment = re.compile(r'^\s*' + re.escape(result[1]) + r' = ')
+        uses = [line for line in body.splitlines() if reference.search(line) and not assignment.match(line)]
         cast = r' +%[-.\w]+ = ptrtoint ptr ' + re.escape(result[1]) + r' to i32'
         if not uses or any(not re.fullmatch(cast, line) for line in uses):
             raise ValueError('GC6E01の数値がポインターとして使われています: ' + alias)
