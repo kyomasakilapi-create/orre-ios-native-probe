@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+typedef struct OrreMixProbe OrreMixProbe;
 typedef struct {
     OrreRuntime *runtime;
     OrreAudioOutput output;
@@ -11,6 +12,9 @@ typedef struct {
     int running, heard_pcm;
     int16_t previous_pcm[2];
     int have_previous_pcm, resume_suppressed;
+    OrreMixProbe *probe;
+    uint32_t diagnostic_move;
+    uint64_t diagnostic_move_at;
     OrreAudioMetrics metrics;
 } AudioInterface;
 
@@ -65,6 +69,9 @@ void orre_xd_audio_move(unsigned move, unsigned sequence) {
     OrreAudioMetrics *metrics = trace_metrics();
     if (!metrics) return;
     const uint64_t now = orre_host_monotonic_ns(NULL);
+    AudioInterface *ai = orre_runtime_current()->audio.context;
+    ai->diagnostic_move = move;
+    ai->diagnostic_move_at = now;
     trace_event(metrics, (OrreAudioTraceEvent){now, now, ORRE_AUDIO_TRACE_MOVE, move, sequence});
 }
 
@@ -109,6 +116,8 @@ static uint64_t limit_magnitude(uint64_t magnitude, uint64_t gain) {
     return (magnitude >> 32) * gain + ((magnitude & UINT32_MAX) * gain >> 32);
 }
 
+#include "xd_ai_trace.inc"
+
 void orre_xd_musyx_output(void *destination, const void *left, const void *right) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime) abort();
@@ -135,6 +144,7 @@ void orre_xd_musyx_output(void *destination, const void *left, const void *right
     const uint64_t recovering = ai ? ai->mix_gain + UNITY_GAIN / 20 : UNITY_GAIN;
     const uint64_t gain = recovering < target ? recovering : target;
     uint64_t clipped = 0;
+    int16_t *probe_output = ai && ai->probe && ai->probe->capture ? ai->probe->limited : NULL;
     for (size_t i = 0; i < ORRE_AI_BLOCK * 2; ++i) {
         const uint64_t scaled = limit_magnitude(sample_magnitude(samples[i]), gain);
         int64_t sample = samples[i] < 0 ? -(int64_t)scaled : (int64_t)scaled;
@@ -145,10 +155,23 @@ void orre_xd_musyx_output(void *destination, const void *left, const void *right
         const uint16_t word = (uint16_t)sample;
         pcm[i * 2] = (unsigned char)(word >> 8);
         pcm[i * 2 + 1] = (unsigned char)word;
+        if (probe_output) probe_output[i] = (int16_t)sample;
     }
     if (ai) {
-        ai->mix_gain = gain;
         OrreAudioMetrics *metrics = &ai->metrics;
+        if (probe_output) {
+            for (size_t i = 0; i < ORRE_AI_BLOCK * 2; ++i) {
+                const double input = (double)samples[i];
+                const int32_t output = probe_output[i];
+                metrics->mix_input_squares += input * input;
+                metrics->mix_output_squares += (uint32_t)(output * output);
+                const uint32_t magnitude = output < 0 ? (uint32_t)-output : (uint32_t)output;
+                if (magnitude > metrics->mix_output_peak) metrics->mix_output_peak = magnitude;
+            }
+            metrics->mix_level_samples += ORRE_AI_BLOCK * 2;
+            finish_mix_probe(ai, samples);
+        }
+        ai->mix_gain = gain;
         ++metrics->mix_blocks;
         metrics->mix_limited_blocks += gain < UNITY_GAIN;
         metrics->mix_overrange_samples += overrange;
@@ -259,6 +282,7 @@ static size_t dma_completed(void *context, uint64_t now) {
 static void dispose(void *context) {
     AudioInterface *ai = context;
     if (ai->output.dispose) ai->output.dispose(ai->output.context);
+    free(ai->probe);
     free(ai);
 }
 
@@ -269,7 +293,10 @@ int orre_ai_bind(OrreRuntime *runtime, const OrreAudioOutput *output) {
     ai->runtime = runtime;
     ai->output = *output;
     ai->mix_gain = UNITY_GAIN;
-    if (runtime->xd_diagnostic_mode) ai->window_start = orre_runtime_ticks(runtime);
+    if (runtime->xd_diagnostic_mode) {
+        ai->window_start = orre_runtime_ticks(runtime);
+        ai->probe = calloc(1, sizeof *ai->probe);
+    }
     runtime->audio = (OrreRuntimeSource){ai, next_dma, dma_completed};
     runtime->audio_dispose = dispose;
     return 1;
@@ -343,6 +370,13 @@ void AIStopDMA(void) {
     if (!ai->running) return;
     ai->running = 0;
     ai->have_previous_pcm = 0;
+    if (ai->probe) {
+        for (unsigned i = 0; i < ai->probe->pending_count; ++i)
+            publish_mix_jump(ai, &ai->probe->pending[i]);
+        ai->probe->pending_count = 0;
+        ai->probe->have_tail = ai->probe->capture = 0;
+        for (unsigned slot = 0; slot < ORRE_MIX_PROBE_VOICES; ++slot) ai->probe->voices[slot].present = 0;
+    }
     ai->mix_gain = UNITY_GAIN;
     if (ai->output.stop) ai->output.stop(ai->output.context);
 }

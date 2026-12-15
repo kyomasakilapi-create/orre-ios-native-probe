@@ -174,6 +174,14 @@ static NSString *ReportText(NSDictionary *run) {
         text = [text stringByAppendingFormat:@"\n音声キューの全実行集計\n%@\n", depth];
     NSString *windows = AudioWindows(run);
     if (windows) text = [text stringByAppendingString:windows];
+    NSArray *mixJumps = run[@"mixJumps"];
+    NSUInteger omitted = [run[@"mixJumpsOmitted"] unsignedIntegerValue];
+    if ([mixJumps isKindOfClass:NSArray.class] && mixJumps.count <= 16 && (mixJumps.count || omitted)) {
+        text = [text stringByAppendingFormat:@"\nMusyXの跳び（上限外・古い記録 %lu件）\n", (unsigned long)omitted];
+        for (id row in mixJumps)
+            if ([row isKindOfClass:NSString.class] && [row length] <= 8500)
+                text = [text stringByAppendingFormat:@"%@\n", row];
+    }
     NSString *japanese = run[@"japanese"];
     if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit)
         text = [text stringByAppendingFormat:@"\n日本語表示診断\n%@\n", japanese];
@@ -411,6 +419,23 @@ static NSString *EscapeHTML(NSString *value) {
         if (![_run[@"state"] isEqualToString:@"実行中"] || !summary.length || summary.length > SampleLimit - 32) return;
         _run[@"heartbeat"] = [NSString stringWithFormat:@"%.3f秒 %@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
         [self checkpoint];
+    }
+}
+
+- (void)recordMixJumps:(NSArray<NSString *> *)rows omitted:(NSUInteger)omitted {
+    @synchronized (self) {
+        if (!_run || (!rows.count && !omitted)) return;
+        NSMutableArray *events = _run[@"mixJumps"];
+        if (!events) _run[@"mixJumps"] = events = [NSMutableArray array];
+        for (NSString *row in rows) {
+            if (row.length > 8500) { ++omitted; continue; }
+            if (events.count == 16) {
+                [events removeObjectAtIndex:0];
+                ++omitted;
+            }
+            [events addObject:row];
+        }
+        _run[@"mixJumpsOmitted"] = @([_run[@"mixJumpsOmitted"] unsignedIntegerValue] + omitted);
     }
 }
 
