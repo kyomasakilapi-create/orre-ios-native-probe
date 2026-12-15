@@ -6,9 +6,11 @@ import subprocess
 from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
 from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_SETTER, ERROR_ADAPTER,
                                  SETTER_ABI as ERROR_SETTER_ABI, normalize_error_handler, verify_decrementer_handler)
+from colosseum_g1_hooks import OPTIONAL_HOOKS, remove_unavailable_optional_hooks
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
-from colosseum_matrix_providers import (LEGACY_UNIT, PROJECTIONS, check_projection_provider,
-                                        normalize_projection_abi, projection_provider)
+from colosseum_matrix_providers import (G1_MATRICES, LEGACY_UNIT, PROJECTIONS, check_g1_matrix_provider,
+                                        check_projection_provider, normalize_projection_abi,
+                                        normalize_vector_declarations, projection_provider)
 from colosseum_message_queue import (OS_SOURCE_SHA256, QUEUE_CALLS, QUEUE_INIT, QUEUE_INIT_ABI,
                                      message_queue_impl, verify_queue_calls)
 from colosseum_thread_abi import ADAPTERS as THREAD_ADAPTERS, CALLERS as THREAD_CALLERS, normalize_thread_abi
@@ -139,6 +141,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     exports, provider_objects = {}, []
     ir_dir = output / 'runtime-providers'
     ir_dir.mkdir(exist_ok=True)
+    g1_matrix = bool(matrix_host and volume_port)
     sources = SDK_SOURCES
     if video or os_utilities:
         sources += ('os_context',)
@@ -148,11 +151,13 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         sources += INPUT_SOURCES
     if os_utilities:
         sources += OS_UTILITY_SOURCES
+    if g1_matrix:
+        sources += ('colosseum_g1_hooks',)
     if message_queue_host:
         message_queue_impl(message_queue_host / 'os.c', ir_dir / 'colosseum_message_queue_pinned.inc')
         sources += ('colosseum_message_queue',)
     if matrix_host:
-        projection = projection_provider(matrix_host / 'mtx.c', ir_dir / 'colosseum_projection.c')
+        projection = projection_provider(matrix_host / 'mtx.c', ir_dir / 'colosseum_projection.c', g1=g1_matrix)
         sources += ('xd_matrix_bridge', projection.stem)
     for unit in sources:
         source, ir, obj = core / (unit + '.c'), ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
@@ -162,7 +167,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         elif unit == 'colosseum_message_queue':
             options = ['-I' + str(ir_dir)]
         elif matrix_host and unit == 'xd_matrix_bridge':
-            options = ['-DORRE_GC6E01_PROJECTION_ONLY']
+            options = ['-DORRE_GC6E01_G1_MATRIX' if g1_matrix else '-DORRE_GC6E01_PROJECTION_ONLY']
         elif matrix_host and unit == projection.stem:
             source = projection
             options = ['-std=gnu11', '-DCOLO_XD=0', '-I' + str(matrix_host), '-include', core / 'xd_matrix_compat.h']
@@ -201,7 +206,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
         raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
     if matrix_host:
-        check_projection_provider(*(path.read_text(encoding='utf-8') for path in (
+        check = check_g1_matrix_provider if g1_matrix else check_projection_provider
+        check(*(path.read_text(encoding='utf-8') for path in (
             ir_dir / 'xd_matrix_bridge.ll', projection.with_suffix('.ll'))))
     if volume_port:
         if exports.keys() & VOLUME_ABI.keys():
@@ -242,6 +248,10 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text
+            if g1_matrix and unit in OPTIONAL_HOOKS:
+                text = normalized[unit] = remove_unavailable_optional_hooks(unit, text)
+            if g1_matrix and unit == 'game_gs_math_vec':
+                text = normalized[unit] = normalize_vector_declarations(unit, text)
             yield unit, text
 
     rewritten, imports = check_imports(contents(), exports)
@@ -249,6 +259,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('固定版の入力呼び出しを照合する単位が足りません')
     if matrix_host and (LEGACY_UNIT not in normalized or PROJECTIONS.keys() - imports):
         raise ValueError('固定版の投影行列の呼び出しを照合できません')
+    if g1_matrix and G1_MATRICES - set(imports):
+        raise ValueError('固定版G1の行列・ベクトルの呼出が不足しています')
     if volume_port and (volume_group_unit not in units or 'colo_volume_group' not in imports):
         raise ValueError('固定版のMusyXの音量呼び出しを照合できません')
     options = ['-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']

@@ -31,23 +31,50 @@ def normalize_projection_abi(unit, text):
     return text
 
 
-def projection_provider(source, output):
+G1_MATRICES = frozenset("""
+PSMTXConcat PSMTXCopy PSMTXMultVec PSMTXMultVecSR PSMTXQuat PSMTXRotAxisRad PSMTXRotRad PSMTXScale
+PSVECAdd PSVECCrossProduct PSVECDotProduct PSVECMag PSVECNormalize PSVECScale PSVECSquareMag PSVECSubtract
+""".split())
+
+
+def normalize_vector_declarations(unit, text):
+    if unit != 'game_gs_math_vec':
+        return text
+    for name, count in (('PSVECDotProduct', 2), ('PSVECMag', 1)):
+        signature = Signature(Scalar('float'), (Scalar('ptr'),) * count)
+        reference = f'@{name}('
+        calls = [line for line in text.splitlines() if reference in line and 'call float ' in line]
+        if len(calls) != 1 or parse_signature(calls[0]) != (name, signature):
+            raise ValueError('GC6E01のベクトル関数の呼び出しABIが一致しません: ' + name)
+        text, changed = re.subn(r'^declare dso_local void @' + name + r'\(\)( #\d+)$',
+                                lambda m: signature.declaration(name) + m[1], text, flags=re.M)
+        if changed != 1:
+            raise ValueError('GC6E01のベクトル関数の旧宣言が一致しません: ' + name)
+    return text
+
+
+def projection_provider(source, output, *, g1=False):
     data = source.read_bytes()
     if hashlib.sha256(data).hexdigest() != MATRIX_SOURCE_SHA256:
         raise ValueError('固定版の行列ソースのSHA256が一致しません')
     text = data.decode('utf-8')
-    _, body = text.split('static void st44(')
-    body, _ = body.split('void C_MTXLightFrustum(')
-    names = re.findall(r'^void (C_MTX\w+)\(', body, re.M)
-    if sorted(names) != sorted(PROJECTIONS):
+    _, projection = text.split('static void st44(')
+    projection, _ = projection.split('void C_MTXLightFrustum(')
+    names = set(re.findall(r'^void (C_MTX\w+)\(', projection, re.M))
+    if names != PROJECTIONS.keys():
         raise ValueError('固定版の投影行列の提供元が一致しません')
+    body = '#include <math.h>\ntypedef f32 M44[4][4];\nstatic void st44(' + projection
+    if g1:
+        body = text.split('void C_MTXLightFrustum(', 1)[0]
+        names = set(re.findall(r'^(?:void|u32|f32) ((?:PS|C_)\w+)\(', body, re.M))
+        if not G1_MATRICES <= names:
+            raise ValueError('固定版のG1行列・ベクトルの提供元が一致しません')
     # XD固有の画角変更は固定版の条件分岐で無効化し、起動時の表示に不要なログも外す。
     body, count = re.subn(r'^    static int dbg;[^\n]*\bcolo_log\([^\n]*\);\n', '', body, flags=re.M)
     if count != 1 or 'colo_log' in body:
         raise ValueError('固定版の投影行列のログを一意に確認できません')
     names = ''.join(f'#define {name} orre_mtx_{name}\n' for name in sorted(PROJECTIONS))
-    output.write_text('#include <math.h>\ntypedef f32 M44[4][4];\n' + names +
-                      'static void st44(' + body, encoding='utf-8')
+    output.write_text(names + body, encoding='utf-8')
     return output
 
 
@@ -59,3 +86,15 @@ def check_projection_provider(bridge, provider):
             entries = [line for line in text.splitlines() if line.startswith(kind + ' ') and f'@{target}(' in line]
             if len(entries) != 1 or parse_signature(entries[0]) != (target, signature):
                 raise ValueError('投影行列の橋渡しと固定版の提供ABIが一致しません: ' + name)
+
+
+def check_g1_matrix_provider(bridge, provider):
+    declarations = dict(parse_signature(line) for line in bridge.splitlines()
+                        if line.startswith('declare ') and '@orre_mtx_' in line)
+    definitions = dict(parse_signature(line) for line in provider.splitlines()
+                       if line.startswith('define ') and '@orre_mtx_' in line)
+    if declarations.keys() != {'orre_mtx_' + name for name in G1_MATRICES | PROJECTIONS.keys()}:
+        raise ValueError('G1の行列・ベクトルの橋渡し関数が一致しません')
+    for name, signature in declarations.items():
+        if definitions.get(name) != signature:
+            raise ValueError('G1の行列・ベクトルの橋渡しABIが一致しません: ' + name)

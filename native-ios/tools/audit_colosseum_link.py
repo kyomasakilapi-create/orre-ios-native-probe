@@ -10,6 +10,7 @@ from colosseum_apple_sdk import (APPLE_LD, build_apple_media, metal_archive, par
                                  sdk_link_options)
 from colosseum_boot_providers import build_boot_providers
 from colosseum_dvd_providers import DVD_ROOTS, build_dvd_providers
+from colosseum_g1_aliases import build_g1_aliases
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
 from colosseum_gx_fifo_init import build_gx_fifo_init_provider
 from colosseum_gx_light import build_gx_light_providers
@@ -199,6 +200,10 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     gx_archive['light_bridge'] = light_report
                     gx_archive['matrix_inputs'] = matrix_report
                     gx_archive['fifo_init'] = fifo_init_report
+                    changed_g1, g1_aliases = build_g1_aliases(units, directory, toolchain)
+                    replace_units(objects, order, units, changed_g1)
+                    objects.append(g1_aliases)
+                    runtime['g1_alias_units'] = sorted(changed_g1)
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
