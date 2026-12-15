@@ -1682,7 +1682,6 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 if (_fieldLoad) [self fieldRestoreStatus:ORRE_FIELD_INVALID];
                 orre_sms_gx_set_wait_checkpoint(nullptr, nullptr);
                 controls.physical.dispose(controls.physical.context);
-                [locale finishDialogueDimensions:nil];
                 [self updateJapaneseReport];
                 if (completed) message = @"原作が終了しました。";
                 else {
@@ -1703,8 +1702,14 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 [self stopRetailAudioSession];
                 [self updateInputActivity];
                 self->_status.text = message ?: @"原作の起動に失敗しました。";
-                self.navigationItem.hidesBackButton = NO;
-                self.navigationController.interactivePopGestureRecognizer.enabled = YES;
+                void (^finishReport)(void) = ^{
+                    [self updateJapaneseReport];
+                    self.navigationItem.hidesBackButton = NO;
+                    self.navigationController.interactivePopGestureRecognizer.enabled = YES;
+                };
+                OrreXdJapaneseSession *session = [self japaneseSession];
+                if (session) [session finishDialogueDimensions:finishReport];
+                else finishReport();
             });
         }
     }];
