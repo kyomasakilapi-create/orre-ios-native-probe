@@ -1,7 +1,9 @@
 #include "runtime_core.h"
 #include "function_dispatch.h"
 #include "xd_gs_threads.h"
+#if !defined(ORRE_GC6E01_GS_THREADS)
 #include "xd_rel.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +21,9 @@ typedef struct {
     int ended, executing;
     const int *native_owner;
     const void *creator;
+#if defined(ORRE_GC6E01_GS_THREADS)
+    uint32_t gc6_context, gc6_resume;
+#endif
 } XdGsThread;
 
 typedef struct {
@@ -97,8 +102,13 @@ uint32_t orre_game_call_words(uint32_t entry, const uint32_t *words, const char 
     const OrreDispatchState *dispatch = orre_dispatch_current();
     if (!dispatch) word_call_failed(current, entry, route, caller, NULL, "関数表未初期化");
     OrreNativeFunction function = orre_dispatch_lookup(dispatch, entry);
-    if (!function) word_call_failed(current, entry, route, caller, NULL, orre_rel_has_code(current, entry) ?
-        "リンク済みRELのコードです。この呼出し口に対応する実体がありません" : "関数表に要求先がありません");
+    if (!function) {
+        const char *reason = "関数表に要求先がありません";
+#if !defined(ORRE_GC6E01_GS_THREADS)
+        if (orre_rel_has_code(current, entry)) reason = "リンク済みRELのコードです。この呼出し口に対応する実体がありません";
+#endif
+        word_call_failed(current, entry, route, caller, NULL, reason);
+    }
     const char *signature = orre_dispatch_word_signature(entry);
     if (!signature || !*signature)
         word_call_failed(current, entry, route, caller, signature, "登録済みの関数にワード呼出しABIがありません");
@@ -230,3 +240,42 @@ int orre_gs_entry_active(uint32_t entry) {
     }
     return 0;
 }
+
+#if defined(ORRE_GC6E01_GS_THREADS)
+enum { GC6_GS_ACTIVE_THREAD = 0x8047ac00, GC6_GS_ACTIVE_CONTEXT = 0x8047ac20,
+       GC6_GS_ARGS = 0x0c, GC6_GS_ENTRY = 0x80, GC6_GS_EXIT = 0x84 };
+
+void colo_gsthread_execute(void) {
+    OrreRuntime *current = runtime();
+    OrreGuestWindow *window = current->window;
+    const uint32_t object = orre_read_be32(orre_guest_mem1(window, GC6_GS_ACTIVE_THREAD, 4));
+    const uint32_t context = orre_read_be32(orre_guest_mem1(window, GC6_GS_ACTIVE_CONTEXT, 4));
+    const unsigned char *regs = orre_guest_pointer(window, context, GC6_GS_EXIT + 4);
+    if (!object || !regs) abort();
+    const uint32_t entry = orre_read_be32(regs + GC6_GS_ENTRY);
+    XdGsThread *thread = find(current->xd_gs_threads, object);
+    if (!thread || thread->ended || thread->gc6_context != context || thread->gc6_resume != entry) {
+        const uint32_t exit = orre_read_be32(regs + GC6_GS_EXIT);
+        PortGSthread_Create((void *)(uintptr_t)object, (void *)(uintptr_t)entry, (void *)(uintptr_t)exit, GS_STACK_SIZE);
+        thread = find(current->xd_gs_threads, object);
+        thread->gc6_context = context;
+        for (unsigned arg = 0; arg < sizeof thread->arguments / sizeof thread->arguments[0]; ++arg)
+            thread->arguments[arg] = orre_read_be32(regs + GC6_GS_ARGS + 4 * arg);
+    }
+    PortGSthread_Run((void *)(uintptr_t)object);
+}
+
+void colo_gsthread_switch(void) {
+    OrreRuntime *current = runtime();
+    XdGsThreads *threads = current->xd_gs_threads;
+    XdGsThread *thread = threads ? threads->running : NULL;
+    if (!thread) abort();
+    unsigned char *regs = orre_guest_pointer(current->window, thread->gc6_context, GC6_GS_EXIT + 4);
+    if (!regs) abort();
+    // The fixed scheduler treats the saved entry as opaque until it resumes.
+    // Use a guest word that cannot be mistaken for a static DOL entry address.
+    thread->gc6_resume = UINT32_C(0xc0de0000) | (uint32_t)(thread - threads->slots);
+    orre_write_be32(regs + GC6_GS_ENTRY, thread->gc6_resume);
+    PortGSthread_SwitchToScheduler();
+}
+#endif

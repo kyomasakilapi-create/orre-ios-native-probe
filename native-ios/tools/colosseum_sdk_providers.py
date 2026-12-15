@@ -152,7 +152,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if os_utilities:
         sources += OS_UTILITY_SOURCES
     if g1_matrix:
-        sources += ('colosseum_g1_hooks',)
+        sources += ('colosseum_g1_hooks', 'xd_gs_threads')
     if message_queue_host:
         message_queue_impl(message_queue_host / 'os.c', ir_dir / 'colosseum_message_queue_pinned.inc')
         sources += ('colosseum_message_queue',)
@@ -164,6 +164,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         options = []
         if unit == 'colosseum_stack_trace':
             options = ['-fno-omit-frame-pointer', '-mno-omit-leaf-frame-pointer']
+        elif g1_matrix and unit == 'xd_gs_threads':
+            options = ['-DORRE_GC6E01_GS_THREADS', '-D_DARWIN_C_SOURCE']
         elif unit == 'colosseum_message_queue':
             options = ['-I' + str(ir_dir)]
         elif matrix_host and unit == 'xd_matrix_bridge':
@@ -266,6 +268,10 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     options = ['-Wno-override-module', '-ffp-contract=off', '-fno-stack-protector', '-c']
     for path in provider_objects:
         subprocess.run([*compiler, *options, path.with_suffix('.ll'), '-o', path], check=True)
+    if g1_matrix:
+        context_switch = ir_dir / 'xd_gs_context_arm64.o'
+        subprocess.run([*compiler, '-c', core / 'xd_gs_context_arm64.S', '-o', context_switch], check=True)
+        provider_objects.append(context_switch)
     replacements = {}
     for unit, text in {**normalized, **rewritten}.items():
         ir, obj = ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
