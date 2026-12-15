@@ -116,19 +116,154 @@ void orre_xd_japanese_label_report(uint32_t key, unsigned rows, int box, int lin
     orre_xd_startup_diagnostic(message);
 }
 
-void orre_xd_title_sprite_report(uint32_t key, unsigned sprite, int x, int y, int width, int height) {
+void orre_xd_title_sprite_report(uint32_t key, unsigned sprite, int x, int y, int width, int height,
+                                 int item_y, int label_top) {
     if (!report_text_once(1, key)) return;
-    char message[180];
-    snprintf(message, sizeof message, "タイトル文字｜winSpriteDraw→GSmsgPrintRect %08X ／ スプライト %04X ／ XY %d,%d ／ 枠 %dx%d",
-        key, sprite, x, y, width, height);
+    char message[256];
+    snprintf(message, sizeof message,
+        "タイトル文字｜winSpriteDraw→GSmsgPrintRect %08X ／ スプライト %04X ／ XY %d,%d ／ 枠 %dx%d ／ BIOS Y %d ／ 共通枠上端Y %d",
+        key, sprite, x, y, width, height, item_y, label_top);
     orre_xd_startup_diagnostic(message);
 }
 
-void orre_xd_trainer_draw_report(unsigned encounter, unsigned row, unsigned kind, unsigned key, int localized) {
-    if (!report_text_once(2, (encounter << 16 | row) + 1)) return;
-    char message[184];
-    snprintf(message, sizeof message, "戦闘の名前｜fightTrainerGetNamePtr ／ 対戦 %u ／ 行 %u ／ 種別 %u ／ キー %08X ／ %s",
-        encounter, row, kind, key, localized ? "対応する名前表の日本語" : "Heroの名前欄");
+static unsigned trainer_length(OrreRuntime *runtime, const void *name) {
+    for (unsigned i = 0; name && i <= 10; ++i) {
+        const uint8_t *p = orre_guest_checked(runtime->window, (const uint8_t *)name + i * 2, 2, NULL);
+        if (!p) return 0;
+        const unsigned code = (unsigned)p[0] << 8 | p[1];
+        if (!code) return i;
+        if (code < 0x20 || code >= 0xfffe) return 0;
+    }
+    return 0;
+}
+
+static int same_trainer_buffer(OrreRuntime *runtime, const void *input, const void *name, unsigned length) {
+    return input == name || (name && length && length == trainer_length(runtime, name) &&
+        !memcmp(input, name, (size_t)length * 2));
+}
+
+static uint32_t trainer_bytes(OrreRuntime *runtime, const void *name, char hex[33]) {
+    uint32_t address = 0;
+    if (!orre_guest_checked(runtime->window, name, 2, &address)) address = 0;
+    const unsigned length = trainer_length(runtime, name);
+    static const char digits[] = "0123456789ABCDEF";
+    for (unsigned i = 0; i < 16; ++i) {
+        if (length && i < (length + 1) * 2) {
+            const unsigned byte = ((const uint8_t *)name)[i];
+            hex[2 * i] = digits[byte >> 4];
+            hex[2 * i + 1] = digits[byte & 15];
+        } else {
+            hex[2 * i] = hex[2 * i + 1] = '-';
+        }
+    }
+    hex[32] = 0;
+    return address;
+}
+
+void orre_xd_trainer_battle(unsigned encounter) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime) return;
+    runtime->xd_trainer_encounter = encounter;
+    memset(runtime->xd_trainers, 0, sizeof runtime->xd_trainers);
+    memset(runtime->xd_trainer_draw, 0, sizeof runtime->xd_trainer_draw);
+}
+
+void orre_xd_trainer_buffer(unsigned row, unsigned key, const void *hero_name, const void *disc_name,
+                            const void *bank_name) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime || !runtime->xd_japanese || !key) return;
+    for (unsigned i = 0; i < sizeof runtime->xd_trainers / sizeof runtime->xd_trainers[0]; ++i) {
+        if (runtime->xd_trainers[i].key && runtime->xd_trainers[i].row != row) continue;
+        runtime->xd_trainers[i].row = row;
+        runtime->xd_trainers[i].key = key;
+        if (hero_name) runtime->xd_trainers[i].hero_name = hero_name;
+        if (disc_name) runtime->xd_trainers[i].disc_name = disc_name;
+        if (bank_name) runtime->xd_trainers[i].bank_name = bank_name;
+        return;
+    }
+}
+
+static unsigned trainer_result_message(unsigned parent) {
+    return parent == 0x4f4c || parent == 0x5006 || parent == 0x5007;
+}
+
+const void *orre_xd_trainer_insert(unsigned code, const void *pointer, unsigned key, unsigned parent, int draw) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime || !runtime->xd_japanese ||
+        (key ? code != 0x59 : code != 0x23 && code != 0x25 && code != 0x26)) return pointer;
+    const unsigned length = trainer_length(runtime, pointer);
+    const void *disc = NULL;
+    unsigned row = 0, name_key = 0, strength = 0;
+    for (unsigned i = 0; i < sizeof runtime->xd_trainers / sizeof runtime->xd_trainers[0]; ++i) {
+        const unsigned candidate_key = runtime->xd_trainers[i].key;
+        if (!candidate_key) continue;
+        const void *candidate = runtime->xd_trainers[i].disc_name;
+        const void *hero = runtime->xd_trainers[i].hero_name;
+        const void *bank = runtime->xd_trainers[i].bank_name;
+        const int exact = key ? key == candidate_key : pointer && (pointer == hero || pointer == candidate || pointer == bank);
+        const int copy = !key && length && (same_trainer_buffer(runtime, pointer, hero, length) ||
+            same_trainer_buffer(runtime, pointer, bank, length));
+        const unsigned match = exact ? 2u : (unsigned)copy;
+        if (!match || match < strength) continue;
+        if (match == strength && disc && candidate &&
+            !same_trainer_buffer(runtime, disc, candidate, trainer_length(runtime, disc))) {
+            disc = NULL;
+            break;
+        }
+        if (match > strength || candidate) {
+            disc = candidate;
+            row = runtime->xd_trainers[i].row;
+            name_key = candidate_key;
+            strength = match;
+        }
+        if (exact && !key && (pointer == hero || pointer == candidate)) break;
+    }
+    const void *selected = disc ? disc : pointer;
+    const unsigned result = trainer_result_message(parent);
+    if (draw && runtime->xd_trainer_encounter == 13 && !runtime->xd_trainer_draw[result].reported &&
+        (name_key == 0x1991 || (!name_key && code == 0x23))) {
+        if (runtime->xd_trainer_draw[result].parent != parent || runtime->xd_trainer_draw[result].selected != selected) {
+            runtime->xd_trainer_draw[result].drawn = 0;
+            runtime->xd_trainer_draw[result].has_kana = 0;
+        }
+        runtime->xd_trainer_draw[result].parent = parent;
+        runtime->xd_trainer_draw[result].code = code;
+        runtime->xd_trainer_draw[result].row = row;
+        runtime->xd_trainer_draw[result].key = name_key;
+        runtime->xd_trainer_draw[result].selected = selected;
+        runtime->xd_trainer_draw[result].length = trainer_length(runtime, selected);
+        runtime->xd_trainer_draw[result].input_address = trainer_bytes(runtime, pointer, runtime->xd_trainer_draw[result].input_hex);
+        runtime->xd_trainer_draw[result].selected_address = trainer_bytes(runtime, selected, runtime->xd_trainer_draw[result].selected_hex);
+        runtime->xd_trainer_draw[result].disc_address = 0;
+        (void)orre_guest_checked(runtime->window, disc, 2, &runtime->xd_trainer_draw[result].disc_address);
+    }
+    return selected;
+}
+
+void orre_xd_trainer_glyph(unsigned parent, const void *cursor, unsigned code) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!runtime || runtime->xd_trainer_encounter != 13) return;
+    const unsigned r = trainer_result_message(parent);
+    if (runtime->xd_trainer_draw[r].reported || runtime->xd_trainer_draw[r].parent != parent) return;
+    const uintptr_t offset = (uintptr_t)cursor - (uintptr_t)runtime->xd_trainer_draw[r].selected;
+    const unsigned length = runtime->xd_trainer_draw[r].length;
+    if (offset < 2 || offset > 2 * length || (offset & 1)) return;
+    // Text tasks redraw the visible prefix every frame. Keep the longest observed prefix.
+    runtime->xd_trainer_draw[r].drawn |= 1u << (offset / 2 - 1);
+    if (code >= 0x3041 && code <= 0x30ff) runtime->xd_trainer_draw[r].has_kana = 1;
+    if (runtime->xd_trainer_draw[r].drawn != (1u << length) - 1) return;
+    runtime->xd_trainer_draw[r].reported = 1;
+    char message[560];
+    snprintf(message, sizeof message,
+        "戦闘文の描画名｜%s ／ 文 %08X 制御 %02X ／ 対戦 %u DECK/DTNR 行 %u キー %08X"
+        " ／ 入力 %08X %.32s ／ 候補 %08X ／ 描画 %08X %.32s ／ 候補と%s ／ かな%s",
+        r ? "勝敗" : "戦闘開始", parent, runtime->xd_trainer_draw[r].code, runtime->xd_trainer_encounter,
+        runtime->xd_trainer_draw[r].row, runtime->xd_trainer_draw[r].key,
+        runtime->xd_trainer_draw[r].input_address, runtime->xd_trainer_draw[r].input_hex,
+        runtime->xd_trainer_draw[r].disc_address, runtime->xd_trainer_draw[r].selected_address,
+        runtime->xd_trainer_draw[r].selected_hex, runtime->xd_trainer_draw[r].disc_address
+            ? (runtime->xd_trainer_draw[r].disc_address == runtime->xd_trainer_draw[r].selected_address ? "同じ" : "別領域")
+            : "未照合", runtime->xd_trainer_draw[r].has_kana ? "あり" : "なし");
     orre_xd_startup_diagnostic(message);
 }
 
@@ -138,11 +273,11 @@ unsigned orre_xd_official_spacing(const void *text) {
     return official_pointer(locale, text) && locale->spacing ? locale->spacing(locale->context, text) : 0;
 }
 
-void *orre_xd_official_trainer_name(const void *table, unsigned row, unsigned original_key, const void *bank) {
+void *orre_xd_official_trainer_name(const void *table, unsigned row, unsigned original_key, const void *bank, const void *original) {
     OrreRuntime *runtime = orre_runtime_current();
     OrreXdJapanese *locale = runtime ? runtime->xd_japanese : NULL;
     return locale && locale->trainer_name && table && original_key
-        ? locale->trainer_name(locale->context, table, row, original_key, bank) : NULL;
+        ? locale->trainer_name(locale->context, table, row, original_key, bank, original) : NULL;
 }
 
 static int fsys_origin(OrreRuntime *runtime, OrreXdTextOrigin *origin, const char *archive) {

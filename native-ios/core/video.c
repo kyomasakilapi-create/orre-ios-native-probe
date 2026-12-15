@@ -86,13 +86,17 @@ static size_t dispatch(void *context,uint64_t now) {
         v->next+=old_period;
     }
     v->field^=(uint32_t)((steps + !v->half_callback)&1);
-    if (!v->half_callback) ++v->count;
+    const int hidden_resume = orre_xd_resume_fast_active();
+    if (!v->half_callback) {
+        ++v->count;
+        if (hidden_resume) ++v->runtime->xd_resume_retraces;
+    }
     invoke(v,v->pre);
     if(v->flush) {
         v->active=v->committed; v->flush=0;
         if(period(&v->active)!=old_period) { v->next=now+period(&v->active); v->next_half=0; v->field=1; }
     }
-    if(v->present && v->active.configured && !orre_xd_resume_fast_active()) {
+    if(v->present && v->active.configured && !hidden_resume) {
         VideoConfig *c=&v->active;
         OrreVideoFrame frame={NULL,0,c->width,c->height,stride(c),v->count,c->black || !c->fb,c->fb};
         if(!frame.black) { frame.size=(size_t)frame.stride*frame.height; frame.yuyv=memory(v,c->fb,frame.size); }

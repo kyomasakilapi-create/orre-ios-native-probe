@@ -3,8 +3,8 @@
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
-       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 512,
-       AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 300,
+       LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 600,
+       AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 400,
        JapaneseLimit = 60000, WidthHistoryLimit = 3, WidthArchiveLength = 24000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
@@ -101,7 +101,7 @@ static NSString *AudioWindows(NSDictionary *run) {
     if (![events isKindOfClass:NSArray.class] || events.count > AudioEventLimit ||
         ![windows isKindOfClass:NSArray.class] || windows.count > AudioWindowLimit || !events.count) return nil;
     NSMutableString *text = [NSMutableString stringWithFormat:
-        @"\n技の開始・補充無音の前後2秒（省略されたイベント %@件）\n", run[@"audioEventsDropped"] ?: @0];
+        @"\n音のタイムラインと技・補充無音の前後2秒（省略されたイベント %@件）\n", run[@"audioEventsDropped"] ?: @0];
     for (NSDictionary *event in events) {
         if (![event isKindOfClass:NSDictionary.class]) continue;
         double first = [event[@"first"] doubleValue], last = [event[@"last"] doubleValue];
@@ -110,6 +110,7 @@ static NSString *AudioWindows(NSDictionary *run) {
         [text appendFormat:@"%.3f秒 %@", first, label];
         if (last > first) [text appendFormat:@"（最終 %.3f秒）", last];
         [text appendString:@"\n"];
+        if (event[@"includeWindows"] && ![event[@"includeWindows"] boolValue]) continue;
         double earliest = NSNotFound, covered = 0;
         for (NSDictionary *window in windows) {
             if (![window isKindOfClass:NSDictionary.class]) continue;
@@ -146,6 +147,20 @@ static NSString *ReportText(NSDictionary *run) {
         text = [text stringByAppendingFormat:@"\nその場セーブ照合｜%@\n", resume];
     if ([resumeTiming isKindOfClass:NSString.class] && resumeTiming.length <= SampleLimit)
         text = [text stringByAppendingFormat:@"その場セーブ時間｜%@\n", resumeTiming];
+    for (NSString *key in @[@"resumeTrace", @"trainerTrace", @"qualityTrace"]) {
+        NSArray *trace = run[key];
+        if (![trace isKindOfClass:NSArray.class] || trace.count > 40 || !trace.count) continue;
+        for (id line in trace)
+            if ([line isKindOfClass:NSString.class] && [line length] <= 512)
+                text = [text stringByAppendingFormat:@"%@\n", line];
+    }
+    NSArray *qualityTable = run[@"qualityTable"];
+    if ([qualityTable isKindOfClass:NSArray.class] && qualityTable.count == 5) {
+        text = [text stringByAppendingString:@"\n画質の組み合わせ表（軽量化オン・異方性4x）\n"];
+        for (id row in qualityTable)
+            if ([row isKindOfClass:NSString.class] && [row length] <= 480)
+                text = [text stringByAppendingFormat:@"%@\n", row];
+    }
     NSArray *periodic = run[@"periodic"];
     if ([periodic isKindOfClass:NSArray.class] && periodic.count <= PeriodicLimit && periodic.count) {
         NSMutableArray<NSString *> *valid = [NSMutableArray array];
@@ -160,6 +175,14 @@ static NSString *ReportText(NSDictionary *run) {
         text = [text stringByAppendingFormat:@"\n音声キューの全実行集計\n%@\n", depth];
     NSString *windows = AudioWindows(run);
     if (windows) text = [text stringByAppendingString:windows];
+    NSArray *mixJumps = run[@"mixJumps"];
+    NSUInteger omitted = [run[@"mixJumpsOmitted"] unsignedIntegerValue];
+    if ([mixJumps isKindOfClass:NSArray.class] && mixJumps.count <= 16 && (mixJumps.count || omitted)) {
+        text = [text stringByAppendingFormat:@"\nMusyXの跳び（上限外・古い記録 %lu件）\n", (unsigned long)omitted];
+        for (id row in mixJumps)
+            if ([row isKindOfClass:NSString.class] && [row length] <= 8500)
+                text = [text stringByAppendingFormat:@"%@\n", row];
+    }
     NSString *japanese = run[@"japanese"];
     if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit)
         text = [text stringByAppendingFormat:@"\n日本語表示診断\n%@\n", japanese];
@@ -338,6 +361,15 @@ static NSString *EscapeHTML(NSString *value) {
     NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - _startedAt;
     if (_attempt.length + phase.length + 32 <= TextLimit)
         [_attempt appendFormat:@"%.3f\t%@\n", elapsed, phase];
+    NSString *traceKey = [phase hasPrefix:@"その場セーブ早送り｜"] ? @"resumeTrace" :
+        [phase hasPrefix:@"戦闘文の描画名｜"] ? @"trainerTrace" :
+        [phase hasPrefix:@"画質試作｜"] ? @"qualityTrace" : nil;
+    if (traceKey && phase.length <= 480) {
+        NSMutableArray *trace = [_run[traceKey] mutableCopy] ?: [NSMutableArray array];
+        if (trace.count == 40) [trace removeObjectAtIndex:0];
+        [trace addObject:[NSString stringWithFormat:@"%.3f秒 %@", elapsed, phase]];
+        _run[traceKey] = trace;
+    }
     // 空き容量が足りない場合も前回の完全なチェックポイントが残る。
     if (persist) [self checkpoint];
 }
@@ -388,6 +420,23 @@ static NSString *EscapeHTML(NSString *value) {
         if (![_run[@"state"] isEqualToString:@"実行中"] || !summary.length || summary.length > SampleLimit - 32) return;
         _run[@"heartbeat"] = [NSString stringWithFormat:@"%.3f秒 %@", NSProcessInfo.processInfo.systemUptime - _startedAt, summary];
         [self checkpoint];
+    }
+}
+
+- (void)recordMixJumps:(NSArray<NSString *> *)rows omitted:(NSUInteger)omitted {
+    @synchronized (self) {
+        if (!_run || (!rows.count && !omitted)) return;
+        NSMutableArray *events = _run[@"mixJumps"];
+        if (!events) _run[@"mixJumps"] = events = [NSMutableArray array];
+        for (NSString *row in rows) {
+            if (row.length > 8500) { ++omitted; continue; }
+            if (events.count == 16) {
+                [events removeObjectAtIndex:0];
+                ++omitted;
+            }
+            [events addObject:row];
+        }
+        _run[@"mixJumpsOmitted"] = @([_run[@"mixJumpsOmitted"] unsignedIntegerValue] + omitted);
     }
 }
 
@@ -479,6 +528,14 @@ static NSString *EscapeHTML(NSString *value) {
 - (void)recordVideoSummary:(NSString *)summary {
     @synchronized (self) {
         if (_attempt.length + summary.length < VideoTextLimit) [self appendPhase:summary];
+    }
+}
+
+- (void)recordQualityTable:(NSArray<NSString *> *)rows {
+    @synchronized (self) {
+        if (!_run || rows.count != 5) return;
+        _run[@"qualityTable"] = [rows copy];
+        [self checkpoint];
     }
 }
 

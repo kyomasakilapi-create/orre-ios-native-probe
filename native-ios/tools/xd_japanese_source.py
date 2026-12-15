@@ -11,6 +11,15 @@ def adapt_japanese_lookup(text):
     text = msgFind(key, &bank);
     if (text == 0) {
         GSlogWrite''')
+    print_rect = 's32 GSmsgPrintRect(s32 layer, s32 x, s32 y, s16 w, s16 h, u32 color, u32 msg)'
+    title_rect = 's32 orre_xd_title_label_rect(s32 layer, s32 x, s32 y, s16 w, s16 h, u32 color, u32 msg, s32 top)'
+    text = insert(text, print_rect + '\n{', title_rect + ';\n' + print_rect + '''
+{
+    return orre_xd_title_label_rect(layer, x, y, w, h, color, msg, y);
+}
+''' + title_rect + '\n{')
+    text = insert(text, '    t->y = (f32)y;\n    t->width = w;',
+        '    t->y = (f32)(orre_xd_official_pointer(text) ? top : y);\n    t->width = w;')
     text = insert(text, '    t = &Task;\n    text = msgFind(msg, &bank);', '''    t = &Task;
     orre_xd_japanese_box(msg, h > 0 && h <= 32 ? 3 : 2, w > 0 ? w : 0, h > 0 ? h : 0);
     text = msgFind(msg, &bank);''')
@@ -23,7 +32,10 @@ extern "C" void* orre_xd_japanese_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" void* orre_xd_official_glyph(u32 font, u32 code, u32* entryOffset);
 extern "C" int orre_xd_official_pointer(const void*);
 extern "C" void orre_xd_japanese_drawn(const void*, const void*);
-extern "C" void* orre_xd_native_trainer_name(unsigned, unsigned, const void*);
+extern "C" void* orre_xd_native_trainer_name(unsigned, unsigned, const void*, const void*);
+extern "C" const void* orre_xd_trainer_insert(unsigned, const void*, unsigned, unsigned, int);
+extern "C" void orre_xd_trainer_glyph(unsigned, const void*, unsigned);
+extern "C" void orre_xd_trainer_buffer(unsigned, unsigned, const void*, const void*, const void*);
 extern "C" u64 orre_xd_official_label(const void*, unsigned);
 extern "C" void orre_xd_japanese_label_report(u32, u32, s32, s32, s32, s32);
 extern "C" unsigned orre_xd_official_spacing(const void*);
@@ -38,19 +50,27 @@ extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsi
 u16* orre_xd_native_trainer_text(u32 row, u32 key) {
     if (!key) return 0;
     MsgBank* bank = 0;
-    u8* original = msgFindNC(key, &bank);
-    void* translated = orre_xd_native_trainer_name(row, key, bank);
-    return (u16*)(translated ? translated : original);
+    u8* original = msgFindNC(key, &bank, false);
+    void* translated = orre_xd_native_trainer_name(row, key, bank, original);
+    orre_xd_trainer_buffer(row, key, 0, translated, original);
+    return (u16*)(translated ? translated : msgFindNC(key, &bank));
 }
 
 extern "C" u16* orre_xd_native_trainer_override(u32 row, u32 key) {
     MsgBank* bank = 0;
     if (!key) return 0;
-    msgFindNC(key, &bank, false);
-    return (u16*)orre_xd_native_trainer_name(row, key, bank);
+    const void* original = msgFindNC(key, &bank, false);
+    return (u16*)orre_xd_native_trainer_name(row, key, bank, original);
 }
 
 u16* GSmsgGetGSchar(u32 key)'''.lstrip('\n'))
+    text = insert(text, '            case 1:\n                next = (u8*)result;\n                break;\n            case 2:\n                next = msgFindB(result);',
+        '''            case 1:
+                next = (u8*)orre_xd_trainer_insert(code, (const void*)result, 0, t->key, t->mode == 1);
+                break;
+            case 2:
+                next = (u8*)orre_xd_trainer_insert(code, 0, result, t->key, t->mode == 1);
+                if (!next) next = msgFindB(result);''')
     text = insert(text, 's32 GSmsgClose(MsgBank* bank)\n{',
                   's32 GSmsgClose(MsgBank* bank)\n{\n    orre_xd_japanese_origin(bank, 0, 0, 0);')
     lookup = 'static FontEntry* _msgGetCodeInfo(MSG_TASK_WORK* t, u16 code, tagFONT_INFO** out)'
@@ -164,7 +184,8 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
     text = text[:begin] + search + text[end:]
     text = insert(text, '    if (h != coloH) {', '    if (h != coloH || h > t->fontH) {')
     glyph = '        _msgMakeTexture(t, (u8*)info + info->dataOff + (e->bits & 0xFFFFFF), (u8)w, e->height, (s8)(e->bits >> 24));'
-    text = insert(text, glyph, glyph + '\n        orre_xd_japanese_drawn(t->base, t->ip);')
+    text = insert(text, glyph, glyph + '\n        orre_xd_japanese_drawn(t->base, t->ip);'
+                  '\n        if (t->depth) orre_xd_trainer_glyph(t->key, t->ip, code);')
     text = insert(text, 'if (code == 0x20) {\n        t->charW = (f32)(t->fontW / 2) * t->scaleX;',
         'if (code == 0x20 || code == 0x3000) {\n        t->charW = (f32)(code == 0x20 ? t->fontW / 2 : t->fontW) * t->scaleX;')
     text = insert(text, 'if (code == 0x20) {\n                t->charW = (f32)(t->fontW / 2) * t->scaleX;',
@@ -179,18 +200,15 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
     f32 labelY = t->y;
     f32 labelStep = 0.0f;
     f32 labelScale = t->scaleY;
-    if (labelRows && t->fontH > 0) {
-        const s32 rows = labelRows >> 48 ? 4 : labelRows >> 32 ? 3 : 2;
-        const s32 available = t->height > 4 ? t->height - 4 : t->height;
-        const s32 maxStep = (available - t->fontH) / (rows - 1);
-        if (available < rows * t->fontH) {
-            labelScale = (f32)available / (rows * t->fontH);
-            labelStep = t->fontH * labelScale;
-        } else {
-            const s32 nativeStep = t->fontH + (t->lineSpace > 0 ? t->lineSpace : 0);
-            labelStep = nativeStep < maxStep ? nativeStep : maxStep;
-        }
-        const f32 textHeight = t->fontH * labelScale + (rows - 1) * labelStep;
+    const unsigned rows = labelRows >> 48 ? 4 : labelRows >> 32 ? 3 : labelRows >> 16 ? 2 : 1;
+    const bool titleButton = t->key == 0x4449 || t->key == 0x444A;
+    const u32 vertical = labelRows && (rows > 1 || titleButton)
+        ? orre_xd_label_vertical(t->height, t->fontH, t->lineSpace > 0 ? t->lineSpace : 0, rows) : 0;
+    if (vertical) {
+        const f32 lineHeight = (f32)(vertical >> 16) / rows;
+        labelScale = lineHeight / t->fontH;
+        labelStep = (f32)(u16)vertical / rows;
+        const f32 textHeight = lineHeight + (rows - 1) * labelStep;
         labelY += (t->height - textHeight) * 0.5f;
         t->curY = labelY;
         t->yAdjust = 0;
@@ -214,7 +232,7 @@ extern "C" u32 orre_xd_native_box_digit_metric(u32 font)
                 t->scaleY = labelScale;
             }
             if (quote != 0''')
-    return insert(text, '            _msgSetChar(t, code);\n            t->curX += t->charW;', '''            _msgSetChar(t, code);
+    return '#include "xd_label_layout.h"\n' + insert(text, '            _msgSetChar(t, code);\n            t->curX += t->charW;', '''            _msgSetChar(t, code);
             t->curX += t->charW > spacing ? t->charW - spacing : t->charW;''')
 
 
@@ -299,10 +317,10 @@ def adapt_official_deck(text):
         '        _deckTrainerSize = 0;\n        _deckTrainer = 0;')
     return ('''extern "C" void orre_xd_native_fsys_text_origin(unsigned, unsigned, const void*);
 extern "C" void orre_xd_japanese_origin(const void*, unsigned, const char*, unsigned);
-extern "C" void* orre_xd_official_trainer_name(const void*, unsigned, unsigned, const void*);
+extern "C" void* orre_xd_official_trainer_name(const void*, unsigned, unsigned, const void*, const void*);
 ''' + text + '''
-extern "C" void* orre_xd_native_trainer_name(unsigned row, unsigned originalKey, const void* bank) {
-    return row < _deckTrainerSize ? orre_xd_official_trainer_name(_deckTrainer, row, originalKey, bank) : 0;
+extern "C" void* orre_xd_native_trainer_name(unsigned row, unsigned originalKey, const void* bank, const void* original) {
+    return row < _deckTrainerSize ? orre_xd_official_trainer_name(_deckTrainer, row, originalKey, bank, original) : 0;
 }
 ''')
 
@@ -311,22 +329,50 @@ def adapt_official_trainer(text):
     text = insert(text, '    heroCreate(hero, GSmsgGetGSchar(fightTrainerDB_GetName(id)), sex);',
                   '    heroCreate(hero, (u16*)orre_xd_native_trainer_text(id, fightTrainerDB_GetName(id)), sex);')
     anchor = '    return heroGetStatus(hero, 1, 0);\n}'
+    text = insert(text, anchor, '''    const u16 row = fightTrainer_GetFightTrainerDataId(trainer);
+    const u16 key = _fightTrainerGetHeroKind(row) ? fightTrainerDB_GetName(row) : 0;
+    const u32 original = heroGetStatus(hero, 1, 0);
+    if (!key) return original;
+    const void* name = orre_xd_native_trainer_override(row, key);
+    orre_xd_trainer_buffer(row, key, (const void*)original, name, 0);
+    return original;
+}''')
+    text = insert(text, '    id = fightTrainerDB_GetName(id);\n    index = charNameBiosSearchIndex(id);',
+        '''    const u16 row = id;
+    id = fightTrainerDB_GetName(id);
+    if (id && _fightTrainerGetHeroKind(row))
+        orre_xd_trainer_buffer(row, id, 0, orre_xd_native_trainer_override(row, id), 0);
+    index = charNameBiosSearchIndex(id);''')
     return ('extern "C" void* orre_xd_native_trainer_text(unsigned, unsigned);\n'
             'extern "C" void* orre_xd_native_trainer_override(unsigned, unsigned);\n'
-            'extern "C" void orre_xd_trainer_draw_report(unsigned, unsigned, unsigned, unsigned, int);\n' +
-        insert(text, anchor, '''    const u16 row = fightTrainer_GetFightTrainerDataId(trainer);
-    const u16 encounter = fightGetFightEncountDataId();
-    const u8 kind = _fightTrainerGetHeroKind(row);
-    const u16 key = kind ? fightTrainerDB_GetName(row) : 0;
-    const void* name = key ? orre_xd_native_trainer_override(row, key) : 0;
-    orre_xd_trainer_draw_report(encounter, row, kind, key, name != 0);
-    if (name) return (u32)name;
-''' + anchor))
+            'extern "C" void orre_xd_trainer_buffer(unsigned, unsigned, const void*, const void*, const void*);\n' + text)
+
+def adapt_trainer_battle(text):
+    from xd_field_save_source import insert
+    return ('extern "C" void orre_xd_trainer_battle(unsigned);\n' +
+        insert(text, '    fightSetFightFlag(1);\n    fightReadDeck(fightGetFightEncountDataId());',
+            '    fightSetFightFlag(1);\n    orre_xd_trainer_battle(fightGetFightEncountDataId());\n'
+            '    fightReadDeck(fightGetFightEncountDataId());'))
+
 
 def adapt_title_sprite_trace(text):
     from xd_field_save_source import insert
     anchor = '        GSmsgPrintRect(layer, sp->x, sp->y, sp->w, sp->h, color, sp->msg);'
-    return ('extern "C" void orre_xd_title_sprite_report(unsigned, unsigned, int, int, int, int);\n' +
-        insert(text, anchor, '''        if (w->menuID == 0x116)
-            orre_xd_title_sprite_report((u32)sp->msg, sp->id, sp->x, sp->y, sp->w, sp->h);
-''' + anchor))
+    return ('extern "C" int orre_xd_title_label_rect(int, int, int, short, short, unsigned, unsigned, int);\n'
+        'extern "C" void orre_xd_title_sprite_report(unsigned, unsigned, int, int, int, int, int, int);\n' +
+        insert(text, anchor, '''        s32 labelTop = sp->y;
+        if (w->menuID == 0x116) {
+            const u32 key = (u32)sp->msg;
+            if (key == 0x4449 || key == 0x444A) {
+                // The BIOS stores separate text rectangles. Share the current first button's row.
+                for (tagSPRITE_WORK* row = w->itemSprites; row; row = row->next) {
+                    if ((u32)row->msg != 0x4449 || row->h != sp->h) continue;
+                    labelTop = row->y;
+                    break;
+                }
+            }
+            MENU_ITEM* item = menuItemBiosGetPtr(w->menuID, sp->id);
+            orre_xd_title_sprite_report(key, sp->id, sp->x, sp->y, sp->w, sp->h,
+                item ? item->y : sp->y, labelTop);
+        }
+        orre_xd_title_label_rect(layer, sp->x, sp->y, sp->w, sp->h, color, (u32)sp->msg, labelTop);'''))

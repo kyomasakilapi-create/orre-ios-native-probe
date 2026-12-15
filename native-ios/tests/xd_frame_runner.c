@@ -137,6 +137,25 @@ int main(int argc, char **argv) {
     lifecycle = 4;
     assert(colo_xd_frame_time(600.0f) == step);
     assert(runtime.xd_frame.game_retraces == step * 4);
+    // A runnable guest keeps polling, so there is no idle wait to advance its deadlines.
+    VISetPostRetraceCallback(NULL);
+    OSEnableInterrupts();
+    const uint32_t busy_retraces = VIGetRetraceCount();
+    const unsigned busy_presented = presented;
+    fast_resume = 1;
+    const uint64_t busy_start = orre_runtime_ticks(&runtime);
+    for (unsigned ms = 0; ms < 1000; ++ms) {
+        now += 1000000;
+        orre_runtime_poll(&runtime);
+    }
+    assert(orre_runtime_ticks(&runtime) - busy_start == 6 * UINT64_C(40500000));
+    assert(VIGetRetraceCount() - busy_retraces >= 300);
+    assert(presented == busy_presented && (uint32_t)orre_xd_resume_clock_events() == 1);
+    fast_resume = 0;
+    const uint64_t regular_start = orre_runtime_ticks(&runtime);
+    assert(regular_start == busy_start + 6 * UINT64_C(40500000));
+    now += 1000000;
+    assert(orre_runtime_ticks(&runtime) - regular_start == 40500);
     assert(orre_video_shutdown(video) && orre_threads_shutdown(threads, error, sizeof error) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
 }

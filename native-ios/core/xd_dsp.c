@@ -46,6 +46,7 @@ void *DSPCancelTask(void *task) {
     void *object = orre_guest_checked(runtime->window, task, 0x30, &address);
     if (!object || address != runtime->dsp_task) return NULL;
     runtime->dsp_task = 0;
+    runtime->dsp_resume = (OrreRuntimeEvent){0};
     runtime->dsp_receiving_list = 0;
     ++runtime->dsp_generation;
     return object;
@@ -69,5 +70,5 @@ void DSPSendMailToDSP(uint32_t mail) {
     if (!destination) abort();
     colo_musyx_mix(destination);
     runtime->dsp_mixing = 0;
-    notify(runtime, 0x2c);
+    runtime->dsp_resume = (OrreRuntimeEvent){report_task, runtime, 0x2c, runtime->dsp_generation, 0};
 }

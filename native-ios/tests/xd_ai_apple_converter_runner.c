@@ -26,6 +26,7 @@ static OSStatus mock_set_gain(AudioQueueRef queue, AudioQueueParameterID paramet
 #undef AudioQueueSetParameter
 #include <inttypes.h>
 #include <stdio.h>
+#include <time.h>
 
 enum { DEVICE_RATE = 48000, INPUT_FRAMES = 120 * ORRE_AI_BLOCK, BUFFER_FRAMES = 2 * INPUT_FRAMES };
 
@@ -206,6 +207,50 @@ static int check_secondary_audio_gain(void) {
         atomic_load(&session_snapshot) == before;
 }
 
+static int check_clock_steering(int ppm) {
+    AppleAudio audio = {.clock_ppm = ppm};
+    int16_t input[ORRE_AI_BLOCK * CHANNELS], output[(ORRE_AI_BLOCK + 1) * CHANNELS];
+    uint64_t total = 0;
+    const unsigned blocks = 300 * ORRE_AI_RATE / ORRE_AI_BLOCK;
+    for (unsigned i = 0; i < ORRE_AI_BLOCK; ++i) {
+        input[i * CHANNELS] = 763;
+        input[i * CHANNELS + 1] = -305;
+    }
+    for (unsigned block = 0; block < blocks; ++block) {
+        const unsigned count = steer_pcm(&audio, input, ORRE_AI_BLOCK, output);
+        if (count < ORRE_AI_BLOCK - 1 || count > ORRE_AI_BLOCK + 1) return 0;
+        for (unsigned i = 0; i < count; ++i)
+            if (output[i * CHANNELS] != 763 || output[i * CHANNELS + 1] != -305) return 0;
+        total += count;
+    }
+    const uint64_t expected = (uint64_t)blocks * ORRE_AI_BLOCK * CLOCK_UNIT / (CLOCK_UNIT - ppm);
+    return total + 1 >= expected && total <= expected + 1;
+}
+
+static int check_output_worker(void) {
+    AppleOutput *output = calloc(1, sizeof *output);
+    if (!output) return 0;
+    // The inactive route exercises the worker hand-off without requiring an audio device.
+    orre_ai_apple_session_changed(48000, 0, ORRE_AUDIO_ROUTE_SPEAKER, 0, 0);
+    if (!start_worker(output, 1)) {
+        free(output);
+        return 0;
+    }
+    int16_t input[ORRE_AI_BLOCK * CHANNELS] = {0};
+    for (int i = 0; i < 8; ++i) worker_submit(output, input, ORRE_AI_BLOCK);
+    unsigned count = 8;
+    for (int i = 0; count && i < 100; ++i) {
+        const struct timespec delay = {0, 2000000};
+        nanosleep(&delay, NULL);
+        pthread_mutex_lock(&output->input);
+        count = output->count;
+        pthread_mutex_unlock(&output->input);
+    }
+    worker_stop(output);
+    worker_dispose(output);
+    return count == 0;
+}
+
 int main(void) {
     OrreAudioMetrics sine = {0}, square = {0};
     OrreAudioMetrics bluetooth = {0};
@@ -219,13 +264,18 @@ int main(void) {
     const int refill_ok = check_queue_refill();
     const int gain_ok = check_secondary_audio_gain();
     const int disposed_window_ok = check_disposed_queue_window();
+    const int clock_ok = check_clock_steering(0) && check_clock_steering(MAX_CLOCK_PPM) && check_clock_steering(-MAX_CLOCK_PPM);
+    const int worker_ok = check_output_worker();
+    if (!clock_ok || !worker_ok) fprintf(stderr, "PCM clock or worker hand-off failed\n");
     if (!gain_ok) fprintf(stderr, "AudioQueue secondary audio gain failed\n");
     if (!refill_ok || !disposed_window_ok) fprintf(stderr, "AudioQueue refill pressure counters failed\n");
     printf("{\"input_hz\":32000,\"output_hz\":48000,\"signed_rail_check\":%s,\"queue_pressure_check\":%s,"
+           "\"clock_5min\":%s,\"worker_handoff\":%s,"
            "\"sine\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "},"
            "\"square\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "}}\n",
            rails_ok ? "true" : "false", refill_ok && disposed_window_ok ? "true" : "false",
+           clock_ok ? "true" : "false", worker_ok ? "true" : "false",
            sine.output_samples, sine.output_rail_positive, sine.output_rail_negative,
            square.output_samples, square.output_rail_positive, square.output_rail_negative);
-    return !(sine_ok && square_ok && rails_ok && refill_ok && disposed_window_ok && gain_ok && bluetooth_ok);
+    return !(sine_ok && square_ok && rails_ok && refill_ok && disposed_window_ok && gain_ok && bluetooth_ok && clock_ok && worker_ok);
 }

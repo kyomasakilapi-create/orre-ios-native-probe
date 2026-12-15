@@ -1,8 +1,120 @@
 // gx_render.cpp内のファイル。ここで使う状態はGX/VIの実行権で直列化される。
-static bool s_diagnosticsEnabled, s_sampleNextCopy;
+static bool s_diagnosticsEnabled, s_sampleNextCopy, s_profileEnabled, s_optimizationEnabled;
 static OrreXdRenderSummary s_diagnostics;
-static unsigned s_previousTextureUploads;
+static unsigned s_previousTextureUploads, s_previousShaderCompiles;
+static uint64_t s_profileFrameNs[ORRE_RENDER_STAGE_COUNT];
+static std::vector<uint8_t> s_previousVertices;
+static std::vector<uint32_t> s_previousIndices;
+static bool s_previousGeometry;
+static unsigned s_previousFmt;
+static PrimClass s_previousClass;
 static uint64_t s_frameSequence;
+static GLuint s_xfbReadBuffer;
+static GLsync s_xfbReadFence;
+static size_t s_xfbReadBytes, s_xfbReadCapacity;
+static int s_scaleRequest, s_scaleResult;
+static OrreXdRenderQuality s_scaleActual;
+extern "C" int orre_sms_mtl_supports_samples(unsigned count);
+extern "C" void orre_sms_gx_reset_quality_filters();
+
+extern "C" void orre_sms_gx_set_optimization(int enabled) { s_optimizationEnabled = !!enabled; }
+extern "C" int orre_sms_gx_optimization(void) { return s_optimizationEnabled; }
+
+extern "C" int orre_sms_gx_configure_quality(int scale, int anisotropy, int msaa, OrreXdRenderQuality *actual) {
+    s_scaleRequest = s_scaleResult = 0;
+    scale = scale == 2 || scale == 3 ? scale : 1;
+    anisotropy = anisotropy == 4 || anisotropy == 16 ? anisotropy : 0;
+    const int requestedMsaa = msaa == 2 || msaa == 4 ? msaa : 0;
+    const int supportedMsaa = requestedMsaa && orre_sms_mtl_supports_samples(requestedMsaa) ? requestedMsaa : 0;
+    const bool resized = rendererResize(static_cast<float>(scale), supportedMsaa);
+    textureResetSamplers(resized ? static_cast<float>(anisotropy) : 0);
+    orre_sms_gx_reset_quality_filters();
+    actual->scale = static_cast<int>(efbScale());
+    actual->anisotropy = static_cast<int>(textureAniso());
+    actual->msaa = rendererMsaa();
+    rendererEfbSize(&actual->efb_width, &actual->efb_height);
+    return resized && actual->msaa == requestedMsaa && actual->anisotropy == anisotropy;
+}
+
+extern "C" void orre_sms_gx_request_scale(int scale) {
+    if (scale >= 1 && scale <= 3) s_scaleRequest = scale;
+}
+
+extern "C" int orre_sms_gx_take_scale_result(OrreXdRenderQuality *actual) {
+    const int result = s_scaleResult;
+    s_scaleResult = 0;
+    if (result) *actual = s_scaleActual;
+    return result;
+}
+
+extern "C" void orre_sms_gx_cancel_xfb() {
+    if (s_xfbReadFence) glDeleteSync(s_xfbReadFence);
+    s_xfbReadFence = nullptr;
+}
+
+static void releaseAsyncXfb() {
+    orre_sms_gx_cancel_xfb();
+    if (s_xfbReadBuffer) glDeleteBuffers(1, &s_xfbReadBuffer);
+    s_xfbReadBuffer = 0;
+    s_xfbReadCapacity = 0;
+}
+
+static void applyScaleAtFrameBoundary() {
+    if (!s_scaleRequest) return;
+    const int scale = s_scaleRequest;
+    s_scaleRequest = 0;
+    s_scaleResult = rendererResize(static_cast<float>(scale), rendererMsaa()) ? 1 : -1;
+    s_scaleActual.scale = int(efbScale());
+    s_scaleActual.msaa = rendererMsaa();
+    s_scaleActual.anisotropy = int(textureAniso());
+    rendererEfbSize(&s_scaleActual.efb_width, &s_scaleActual.efb_height);
+}
+
+extern "C" int orre_sms_gx_queue_xfb(const void *address, int *width, int *height) {
+    const auto xfb = s_xfbs.find(canonicalMemoryPointer(address));
+    if (s_xfbReadFence || xfb == s_xfbs.end()) return 0;
+    *width = xfb->second.w;
+    *height = xfb->second.h;
+    if (*width <= 0 || *width > 4096 || *height <= 0 || *height > 4096) return 0;
+    s_xfbReadBytes = size_t(*width) * *height * 4;
+    if (!s_xfbReadBuffer) glGenBuffers(1, &s_xfbReadBuffer);
+    if (!s_xfbReadBuffer) return 0;
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, s_xfbReadBuffer);
+    if (s_xfbReadBytes > s_xfbReadCapacity) {
+        glBufferData(GL_PIXEL_PACK_BUFFER, s_xfbReadBytes, nullptr, GL_STREAM_READ);
+        s_xfbReadCapacity = s_xfbReadBytes;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb->second.tex, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, *width, *height, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
+    glcInvalidate();
+    s_xfbReadFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (s_xfbReadFence) orre_sms_gx_render_event(ORRE_ASYNC_XFB, 1, 0);
+    return s_xfbReadFence != nullptr;
+}
+
+extern "C" int orre_sms_gx_async_xfb_ready() {
+    if (!s_xfbReadFence) return 0;
+    const GLenum result = glClientWaitSync(s_xfbReadFence, 0, 0);
+    return result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED;
+}
+
+extern "C" int orre_sms_gx_take_xfb(void *pixels, size_t bytes) {
+    if (!pixels || bytes != s_xfbReadBytes || !orre_sms_gx_async_xfb_ready()) return 0;
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, s_xfbReadBuffer);
+    const void *mapped = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, s_xfbReadBytes, GL_MAP_READ_BIT);
+    if (mapped) {
+        std::memcpy(pixels, mapped, s_xfbReadBytes);
+        glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    }
+    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    orre_sms_gx_cancel_xfb();
+    return mapped != nullptr;
+}
+
 struct DiagnosticSubmission {
     uint64_t serial, first, last, draws;
 };
@@ -37,6 +149,22 @@ static uint64_t renderClock() {
         std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+extern "C" void orre_sms_gx_set_profile(int enabled) {
+    s_profileEnabled = !!enabled;
+    std::fill(std::begin(s_profileFrameNs), std::end(s_profileFrameNs), 0);
+    s_previousGeometry = false;
+    s_sampleNextCopy = !s_profileEnabled;
+}
+
+extern "C" uint64_t orre_sms_gx_texture_begin(void) {
+    return s_profileEnabled ? renderClock() : 0;
+}
+
+extern "C" void orre_sms_gx_texture_end(uint64_t start, int converted) {
+    if (start) s_diagnostics.texture_cache_ns[!!converted] += renderClock() - start;
+    orre_sms_gx_render_event(converted ? ORRE_TEXTURE_CONVERT : ORRE_TEXTURE_CACHE_HIT, 1, 0);
+}
+
 extern "C" unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms) {
     const uint64_t state = s_activeRenderStage.load(std::memory_order_relaxed);
     const uint64_t now = renderClock() / 1000000;
@@ -47,7 +175,11 @@ extern "C" unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms) {
 
 static void updateRenderStage(int stage) {
     const uint64_t now = renderClock();
-    if (s_stage >= 0) s_diagnostics.time_ns[s_stage] += now - s_stageStarted;
+    if (s_stage >= 0) {
+        const uint64_t elapsed = now - s_stageStarted;
+        s_diagnostics.time_ns[s_stage] += elapsed;
+        if (s_profileEnabled) s_profileFrameNs[s_stage] += elapsed;
+    }
     s_stageStarted = now;
     s_stage = stage;
     s_activeRenderStage.store(stage < 0 ? 0 :
@@ -72,6 +204,40 @@ extern "C" uint64_t orre_sms_gx_service_audio(void) {
 }
 
 extern "C" int orre_sms_gx_render_measuring(void) { return s_diagnosticsEnabled; }
+
+static void recordProfileFrame() {
+    if (!s_profileEnabled) return;
+    if (s_stage >= 0) updateRenderStage(s_stage);
+    for (unsigned i = 0; i < ORRE_RENDER_STAGE_COUNT; ++i) {
+        s_diagnostics.peak_frame_ns[i] = std::max(s_diagnostics.peak_frame_ns[i], s_profileFrameNs[i]);
+        s_profileFrameNs[i] = 0;
+    }
+    s_previousGeometry = false;
+}
+
+static void forgetProfileGeometry() { s_previousGeometry = false; }
+
+static void recordProfileGeometry() {
+    if (!s_profileEnabled) return;
+    if (s_barenaIdx || !s_bidx.size || !s_bdata.size ||
+        s_bdata.size > 65536 || s_bidx.size > 16384) {
+        s_previousGeometry = false;
+        return;
+    }
+    ++s_diagnostics.events[ORRE_GEOMETRY_CHECKED];
+    if (s_previousGeometry && s_previousFmt == s_bfmt && s_previousClass == s_bclass &&
+        s_previousVertices.size() == s_bdata.size && s_previousIndices.size() == s_bidx.size &&
+        !std::memcmp(s_previousVertices.data(), s_bdata.data, s_bdata.size) &&
+        !std::memcmp(s_previousIndices.data(), s_bidx.data, s_bidx.size * sizeof(uint32_t))) {
+        ++s_diagnostics.events[ORRE_GEOMETRY_REPEAT];
+        return;
+    }
+    s_previousVertices.assign(s_bdata.data, s_bdata.data + s_bdata.size);
+    s_previousIndices.assign(s_bidx.data, s_bidx.data + s_bidx.size);
+    s_previousFmt = s_bfmt;
+    s_previousClass = s_bclass;
+    s_previousGeometry = true;
+}
 
 static void recordDiagnosticDraw(uint32_t usedTextures) {
     if (!s_diagnosticsEnabled) return;
@@ -171,9 +337,9 @@ static OrreXdPixelCounts countDiagnosticPixels(int width, int height) {
 }
 
 static void recordDiagnosticCopy(const void *dest, Xfb &xfb, int width, int height) {
+    xfb.diagnosticFrame = ++s_frameSequence;
     if (!s_diagnosticsEnabled) return;
     auto &s = s_diagnostics;
-    xfb.diagnosticFrame = ++s_frameSequence;
     if (!s.frames) {
         s.min_draws = s_stats.draws;
         s.frame_from = s_frameSequence;
@@ -216,6 +382,8 @@ extern "C" void orre_sms_gx_diagnostics_bp(unsigned tev, unsigned texture, uint3
 extern "C" void orre_sms_gx_diagnostics_enable(int enable) {
     s_diagnosticsEnabled = s_sampleNextCopy = !!enable;
     s_previousTextureUploads = g_statTexUploads;
+    s_previousShaderCompiles = g_statShaderCompiles;
+    orre_sms_gx_set_profile(0);
     s_diagnostics = {};
     s_frameSequence = 0;
     for (auto &submission : s_submissions) submission = {};
@@ -223,7 +391,7 @@ extern "C" void orre_sms_gx_diagnostics_enable(int enable) {
 }
 
 extern "C" uint64_t orre_sms_gx_displayed_frame(const void *displayed) {
-    if (!s_diagnosticsEnabled || !displayed) return 0;
+    if (!displayed) return 0;
     const auto xfb = s_xfbs.find(canonicalMemoryPointer(displayed));
     return xfb == s_xfbs.end() ? 0 : xfb->second.diagnosticFrame;
 }
@@ -232,6 +400,7 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     if (!s_diagnosticsEnabled || !summary) return 0;
     *summary = s_diagnostics;
     summary->texture_uploads = g_statTexUploads - s_previousTextureUploads;
+    summary->shader_compiles = g_statShaderCompiles - s_previousShaderCompiles;
     // 設定が前のフレームから維持された場合も現在有効なTEV段数と状態を確認する。
     summary->tev_stages = ((g.bp[BP_GENMODE] >> 10) & 15) + 1;
     uint32_t hash = 2166136261u;
@@ -244,11 +413,13 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     if (xfb != s_xfbs.end()) {
         summary->displayed_xfb_exists = 1;
         summary->displayed_frame = xfb->second.diagnosticFrame;
-        glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb->second.tex, 0);
-        summary->displayed_xfb = countDiagnosticPixels(xfb->second.w, xfb->second.h);
-        glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
-        glcInvalidate();
+        if (!s_profileEnabled) {
+            glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, xfb->second.tex, 0);
+            summary->displayed_xfb = countDiagnosticPixels(xfb->second.w, xfb->second.h);
+            glBindFramebuffer(GL_FRAMEBUFFER, s_efbFbo);
+            glcInvalidate();
+        }
     }
     // XFBの同期読出し自身が完了を取り込む。次の時間窓にずらさない。
     std::copy(std::begin(s_diagnostics.events), std::end(s_diagnostics.events), summary->events);
@@ -259,7 +430,8 @@ extern "C" int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderS
     summary->completed_draw_through_frame = s_diagnostics.completed_draw_through_frame;
     summary->completed_draws = s_diagnostics.completed_draws;
     s_previousTextureUploads = g_statTexUploads;
+    s_previousShaderCompiles = g_statShaderCompiles;
     s_diagnostics = {};
-    s_sampleNextCopy = true;
+    s_sampleNextCopy = !s_profileEnabled;
     return 1;
 }

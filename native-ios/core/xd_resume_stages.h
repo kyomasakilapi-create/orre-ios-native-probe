@@ -19,6 +19,8 @@ enum {
 
 unsigned orre_xd_field_resume_auto(unsigned event, unsigned stage);
 unsigned orre_xd_field_pending(void);
+int orre_xd_resume_fast_active(void);
+void orre_xd_startup_diagnostic(const char *message);
 unsigned orre_xd_field_phase(unsigned phase);
 void orre_xd_field_card_event(int completed, int result);
 void orre_xd_field_card_prompt(int kind);

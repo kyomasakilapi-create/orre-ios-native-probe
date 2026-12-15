@@ -38,7 +38,7 @@ typedef struct {
     int fast_forward_held, fast_forward_latched;
 } OrreXdFrameTiming;
 typedef enum {
-    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_ARAM_COPY, ORRE_WORK_COUNT
+    ORRE_WORK_FIFO_REPLAY, ORRE_WORK_DVD_READ, ORRE_WORK_VIDEO_PRESENT, ORRE_WORK_RENDER_PRE_UPDATE, ORRE_WORK_ARAM_COPY, ORRE_WORK_FX_LOAD, ORRE_WORK_COUNT
 } OrreWorkKind;
 typedef struct {
     uint64_t ticks[ORRE_WORK_COUNT], max_arq_delay_ticks;
@@ -62,9 +62,24 @@ typedef struct {
     unsigned xd_field_phase;
     int xd_diagnostic_mode;
     unsigned xd_diagnostic_faults;
-    uint32_t xd_text_reported[3][24];
+    uint32_t xd_text_reported[2][24];
+    unsigned xd_trainer_encounter;
+    struct {
+        unsigned row, key;
+        const void *hero_name, *disc_name, *bank_name;
+    } xd_trainers[8];
+    struct {
+        const void *selected;
+        unsigned parent, code, row, key, length, drawn;
+        uint32_t input_address, disc_address, selected_address;
+        char input_hex[33], selected_hex[33];
+        int reported, has_kana;
+    } xd_trainer_draw[2];
     int (*xd_take_warning_a)(void *context);
     uint64_t xd_resume_extra_ticks;
+    uint32_t xd_resume_retraces, xd_resume_waits;
+    unsigned xd_resume_clock_generation;
+    int xd_resume_clock_fast;
     int (*xd_resume_fast)(void *context);
     unsigned (*xd_frame_lifecycle)(void *context); /* odd: background, even: foreground */
     uint32_t battle_seed;
@@ -86,6 +101,7 @@ typedef struct {
     uint32_t (*serial_probe)(void *context, unsigned channel);
     void (*serial_retrace)(void *context, uint64_t now, uint64_t period, unsigned tv_format);
     uint32_t dsp_task, dsp_generation;
+    OrreRuntimeEvent dsp_resume;
     int dsp_initialized, dsp_receiving_list, dsp_mixing;
     uint32_t shadow_side_table, shadow_side_size;
     uint32_t reset_head, reset_code;
@@ -101,7 +117,7 @@ typedef struct {
     OrreWaitNanoseconds wait;
     void *wait_context;
     OrreWorkMetrics work_metrics;
-    uint64_t work_started[ORRE_WORK_COUNT];
+    uint64_t work_started[ORRE_WORK_COUNT], work_ended[ORRE_WORK_COUNT];
     OrreGc6e01Mi gc6e01_mi;
     uint32_t gc6e01_stack_trace;
     int gc6e01_decrementer_installed;
@@ -133,6 +149,7 @@ void orre_host_wait_ns(void *context,uint64_t nanoseconds);
 uint64_t orre_runtime_ticks(OrreRuntime *runtime);
 int orre_xd_resume_fast_active(void);
 uint64_t orre_xd_resume_clock_ticks(void);
+uint64_t orre_xd_resume_clock_events(void);
 /* 稼働中の原作実行権を持つスレッドでだけ呼ぶ。各区分の経過時間は重複しうる。 */
 int orre_runtime_work_begin(OrreRuntime *runtime, OrreWorkKind kind);
 void orre_runtime_work_end(OrreRuntime *runtime, OrreWorkKind kind, int started);

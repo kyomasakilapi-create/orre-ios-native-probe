@@ -119,13 +119,29 @@ int orre_xd_plain_name(const uint8_t *text, size_t size, unsigned limit) {
 }
 
 enum { FlashHeader = 0x30, TextureHeader = 0x80 };
-typedef struct { size_t offset, length; uint64_t role; } TitleImage;
+typedef struct {
+    size_t offset, length;
+    uint64_t role;
+    size_t shape_offset, shape_length;
+    unsigned shape_tag;
+    int complex_shape;
+} TitleImage;
 
-static void title_shape(const uint8_t *shape, size_t size, TitleImage *images,
+static void title_shape(const uint8_t *data, size_t position, size_t size, unsigned tag, TitleImage *images,
                         OrreXdTitleImageInfo *info, unsigned count) {
     if (size < 0x1c) return;
+    const uint8_t *shape = data + position;
     const size_t offset = orre_read_be32(shape + 8), fills = orre_read_be32(shape + 4);
     if (offset < 0x1c || offset > size || fills > (size - offset) / 0x80) return;
+    unsigned bitmap = 0;
+    int mixed = 0;
+    for (size_t j = 0; j < fills; ++j) {
+        const uint8_t *style = shape + offset + j * 0x80;
+        if (!(style[0] & 0x40)) continue;
+        const unsigned id = be16(style + 0x66);
+        if (bitmap && bitmap != id) mixed = 1;
+        bitmap = id;
+    }
     for (size_t j = 0; j < fills; ++j) {
         const uint8_t *style = shape + offset + j * 0x80;
         if (!(style[0] & 0x40)) continue;
@@ -134,6 +150,11 @@ static void title_shape(const uint8_t *shape, size_t size, TitleImage *images,
             OrreXdTitleImageInfo *image = &info[i];
             if (image->id != id || !images[i].length) continue;
             if (!image->fills++) image->shape = orre_read_be32(shape);
+            if (mixed || (images[i].shape_offset && images[i].shape_offset != position))
+                images[i].complex_shape = 1;
+            images[i].shape_offset = position;
+            images[i].shape_length = size;
+            images[i].shape_tag = tag;
             // Match the drawn size and local placement. Image and shape IDs can differ.
             uint64_t role = UINT64_C(14695981039346656037);
             for (unsigned n = 0; n < 6; ++n) {
@@ -173,7 +194,7 @@ static int title_catalog(const uint8_t *data, size_t size, TitleImage images[ORR
             if (!id) return 0;
             for (unsigned i = 0; i < *count; ++i) if (info[i].id == id) return 0;
             const uint8_t *texture = data + block + relative;
-            images[*count] = (TitleImage){block + relative, end - block - relative, 0};
+            images[*count] = (TitleImage){.offset = block + relative, .length = end - block - relative};
             info[*count] = (OrreXdTitleImageInfo){.id = id, .tag = tag, .width = be16(texture),
                 .height = be16(texture + 2), .format = orre_read_be32(texture + 8)};
             ++*count;
@@ -184,7 +205,7 @@ static int title_catalog(const uint8_t *data, size_t size, TitleImage images[ORR
     for (size_t pos = FlashHeader; pos < limit;) {
         const unsigned tag = orre_read_be32(data+pos), length = orre_read_be32(data+pos+4);
         pos += 8;
-        if (tag == 2 || tag == 22 || tag == 32) title_shape(data + pos, length, images, info, *count);
+        if (tag == 2 || tag == 22 || tag == 32) title_shape(data, pos, length, tag, images, info, *count);
         pos += length;
     }
     return 1;
@@ -194,59 +215,174 @@ static int texture_range(size_t available, size_t offset, size_t length) {
     return offset >= TextureHeader && offset <= available && length <= available - offset;
 }
 
-static int rescale_title_pixels(uint8_t *live, const uint8_t *en, const TitleImage *in,
-                                const uint8_t *ja, const TitleImage *out, unsigned format) {
-    const unsigned w = be16(en), h = be16(en + 2), jw = be16(ja), jh = be16(ja + 2);
-    if (w * jh != jw * h || en[5] != 1 || ja[5] != 1 ||
-        orre_read_be32(en + 0x48) || orre_read_be32(ja + 0x48)) return 0;
-    unsigned tile;
+typedef struct { unsigned cols, rows, tile, bits; } TitleTile;
+
+static TitleTile title_tile(unsigned format) {
     switch (format) {
-        case 0x43: case 0x44: case 0x90: tile = 32; break;
-        case 0x45: tile = 64; break;
-        default: return 0;
+    case 0: case 0x40: case 0xb0: return (TitleTile){8, 8, 32, 4};
+    case 1: case 0x41: case 0x42: return (TitleTile){8, 4, 32, 8};
+    case 0x30: case 0x43: case 0x44: case 0x90: return (TitleTile){4, 4, 32, 16};
+    case 0x45: return (TitleTile){4, 4, 64, 32};
+    default: return (TitleTile){0};
     }
-    const size_t en_offset = orre_read_be32(en + 0x28), ja_offset = orre_read_be32(ja + 0x28);
-    const unsigned en_tiles = (w + 3) / 4, ja_tiles = (jw + 3) / 4;
-    const size_t en_bytes = en_tiles * ((h + 3) / 4) * tile;
-    const size_t ja_bytes = ja_tiles * ((jh + 3) / 4) * tile;
-    if (en_bytes > orre_read_be32(en + 0x4c) || ja_bytes > orre_read_be32(ja + 0x4c) ||
-        !texture_range(in->length, en_offset, en_bytes) || !texture_range(out->length, ja_offset, ja_bytes)) return 0;
-    uint8_t *dst = live + in->offset + en_offset;
-    const uint8_t *src = ja + ja_offset;
+}
+
+static size_t title_tile_offset(TitleTile tile, unsigned width, unsigned x, unsigned y) {
+    const unsigned stride = (width + tile.cols - 1) / tile.cols;
+    return (y / tile.rows * stride + x / tile.cols) * tile.tile;
+}
+
+static size_t cmpr_block(TitleTile tile, unsigned width, unsigned x, unsigned y) {
+    return title_tile_offset(tile, width, x, y) + (y % 8 / 4 * 2 + x % 8 / 4) * 8;
+}
+
+static void resize_title_level(uint8_t *dst, unsigned w, unsigned h, const uint8_t *src,
+                               unsigned jw, unsigned jh, unsigned format) {
+    const TitleTile tile = title_tile(format);
+    if (format == 0xb0) {
+        // CMPR stores four independent 4x4 blocks per GX tile. Resample at block centers.
+        for (unsigned y = 0; y < h; y += 4) {
+            for (unsigned x = 0; x < w; x += 4) {
+                const unsigned sx = (x + (w - x > 2 ? 2 : 0)) * jw / w;
+                const unsigned sy = (y + (h - y > 2 ? 2 : 0)) * jh / h;
+                memcpy(dst + cmpr_block(tile, w, x, y), src + cmpr_block(tile, jw, sx, sy), 8);
+            }
+        }
+        return;
+    }
     for (unsigned y = 0; y < h; ++y) {
         const unsigned sy = y * jh / h;
         for (unsigned x = 0; x < w; ++x) {
             const unsigned sx = x * jw / w;
-            const size_t d = (y / 4 * en_tiles + x / 4) * tile + ((y % 4) * 4 + x % 4) * 2;
-            const size_t s = (sy / 4 * ja_tiles + sx / 4) * tile + ((sy % 4) * 4 + sx % 4) * 2;
-            memcpy(dst + d, src + s, 2);
-            if (tile == 64) memcpy(dst + d + 32, src + s + 32, 2);
+            uint8_t *out = dst + title_tile_offset(tile, w, x, y);
+            const uint8_t *in = src + title_tile_offset(tile, jw, sx, sy);
+            const unsigned d = (y % tile.rows) * tile.cols + x % tile.cols;
+            const unsigned s = (sy % tile.rows) * tile.cols + sx % tile.cols;
+            switch (tile.bits) {
+            case 4: {
+                const unsigned shift = (1 - d % 2) * 4;
+                out[d / 2] = (out[d / 2] & ~(15u << shift)) | ((in[s / 2] >> ((1 - s % 2) * 4) & 15u) << shift);
+                break;
+            }
+            case 8: out[d] = in[s]; break;
+            case 16: memcpy(out + d * 2, in + s * 2, 2); break;
+            case 32:
+                memcpy(out + d * 2, in + s * 2, 2);
+                memcpy(out + 32 + d * 2, in + 32 + s * 2, 2);
+                break;
+            }
         }
     }
+}
+
+typedef struct { size_t offset, length; } ImageRange;
+typedef struct {
+    ImageRange mips[8], palette;
+    size_t extent;
+} ImageLayout;
+
+static int title_texture_layout(const uint8_t *texture, size_t capacity, ImageLayout *layout) {
+    unsigned w = be16(texture), h = be16(texture + 2);
+    const unsigned format = orre_read_be32(texture + 8), levels = texture[5];
+    const TitleTile tile = title_tile(format);
+    if (!w || !h || w > 1024 || h > 1024 || !levels || levels > 8 || !tile.cols) return 0;
+    const size_t base = orre_read_be32(texture + 0x28), total = orre_read_be32(texture + 0x4c);
+    if (!texture_range(capacity, base, total)) return 0;
+    layout->extent = base + total;
+    for (unsigned i = 0; i < levels; ++i) {
+        const size_t offset = orre_read_be32(texture + 0x28 + 4 * i);
+        const size_t bytes = ((w + tile.cols - 1) / tile.cols) * ((h + tile.rows - 1) / tile.rows) * tile.tile;
+        if (!texture_range(capacity, offset, bytes)) return 0;
+        layout->mips[i] = (ImageRange){offset, bytes};
+        if (layout->extent < offset + bytes) layout->extent = offset + bytes;
+        if (w > 1) w >>= 1;
+        if (h > 1) h >>= 1;
+    }
+    const size_t offset = orre_read_be32(texture + 0x48);
+    const size_t bytes = format == 0 ? 32 : format == 1 ? 512 : format == 0x30 ? 2048 : 0;
+    if (bytes ? !texture_range(capacity, offset, bytes) : offset != 0) return 0;
+    layout->palette = (ImageRange){offset, bytes};
+    if (layout->extent < offset + bytes) layout->extent = offset + bytes;
     return 1;
 }
 
-static int replace_title_image(uint8_t *live, const uint8_t *english, const TitleImage *in,
-                               const uint8_t *japanese, const TitleImage *out) {
-    const uint8_t *en = english + in->offset, *ja = japanese + out->offset;
-    const unsigned format = orre_read_be32(en+8), mips = en[5];
-    if (!be16(en) || !be16(en+2) || !be16(ja) || !be16(ja+2) || be16(en) > 1024 || be16(en+2) > 1024 ||
-        be16(ja) > 1024 || be16(ja+2) > 1024 || !mips || mips > 8 || memcmp(en+8, ja+8, 8)) return 0;
-    if (memcmp(en, ja, 4)) return rescale_title_pixels(live, en, in, ja, out, format);
-    if (memcmp(en+4, ja+4, 2) || memcmp(en+0x28, ja+0x28, 0x28)) return 0;
-    const size_t texture = orre_read_be32(en+0x28), size = orre_read_be32(en+0x4c);
-    if (!size || !texture_range(in->length, texture, size) || !texture_range(out->length, texture, size)) return 0;
-    for (unsigned i = 1; i < mips; ++i) {
-        const size_t mip = orre_read_be32(en+0x28+i*4);
-        if (mip <= texture || mip - texture >= size) return 0;
+static int rescale_title_pixels(uint8_t *live, const uint8_t *en, const TitleImage *in,
+                                const uint8_t *ja, const TitleImage *out) {
+    const unsigned format = orre_read_be32(en + 8);
+    ImageLayout a, b;
+    if (format != orre_read_be32(ja + 8)) return ORRE_TITLE_MATCH_FORMAT;
+    if (!title_texture_layout(en, in->length, &a) || !title_texture_layout(ja, out->length, &b))
+        return ORRE_TITLE_MATCH_PAYLOAD;
+    if (a.palette.length && memcmp(en + 0x0c, ja + 0x0c, 4)) return ORRE_TITLE_MATCH_FORMAT;
+    unsigned w = be16(en), h = be16(en + 2), jw = be16(ja), jh = be16(ja + 2);
+    uint8_t *dst = live + in->offset;
+    unsigned source_level = 0;
+    for (unsigned i = 0; i < en[5]; ++i) {
+        resize_title_level(dst + a.mips[i].offset, w, h, ja + b.mips[source_level].offset, jw, jh, format);
+        if (w > 1) w >>= 1;
+        if (h > 1) h >>= 1;
+        if (source_level + 1 < ja[5]) {
+            ++source_level;
+            if (jw > 1) jw >>= 1;
+            if (jh > 1) jh >>= 1;
+        }
     }
-    const size_t palette = orre_read_be32(en+0x48);
-    const size_t palette_size = format == 0 ? 32 : format == 1 ? 512 : format == 0x30 ? 2048 : 0;
-    if (palette && (!palette_size || !texture_range(in->length, palette, palette_size) ||
-                    !texture_range(out->length, palette, palette_size))) return 0;
-    memcpy(live + in->offset + texture, ja + texture, size);
-    if (palette) memcpy(live + in->offset + palette, ja + palette, palette_size);
-    return 1;
+    if (a.palette.length) memcpy(dst + a.palette.offset, ja + b.palette.offset, a.palette.length);
+    return ORRE_TITLE_MATCH_RESIZED;
+}
+
+static int replace_title_image(uint8_t *live, const uint8_t *english, const TitleImage *in,
+                               const uint8_t *japanese, const TitleImage *out, int same_id) {
+    const uint8_t *en = english + in->offset, *ja = japanese + out->offset;
+    const unsigned format = orre_read_be32(en+8);
+    if (format != orre_read_be32(ja+8)) return 0;
+    ImageLayout a, b;
+    if (!title_texture_layout(en, in->length, &a) || !title_texture_layout(ja, out->length, &b)) return 0;
+    if (memcmp(en, ja, 4)) {
+        if (!same_id)
+            return rescale_title_pixels(live, en, in, ja, out) == ORRE_TITLE_MATCH_RESIZED ? ORRE_TITLE_MATCH_REPLACED : 0;
+        if (in->complex_shape || out->complex_shape || !in->shape_length ||
+            in->shape_length != out->shape_length || in->shape_tag != out->shape_tag ||
+            orre_read_be32(english + in->shape_offset) != orre_read_be32(japanese + out->shape_offset) ||
+            b.extent > in->length) return 0;
+        memcpy(live + in->offset, ja, b.extent);
+        memcpy(live + in->shape_offset, japanese + out->shape_offset, out->shape_length);
+        return ORRE_TITLE_MATCH_SHAPE;
+    }
+    if (en[5] != ja[5] || (a.palette.length && memcmp(en+0x0c, ja+0x0c, 4))) return 0;
+    for (unsigned i = 0; i < en[5]; ++i)
+        memcpy(live + in->offset + a.mips[i].offset, ja + b.mips[i].offset, a.mips[i].length);
+    if (a.palette.length)
+        memcpy(live + in->offset + a.palette.offset, ja + b.palette.offset, a.palette.length);
+    return ORRE_TITLE_MATCH_REPLACED;
+}
+
+// The fallback keeps the game-facing timeline, actions and labels byte-identical.
+static int title_timelines_match(const uint8_t *en, size_t en_size, const uint8_t *ja, size_t ja_size) {
+    if (memcmp(en, ja, FlashHeader)) return 0;
+    unsigned depth = 0;
+    size_t e = FlashHeader, j = FlashHeader;
+    while (en_size - e >= 8 && ja_size - j >= 8) {
+        const unsigned tag = orre_read_be32(en + e);
+        const size_t elen = orre_read_be32(en + e + 4), jlen = orre_read_be32(ja + j + 4);
+        if (tag != orre_read_be32(ja + j)) return 0;
+        e += 8;
+        j += 8;
+        if (elen > en_size - e || jlen > ja_size - j) return 0;
+        if (tag == 0) {
+            if (!depth) return 1;
+            --depth;
+        }
+        if (tag == 39) ++depth;
+        if (tag == 2 || tag == 22 || tag == 32) {
+            if (elen < 0x1c || jlen < 0x1c || orre_read_be32(en + e) != orre_read_be32(ja + j)) return 0;
+        } else if (tag != 20 && tag != 36) {
+            if (elen != jlen || memcmp(en + e, ja + j, elen)) return 0;
+        }
+        e += elen;
+        j += jlen;
+    }
+    return 0;
 }
 
 static int title_image_match(const OrreXdTitleImageInfo *a, const TitleImage *a_use,
@@ -256,11 +392,11 @@ static int title_image_match(const OrreXdTitleImageInfo *a, const TitleImage *a_
     return a->fills && a->fills == b->fills && a_use->role == b_use->role;
 }
 
-OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, const uint8_t *english, size_t english_size,
+OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, size_t capacity, const uint8_t *english, size_t english_size,
     const uint8_t *japanese, size_t japanese_size, OrreXdTitleImageReport *report) {
     *report = (OrreXdTitleImageReport){0};
     TitleImage in[ORRE_XD_TITLE_IMAGES], out[ORRE_XD_TITLE_IMAGES];
-    if (!live || !english || memcmp(live, english, english_size) ||
+    if (!live || !english || english_size > capacity || memcmp(live, english, english_size) ||
         !title_catalog(english, english_size, in, report->english, &report->english_count)) {
         report->english_count = 0;
         return ORRE_TITLE_IMAGE_LAYOUT;
@@ -269,30 +405,78 @@ OrreXdTitleImageResult orre_xd_title_images(uint8_t *live, const uint8_t *englis
         report->japanese_count = 0;
         return ORRE_TITLE_IMAGE_COUNT;
     }
+    unsigned exact[ORRE_XD_TITLE_IMAGES] = {0};
+    unsigned reserved[ORRE_XD_TITLE_IMAGES] = {0};
+    for (unsigned i = 0; i < report->english_count; ++i) {
+        for (unsigned j = 0; j < report->japanese_count; ++j) {
+            if (report->english[i].id != report->japanese[j].id) continue;
+            exact[i] = j + 1;
+            reserved[j] = 1;
+            break;
+        }
+    }
+
     unsigned candidates[ORRE_XD_TITLE_IMAGES] = {0}, pairs[ORRE_XD_TITLE_IMAGES] = {0};
     unsigned used[ORRE_XD_TITLE_IMAGES] = {0};
     for (unsigned i = 0; i < report->english_count; ++i) {
+        if (exact[i]) continue;
         for (unsigned j = 0; j < report->japanese_count; ++j) {
-            if (!title_image_match(&report->english[i], &in[i], &report->japanese[j], &out[j])) continue;
+            if (reserved[j] ||
+                !title_image_match(&report->english[i], &in[i], &report->japanese[j], &out[j])) continue;
             ++candidates[i];
             ++used[j];
             pairs[i] = j;
         }
     }
+    int needs_archive = 0;
+    int all_same_id = report->english_count == report->japanese_count;
     for (unsigned i = 0; i < report->english_count; ++i) {
         OrreXdTitleImageInfo *info = &report->english[i];
-        if (!candidates[i]) continue;
-        const unsigned j = pairs[i];
-        if (candidates[i] != 1 || used[j] != 1) {
+        if (!exact[i]) all_same_id = 0;
+        if (!exact[i] && !candidates[i]) continue;
+        const unsigned j = exact[i] ? exact[i] - 1 : pairs[i];
+        if (!exact[i] && (candidates[i] != 1 || used[j] != 1)) {
             info->result = ORRE_TITLE_MATCH_AMBIGUOUS;
             continue;
         }
-        info->matched_id = report->japanese[j].id;
-        if (replace_title_image(live, english, &in[i], japanese, &out[j])) {
-            info->result = ORRE_TITLE_MATCH_REPLACED;
+        const OrreXdTitleImageInfo *jp = &report->japanese[j];
+        info->matched_id = jp->id;
+        const unsigned result = replace_title_image(live, english, &in[i], japanese, &out[j], exact[i] != 0);
+        if (result) {
+            info->result = result;
             ++report->replaced;
-        } else info->result = ORRE_TITLE_MATCH_LAYOUT;
+        } else if (exact[i] && (info->width != jp->width || info->height != jp->height)) {
+            info->result = ORRE_TITLE_MATCH_SHAPE_UNSAFE;
+            needs_archive = 1;
+        } else {
+            info->result = ORRE_TITLE_MATCH_LAYOUT;
+        }
     }
+    if (needs_archive && all_same_id && japanese_size <= capacity &&
+        title_timelines_match(english, english_size, japanese, japanese_size)) {
+        int valid = 1;
+        for (unsigned i = 0; i < report->japanese_count && valid; ++i) {
+            const unsigned j = exact[i] - 1;
+            ImageLayout layout;
+            valid = report->english[i].format == report->japanese[j].format &&
+                title_texture_layout(japanese + out[j].offset, out[j].length, &layout);
+        }
+        if (valid) {
+            memcpy(live, japanese, japanese_size);
+            report->replaced = report->english_count;
+            for (unsigned i = 0; i < report->english_count; ++i)
+                report->english[i].result = ORRE_TITLE_MATCH_ARCHIVE;
+            return ORRE_TITLE_IMAGE_OK;
+        }
+    }
+    for (unsigned i = 0; i < report->english_count; ++i) {
+        if (report->english[i].result != ORRE_TITLE_MATCH_SHAPE_UNSAFE) continue;
+        const unsigned j = exact[i] - 1;
+        report->english[i].result = rescale_title_pixels(live, english + in[i].offset, &in[i],
+                                                         japanese + out[j].offset, &out[j]);
+        if (report->english[i].result == ORRE_TITLE_MATCH_RESIZED) ++report->replaced;
+    }
+
     return ORRE_TITLE_IMAGE_OK;
 }
 

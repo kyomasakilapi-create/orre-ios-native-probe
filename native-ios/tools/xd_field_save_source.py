@@ -227,6 +227,8 @@ def adapt_field_card(source):
                     '                orre_xd_field_card_event(1, var_r3);')
     anchor = '            if (var_r3 == -1) {'
     source = insert(source, anchor, '            if (var_r3 != -1) orre_xd_field_phase(ORRE_FIELD_CARD);\n' + anchor)
+    source = insert(source, '            while (_menuTitleTimer < 1.0f) {',
+        '            while (!orre_xd_resume_fast_active() && _menuTitleTimer < 1.0f) {')
     anchor = '    FlashSystemSetNowFrameLabel(0x1FE03000, "menu_play");\n    temp_r29 ='
     source = insert(source, anchor, '''    FlashSystemSetNowFrameLabel(0x1FE03000, "menu_play");
     orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_MENU_ANIMATION);
@@ -234,20 +236,33 @@ def adapt_field_card(source):
     anchor = '        temp_r31 = FlashSystemGetNowFrame(0x1FE03000);\n        GSthreadSwitch();'
     source = insert(source, anchor, '''        temp_r31 = FlashSystemGetNowFrame(0x1FE03000);
         if (temp_r31 < temp_r29 &&
-            orre_xd_field_resume_auto(ORRE_RESUME_MANUAL_AT_STAGE, ORRE_RESUME_MENU_ANIMATION)) {
+            (orre_xd_resume_fast_active() ||
+             orre_xd_field_resume_auto(ORRE_RESUME_MANUAL_AT_STAGE, ORRE_RESUME_MENU_ANIMATION))) {
             FlashSystemSetNowFrameLabel(0x1FE03000, "menu_end");
             break;
         }
         GSthreadSwitch();''')
     anchor = '        if (FlashSystemGetNowFrame(0x1FE03000) >= temp_r31) {'
     source = insert(source, anchor, '''        if (FlashSystemGetNowFrame(0x1FE03000) < temp_r31 &&
-            orre_xd_field_resume_auto(ORRE_RESUME_MANUAL_AT_STAGE, ORRE_RESUME_TITLE))
+            (orre_xd_resume_fast_active() || orre_xd_field_resume_auto(ORRE_RESUME_MANUAL_AT_STAGE, ORRE_RESUME_TITLE)))
             FlashSystemSetNowFrameLabel(0x1FE03000, "end");
 ''' + anchor)
     return RESUME_HEADER + source
 
 
 def adapt_field_logo(source):
+    source = insert(source, '    f32 elapsed = 0.0f;\n    while (elapsed < time) {',
+        '    if (orre_xd_resume_fast_active()) return;\n    f32 elapsed = 0.0f;\n    while (elapsed < time) {')
+    source = insert(source, '            if (_warningSeqTimer >= 1.5f) {',
+        '            if (orre_xd_resume_fast_active() || _warningSeqTimer >= 1.5f) {')
+    for movie in (0x7d9, 0x7da):
+        play = f'    GSmoviePlay(0x{movie:x}, 1, 0, 0);\n    soundOpenPlay(8, 0, 0x7f);'
+        source = insert(source, play,
+            '    if (!orre_xd_resume_fast_active()) {\n' +
+            ''.join('    ' + line + '\n' for line in play.splitlines()) +
+            '    } else {\n        orre_xd_startup_diagnostic("その場セーブ早送り｜起動ロゴ動画の再生待ちを省略");\n    }')
+        wait = f'        while ((u8)GSmoviePlayCheck(0x{movie:x}) == 1) {{'
+        source = insert(source, wait, f'        while (!orre_xd_resume_fast_active() && (u8)GSmoviePlayCheck(0x{movie:x}) == 1) {{')
     anchor = '    if (_warningSeq == 2) {\n#ifdef COLO_XD'
     source = insert(source, anchor, '''    orre_xd_field_resume_auto(ORRE_RESUME_PROGRESS, ORRE_RESUME_WARNING);
     if (_warningSeq == 2) {

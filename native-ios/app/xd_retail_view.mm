@@ -15,14 +15,22 @@
 #include "xd_ai_apple.h"
 #include "mtl/glmtl.h"
 #include "sms_gx/gx_pc.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <iterator>
 
 extern "C" uint64_t orre_xd_resume_clock_ticks(void);
+extern "C" uint64_t orre_xd_resume_clock_events(void);
+extern "C" int orre_xd_resume_fast_active(void);
 
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
 NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
+NSString *const OrreRenderScaleSetting = @"OrreRenderScalePrototype";
+NSString *const OrreRenderAnisotropySetting = @"OrreRenderAnisotropyPrototype";
+NSString *const OrreRenderMsaaSetting = @"OrreRenderMsaaPrototype";
+NSString *const OrreRenderOptimizeSetting = @"OrreRenderOptimize";
+NSString *const OrreRenderAutoSetting = @"OrreRenderAutoScale";
 
 BOOL orre_configure_audio_category(BOOL playInSilentMode, BOOL prioritizeOthers, NSError **error) {
     NSString *category = playInSilentMode ? AVAudioSessionCategoryPlayback :
@@ -73,6 +81,41 @@ NSString *orre_xd_last_boot_message(void) {
     if (!message) message = [NSString stringWithContentsOfURL:[bootCache() URLByAppendingPathComponent:@"orre-last-start.txt"]
                                                     encoding:NSUTF8StringEncoding error:NULL];
     return message ?: [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
+}
+
+static NSString *mixJumpRow(const OrreMixJumpNote &note, uint64_t bootNs) {
+    NSArray<NSString *> *stages = @[@"ボイス・ドライ", @"補助バス戻し", @"最終ミックス", @"リミッター後"];
+    NSArray<NSString *> *kinds = @[@"不明", @"音楽", @"効果音", @"鳴き声", @"ストリーム"];
+    NSMutableString *row = [NSMutableString stringWithFormat:
+        @"%.3f秒 MusyX跳び｜最初 %@ ／ %@ ch ／ ブロック内 %u ／ 候補ボイス %@ ／ 直近の技ID %@",
+        note.time_ns >= bootNs ? double(note.time_ns - bootNs) / 1e9 : 0.0,
+        stages[note.stage], note.channel ? @"右" : @"左", note.frame_offset,
+        note.source_slot < ORRE_MIX_PROBE_VOICES ? [NSString stringWithFormat:@"%u", note.source_slot] : @"—",
+        note.move ? [NSString stringWithFormat:@"%u", note.move] : @"—"];
+    for (unsigned stage = 0; stage < ORRE_MIX_PROBE_STAGES; ++stage) {
+        [row appendFormat:@"\n  %@（−8…+8）", stages[stage]];
+        for (unsigned i = 0; i < ORRE_MIX_PROBE_POINTS; ++i)
+            if (note.valid & (1u << i)) [row appendFormat:@" %lld", static_cast<long long>(note.points[stage][i])];
+            else [row appendString:@" —"];
+    }
+    for (unsigned i = 0; i < note.count; ++i) {
+        const OrreMixVoiceNote &v = note.voices[i];
+        NSString *format = v.format == 0 ? @"ADPCM" : v.format == 10 ? @"PCM16" : v.format == 25 ? @"PCM8" : @"その他";
+        const uint64_t bytes = v.format == 0 ? v.aram / 2 : v.format == 10 ? uint64_t(v.aram) * 2 : v.aram;
+        [row appendFormat:@"\n  V%u/%08X 標本%u %@ 音ID%@ 効果ID%@ ARAM%llX %@ 音程%u 開始+%u 終端残%@ %@%@%@%@%@%@",
+            v.slot, v.voice, v.sample, kinds[MIN(v.kind, 4u)],
+            v.sound == UINT32_MAX ? @"—" : [NSString stringWithFormat:@"%u", v.sound],
+            v.effect == UINT32_MAX ? @"—" : [NSString stringWithFormat:@"%u", v.effect],
+            static_cast<unsigned long long>(bytes), format, v.pitch, v.since_start,
+            v.to_end == UINT32_MAX ? @"—" : [NSString stringWithFormat:@"%u", v.to_end],
+            v.flags & ORRE_MIX_LOOPING ? @"ループあり " : @"",
+            v.flags & ORRE_MIX_LOOP ? @"折返し " : @"",
+            v.flags & ORRE_MIX_END ? @"停止 " : @"",
+            v.flags & ORRE_MIX_STEAL ? @"割当変更 " : @"",
+            v.flags & ORRE_MIX_FIRST ? @"開始 " : @"",
+            v.flags & ORRE_MIX_PAST_END ? @"終端超過" : @""];
+    }
+    return row;
 }
 
 static void shareReport(UIViewController *controller, UIBarButtonItem *button, void (^sharingChanged)(BOOL)) {
@@ -201,6 +244,10 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 - (void)fieldProgress:(uint32_t)phase;
 - (uint32_t)fieldAutomatic:(uint32_t)event stage:(uint32_t)stage;
 - (int)resumeFast;
+- (void)configureRenderQuality;
+- (NSString *)qualityPreset;
+- (void)showQualityMenu;
+- (void)recordQualityTable;
 - (void)finishResumePresentation;
 - (void)showResumePresentationWithHelp:(BOOL)help;
 - (void)continueResumeManually;
@@ -220,10 +267,13 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 }
 @end
 
-static int startRenderer(void *) {
+static int startRenderer(void *context) {
     if (!glmtl::init({})) return 0;
     GXPC_SetAutoPresent(0);
-    if (GXPC_Init(glmtl::getProc, 1)) return 1;
+    if (GXPC_Init(glmtl::getProc, 1)) {
+        [(__bridge OrreRetailController *)context configureRenderQuality];
+        return 1;
+    }
     glmtl::shutdown();
     return 0;
 }
@@ -313,10 +363,61 @@ static void fieldRestoreStatus(void *context, uint32_t status) {
 
 enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 
+struct QualityWindow {
+    unsigned scene, generation;
+    double seconds, fifoMs, viMs, minimumFPS, maximumGapMs;
+    unsigned frames, samples;
+    unsigned gxFrames, shaderCompiles;
+    uint64_t gxDraws, lowEvents;
+    double secondsAt30;
+    NSProcessInfoThermalState peakThermal;
+    uint64_t events[ORRE_TRACE_COUNT], stageNs[ORRE_RENDER_STAGE_COUNT];
+    uint64_t textureNs[2], peakFrameNs[ORRE_RENDER_STAGE_COUNT];
+};
+
+static NSString *const renderStages[] = {@"FIFO命令", @"頂点", @"TEV", @"テクスチャ",
+    @"Metal発行", @"GPU完了待ち", @"音声", @"シェーダー", @"パイプライン作成", @"EFBコピー"};
+static_assert(std::size(renderStages) == ORRE_RENDER_STAGE_COUNT);
+
+static NSString *qualityScene(unsigned scene) {
+    return scene == 1 ? @"フィールド（地点141付近）" : scene == 2 ? @"戦闘" : @"タイトル";
+}
+
+static NSString *qualityResultKey(unsigned scene, int scale, int aniso, int msaa, BOOL optimized) {
+    return [NSString stringWithFormat:@"OrreRenderProfile52.%u.%d.%d.%d.%d", scene, scale, aniso, msaa, optimized];
+}
+
+static NSString *thermalLabel(NSProcessInfoThermalState state) {
+    switch (state) {
+        case NSProcessInfoThermalStateNominal: return @"通常";
+        case NSProcessInfoThermalStateFair: return @"やや高い";
+        case NSProcessInfoThermalStateSerious: return @"高い";
+        case NSProcessInfoThermalStateCritical: return @"非常に高い";
+        default: return @"未確認";
+    }
+}
+
 @implementation OrreRetailController {
     OrreDiscStore *_store;
     UILabel *_status;
     UIImageView *_screen;
+    OrreXdRenderQuality _renderQuality;
+    BOOL _renderOptimized;
+    BOOL _autoQuality;
+    unsigned _autoLow, _autoStable, _autoFrames, _autoGeneration;
+    int _autoCeiling, _autoPendingScale;
+    CFTimeInterval _autoAt, _autoCooldownUntil;
+    NSTimeInterval _asyncXfbAt;
+    OrreVideoFrame _asyncXfbFrame;
+    uint64_t _asyncXfbId;
+    int _asyncWidth, _asyncHeight;
+    BOOL _asyncXfbDisabled;
+    std::atomic_uint _qualityRequested;
+    QualityWindow _qualityWindow;
+    unsigned _qualityFilters;
+    unsigned _qualityMeasured, _qualityPassing;
+    CGSize _qualityOutputSize;
+    CGSize _qualityPanelSize;
     OrreTouchPad *_touchPad;
     OrreTouchView *_controls;
     uint64_t _inputStartNs;
@@ -349,6 +450,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     std::atomic<unsigned> _backgroundGeneration;
     std::atomic<uint64_t> _foregroundAudioNs;
     double _minimumDmaRate;
+    double _maximumBgmLateMs;
     BOOL _missedAdvanceCheckpoint;
     nw_path_monitor_t _networkAtBoot;
     BOOL _diagnostics;
@@ -356,7 +458,8 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     std::atomic_bool _resumeLoading, _resumeFast;
     std::atomic<ResumeAttempt> _resumeAttempt;
     OrreXdResumeAuto _resumeAuto;
-    uint64_t _resumePauseNs, _resumeStageTicks;
+    uint64_t _resumePauseNs, _resumeStageTicks, _resumeStageClockEvents;
+    uint32_t _resumeClockStages;
     uint32_t _resumeCardWaitStage;
     BOOL _resumeHelpVisible;
     NSTimeInterval _resumeHostReady, _resumeLogoAt, _resumePhaseAt[ORRE_FIELD_ENTRY + 1], _resumePlayableAt;
@@ -403,6 +506,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         _requestedLoadSlot = slot;
         _resumeLoading.store(slot != 0);
         _resumeFast.store(false);
+        _qualityRequested.store(0);
         _resumeAttempt.store(slot ? ResumeAttempt::waiting : ResumeAttempt::inactive);
         _fieldBuild = [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] intValue];
         _fieldReadyAt.store(0);
@@ -562,8 +666,12 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
 
 - (void)showFieldMenuButton {
     if (_resumeLoading.load()) return;
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"保存枠"
+    UIBarButtonItem *slots = [[UIBarButtonItem alloc] initWithTitle:@"保存枠"
         style:UIBarButtonItemStylePlain target:self action:@selector(showFieldMenu)];
+    UIBarButtonItem *quality = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:@"gauge.with.dots.needle.33percent"]
+        style:UIBarButtonItemStylePlain target:self action:@selector(showQualityMenu)];
+    quality.accessibilityLabel = @"画質の試作";
+    self.navigationItem.leftBarButtonItems = @[slots, quality];
 }
 
 - (void)fieldNotice:(NSString *)title message:(NSString *)message {
@@ -595,6 +703,292 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     }
     [menu addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)showQualityMenu {
+    UIAlertController *menu = [UIAlertController alertControllerWithTitle:@"画質の試作"
+        message:_diagnostics ? @"計測を始めたら、同じ場所・場面で30秒待ってください。" :
+            @"負荷の計測には、起動メニューの「原作起動の診断モード」をオンにしてください。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    for (unsigned scene = 1; scene <= 3; ++scene) {
+        UIAlertAction *measure = [UIAlertAction actionWithTitle:[qualityScene(scene) stringByAppendingString:@"を30秒計測"]
+            style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
+                self->_qualityRequested.store(scene);
+            }];
+        measure.enabled = _diagnostics;
+        [menu addAction:measure];
+    }
+    [menu addAction:[UIAlertAction actionWithTitle:@"組み合わせ表を報告に記録" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) { [self recordQualityTable]; }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"表示の異常を記録" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) {
+            UIAlertController *mark = [UIAlertController alertControllerWithTitle:@"表示が崩れた場所"
+                message:nil preferredStyle:UIAlertControllerStyleAlert];
+            for (unsigned scene = 1; scene <= 3; ++scene) {
+                [mark addAction:[UIAlertAction actionWithTitle:qualityScene(scene) style:UIAlertActionStyleDefault
+                    handler:^(__unused UIAlertAction *choice) {
+                        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜表示異常 ／ %@ ／ %@", qualityScene(scene), [self qualityPreset]]];
+                    }]];
+            }
+            [mark addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self presentViewController:mark animated:YES completion:nil]; });
+        }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"閉じる" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)recordQualityTable {
+    NSMutableArray<NSString *> *table = [NSMutableArray arrayWithObject:
+        @"各30秒 ／ GXバッチ数・Metal発行数とFIFO時間は毎秒 ／ fpsは画面提示"];
+    NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
+    for (int scale = 1; scale <= 2; ++scale) {
+        for (int msaa = 0; msaa <= 2; msaa += 2) {
+            NSMutableArray<NSString *> *rows = [NSMutableArray arrayWithCapacity:2];
+            for (unsigned scene = 1; scene <= 2; ++scene) {
+                NSDictionary *row = [settings dictionaryForKey:qualityResultKey(scene, scale, 4, msaa, YES)];
+                NSString *value = row ? [NSString stringWithFormat:
+                    @"%.1ffps・GX%.0f・Metal%.0f・バッチ/primitive %.3f・FIFO%.0fms・GPU待ち%.0fms・目標割れ+%u・%@",
+                    [row[@"fps"] doubleValue], [row[@"gx"] doubleValue], [row[@"draws"] doubleValue],
+                    [row[@"batchRatio"] doubleValue], [row[@"fifo"] doubleValue], [row[@"wait"] doubleValue],
+                    [row[@"low"] unsignedIntValue], thermalLabel((NSProcessInfoThermalState)[row[@"thermal"] integerValue])] : @"未測定";
+                [rows addObject:[NSString stringWithFormat:@"%@ %@", qualityScene(scene), value]];
+            }
+            [table addObject:[NSString stringWithFormat:@"%d倍 MSAA %dx ／ %@", scale, msaa,
+                [rows componentsJoinedByString:@" ／ "]]];
+        }
+    }
+    [bootLog() recordQualityTable:table];
+}
+
+- (NSString *)qualityPreset {
+    @synchronized (self) {
+        return [NSString stringWithFormat:@"EFB %d倍 ／ 異方性 %dx ／ MSAA %dx",
+            MAX(1, _renderQuality.scale), MAX(1, _renderQuality.anisotropy), _renderQuality.msaa];
+    }
+}
+
+- (void)configureRenderQuality {
+    NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
+    const int scale = (int)[settings integerForKey:OrreRenderScaleSetting];
+    const int aniso = (int)[settings integerForKey:OrreRenderAnisotropySetting];
+    const int msaa = (int)[settings integerForKey:OrreRenderMsaaSetting];
+    OrreXdRenderQuality actual{};
+    const BOOL optimized = [settings boolForKey:OrreRenderOptimizeSetting];
+    orre_sms_gx_set_optimization(optimized);
+    const int applied = orre_sms_gx_configure_quality(scale, aniso, msaa, &actual);
+    @synchronized (self) {
+        _renderQuality = actual;
+        _renderOptimized = optimized;
+    }
+    [self recordQualityTable];
+    _autoQuality = [settings boolForKey:OrreRenderAutoSetting];
+    _autoCeiling = MAX(actual.scale, 1);
+    const int actualScale = MAX(_renderQuality.scale, 1);
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜%@ ／ 描画の軽量化 %@ ／ 自動調整 %@ ／ 原作EFB %d×%d ／ Metal EFB %d×%d ／ EFB→XFBは最近傍 ／ %@",
+        [self qualityPreset], optimized ? @"オン" : @"オフ", _autoQuality ? @"オン" : @"オフ",
+        _renderQuality.efb_width / actualScale, _renderQuality.efb_height / actualScale,
+        _renderQuality.efb_width, _renderQuality.efb_height,
+        applied ? @"指定どおり" : [NSString stringWithFormat:@"設定値 %d倍・異方性 %dx・MSAA %dx の一部を適用できず",
+            MAX(1, scale), MAX(1, aniso), msaa]]];
+}
+
+- (void)updateAutomaticQuality:(NSTimeInterval)now {
+    if (!_autoQuality) return;
+    OrreXdRenderQuality actual{};
+    const int result = orre_sms_gx_take_scale_result(&actual);
+    if (result) {
+        const int before = _renderQuality.scale;
+        @synchronized (self) { _renderQuality = actual; }
+        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜自動調整 %@ %d→%d倍 ／ %@",
+            result < 0 ? @"適用失敗" : actual.scale < before ? @"下げた" : @"戻した",
+            before, result < 0 ? _autoPendingScale : actual.scale, [self qualityPreset]]];
+        _autoPendingScale = 0;
+        if (result < 0) _autoCeiling = actual.scale;
+    }
+    const unsigned generation = [self frameLifecycle];
+    const bool suspended = !_submittedFrame || generation & 1 || _resumeLoading.load() ||
+        _qualityWindow.scene || _qualityRequested.load();
+    const unsigned frames = _uiFrames.load();
+    if (suspended || !_autoAt || generation != _autoGeneration) {
+        _autoAt = now;
+        _autoFrames = frames;
+        _autoGeneration = generation;
+        _autoLow = _autoStable = 0;
+        _autoCooldownUntil = now + 5;
+        return;
+    }
+    const double elapsed = now - _autoAt;
+    if (elapsed < 1) return;
+    const double fps = (frames - _autoFrames) / elapsed;
+    _autoAt = now;
+    _autoFrames = frames;
+    if (now < _autoCooldownUntil || _autoPendingScale || elapsed > 3) return;
+    _autoLow = fps < 28.5 ? _autoLow + 1 : 0;
+    const bool cool = NSProcessInfo.processInfo.thermalState <= NSProcessInfoThermalStateFair;
+    // Restoration has a longer dwell and is re-evaluated if it fails to hold 30fps.
+    _autoStable = fps >= 29.5 && cool ? _autoStable + 1 : 0;
+    const int scale = _renderQuality.scale;
+    const int target = orre_gx_scale_for_cadence(scale, _autoCeiling, _autoLow, _autoStable);
+    if (target == scale) return;
+    _autoLow = _autoStable = 0;
+    _autoPendingScale = target;
+    _autoCooldownUntil = now + 10;
+    orre_sms_gx_request_scale(target);
+    [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜自動調整要求 %d→%d倍 ／ 表示 %.1ffps ／ 温度 %@",
+        scale, target, fps, thermalLabel(NSProcessInfo.processInfo.thermalState)]];
+}
+
+- (void)recordRenderProfile {
+    const QualityWindow &window = _qualityWindow;
+    const double span = window.seconds;
+    const auto count = [&window](OrreXdRenderEvent event) { return static_cast<unsigned long long>(window.events[event]); };
+    const double draws = count(ORRE_METAL_DRAW) / span;
+    const double fps30 = 100.0 * window.secondsAt30 / span;
+    NSString *scene = qualityScene(window.scene);
+    NSString *mode = _renderOptimized ? @"軽量化オン" : @"軽量化オフ";
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜描画内訳 %@・%@ ／ GXバッチ %.0f/秒 Metal描画 %.0f/秒 ／ GX状態変更 %.0f/秒（分割 %.0f） Metalパイプライン結合 %.0f/秒 ／ 新規シェーダー %u・パイプライン %llu（区間内）",
+        scene, mode, window.gxDraws / span, draws,
+        count(ORRE_GX_STATE_CHANGES) / span, count(ORRE_GX_STATE_SPLITS) / span,
+        count(ORRE_METAL_PIPELINE_BIND) / span, window.shaderCompiles, count(ORRE_PIPELINE_CREATE)]];
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜変換・コピー %@・%@ ／ テクスチャ変換 %llu回 %.1fms ／ 再利用 %llu回 %.1fms（照合含む） ／ EFB→XFB %llu回（省略 %llu） EFB→テクスチャ %llu回 ／ 頂点 %.1fms ／ 表示29.5fps以上 %.0f%%",
+        scene, mode, count(ORRE_TEXTURE_CONVERT), double(window.textureNs[1]) / 1e6,
+        count(ORRE_TEXTURE_CACHE_HIT), double(window.textureNs[0]) / 1e6,
+        count(ORRE_EFB_COPY_DISPLAY), count(ORRE_EFB_COPY_REUSE), count(ORRE_EFB_COPY_TEXTURE),
+        double(window.stageNs[ORRE_RENDER_VERTEX]) / 1e6, fps30]];
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜描画回数の内訳 %@・%@ ／ GXバッチ %.0f→Metal発行 %.0f/秒 ／ 分割 XF %llu・BP %llu ／ 描画範囲 %llu（結合 %llu） ／ 深度追加 %llu ／ 同一頂点・索引 %llu/%llu（小さい連続描画内） ／ 非同期XFB %llu",
+        scene, mode, window.gxDraws / span, draws, count(ORRE_XF_BATCH_SPLIT), count(ORRE_BP_BATCH_SPLIT),
+        count(ORRE_GX_RANGES), count(ORRE_GX_RANGES_MERGED), count(ORRE_ORDERED_DEPTH_CALLS),
+        count(ORRE_GEOMETRY_REPEAT), count(ORRE_GEOMETRY_CHECKED), count(ORRE_ASYNC_XFB)]];
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜結合・分割の理由 %@・%@ ／ 未使用XF %llu・未使用テクスチャ %llu・遅延同期 %llu を維持 ／ アリーナ範囲 %llu を結合 ／ 頂点形式で分割 %llu ／ バッチ/primitive %.3f",
+        scene, mode, count(ORRE_XF_UNUSED_WRITE), count(ORRE_BP_UNUSED_TEXTURE_WRITE),
+        count(ORRE_TOKEN_BATCH_JOIN), count(ORRE_ARENA_PACKED), count(ORRE_FORMAT_BATCH_SPLIT),
+        count(ORRE_PRIMITIVE) ? double(window.gxDraws) / count(ORRE_PRIMITIVE) : 0]];
+    if (window.gxFrames) {
+        unsigned order[ORRE_RENDER_STAGE_COUNT];
+        for (unsigned i = 0; i < std::size(order); ++i) order[i] = i;
+        std::stable_sort(std::begin(order), std::end(order), [&window](unsigned lhs, unsigned rhs) {
+            return window.stageNs[lhs] > window.stageNs[rhs];
+        });
+        NSMutableArray<NSString *> *top = [NSMutableArray array];
+        for (unsigned i = 0; i < 5 && window.stageNs[order[i]]; ++i) {
+            const unsigned stage = order[i];
+            [top addObject:[NSString stringWithFormat:@"%@ %.2f/%.2fms", renderStages[stage],
+                double(window.stageNs[stage]) / (1e6 * window.gxFrames), double(window.peakFrameNs[stage]) / 1e6]];
+        }
+        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜1原作フレームの上位5処理（平均/最大） %@・%@ ／ %@",
+            scene, mode, [top componentsJoinedByString:@" ／ "]]];
+    }
+    if (!window.gxFrames || window.frames == 0) return;
+    const OrreXdRenderQuality &quality = _renderQuality;
+    NSString *before = qualityResultKey(window.scene, quality.scale, quality.anisotropy, quality.msaa, NO);
+    NSString *after = qualityResultKey(window.scene, quality.scale, quality.anisotropy, quality.msaa, YES);
+    NSUserDefaults *settings = NSUserDefaults.standardUserDefaults;
+    [settings setObject:@{@"fifo":@(window.fifoMs / span), @"draws":@(draws), @"fps30":@(fps30),
+        @"fps":@(window.frames / span), @"wait":@(window.stageNs[ORRE_RENDER_WAIT] / (1e6 * span)),
+        @"gx":@(window.gxDraws / span),
+        @"batchRatio":@(count(ORRE_PRIMITIVE) ? double(window.gxDraws) / count(ORRE_PRIMITIVE) : 0),
+        @"calls":@(count(ORRE_METAL_DRAW_CALL) / span),
+        @"low":@(window.lowEvents),
+        @"thermal":@(window.peakThermal)} forKey:_renderOptimized ? after : before];
+    [self recordQualityTable];
+    NSDictionary *base = [settings dictionaryForKey:before];
+    NSDictionary *fast = [settings dictionaryForKey:after];
+    if (base && fast) {
+        [bootLog() recordPhase:[NSString stringWithFormat:
+            @"画質試作｜前後比較 %@ %@ ／ オフ→オン FIFO %.1f→%.1fms/秒 ／ GXバッチ %.0f→%.0f/秒 ／ Metal発行 %.0f→%.0f/秒 ／ バックエンド描画呼出 %.0f→%.0f/秒 ／ バッチ/primitive %.3f→%.3f ／ 表示 %.1f→%.1ffps ／ 最高温度 %@→%@",
+            scene, [self qualityPreset], [base[@"fifo"] doubleValue], [fast[@"fifo"] doubleValue],
+            [base[@"gx"] doubleValue], [fast[@"gx"] doubleValue],
+            [base[@"draws"] doubleValue], [fast[@"draws"] doubleValue],
+            [base[@"calls"] doubleValue], [fast[@"calls"] doubleValue],
+            [base[@"batchRatio"] doubleValue], [fast[@"batchRatio"] doubleValue],
+            [base[@"fps"] doubleValue], [fast[@"fps"] doubleValue],
+            thermalLabel((NSProcessInfoThermalState)[base[@"thermal"] integerValue]),
+            thermalLabel((NSProcessInfoThermalState)[fast[@"thermal"] integerValue])]];
+    }
+}
+
+- (void)sampleQualityFor:(double)seconds frames:(unsigned)frames gap:(double)gap
+            fifo:(double)fifo vi:(double)vi render:(const OrreXdRenderSummary *)render low:(unsigned)low {
+    const unsigned filters = orre_sms_gx_quality_filters();
+    if (filters != _qualityFilters) {
+        _qualityFilters = filters;
+        [bootLog() recordPhase:[NSString stringWithFormat:
+            @"画質試作｜使用したGXフィルター 拡大 %@%@ ／ 縮小 %@%@ ／ ミップ %@%@%@ ／ 効果用ミップ %@（本来のLOD）",
+            filters & ORRE_MAG_NEAREST ? @"最近傍 " : @"", filters & ORRE_MAG_LINEAR ? @"線形" : @"",
+            filters & ORRE_MIN_NEAREST ? @"最近傍 " : @"", filters & ORRE_MIN_LINEAR ? @"線形" : @"",
+            filters & ORRE_MIP_NONE ? @"なし " : @"", filters & ORRE_MIP_NEAREST ? @"最近傍レベル " : @"",
+            filters & ORRE_MIP_LINEAR ? @"レベル間線形" : @"", filters & ORRE_MIP_EFFECT ? @"あり" : @"未検出"]];
+    }
+    const unsigned request = _qualityRequested.exchange(0);
+    const unsigned generation = [self frameLifecycle];
+    if (request) {
+        if (_autoPendingScale) {
+            _qualityRequested.store(request);
+            return;
+        }
+        _qualityWindow = {};
+        _qualityWindow.scene = request;
+        _qualityWindow.generation = generation;
+        _qualityWindow.minimumFPS = 1000.0;
+        orre_sms_gx_set_profile(1);
+        [bootLog() recordPhase:[NSString stringWithFormat:@"画質試作｜30秒計測開始 ／ %@ ／ %@ ／ 軽量化 %@",
+            qualityScene(request), [self qualityPreset], _renderOptimized ? @"オン" : @"オフ"]];
+        return; // The interval before the menu closed belongs to the previous scene.
+    }
+    if (!_qualityWindow.scene || seconds <= 0) return;
+    if (generation != _qualityWindow.generation || (generation & 1)) {
+        [bootLog() recordPhase:@"画質試作｜30秒計測を中断（アプリの表示状態が変化）"];
+        _qualityWindow = {};
+        orre_sms_gx_set_profile(0);
+        return;
+    }
+    _qualityWindow.seconds += seconds;
+    _qualityWindow.fifoMs += fifo;
+    _qualityWindow.viMs += vi;
+    _qualityWindow.frames += frames;
+    _qualityWindow.lowEvents += low;
+    _qualityWindow.gxFrames += render->frames;
+    _qualityWindow.gxDraws += render->draws;
+    _qualityWindow.shaderCompiles += render->shader_compiles;
+    if (frames / seconds >= 29.5) _qualityWindow.secondsAt30 += seconds;
+    for (unsigned i = 0; i < ORRE_TRACE_COUNT; ++i) _qualityWindow.events[i] += render->events[i];
+    for (unsigned i = 0; i < ORRE_RENDER_STAGE_COUNT; ++i) {
+        _qualityWindow.stageNs[i] += render->time_ns[i];
+        _qualityWindow.peakFrameNs[i] = MAX(_qualityWindow.peakFrameNs[i], render->peak_frame_ns[i]);
+    }
+    for (unsigned i = 0; i < 2; ++i) _qualityWindow.textureNs[i] += render->texture_cache_ns[i];
+    ++_qualityWindow.samples;
+    _qualityWindow.minimumFPS = MIN(_qualityWindow.minimumFPS, frames / seconds);
+    _qualityWindow.maximumGapMs = MAX(_qualityWindow.maximumGapMs, gap);
+    const NSProcessInfoThermalState thermal = NSProcessInfo.processInfo.thermalState;
+    if (thermal > _qualityWindow.peakThermal) _qualityWindow.peakThermal = thermal;
+    if (_qualityWindow.seconds < 30.0) return;
+    const double span = _qualityWindow.seconds;
+    const double fps = _qualityWindow.frames / span;
+    const BOOL maintained = fps >= 29.5 && _qualityWindow.minimumFPS >= 28.0;
+    [bootLog() recordPhase:[NSString stringWithFormat:
+        @"画質試作｜%@ %@ ／ %.1f秒 %u区間 ／ GP FIFO %.1fms/秒 ／ VI提示 %.1fms/秒 ／ 表示 平均%.1f 最低%.1ffps ／ 最大間隔 %.1fms ／ thermalState 最終%@・最高%@ ／ 30fps %@ ／ 目標割れ +%llu",
+        qualityScene(_qualityWindow.scene), [self qualityPreset], span, _qualityWindow.samples,
+        _qualityWindow.fifoMs / span, _qualityWindow.viMs / span, fps, _qualityWindow.minimumFPS,
+        _qualityWindow.maximumGapMs, thermalLabel(thermal), thermalLabel(_qualityWindow.peakThermal),
+        maintained ? @"維持" : @"未達", static_cast<unsigned long long>(_qualityWindow.lowEvents)]];
+    [self recordRenderProfile];
+    const unsigned sceneBit = 1u << (_qualityWindow.scene - 1);
+    _qualityMeasured |= sceneBit;
+    _qualityPassing = maintained ? _qualityPassing | sceneBit : _qualityPassing & ~sceneBit;
+    if ((_qualityMeasured & 3) == 3) {
+        [bootLog() recordPhase:[NSString stringWithFormat:
+            @"画質試作｜組み合わせ判定 %@ ／ フィールド %@ ／ 戦闘 %@ ／ 30fps %@",
+            [self qualityPreset], _qualityPassing & 1 ? @"維持" : @"未達", _qualityPassing & 2 ? @"維持" : @"未達",
+            (_qualityPassing & 3) == 3 ? @"両方で維持" : @"両方での維持は未達"]];
+    }
+    _qualityWindow = {};
+    orre_sms_gx_set_profile(0);
 }
 
 - (void)queueFieldSave:(NSUInteger)slot {
@@ -679,6 +1073,18 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
             (_resumePauseNs && (event == ORRE_RESUME_PRESS_A || event == ORRE_RESUME_ENABLED))) return 0;
         const OrreXdResumeAuto before = _resumeAuto;
         const uint64_t now = _resumePauseNs ? _resumePauseNs : orre_host_monotonic_ns(NULL);
+        if (event == ORRE_RESUME_PROGRESS && stage < ORRE_RESUME_STAGE_COUNT &&
+            !(_resumeClockStages & (1u << stage))) {
+            _resumeClockStages |= 1u << stage;
+            NSString *reason = orre_xd_resume_fast_active()
+                ? @"有効（ゲスト時計6倍・VI期限を処理、Metal提示とPCM出力を停止）"
+                : _inBackground.load() ? @"無効（バックグラウンド）"
+                : before.manual ? @"無効（手動操作）"
+                : _resumeAttempt.load() == ResumeAttempt::copied ? @"無効（保存枠を受け渡し済み、通常描画と音声を再開）"
+                : !_resumeFast.load() ? @"無効（読込画面の加速フラグがオフ）"
+                : @"無効（原作ランタイムの加速コールバック未接続）";
+            [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ早送り｜開始 %@ ／ %@", resumeStageName(stage), reason]];
+        }
         const uint32_t value = orre_xd_resume_auto_event(&_resumeAuto, event, stage, now);
         if (!value || event == ORRE_RESUME_ENABLED || event == ORRE_RESUME_MANUAL_AT_STAGE) return value;
         if (event == ORRE_RESUME_PROGRESS || event == ORRE_RESUME_PRESS_A) {
@@ -687,13 +1093,18 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         }
         if (event == ORRE_RESUME_PROGRESS) {
             const uint64_t ticks = orre_xd_resume_clock_ticks();
+            const uint64_t clockEvents = orre_xd_resume_clock_events();
             if (_resumeStageTicks && now > before.advanced_ns && ticks >= _resumeStageTicks) {
                 const double wall = (now - before.advanced_ns) / 1e9;
                 const double guest = (ticks - _resumeStageTicks) / 40500000.0;
-                [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ早送り｜%@ ／ 原作 %.3fs ／ 実時間 %.3fs ／ %.2f倍",
-                    resumeStageName(before.stage), guest, wall, guest / wall]];
+                [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ早送り｜%@ ／ 原作 %.3fs ／ 実時間 %.3fs ／ %.2f倍 ／ VI %u回 ／ 期限へ進行 %u回 ／ %@",
+                    resumeStageName(before.stage), guest, wall, guest / wall,
+                    (unsigned)(clockEvents >> 32) - (unsigned)(_resumeStageClockEvents >> 32),
+                    (unsigned)clockEvents - (unsigned)_resumeStageClockEvents,
+                    [self resumeFast] ? @"OSGetTime・VI・AIは加速中" : @"通常のOSGetTime"]];
             }
             _resumeStageTicks = ticks;
+            _resumeStageClockEvents = clockEvents;
             [bootLog() recordPhase:[@"その場セーブ自動入力｜段階到達　" stringByAppendingString:resumeStageName(stage)]];
         } else {
             [bootLog() recordPhase:[NSString stringWithFormat:@"その場セーブ自動入力｜%@ ／ A %@ ／ 押し直し %u回",
@@ -1155,11 +1566,9 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         const BOOL crossedBackground = background || backgroundGeneration != lastReportedBackground;
         if (controller->_diagnostics && !crossedBackground && (stageMs >= 1000 || stalled) &&
             (!producerStalled || stage != previousStage)) {
-            NSString *const stages[] = {@"FIFO外", @"FIFO命令", @"頂点", @"TEV", @"テクスチャ",
-                @"Metal発行", @"GPU完了待ち", @"音声", @"シェーダー", @"パイプライン作成"};
             [bootLog() recordPhase:[NSString stringWithFormat:
                 @"停止診断｜%u秒 処理 %@ 継続 %llums ／ 前回の計測 %u秒 ／ 映像通知 %u",
-                now, stage < std::size(stages) ? stages[stage] : @"不明",
+                now, !stage ? @"FIFO外" : stage <= std::size(renderStages) ? renderStages[stage - 1] : @"不明",
                 static_cast<unsigned long long>(stageMs), producer, controller->_videoCallbacks.load()]];
             [controller recordMemoryAt:@"描画停止中" kind:OrreBootMemoryPeriodic];
         }
@@ -1480,6 +1889,7 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     OrreAudioMetrics audio{};
     NSString *audioDepth = nil;
     if (orre_ai_take_metrics(&audio)) {
+        _maximumBgmLateMs = MAX(_maximumBgmLateMs, audio.bgm_max_late_ms);
         const double rms = audio.samples ? std::sqrt(double(audio.squares) / audio.samples) / 32768.0 : 0;
         const double nonzero = audio.samples ? 100.0 * audio.nonzero / audio.samples : 0;
         NSString *conversion = audio.output_path == ORRE_AUDIO_OUTPUT_CONVERTED ? @"稼働" :
@@ -1500,6 +1910,13 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
             audio.queue_rebuilds, audio.session_generation, audio.queue_status,
             double(audio.route_dispose_ns) / 1e6, double(audio.queue_prepare_ns) / 1e6,
             double(audio.queue_start_ns) / 1e6];
+        if (audio.mix_level_samples) {
+            latestAudio = [latestAudio stringByAppendingFormat:
+                @"｜制限前後 RMS %.6f→%.6f peak %.6f→%.6f",
+                std::sqrt(audio.mix_input_squares / audio.mix_level_samples) / 32768.0,
+                std::sqrt(audio.mix_output_squares / audio.mix_level_samples) / 32768.0,
+                double(audio.mix_peak) / 32768.0, double(audio.mix_output_peak) / 32768.0];
+        }
         if (audio.target_buffers && audio.minimum_buffers >= 0)
             audioDepth = [NSString stringWithFormat:
                 @"%u秒時点｜目標 %u ／ 実測最少 %d ／ 最新 %u ／ 目標を下回った回数 %u ／ 再充填完了 %u ／ 補充無音 %u",
@@ -1516,6 +1933,32 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
                         double(silence.first_ns - _inputStartNs) / 1e9, double(silence.last_ns - _inputStartNs) / 1e9];
             }
             audioDepth = byOutput;
+        }
+        const double sourceRate = audio.window_ticks ? audio.dma_frames * 40500000.0 / audio.window_ticks : 0;
+        const double convertedRatio = audio.queue_input_frames ?
+            double(audio.output_samples / 2) / audio.queue_input_frames : 0;
+        NSString *reason = audio.bgm_wait_checks && audio.bgm_max_late_ms >= 25.0 ? @"BGM両chの補充待ち" :
+            audio.running && (audio.dma_rebases || (sourceRate > 0 && sourceRate < 31000)) ? @"原作DMA供給遅れ" :
+            audio.refill_silence || audio.drained ? @"出力キュー枯渇" :
+            audio.pcm_ring_overflows ? @"出力待ちPCMが上限" :
+            audio.window_target_crossings && !audio.window_shallow_returns ? @"目標深さの通過のみ" : @"期限超過・枯渇の所見なし";
+        latestAudio = [latestAudio stringByAppendingFormat:
+            @"\n音声原因｜%@%@ ／ BGM消費 %u/半分%u標本・補充期限超過 %.1fms（実行最大 %.1fms） ／ DMA %.0ff/s ／ 出力変換 %.6f 対 基準 %.6f、補正 %+dppm ／ 出力返却 %lluf、無音補充 %lluf、回復まで %.1fms ／ PCM待ち %u/32、満杯 %u ／ 巻戻し0",
+            reason, audio.queue_metrics_deferred ? @"（出力集計保留）" : @"",
+            audio.bgm_position_samples, audio.bgm_half_samples, audio.bgm_max_late_ms, _maximumBgmLateMs, sourceRate,
+            convertedRatio, double(audio.device_rate) / ORRE_AI_RATE, audio.output_clock_ppm,
+            serial(audio.queue_played_frames), serial(audio.queue_padding_frames), double(audio.queue_starved_ns) / 1e6,
+            audio.pcm_ring_depth, audio.pcm_ring_overflows];
+        if (audio.output_clock_limit_ppm && !audio.queue_metrics_deferred) {
+            const double dmaPpm = sourceRate > 0 ? 1e6 * (ORRE_AI_RATE / sourceRate - 1) : 0;
+            const BOOL limited = abs(audio.output_clock_ppm) == audio.output_clock_limit_ppm;
+            const BOOL noPressure = !audio.window_shallow_returns && !audio.drained && !audio.refill_silence &&
+                !audio.dropped_frames && !audio.pcm_ring_overflows && !audio.window_target_crossings;
+            latestAudio = [latestAudio stringByAppendingFormat:
+                @"\n音声時計｜DMA %.0ff/s・32kHz基準の必要伸長 %+.0fppm ／ 待機・PCM滞留の偏差 %+.2f個 ／ 補正 %+dppm（上限 ±%d、%@） ／ %@",
+                sourceRate, dmaPpm, audio.output_clock_error_millibuffers / 1000.0, audio.output_clock_ppm,
+                audio.output_clock_limit_ppm, limited ? @"到達" : @"範囲内",
+                noPressure ? @"この区間は不足・廃棄なし" : @"待機低下・枯渇・廃棄のいずれかあり"];
         }
         [summaries addObject:latestAudio];
         if (audio.window_ticks) {
@@ -1564,27 +2007,61 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         audioWindowSummary = [NSString stringWithFormat:
             @"FIFO %.1fms ／ DMA %u（最大間隔 %.1fms） ／ DSPボイス %@ ／ DVD %.1fms"
              " ／ ARAM %u回 %.1fms ／ ARQ通知 %u回 最大待ち %.1fms ／ 待機 %u/%u%@"
-             " ／ 描画ms 命令%.1f 頂点%.1f TEV%.1f 素材%.1f Metal%.1f 待ち%.1f",
+             " ／ 描画ms 命令%.1f 頂点%.1f TEV%.1f 素材%.1f Metal%.1f 待ち%.1f"
+             " ／ 合成%u 不足%u 未更新PCM%u ／ 効果音 要求%u 失敗%u 再生%u 停止%u",
             ms(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]), audio.dma_dispatches, ms(audio.dma_max_gap_ticks),
             voices, ms(audio.work.ticks[ORRE_WORK_DVD_READ]), audio.work.aram_copies,
             ms(audio.work.ticks[ORRE_WORK_ARAM_COPY]), audio.work.arq_completions,
             ms(audio.work.max_arq_delay_ticks), audio.queued, audio.target_buffers,
             audioWindow > 2.0 ? @" ／ 2秒超の計測区間（中断等を含む）" : @"",
             renderMS(ORRE_RENDER_FIFO), renderMS(ORRE_RENDER_VERTEX), renderMS(ORRE_RENDER_TEV),
-            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT)];
+            renderMS(ORRE_RENDER_TEXTURE), renderMS(ORRE_RENDER_METAL), renderMS(ORRE_RENDER_WAIT),
+            audio.synth_callbacks, audio.dma_synth_missed, audio.dma_stale,
+            audio.fx_requested, audio.fx_failed, audio.fx_played, audio.fx_stopped];
         NSArray<NSString *> *routes = @[@"その他", @"スピーカー", @"Bluetooth A2DP"];
         for (unsigned i = 0; i < audio.trace_count; ++i) {
             const OrreAudioTraceEvent &event = audio.trace[i];
-            NSString *name = event.kind == ORRE_AUDIO_TRACE_MOVE
-                ? [NSString stringWithFormat:@"技ID %u 演出 %u 開始", event.value, event.detail]
-                : [NSString stringWithFormat:@"%@ 補充無音 %uバッファー", routes[event.value < routes.count ? event.value : ORRE_AUDIO_ROUTE_OTHER], event.detail];
-            [trace addObject:@{@"first":@(sinceBoot(event.first_ns)), @"last":@(sinceBoot(event.last_ns)), @"label":name}];
+            NSString *name;
+            BOOL includeWindows = YES;
+            if (event.kind == ORRE_AUDIO_TRACE_MOVE) {
+                name = [NSString stringWithFormat:@"技ID %u 演出 %u 開始", event.value, event.detail];
+            } else if (event.kind == ORRE_AUDIO_TRACE_SILENCE) {
+                name = [NSString stringWithFormat:@"%@ 補充無音 %uバッファー",
+                    routes[event.value < routes.count ? event.value : ORRE_AUDIO_ROUTE_OTHER], event.detail];
+            } else if (event.kind == ORRE_AUDIO_TRACE_DMA) {
+                NSString *const phases[] = {@"FIFO・描画待ち", @"DVD", @"VI", @"描画準備", @"ARAM", @"効果音の読込"};
+                static_assert(std::size(phases) == ORRE_WORK_COUNT);
+                NSMutableArray<NSString *> *work = [NSMutableArray array];
+                for (unsigned k = 0; k < ORRE_WORK_COUNT; ++k)
+                    if (event.value & (1u << k)) [work addObject:phases[k]];
+                NSString *reason = event.flags & ORRE_AUDIO_SYNTH_DSP_PENDING ? @"DSP完了待ち" :
+                    event.flags & ORRE_AUDIO_SYNTH_ACTIVE ? @"合成コールバック実行中" : @"保留理由なし";
+                name = [NSString stringWithFormat:
+                    @"DMA 合成%@ ／ PCM %@ ／ %@ ／ 原作スレッド %08X ／ 処理 %@ ／ 通知待ち %u件",
+                    event.flags & ORRE_AUDIO_DMA_NO_SYNTH ? @"なし" : @"あり",
+                    event.flags & ORRE_AUDIO_DMA_STALE ? @"未更新・フェード" : @"通常",
+                    reason, event.thread, work.count ? [work componentsJoinedByString:@"・"] : @"分類なし", event.detail];
+                includeWindows = NO;
+            } else {
+                NSString *const phases[] = {@"要求", @"確保", @"確保失敗", @"再生", @"停止"};
+                NSString *const reasons[] = {@"不明", @"効果音表に未登録", @"MusyXの声部開始失敗", @"音源を開けない", @"原作が失敗を返した"};
+                NSString *detail = event.kind == ORRE_AUDIO_TRACE_FX_FAILED
+                    ? reasons[MIN(event.detail, 4u)]
+                    : event.kind == ORRE_AUDIO_TRACE_FX_REQUEST ? @"" : [NSString stringWithFormat:@"VID %u", event.detail];
+                name = [NSString stringWithFormat:@"技ID %u 演出 %u 音ID %u 効果ID %u %@ %@",
+                    event.move, event.sequence, event.sound, event.value,
+                    phases[event.kind - ORRE_AUDIO_TRACE_FX_REQUEST], detail];
+                includeWindows = NO;
+            }
+            [trace addObject:@{@"first":@(sinceBoot(event.first_ns)), @"last":@(sinceBoot(event.last_ns)),
+                @"label":name, @"includeWindows":@(includeWindows)}];
         }
     }
     const unsigned displayed = _uiFrames.load();
+    const unsigned deliveredFrames = displayed - _previousDisplayedFrames;
     const double frameWindow = _previousDisplaySample ? now - _previousDisplaySample : now - _startTime;
     const double gameFPS = frameWindow > 0 ? s.frames / frameWindow : 0;
-    const double displayFPS = frameWindow > 0 ? (displayed - _previousDisplayedFrames) / frameWindow : 0;
+    const double displayFPS = frameWindow > 0 ? deliveredFrames / frameWindow : 0;
     const OrreRuntime *runtime = orre_runtime_current();
     const double gameRetraces = runtime ? runtime->xd_frame.game_retraces : _previousGameRetraces;
     const double gameTimeRate = frameWindow > 0 ? (gameRetraces - _previousGameRetraces) / (frameWindow * (60000.0 / 1001)) : 0;
@@ -1593,20 +2070,24 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     _previousDisplayedFrames = displayed;
     _previousDisplaySample = now;
     const double maxGap = double(_maxFrameIntervalNs.exchange(0)) / 1e6;
+    [self sampleQualityFor:frameWindow frames:deliveredFrames gap:maxGap
+        fifo:double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0
+        vi:double(audio.work.ticks[ORRE_WORK_VIDEO_PRESENT]) / 40500.0 render:&s low:audio.window_target_crossings];
     const uint64_t touchNs = _maxInputDisplayNs.exchange(0);
     NSString *touchTiming = touchNs ? [NSString stringWithFormat:@"%.0fms", double(touchNs) / 1e6] : @"—";
     [summaries addObject:[NSString stringWithFormat:
         @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@ ／ ゲーム時計 %.1f%% ／ 原作ロック間隔 %uリトレース",
         gameFPS, displayFPS, maxGap, touchTiming, 100.0 * gameTimeRate, consoleStep]];
     NSString *sample = [NSString stringWithFormat:
-        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム差 最大%u標本 補充残 %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム消費（通常の半分を含む）最大%u標本 更新前の残り %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u 不足%u フェード%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
         audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming,
         100.0 * gameTimeRate, consoleStep, renderMS(ORRE_RENDER_WAIT), v(ORRE_METAL_COMMIT), v(ORRE_FIFO_SYNC_TOKENS), v(ORRE_FIFO_SYNC_WAITS),
         audio.stream_max_gap, audio.stream_short_checks, audio.stream_checks, audio.stream_max_short, audio.stream_max_short_ms,
-        audio.bgm_wait_checks, 1000.0 * audio.bgm_max_late_samples / ORRE_AI_RATE,
-        audio.synth_callbacks, audio.dma_dispatches, audio.pcm_jumps, audio.pcm_boundary_jumps,
+        audio.bgm_wait_checks, audio.bgm_max_late_ms,
+        audio.synth_callbacks, audio.dma_dispatches, audio.dma_synth_missed, audio.dma_stale,
+        audio.pcm_jumps, audio.pcm_boundary_jumps,
         audio.mix_limited_blocks, audio.mix_blocks];
     const uint64_t resumed = _foregroundAudioNs.load();
     const uint64_t monotonicNow = orre_host_monotonic_ns(NULL);
@@ -1636,6 +2117,12 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     dispatch_semaphore_t slot = _periodicSlot;
     dispatch_async(_periodicWriter, ^{
         [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
+        if (audio.mix_jump_count || audio.mix_jump_omitted) {
+            NSMutableArray<NSString *> *jumps = [NSMutableArray arrayWithCapacity:audio.mix_jump_count];
+            for (unsigned i = 0; i < audio.mix_jump_count; ++i)
+                [jumps addObject:mixJumpRow(audio.mix_jumps[i], bootNs)];
+            [bootLog() recordMixJumps:jumps omitted:audio.mix_jump_omitted];
+        }
         if (audioWindowSummary)
             [bootLog() recordAudioWindowFrom:audioStart to:audioEnd summary:audioWindowSummary
                                       events:trace dropped:droppedAudioEvents];
@@ -1673,6 +2160,25 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
     if (!_pendingImage) return;
     _screen.image = _pendingImage;
     _pendingImage = nil;
+    CGImageRef frameImage = _screen.image.CGImage;
+    if (frameImage) {
+        const CGSize xfb = CGSizeMake(CGImageGetWidth(frameImage), CGImageGetHeight(frameImage));
+        const CGSize viewport = _screen.bounds.size;
+        UIScreen *deviceScreen = _screen.window.screen;
+        const CGFloat scale = deviceScreen.scale * MIN(viewport.width / xfb.width, viewport.height / xfb.height);
+        const CGSize output = CGSizeMake(round(xfb.width * scale), round(xfb.height * scale));
+        if (output.width > 0 && output.height > 0 &&
+            (!CGSizeEqualToSize(xfb, _qualityOutputSize) || !CGSizeEqualToSize(output, _qualityPanelSize))) {
+            _qualityOutputSize = xfb;
+            _qualityPanelSize = output;
+            const CGSize device = deviceScreen.nativeBounds.size;
+            [bootLog() recordPhase:[NSString stringWithFormat:
+                @"画質試作｜XFB %.0f×%.0f ／ iPhone内の実表示 %.0f×%.0f画素（パネル %.0f×%.0f） ／ UIKit拡大 %@・縮小 %@",
+                xfb.width, xfb.height, output.width, output.height, device.width, device.height,
+                [_screen.layer.magnificationFilter isEqualToString:kCAFilterNearest] ? @"最近傍" : @"線形",
+                [_screen.layer.minificationFilter isEqualToString:kCAFilterNearest] ? @"最近傍" : @"線形"]];
+        }
+    }
     const uint64_t now = orre_host_monotonic_ns(nullptr);
     // UI state has one writer. The game thread drains these samples for the boot report.
     if (_lastShownFrameNs) {
@@ -1704,6 +2210,10 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
         [self recordVideoSummary:frame];
         if (_resumeLoading.load()) return;
         if (frame->black || !frame->yuyv) {
+            if (_asyncXfbId) {
+                orre_sms_gx_cancel_xfb();
+                _asyncXfbId = 0;
+            }
             [self captureFrame:frame image:nullptr reason:frame->black ? @"VIによる黒指定" : @"XFB未選択"];
             if (!_initialBlack && !_selectedXfb) {
                 _initialBlack = YES;
@@ -1712,15 +2222,57 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
             return;
         }
         if (!_presentationEnabled.load()) return;
-        const uint64_t frameID = orre_sms_gx_displayed_frame(frame->yuyv);
-        if ((frameID && frameID == _lastSubmittedFrameID) || _framePending.exchange(true)) return;
+        const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        [self updateAutomaticQuality:now];
+        uint64_t frameID = orre_sms_gx_displayed_frame(frame->yuyv);
+        if ((!_asyncXfbId && frameID && frameID == _lastSubmittedFrameID) || _framePending.exchange(true)) return;
         if (!_selectedXfb) {
             _selectedXfb = YES;
             [bootLog() recordPhase:@"映像出力が画面バッファーを選択しました。"];
         }
         int width = 0, height = 0;
-        if (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) ||
-            width <= 0 || height <= 0 || width > 1024 || height > 1024) {
+        NSMutableData *pixels = nil;
+        OrreVideoFrame fetched{};
+        if (_renderOptimized && !_asyncXfbDisabled && frameID) {
+            const OrreVideoFrame nextFrame = *frame;
+            const uint64_t nextID = frameID;
+            if (_asyncXfbId && orre_sms_gx_async_xfb_ready()) {
+                width = _asyncWidth;
+                height = _asyncHeight;
+                pixels = [NSMutableData dataWithLength:(size_t)width * height * 4];
+                if (pixels && orre_sms_gx_take_xfb(pixels.mutableBytes, pixels.length)) {
+                    fetched = _asyncXfbFrame;
+                    frame = &fetched;
+                    frameID = _asyncXfbId;
+                } else {
+                    pixels = nil;
+                    _asyncXfbDisabled = YES;
+                }
+                _asyncXfbId = 0;
+            } else if (_asyncXfbId && now - _asyncXfbAt > 0.15) {
+                _asyncXfbDisabled = YES;
+            }
+            if (_asyncXfbDisabled) {
+                orre_sms_gx_cancel_xfb();
+                _asyncXfbId = 0;
+                [bootLog() recordPhase:@"画質試作｜非同期XFBの取得を同期経路に戻した"];
+            } else {
+                if (!_asyncXfbId && nextID != _lastSubmittedFrameID &&
+                    (!pixels || nextID != frameID) &&
+                    orre_sms_gx_queue_xfb(nextFrame.yuyv, &_asyncWidth, &_asyncHeight)) {
+                    _asyncXfbFrame = nextFrame;
+                    _asyncXfbId = nextID;
+                    _asyncXfbAt = now;
+                }
+                if (!pixels && _asyncXfbId) {
+                    _framePending.store(false);
+                    return;
+                }
+            }
+        }
+        if (!pixels && (!GXPC_ReadXFB(frame->yuyv, nullptr, &width, &height) ||
+            width <= 0 || height <= 0 || width > MAX(1024, _renderQuality.efb_width) ||
+            height > MAX(1024, _renderQuality.efb_height))) {
             [self captureFrame:frame image:nullptr reason:@"XFBの寸法を取得できない"];
             if (!_xfbReadFailure) {
                 _xfbReadFailure = YES;
@@ -1730,8 +2282,9 @@ enum class ResumeAttempt : unsigned { inactive, waiting, copied };
             return;
         }
         size_t stride = (size_t)width * 4;
-        NSMutableData *pixels = [NSMutableData dataWithLength:stride * (size_t)height];
-        if (!pixels || !GXPC_ReadXFB(frame->yuyv, (uint8_t *)pixels.mutableBytes, &width, &height)) {
+        const BOOL alreadyRead = pixels != nil;
+        if (!pixels) pixels = [NSMutableData dataWithLength:stride * (size_t)height];
+        if (!pixels || (!alreadyRead && !GXPC_ReadXFB(frame->yuyv, (uint8_t *)pixels.mutableBytes, &width, &height))) {
             [self captureFrame:frame image:nullptr reason:@"XFBの画素を読み出せない"];
             if (!_xfbReadFailure) {
                 _xfbReadFailure = YES;

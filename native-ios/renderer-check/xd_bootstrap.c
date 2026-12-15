@@ -537,7 +537,9 @@ int orre_xd_boot_warning_fade_selftest(void) {
 typedef struct {
     uint64_t ns, submit_ns;
     unsigned milestones, submitted;
-    int16_t left, right;
+    int16_t left, right, final_left;
+    unsigned ring_index, ring_callbacks;
+    int dsp_ready;
 } AudioFixture;
 
 static uint64_t audio_test_time(void *context) { return ((AudioFixture *)context)->ns; }
@@ -555,6 +557,7 @@ static void audio_test_submit(void *context, const int16_t *samples, size_t fram
     ++fixture->submitted;
     fixture->left = samples[0];
     fixture->right = samples[1];
+    fixture->final_left = samples[2 * (frames - 1)];
     fixture->ns += fixture->submit_ns;
 }
 
@@ -602,6 +605,99 @@ static int audio_test_loud_mix(OrreRuntime *runtime, AudioFixture *fixture) {
            (unsigned long long)levels.samples, (unsigned long long)levels.mix_peak,
            (unsigned long long)levels.mix_overrange_samples, levels.mix_limited_blocks, levels.mix_blocks,
            levels.peak, (unsigned long long)levels.mix_clipped_samples, (unsigned long long)levels.dma_rail_samples);
+    return 1;
+}
+
+static int audio_test_smooth_limit(OrreRuntime *runtime) {
+    unsigned char *pcm = orre_guest_mem1(runtime->window, 0x80503000, ORRE_AI_BLOCK * 4);
+    unsigned char *left = orre_guest_mem1(runtime->window, 0x80503400, ORRE_AI_BLOCK * 8);
+    unsigned char *right = orre_guest_mem1(runtime->window, 0x80503a00, ORRE_AI_BLOCK * 8);
+    if (!pcm || !left || !right) return 0;
+    for (size_t i = 0; i < ORRE_AI_BLOCK; ++i) {
+        audio_test_mix_word(left + 8 * i, 31000);
+        audio_test_mix_word(right + 8 * i, 16000);
+    }
+    OrreAudioMetrics report;
+    // Let the envelope recover from the separate wide-accumulator fixture.
+    orre_xd_musyx_output(pcm, left, right);
+    if (!orre_ai_take_metrics(&report)) return 0;
+    orre_xd_musyx_output(pcm, left, right);
+    if (!orre_ai_take_metrics(&report) || report.mix_limited_blocks ||
+        (orre_read_be32(pcm) >> 16) != 27628 ||
+        orre_read_be32(pcm) != orre_read_be32(pcm + 4 * (ORRE_AI_BLOCK - 1))) return 0;
+    audio_test_mix_word(left + 8 * 110, 60000);
+    orre_xd_musyx_output(pcm, left, right);
+    unsigned previous = orre_read_be32(pcm) & 0xffff;
+    const unsigned start = previous;
+    for (size_t i = 1; i < ORRE_AI_BLOCK; ++i) {
+        const unsigned sample = orre_read_be32(pcm + 4 * i) & 0xffff;
+        if (sample > previous + 150 || previous > sample + 150) return 0;
+        previous = sample;
+    }
+    const unsigned middle = orre_read_be32(pcm + 4 * 110) & 0xffff;
+    const int ok = orre_ai_take_metrics(&report) && report.mix_limited_blocks == 1 &&
+        report.mix_overrange_samples == 1 && !report.mix_clipped_samples &&
+        start > middle && previous > middle && orre_read_be32(pcm + 4 * 110) >> 16 <= 29204;
+    if (ok) puts("ORRE_XD_AUDIO_SMOOTH_LIMIT fixed headroom and stereo envelope");
+    return ok;
+}
+
+static int audio_test_mix_probe(OrreRuntime *runtime) {
+    // Numbers are synthetic, in the guest's byte order. The same hooks run
+    // when translated MusyX supplies a block from the installed title.
+    const uint32_t address = 0x80503000;
+    unsigned char *pcm = orre_guest_mem1(runtime->window, address, ORRE_AI_BLOCK * 4);
+    unsigned char *left = orre_guest_mem1(runtime->window, address + 0x300, ORRE_AI_BLOCK * 8);
+    unsigned char *right = orre_guest_mem1(runtime->window, address + 0x800, ORRE_AI_BLOCK * 8);
+    unsigned char *voice = orre_guest_mem1(runtime->window, address + 0xd00, ORRE_AI_BLOCK * 20);
+    unsigned char *aux = orre_guest_mem1(runtime->window, address + 0x1a00, ORRE_AI_BLOCK * 8);
+    if (!pcm || !left || !right || !voice || !aux) return 0;
+    memset(right, 0, ORRE_AI_BLOCK * 8);
+    orre_xd_audio_move(22, 12);
+    orre_xd_audio_fx_request(99, 17);
+    orre_xd_audio_fx_fail(17, ORRE_FX_NO_SAMPLE);
+    orre_xd_mix_probe_cue(UINT32_MAX, 99, 17);
+    orre_xd_audio_fx_request(34, 57);
+    for (unsigned block = 0; block < 3; ++block) {
+        const uint32_t owner = block == 0 ? 11 : 12;
+        if (!orre_xd_mix_probe_begin()) return 0;
+        if (block == 1) {
+            orre_xd_mix_probe_cry(34);
+            orre_xd_mix_probe_cue(92, 34, 57);
+        }
+        for (unsigned i = 0; i < ORRE_AI_BLOCK; ++i) {
+            const int dry = block == 0 ? 0 : (block == 1 && i < 32 ? 20000 : 0);
+            const int wet = block == 1 && i == ORRE_AI_BLOCK - 1 ? -19000 : 0;
+            audio_test_mix_word(left + i * 8, dry + wet);
+            orre_write_be32(aux + i * 4, (uint32_t)wet);
+            orre_write_be32(aux + (ORRE_AI_BLOCK + i) * 4, 0);
+            orre_write_be32(voice + i * 20, (uint32_t)dry);
+            orre_write_be32(voice + i * 20 + 4, 0);
+            orre_write_be32(voice + i * 20 + 8, 128 + i);
+            orre_write_be32(voice + i * 20 + 12, 65536);
+            orre_write_be32(voice + i * 20 + 16, 1 |
+                (block == 1 && i == 32 ? ORRE_MIX_LOOP | ORRE_MIX_END : 0));
+        }
+        orre_xd_mix_probe_voice(0, owner, 19, 0, 2, 300, 92, voice);
+        orre_xd_mix_probe_aux(aux);
+        orre_xd_musyx_output(pcm, left, right);
+    }
+    if (!orre_xd_mix_probe_begin()) return 0;
+    orre_xd_musyx_output(pcm, left, right); // no voice contributed to the next block
+    OrreAudioMetrics m;
+    if (!orre_ai_take_metrics(&m) || m.mix_jump_count != 3 ||
+        m.fx_requested != 2 || m.fx_failed != 1 || m.fx_played != 1 || m.fx_stopped != 1) return 0;
+    const OrreMixJumpNote *steal = &m.mix_jumps[0], *loop = &m.mix_jumps[1], *wet = &m.mix_jumps[2];
+    const unsigned full = (1u << ORRE_MIX_PROBE_POINTS) - 1;
+    const int valid = steal->stage == ORRE_MIX_VOICE && steal->frame_offset == 0 &&
+        steal->count == 1 && (steal->voices[0].flags & ORRE_MIX_STEAL) &&
+        steal->voices[0].kind == 3 && steal->voices[0].sound == 34 && steal->voices[0].effect == 57 &&
+        loop->stage == ORRE_MIX_VOICE && loop->frame_offset == 32 &&
+        (loop->voices[0].flags & ORRE_MIX_LOOP) && (loop->voices[0].flags & ORRE_MIX_END) &&
+        wet->stage == ORRE_MIX_AUX && wet->frame_offset == ORRE_AI_BLOCK - 1 &&
+        wet->valid == full && wet->points[ORRE_MIX_AUX][8] == -19000 && wet->points[ORRE_MIX_AUX][16] == 0;
+    if (!valid) return 0;
+    puts("ORRE_XD_AUDIO_JUMP_PROBE loop/stop/steal/aux and 17-point boundary capture");
     return 1;
 }
 
@@ -718,6 +814,83 @@ static int audio_test_during_render_wait(OrreRuntime *runtime, AudioFixture *fix
     return 1;
 }
 
+enum { AUDIO_TEST_RING = 0x80505000, AUDIO_TEST_RING_BYTES = ORRE_AI_BLOCK * 4 };
+
+static void audio_test_dsp_ready(void *context, int32_t result, uint32_t token) {
+    (void)result;
+    (void)token;
+    ((AudioFixture *)context)->dsp_ready = 1;
+}
+
+// Model the fixed MusyX callback's four-slot order and DSP completion wait.
+static void audio_test_ring_callback(void) {
+    OrreRuntime *runtime = orre_runtime_current();
+    AudioFixture *fixture = runtime->clock_context;
+    fixture->ring_index = (fixture->ring_index + 1) % 4;
+    AIInitDMA(AUDIO_TEST_RING + fixture->ring_index * AUDIO_TEST_RING_BYTES, AUDIO_TEST_RING_BYTES);
+    const unsigned call = fixture->ring_callbacks++;
+    if (!fixture->dsp_ready) {
+        orre_xd_audio_synth_blocked(ORRE_AUDIO_SYNTH_DSP_PENDING);
+        return;
+    }
+    if (call == 3) return; // A single callback and write are deliberately omitted.
+    orre_xd_audio_synth_callback();
+    unsigned char *left = orre_guest_mem1(runtime->window, 0x80506200, ORRE_AI_BLOCK * 8);
+    unsigned char *right = orre_guest_mem1(runtime->window, 0x80506800, ORRE_AI_BLOCK * 8);
+    unsigned char *destination = orre_guest_mem1(runtime->window, AUDIO_TEST_RING +
+        ((fixture->ring_index + 2) % 4) * AUDIO_TEST_RING_BYTES, AUDIO_TEST_RING_BYTES);
+    for (unsigned i = 0; i < ORRE_AI_BLOCK; ++i) {
+        audio_test_mix_word(left + 8 * i, 1024 + 128 * call);
+        audio_test_mix_word(right + 8 * i, -1024);
+    }
+    orre_xd_musyx_output(destination, left, right);
+    fixture->dsp_ready = 0;
+    runtime->dsp_resume = (OrreRuntimeEvent){audio_test_dsp_ready, fixture, 0, 0, 0};
+}
+
+static int audio_test_during_ring_wait(OrreRuntime *runtime, AudioFixture *fixture) {
+    const OrreFunctionEntry entry = {0x80003100, (OrreNativeFunction)audio_test_ring_callback, "audio_test_ring", "", "v"};
+    OrreDispatchState dispatch = {0};
+    if (!orre_dispatch_bind(&dispatch, runtime->window, &entry, 1, NULL) ||
+        !orre_dispatch_claim_current(&dispatch)) return 0;
+    unsigned char *ring = orre_guest_mem1(runtime->window, AUDIO_TEST_RING, 4 * AUDIO_TEST_RING_BYTES);
+    memset(ring, 0, 4 * AUDIO_TEST_RING_BYTES);
+    orre_xd_audio_musyx_ring(ring);
+    AIRegisterDMACallback((void *)(uintptr_t)entry.address);
+    fixture->ring_index = 1;
+    fixture->dsp_ready = 1;
+    fixture->ns = fixture->submit_ns = fixture->submitted = 0;
+    runtime->start_ns = runtime->last_ns = 0;
+    AIInitDMA(AUDIO_TEST_RING + AUDIO_TEST_RING_BYTES, AUDIO_TEST_RING_BYTES);
+    AIStartDMA();
+    unsigned other_irq = 0;
+    int ok = orre_runtime_enqueue(runtime, audio_test_other_irq, &other_irq, 0, 0);
+    runtime->polling = 1;
+    runtime->interrupts = 0;
+    const int fifo = orre_runtime_work_begin(runtime, ORRE_WORK_FIFO_REPLAY);
+    int16_t last_good = 0;
+    for (unsigned i = 0; i < 12; ++i) {
+        fixture->ns = UINT64_C(5000000) * i;
+        orre_runtime_service_frame_audio(runtime);
+        ok = ok && fixture->submitted == i + 1 && fixture->dsp_ready && !other_irq;
+        if (i == 5) last_good = fixture->final_left;
+        if (i == 6) ok = ok && last_good > 0 && fixture->left == last_good && !fixture->final_left;
+        if (i == 7) ok = ok && !fixture->left && fixture->final_left > 0;
+    }
+    orre_runtime_work_end(runtime, ORRE_WORK_FIFO_REPLAY, fifo);
+    runtime->polling = 0;
+    runtime->interrupts = 1;
+    AIStopDMA();
+    AIRegisterDMACallback(NULL);
+    const int released = orre_dispatch_release_current(&dispatch);
+    OrreAudioMetrics levels;
+    ok = ok && orre_ai_take_metrics(&levels) && levels.dma_dispatches == 12 && levels.synth_callbacks == 11 &&
+        levels.dma_synth_missed == 1 && levels.dma_stale == 1 && levels.dma_priming == 3 && levels.dma_fresh == 8;
+    ok = orre_runtime_poll(runtime) == 1 && other_irq && released && ok;
+    if (ok) puts("ORRE_XD_AUDIO_FRESH_DMA completion, one injected miss and no replay");
+    return ok;
+}
+
 int orre_xd_boot_audio_selftest(void) {
     AudioFixture fixture = {.submit_ns = 2000};
     const OrreXdBootHost host = {.context = &fixture, .milestone = audio_test_milestone, .diagnostic_mode = 1};
@@ -771,7 +944,9 @@ int orre_xd_boot_audio_selftest(void) {
         AIStopDMA();
         fixture.ns += 1000000;
         ok = ok && orre_runtime_poll(&session.runtime) == 0 && audio_test_loud_mix(&session.runtime, &fixture) &&
-            audio_test_during_render_wait(&session.runtime, &fixture);
+            audio_test_smooth_limit(&session.runtime) && audio_test_mix_probe(&session.runtime) &&
+            audio_test_during_render_wait(&session.runtime, &fixture) &&
+            audio_test_during_ring_wait(&session.runtime, &fixture);
     }
     release(&session);
     return ok;

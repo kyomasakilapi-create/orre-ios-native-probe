@@ -1,5 +1,6 @@
 /* Invented glyphs and control streams. No disc or text pack is needed. */
 #include "xd_japanese.h"
+#include "xd_label_layout.h"
 #include "xd_japanese_fonts.h"
 #include "xd_message_source.h"
 #include "guest_access.h"
@@ -306,6 +307,13 @@ static void spaces_in_large_banks(void) {
 static void official_reflow(void) {
     const uint8_t two_lines[] = {0,'A',0,'B',0xff,0xff,0,0x30,0x42,0,0};
     assert(orre_xd_official_label_rows(two_lines,sizeof two_lines,0,width) == ((UINT64_C(10) << 16) | 12));
+    const uint32_t one = orre_xd_label_vertical(43, 18, 3, 1);
+    const uint32_t two = orre_xd_label_vertical(43, 18, 3, 2);
+    const double one_margin = (43 - (one >> 16)) / 2.0;
+    const double two_margin = (43 - ((two >> 16) + (two & 0xffff)) / 2.0) / 2.0;
+    assert(one_margin == 12.5 && 43 - one_margin - 18 == one_margin);
+    assert(two_margin == 2 && 43 - two_margin - 18 - 21 == two_margin);
+    assert(orre_xd_label_vertical(43, 18, 14, 2) == two);
     assert(!orre_xd_official_label_rows(two_lines,sizeof two_lines-2,0,width));
     const uint8_t ruby_page[] = {0,'A',0,'B',0xff,0xff,4,0x30,0x42,0xff,0xff,5,
         0x30,0x44,0xff,0xff,6,0xff,0xff,3,0,'C',0,0};
@@ -406,7 +414,7 @@ static void title_images(void) {
     japanese[0x43] = 15;
     orre_write_be32(japanese+0x28c, 15);
     orre_write_be32(japanese+0x208, 0x2a);
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
     assert(report.replaced == 1 && report.english[0].matched_id == 15 && report.japanese[0].shape == 0x2a);
     assert(!memcmp(live,english,0xe0) && live[0xe0] == 0x34 && live[0xff] == 0x34);
     memcpy(live, english, sizeof live);
@@ -415,14 +423,51 @@ static void title_images(void) {
     orre_write_be32(japanese+0x290, 512);
     orre_write_be32(japanese+0x29c, 512);
     japanese[0x150] = 0x41;
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
     assert(report.replaced == 1 && live[0xe0] == 0x34 && live[0xfc] == 0x41);
     memcpy(live, english, sizeof live);
     orre_write_be32(japanese+0x2a0, 9);
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
     assert(!report.replaced && report.english[0].result == ORRE_TITLE_MATCH_NONE && !memcmp(live,english,sizeof live));
-    assert(orre_xd_title_images(live,english,sizeof english,japanese,0x70,&report) == ORRE_TITLE_IMAGE_COUNT);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,0x70,&report) == ORRE_TITLE_IMAGE_COUNT);
     assert(!report.replaced && report.english_count == 1 && report.english[0].id == 7);
+
+    memcpy(japanese, english, sizeof japanese);
+    memcpy(live, english, sizeof live);
+    // Same ID and size, different local payload address and fill transform.
+    orre_write_be32(japanese+0x88, 0xa0);
+    memset(japanese+0x100, 0x56, 0x20);
+    orre_write_be32(japanese+0x290, 768);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_REPLACED);
+    assert(live[0xe0] == 0x56 && live[0xff] == 0x56 && orre_read_be32(live+0x290) == 1024);
+
+    memcpy(live, english, sizeof live);
+    japanese[0x61] = japanese[0x63] = 8;
+    orre_write_be32(japanese+0xac, 0x80);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_SHAPE);
+    assert(live[0x61] == 8 && live[0x100] == 0x56 && orre_read_be32(live+0x290) == 768);
+
+    memcpy(live, english, sizeof live);
+    orre_write_be32(japanese+0x204, 0xa8);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_ARCHIVE);
+    assert(!memcmp(live,japanese,sizeof live));
+
+    memcpy(live, english, sizeof live);
+    japanese[0x10] = 1; // Different timeline header, so resize the payload to the original shape.
+    japanese[0x63] = 16;
+    orre_write_be32(japanese + 0xac, 0x100);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(report.replaced == 1 && report.english[0].result == ORRE_TITLE_MATCH_RESIZED);
+    assert(live[0x61] == 4 && live[0x63] == 4 && live[0xe0] == 0x56);
+    assert(orre_read_be32(live + 0x290) == 1024);
+    memcpy(live, english, sizeof live);
+    orre_write_be32(japanese + 0x88, 0x10000);
+    assert(orre_xd_title_images(live,sizeof live,english,sizeof english,japanese,sizeof japanese,&report) == ORRE_TITLE_IMAGE_OK);
+    assert(!report.replaced && report.english[0].result == ORRE_TITLE_MATCH_PAYLOAD);
+    assert(!memcmp(live,english,sizeof live));
 
 }
 

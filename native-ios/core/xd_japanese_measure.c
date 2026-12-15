@@ -258,7 +258,7 @@ uint64_t orre_xd_official_label_rows(const uint8_t *text, size_t size, unsigned 
         if (!code || code == 0x10000 || code == 0x10001) {
             if (!line || line > 1024 || row >= 4) return 0;
             result |= (uint64_t)line << (16 * row++);
-            if (!code) return row > 1 ? result : 0;
+            if (!code) return result;
             line = 0;
         } else if (code <= 0xffff) {
             const int pixels = width(font, code);

@@ -17,6 +17,10 @@ extern "C" {
 #include <cstring>
 #include <vector>
 
+#ifdef ORRE_XD_BOOT_SELFTEST
+namespace gx { void orreWaitDrawSync(); }
+#endif
+
 extern "C" {
 void orre_xd_GXLoadPosMtxImm(const void *, u32);
 void orre_xd_GXLoadNrmMtxImm(const void *, u32);
@@ -219,7 +223,13 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
     bool initialized = renderer && GXInit(window.mem1 + 0x40000, 0x10000);
 #ifdef ORRE_XD_BOOT_SELFTEST
     if (initialized && fixture == TextureFixture::Opaque) {
-        initialized = testGuestDisplayLists(runtime, window) && GXInit(window.mem1 + 0x40000, 0x10000);
+        OrreXdRenderQuality quality{};
+        const bool scaled = orre_sms_gx_configure_quality(2, 4, 0, &quality) &&
+            quality.efb_width == 1280 && quality.efb_height == 1056 && quality.anisotropy == 4;
+        const bool reset = orre_sms_gx_configure_quality(1, 0, 0, &quality) &&
+            quality.efb_width == 640 && quality.efb_height == 528 && !quality.anisotropy && !quality.msaa;
+        if (!scaled || !reset) std::fputs("GX quality prototype: 2x configuration or baseline restoration failed\n", stderr);
+        initialized = scaled && reset && testGuestDisplayLists(runtime, window) && GXInit(window.mem1 + 0x40000, 0x10000);
         if (!initialized)
             std::fputs("GX list capture: raw FIFO recording, bounds, replay or restoration failed\n", stderr);
     }
@@ -362,6 +372,94 @@ static bool testTexture(int (*start)(void *), void (*stop)(void *), TextureFixtu
             summary.completed_draw_through_frame == summary.displayed_frame &&
             orre_xd_test_scan_textured_xfb(&runtime, xfb, frameWidth, frameHeight, verifyScan, &scan) && scan.ok;
 #endif
+        if (result && fixture == TextureFixture::Opaque) {
+            // Exercise reuse and fallback on the same XFB, including a clear
+            // which must invalidate the saved EFB generation.
+            std::vector<uint8_t> baseline(size_t(width) * height * 4), optimized(baseline.size());
+            const auto read = [&](std::vector<uint8_t> &pixels) {
+                int w = 0, h = 0;
+                return GXPC_ReadXFB(xfb, nullptr, &w, &h) && w == width && h == height &&
+                    GXPC_ReadXFB(xfb, pixels.data(), &w, &h);
+            };
+            OrreXdRenderSummary reused{}, afterClear{}, restored{};
+            result = read(baseline);
+#ifdef ORRE_XD_BOOT_SELFTEST
+            int asyncWidth = 0, asyncHeight = 0;
+            const bool queued = orre_sms_gx_queue_xfb(xfb, &asyncWidth, &asyncHeight);
+            gx::orreWaitDrawSync();
+            result = result && queued && asyncWidth == width && asyncHeight == height &&
+                orre_sms_gx_take_xfb(optimized.data(), optimized.size()) && baseline == optimized;
+            orre_sms_gx_cancel_xfb();
+#endif
+            orre_sms_gx_set_profile(1);
+            orre_sms_gx_set_optimization(1);
+            GXCopyDisp(xfb, GX_TRUE);
+            result = result && read(optimized) && baseline == optimized &&
+                orre_sms_gx_diagnostics_take(xfb, &reused) &&
+                reused.events[ORRE_EFB_COPY_DISPLAY] == 1 && reused.events[ORRE_EFB_COPY_REUSE] == 1;
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && read(optimized) && baseline != optimized &&
+                orre_sms_gx_diagnostics_take(xfb, &afterClear) &&
+                afterClear.events[ORRE_EFB_COPY_DISPLAY] == 1 && !afterClear.events[ORRE_EFB_COPY_REUSE];
+            orre_sms_gx_set_optimization(0);
+            std::vector<uint8_t> cleared(optimized);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && read(optimized) && cleared == optimized &&
+                orre_sms_gx_diagnostics_take(xfb, &restored) && !restored.events[ORRE_EFB_COPY_REUSE];
+            orre_sms_gx_set_profile(0);
+#ifdef ORRE_XD_BOOT_SELFTEST
+            // Replay two cached arena ranges on the same draw state, then compare
+            // the full XFB and the actual Metal encodes with batching disabled/enabled.
+            unsigned char twoCalls[sizeof call * 2 + 5];
+            std::memcpy(twoCalls, call, sizeof call);
+            const unsigned char unusedSampler[] = {0x61, 0xa0, 0, 0, 1};
+            const unsigned char resetSampler[] = {0x61, 0xa0, 0, 0, 0};
+            std::memcpy(twoCalls + sizeof call, unusedSampler, sizeof unusedSampler);
+            std::memcpy(twoCalls + sizeof call + sizeof unusedSampler, call, sizeof call);
+            OrreXdRenderSummary separate{}, combined{}, reset{};
+            GXCallDisplayList(list, listBytes); // Warm the validated cache without changing the test state.
+            bool batched = true;
+            for (int mode = 0; mode < 2; ++mode) {
+                orre_sms_gx_set_optimization(mode);
+                batched = batched && GXPC_FifoRun(resetSampler, sizeof resetSampler) == sizeof resetSampler;
+                GXCopyDisp(xfb, GX_TRUE);
+                orre_sms_gx_diagnostics_take(xfb, &reset);
+                const bool ran = GXPC_FifoRun(twoCalls, sizeof twoCalls) == sizeof twoCalls;
+                GXCopyDisp(xfb, GX_FALSE);
+                batched = ran && read(mode ? optimized : baseline) &&
+                    orre_sms_gx_diagnostics_take(xfb, mode ? &combined : &separate) && batched;
+            }
+            orre_sms_gx_set_optimization(0);
+            const bool same = baseline == optimized;
+            if (!batched || !same || combined.events[ORRE_LIST_CACHED_RUN] != 2 ||
+                combined.events[ORRE_BP_UNUSED_TEXTURE_WRITE] != 1 ||
+                !combined.events[ORRE_ARENA_PACKED] ||
+                combined.events[ORRE_METAL_DRAW] >= separate.events[ORRE_METAL_DRAW]) {
+                std::fprintf(stderr, "GX arena packing: same=%d draws=%llu -> %llu packed=%llu\n",
+                    same, (unsigned long long)separate.events[ORRE_METAL_DRAW],
+                    (unsigned long long)combined.events[ORRE_METAL_DRAW],
+                    (unsigned long long)combined.events[ORRE_ARENA_PACKED]);
+                result = false;
+            }
+            OrreXdRenderQuality changed{};
+            const int down = orre_gx_scale_for_cadence(2, 2, 3, 0);
+            orre_sms_gx_request_scale(down);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 1 && changed.efb_width == 640;
+            const int up = orre_gx_scale_for_cadence(1, 2, 0, 30);
+            orre_sms_gx_request_scale(up);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 2 && changed.efb_width == 1280;
+            orre_sms_gx_request_scale(1);
+            GXCopyDisp(xfb, GX_FALSE);
+            result = result && orre_sms_gx_take_scale_result(&changed) == 1 && changed.scale == 1;
+#endif
+            if (!result) std::fprintf(stderr, "EFB reuse: copies=%llu reuse=%llu after clear=%llu restored=%llu\n",
+                static_cast<unsigned long long>(reused.events[ORRE_EFB_COPY_DISPLAY]),
+                static_cast<unsigned long long>(reused.events[ORRE_EFB_COPY_REUSE]),
+                static_cast<unsigned long long>(afterClear.events[ORRE_EFB_COPY_REUSE]),
+                static_cast<unsigned long long>(restored.events[ORRE_EFB_COPY_REUSE]));
+        }
         if (!result)
             std::fprintf(stderr, "2D GX list: case=%d layout=%d fifo=%d list=%u load=%u unmapped=%u uploaded=%u EFB=%u XFB=%u matched=%u expected=%u\n",
                 int(fixture), objectsReady, fed, listBytes, summary.texture_loads, summary.texture_unmapped,

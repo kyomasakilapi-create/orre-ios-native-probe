@@ -1,5 +1,6 @@
 #ifndef ORRE_XD_RENDER_DIAGNOSTICS_H
 #define ORRE_XD_RENDER_DIAGNOSTICS_H
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -21,7 +22,15 @@ typedef enum {
     ORRE_METAL_DRAW, ORRE_METAL_COMMIT, ORRE_METAL_COMPLETE, ORRE_METAL_ERROR,
     ORRE_METAL_NO_PROGRAM, ORRE_METAL_LINK, ORRE_METAL_CULL, ORRE_METAL_TARGET,
     ORRE_METAL_PIPELINE, ORRE_METAL_SCISSOR, ORRE_METAL_VERTEX, ORRE_METAL_INDEX,
-    ORRE_METAL_PRESENT, ORRE_FIFO_SYNC_TOKENS, ORRE_FIFO_SYNC_WAITS, ORRE_TRACE_COUNT
+    ORRE_METAL_PRESENT, ORRE_FIFO_SYNC_TOKENS, ORRE_FIFO_SYNC_WAITS,
+    ORRE_GX_STATE_CHANGES, ORRE_GX_STATE_SPLITS, ORRE_METAL_PIPELINE_BIND,
+    ORRE_PIPELINE_CREATE, ORRE_TEXTURE_CONVERT, ORRE_TEXTURE_CACHE_HIT,
+    ORRE_EFB_COPY_DISPLAY, ORRE_EFB_COPY_TEXTURE, ORRE_EFB_COPY_REUSE,
+    ORRE_ORDERED_DEPTH_CALLS, ORRE_GX_RANGES, ORRE_GX_RANGES_MERGED,
+    ORRE_GEOMETRY_CHECKED, ORRE_GEOMETRY_REPEAT,
+    ORRE_XF_BATCH_SPLIT, ORRE_BP_BATCH_SPLIT, ORRE_ASYNC_XFB,
+    ORRE_XF_UNUSED_WRITE, ORRE_BP_UNUSED_TEXTURE_WRITE, ORRE_TOKEN_BATCH_JOIN, ORRE_ARENA_PACKED,
+    ORRE_FORMAT_BATCH_SPLIT, ORRE_METAL_DRAW_CALL, ORRE_TRACE_COUNT
 } OrreXdRenderEvent;
 
 typedef struct {
@@ -30,7 +39,8 @@ typedef struct {
 
 typedef enum {
     ORRE_RENDER_FIFO, ORRE_RENDER_VERTEX, ORRE_RENDER_TEV, ORRE_RENDER_TEXTURE,
-    ORRE_RENDER_METAL, ORRE_RENDER_WAIT, ORRE_RENDER_AUDIO, ORRE_RENDER_SHADER, ORRE_RENDER_PIPELINE, ORRE_RENDER_STAGE_COUNT
+    ORRE_RENDER_METAL, ORRE_RENDER_WAIT, ORRE_RENDER_AUDIO, ORRE_RENDER_SHADER, ORRE_RENDER_PIPELINE,
+    ORRE_RENDER_EFB_COPY, ORRE_RENDER_STAGE_COUNT
 } OrreRenderStage;
 
 typedef struct {
@@ -52,6 +62,8 @@ typedef struct {
     unsigned last_texture_format, last_texture_width, last_texture_height;
     OrreXdTexturePixels texture_pixels;
     uint64_t events[ORRE_TRACE_COUNT], time_ns[ORRE_RENDER_STAGE_COUNT];
+    unsigned shader_compiles;
+    uint64_t texture_cache_ns[2], peak_frame_ns[ORRE_RENDER_STAGE_COUNT];
 } OrreXdRenderSummary;
 
 /* 呼び出しは既存のGX/VIの実行権内。画素は一時的に読み、件数のみを返す。 */
@@ -71,6 +83,34 @@ unsigned orre_sms_gx_active_stage(uint64_t *elapsed_ms);
 int orre_sms_gx_begin_stage(OrreRenderStage stage);
 void orre_sms_gx_end_stage(int previous);
 void orre_sms_gx_set_resume_fast(int (*active)(void));
+void orre_sms_gx_set_optimization(int enabled);
+int orre_sms_gx_optimization(void);
+void orre_sms_gx_set_profile(int enabled);
+uint64_t orre_sms_gx_texture_begin(void);
+void orre_sms_gx_texture_end(uint64_t start, int converted);
+typedef struct {
+    int scale, anisotropy, msaa, efb_width, efb_height;
+} OrreXdRenderQuality;
+enum {
+    ORRE_MAG_NEAREST = 1u << 0, ORRE_MAG_LINEAR = 1u << 1,
+    ORRE_MIN_NEAREST = 1u << 2, ORRE_MIN_LINEAR = 1u << 3,
+    ORRE_MIP_NONE = 1u << 4, ORRE_MIP_NEAREST = 1u << 5, ORRE_MIP_LINEAR = 1u << 6,
+    ORRE_MIP_EFFECT = 1u << 7
+};
+// Configure before the first frame, with the renderer bound to the calling thread.
+int orre_sms_gx_configure_quality(int scale, int anisotropy, int msaa, OrreXdRenderQuality *actual);
+void orre_sms_gx_request_scale(int scale);
+int orre_sms_gx_take_scale_result(OrreXdRenderQuality *actual);
+static inline int orre_gx_scale_for_cadence(int scale, int ceiling, unsigned low, unsigned stable) {
+    if (scale > 1 && low >= 3) return scale - 1;
+    if (scale < ceiling && stable >= 30) return scale + 1;
+    return scale;
+}
+int orre_sms_gx_queue_xfb(const void *address, int *width, int *height);
+int orre_sms_gx_async_xfb_ready(void);
+int orre_sms_gx_take_xfb(void *pixels, size_t bytes);
+void orre_sms_gx_cancel_xfb(void);
+unsigned orre_sms_gx_quality_filters(void);
 void orre_sms_gx_diagnostics_enable(int enable);
 void orre_sms_gx_diagnostics_set_fatal(void (*report)(const char *, const void *));
 int orre_sms_gx_diagnostics_take(const void *displayed, OrreXdRenderSummary *summary);
