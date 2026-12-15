@@ -92,7 +92,18 @@ ROWS = ROWS.rstrip() + """
     wazaDataBiosSetTypeId__c319 game_waza 1 void ptr i32 zeroext-i8 => void ptr zeroext-i16 zeroext-i8
     wazaGetStatus__c1136 game_fight_out_pokemon_exact_802096E8 1 i32 ptr i32 i32 i32 => i32 ptr zeroext-i16 zeroext-i16 i32
 """
+ROWS = ROWS.rstrip() + """
+    fightTrainerGetStatus__c1203 game_fight_trainer_exact_801F9790 1 ptr ptr i32 i32 i32 => ptr ptr zeroext-i16 i32 i32
+    fightTrainerGetStatus__c1372 game_fight_trainer_exact_801FA634 2 ptr ptr i32 i32 i32 => ptr ptr zeroext-i16 i32 i32
+    pokemonBiosGetPokemonWazaPtr__c674 game_pokemon_range_801237B8 2 ptr ptr i32 i32 => ptr ptr zeroext-i16 zeroext-i8
+    pokemonGetStatus__c401 game_pokemon_range_801237B8 2 i32 ptr i32 i32 zeroext-i16 => i32 ptr i32 i32 i32
+    pokemonSetStatus__c545 game_pokemon_range_801237B8 3 void ptr i32 zeroext-i16 i32 i32 => void ptr i32 i32 i32 i32
+    pokemonSetStatus__c610 game_pokemon_range_801237B8 2 void ptr i32 zeroext-i16 i32 zeroext-i16 => void ptr i32 i32 i32 i32
+    pokemonSetStatus__c729 game_pokemon_range_801237B8 2 void ptr i32 zeroext-i16 i32 zeroext-i16 => void ptr i32 i32 i32 i32
+    wazaGetMaxPP__c475 game_pokemon_range_801237B8 1 zeroext-i8 zeroext-i16 zeroext-i8 => zeroext-i8 i32 zeroext-i8
+"""
 POINTER_ROWS = """
+    GScharCmp__c874 game_hero_savedata_exact_80129280 1 i32 i32 ptr => i32 ptr ptr
     fn_8011B950__c1105 game_fight_out_pokemon_exact_802096E8 1 i32 i32 i32 => void ptr zeroext-i16
     gamedataGetStatus__c1563 game_hero_pokemon 1 i32 i32 i32 => i32 ptr i32
     gamedataGetStatus__c1661 game_hero_pokemon 1 i32 i32 i32 => i32 ptr i32
@@ -323,6 +334,10 @@ def verify_pointer_uses(alias, body, call, source, destination):
                 continue
             if alias.startswith('pokemonCreate__c') and re.fullmatch(
                     r'call i32 @gamedataGetStatus__c(?:1563|1661)\(i32 noundef 0, i32 noundef 1\) #\d+', definition[1]):
+                continue
+            # Selector 1 returns the logical address of the hero name.
+            if alias == 'GScharCmp__c874' and re.fullmatch(
+                    r'call i32 @heroGetStatus\(ptr noundef %[-.\w]+, i32 noundef 1, i32 noundef 0\) #\d+', definition[1]):
                 continue
             if table and re.fullmatch(r'call i32 (?:\(i32\) )?@' + TABLE_GETTERS[table] +
                                       r'\(i32 [^()]+\)(?: #\d+)?', definition[1]):
