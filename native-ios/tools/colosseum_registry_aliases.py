@@ -1,11 +1,11 @@
-"""Normalize variadic legacy declarations only when every call matches the fixed provider."""
+"""Normalize legacy declarations after checking every call and the fixed provider."""
 from collections import defaultdict
 import hashlib
 import re
 import subprocess
 
 from colosseum_g1_aliases import specs
-from symbol_bindings import binding_ir, parse_signature
+from symbol_bindings import Scalar, binding_ir, parse_signature
 
 
 ALIAS = re.compile(r'@("?)([A-Za-z_][\w.$]*__c\d+)\1(?![-\w.$])')
@@ -20,6 +20,23 @@ def signature(line, name):
     except ValueError:
         return None
     return abi if found == name else None
+
+
+WORD = Scalar('i32')
+PROMOTED = frozenset(Scalar(kind, extension) for kind in ('i8', 'i16')
+                     for extension in ('signext', 'zeroext'))
+
+
+def compatible_abi(caller, provider):
+    # Legacy C declarations promote byte and halfword arguments to integer words.
+    # Keep the conversion limited to those types and use the declared extension
+    # when widening. An incompatible return or an invented pointer needs review.
+    if caller.result != provider.result and not (caller.result == WORD and provider.result in PROMOTED):
+        return False
+    if len(caller.arguments) != len(provider.arguments):
+        return False
+    return all(old == new or (old == WORD and new in PROMOTED) or (new == WORD and old in PROMOTED)
+               for old, new in zip(caller.arguments, provider.arguments, strict=True))
 
 
 def plan(inputs):
@@ -65,13 +82,14 @@ def plan(inputs):
         defined = provided[target]
         if len(defined) != 1 or alias in provided or declarations[alias].keys() != {use[0] for use in uses}:
             continue
-        abi = signature(defined[0], target)
-        if not abi or any(use[3] != abi for use in uses):
+        provider = signature(defined[0], target)
+        caller = uses[0][3]
+        if not provider or any(use[3] != caller for use in uses) or not compatible_abi(caller, provider):
             continue
-        imports[target] = abi.declaration(target)
-        wrappers.append(binding_ir(alias, abi, target, abi))
+        imports[target] = provider.declaration(target)
+        wrappers.append(binding_ir(alias, caller, target, provider, integer_adaptation=True))
         for unit, row in declarations[alias].items():
-            rewrites[unit][row] = abi.declaration(alias)
+            rewrites[unit][row] = caller.declaration(alias)
         for unit, row, fixed, _ in uses:
             rewrites[unit][row] = fixed
     return rewrites, '\n'.join([*imports.values(), *wrappers]), len(wrappers)

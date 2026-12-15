@@ -37,6 +37,19 @@ class RegistryAliases(unittest.TestCase):
                 self.assertEqual(plan([('provider', provider), ('caller', declaration + valid + call)])[2], 0)
         self.assertEqual(plan([('a', provider), ('b', provider), ('caller', declaration + valid)])[2], 0)
 
+    def test_promoted_integer_abi_uses_each_signedness(self):
+        provider = 'define signext i8 @sample(i16 zeroext %key, i32 %delta) {'
+        caller = ('declare i32 @sample__c42(...)\n'
+                  '  %value = call i32 (...) @sample__c42(i32 4, i8 signext -2)\n')
+        inputs = [('provider', provider), ('caller', caller)]
+        rewrites, bindings, count = plan(inputs)
+        self.assertEqual(count, 1)
+        self.assertEqual(rewrites['caller'][0], 'declare i32 @sample__c42(i32, i8 signext)')
+        self.assertIn('trunc i32 %a0 to i16', bindings)
+        self.assertIn('sext i8 %a1 to i32', bindings)
+        self.assertIn('sext i8 %r to i32', bindings)
+        self.assertEqual(plan([('provider', provider.replace('signext i8', 'i8')), ('caller', caller)])[2], 0)
+
     def test_battle_table_address_stays_a_word_until_its_table_reader(self):
         name = 'fightKindDataBiosGetPtr__c2137'
         getter = f'  %record = call i32 @{name}(i32 noundef %kind)'
