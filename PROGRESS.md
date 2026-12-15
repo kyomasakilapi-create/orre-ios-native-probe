@@ -53,6 +53,8 @@
 - `62093a7` からMac検証と、XDの無ディスク試験・合成試験・IPA検査に通った場合の非公開配置を開始した。候補の実機回帰ではXDのタイトル、日本語、保存枠の照合、戦闘中の合成不足0、会話寸法を見る。 [GC6E01の厳格リンク](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49677003263) [build 54の検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49676998194)
 - `9fd4a95` の再実行で、タイトル経路の未解決は54→9件、起動セッション＋全表は1,708→1,574件、全オブジェクトは1,773→1,639件だった。入口、入口＋REL、起動サービス単体の未解決は0件。全範囲で重複0件。残り9件は旧宣言の別名だった。 [確定した厳格リンク結果](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49578825000)
 - 9別名を追加接続した。8件は引数の整数幅を合わせた。残る1件は `heroGetStatus` のセレクター1が返す主人公名のアドレスを `GScharCmp` に渡す1呼び出しで、ゲスト領域のポインターへ戻す。ローカルでタイトル経路の161別名を26単位、関数表側の197別名を53単位でiOS ARM64へ生成した。次はこの9件を含むMac結果で新しい依存を確認し、製品用のメイン入口と型を確認した間接呼出しを接続する。
+- `62093a7` のMac検証で、整数幅を合わせた117件が厳格リンクでも解消した。起動セッション＋全表1,574→1,457件、全オブジェクト1,639→1,522件、起動サービス単体0件、タイトル9件。重複は全範囲で0件。 [117件のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49677003263)
+- 配布前の点検で、保存枠の読込判定がbuild 52までの版間互換に限られていた。build 53・54で保存形式とゲスト配置に差がないことをソースで確認し、build 54までの前方互換を許可した。合成検査にbuild 53の枠をbuild 54で再起動後に読み、地点・位置・向き・手持ち・フラグ・乱数・所持金を照合する手順を追加した。先行配布ジョブは取消済みで、修正版で再検証する。 [取消済みの配布ジョブ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49676998194)
 
 ## build 53の戦闘音の修正
 
