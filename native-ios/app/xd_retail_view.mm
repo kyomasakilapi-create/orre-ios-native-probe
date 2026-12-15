@@ -83,6 +83,41 @@ NSString *orre_xd_last_boot_message(void) {
     return message ?: [NSUserDefaults.standardUserDefaults stringForKey:@"orre.original.last-start-phase"];
 }
 
+static NSString *mixJumpRow(const OrreMixJumpNote &note, uint64_t bootNs) {
+    NSArray<NSString *> *stages = @[@"ボイス・ドライ", @"補助バス戻し", @"最終ミックス", @"リミッター後"];
+    NSArray<NSString *> *kinds = @[@"不明", @"音楽", @"効果音", @"鳴き声", @"ストリーム"];
+    NSMutableString *row = [NSMutableString stringWithFormat:
+        @"%.3f秒 MusyX跳び｜最初 %@ ／ %@ ch ／ ブロック内 %u ／ 候補ボイス %@ ／ 直近の技ID %@",
+        note.time_ns >= bootNs ? double(note.time_ns - bootNs) / 1e9 : 0.0,
+        stages[note.stage], note.channel ? @"右" : @"左", note.frame_offset,
+        note.source_slot < ORRE_MIX_PROBE_VOICES ? [NSString stringWithFormat:@"%u", note.source_slot] : @"—",
+        note.move ? [NSString stringWithFormat:@"%u", note.move] : @"—"];
+    for (unsigned stage = 0; stage < ORRE_MIX_PROBE_STAGES; ++stage) {
+        [row appendFormat:@"\n  %@（−8…+8）", stages[stage]];
+        for (unsigned i = 0; i < ORRE_MIX_PROBE_POINTS; ++i)
+            if (note.valid & (1u << i)) [row appendFormat:@" %lld", static_cast<long long>(note.points[stage][i])];
+            else [row appendString:@" —"];
+    }
+    for (unsigned i = 0; i < note.count; ++i) {
+        const OrreMixVoiceNote &v = note.voices[i];
+        NSString *format = v.format == 0 ? @"ADPCM" : v.format == 10 ? @"PCM16" : v.format == 25 ? @"PCM8" : @"その他";
+        const uint64_t bytes = v.format == 0 ? v.aram / 2 : v.format == 10 ? uint64_t(v.aram) * 2 : v.aram;
+        [row appendFormat:@"\n  V%u/%08X 標本%u %@ 音ID%@ 効果ID%@ ARAM%llX %@ 音程%u 開始+%u 終端残%@ %@%@%@%@%@%@",
+            v.slot, v.voice, v.sample, kinds[MIN(v.kind, 4u)],
+            v.sound == UINT32_MAX ? @"—" : [NSString stringWithFormat:@"%u", v.sound],
+            v.effect == UINT32_MAX ? @"—" : [NSString stringWithFormat:@"%u", v.effect],
+            static_cast<unsigned long long>(bytes), format, v.pitch, v.since_start,
+            v.to_end == UINT32_MAX ? @"—" : [NSString stringWithFormat:@"%u", v.to_end],
+            v.flags & ORRE_MIX_LOOPING ? @"ループあり " : @"",
+            v.flags & ORRE_MIX_LOOP ? @"折返し " : @"",
+            v.flags & ORRE_MIX_END ? @"停止 " : @"",
+            v.flags & ORRE_MIX_STEAL ? @"割当変更 " : @"",
+            v.flags & ORRE_MIX_FIRST ? @"開始 " : @"",
+            v.flags & ORRE_MIX_PAST_END ? @"終端超過" : @""];
+    }
+    return row;
+}
+
 static void shareReport(UIViewController *controller, UIBarButtonItem *button, void (^sharingChanged)(BOOL)) {
     NSFileManager *files = NSFileManager.defaultManager;
     NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
@@ -1863,6 +1898,13 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
             audio.queue_rebuilds, audio.session_generation, audio.queue_status,
             double(audio.route_dispose_ns) / 1e6, double(audio.queue_prepare_ns) / 1e6,
             double(audio.queue_start_ns) / 1e6];
+        if (audio.mix_level_samples) {
+            latestAudio = [latestAudio stringByAppendingFormat:
+                @"｜制限前後 RMS %.6f→%.6f peak %.6f→%.6f",
+                std::sqrt(audio.mix_input_squares / audio.mix_level_samples) / 32768.0,
+                std::sqrt(audio.mix_output_squares / audio.mix_level_samples) / 32768.0,
+                double(audio.mix_peak) / 32768.0, double(audio.mix_output_peak) / 32768.0];
+        }
         if (audio.target_buffers && audio.minimum_buffers >= 0)
             audioDepth = [NSString stringWithFormat:
                 @"%u秒時点｜目標 %u ／ 実測最少 %d ／ 最新 %u ／ 目標を下回った回数 %u ／ 再充填完了 %u ／ 補充無音 %u",
@@ -2018,6 +2060,12 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     dispatch_semaphore_t slot = _periodicSlot;
     dispatch_async(_periodicWriter, ^{
         [self recordMemoryAt:@"定期" kind:OrreBootMemoryPeriodic];
+        if (audio.mix_jump_count || audio.mix_jump_omitted) {
+            NSMutableArray<NSString *> *jumps = [NSMutableArray arrayWithCapacity:audio.mix_jump_count];
+            for (unsigned i = 0; i < audio.mix_jump_count; ++i)
+                [jumps addObject:mixJumpRow(audio.mix_jumps[i], bootNs)];
+            [bootLog() recordMixJumps:jumps omitted:audio.mix_jump_omitted];
+        }
         if (audioWindowSummary)
             [bootLog() recordAudioWindowFrom:audioStart to:audioEnd summary:audioWindowSummary
                                       events:trace dropped:droppedAudioEvents];

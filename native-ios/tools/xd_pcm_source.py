@@ -106,6 +106,89 @@ def adapt_musyx_pcm(source):
     return source
 
 
+def adapt_musyx_jump_probe(source):
+    def replace(old, new):
+        nonlocal source
+        if source.count(old) != 1:
+            raise ValueError('固定版MusyXの跳び計測箇所が一致しません: ' + old)
+        source = source.replace(old, new)
+
+    replace('static s64 mixL[FRAME], mixR[FRAME];', '''static s64 mixL[FRAME], mixR[FRAME];
+extern int orre_xd_mix_probe_begin(void);
+extern void orre_xd_mix_probe_voice(unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, const void*);
+extern void orre_xd_mix_probe_aux(const void*);
+/* GX診断を有効にしたときだけ書く、ボイス1本分の作業領域。 */
+static u32 orreProbeFrames[FRAME][5];''')
+    signature = 'static void mix_voice(DSPvoice* v, const u8* aram, s32* auxA, s32* auxB, s32 volume)'
+    replace(signature, signature[:-1] + ', int probe, int is_music)')
+    replace('    int s, i;\n\n    for (s = 0;', '''    int s, i;
+    if (probe)
+        for (i = 0; i < FRAME; ++i)
+            for (s = 0; s < 5; ++s) orreProbeFrames[i][s] = 0;
+
+    for (s = 0;''')
+    replace('            mixL[s * SUB + i] += ((s64)smp * vl) >> 15;\n'
+            '            mixR[s * SUB + i] += ((s64)smp * vr) >> 15;',
+            '''            const s64 dryL = ((s64)smp * vl) >> 15, dryR = ((s64)smp * vr) >> 15;
+            const u32 frame = s * SUB + i;
+            mixL[frame] += dryL;
+            mixR[frame] += dryR;
+            u32 oldLoops = 0;
+            if (probe) {
+                u32* row = orreProbeFrames[frame];
+                row[0] = (u32)dryL;
+                row[1] = (u32)dryR;
+                row[2] = ((u32)pb->addr.currentAddressHi << 16) | pb->addr.currentAddressLo;
+                row[3] = ratio;
+                const u32 end = ((u32)pb->addr.endAddressHi << 16) | pb->addr.endAddressLo;
+                row[4] = 1 | (pb->addr.loopFlag ? 32 : 0) | (row[2] > end ? 64 : 0);
+                oldLoops = pb->streamLoopCnt;
+            }''')
+    replace('                h1 = pb->state == 1 ? next_sample(pb, aram) : 0;\n'
+            '            }\n        }',
+            '''                h1 = pb->state == 1 ? next_sample(pb, aram) : 0;
+            }
+            if (probe) orreProbeFrames[frame][4] |=
+                (oldLoops != pb->streamLoopCnt ? 2 : 0) | (pb->state != 1 ? 4 : 0);
+        }''')
+    replace('    pb->src.last_samples[3] = (u16)h1;',
+            '''    pb->src.last_samples[3] = (u16)h1;
+    if (probe && dspVoice && synthVoice) {
+        const u32 slot = (u32)(v - dspVoice);
+        if (slot < 64) {
+            const SYNTH_VOICE* owner = &synthVoice[slot];
+            const VID_LIST* vid = owner->vidMasterList ? owner->vidMasterList : owner->vidList;
+            const u32 end = ((u32)pb->addr.endAddressHi << 16) | pb->addr.endAddressLo;
+            orre_xd_mix_probe_voice(slot, owner->id, v->smp_id, pb->addr.format,
+                owner->block ? 4 : is_music ? 1 : 2, end, vid ? vid->vid : 0xFFFFFFFFu, orreProbeFrames);
+        }
+    }''')
+    replace('    unsigned music = 0, effects = 0;', '    unsigned music = 0, effects = 0;\n    const int probe = orre_xd_mix_probe_begin();')
+    for bus in ('auxA', 'auxB'):
+        anchor = '            for (i = 0; i < FRAME; i++) { mixL[i] += sp->' + bus + '[r][i];'
+        replace(anchor, '            if (probe) orre_xd_mix_probe_aux(sp->' + bus + '[r]);\n' + anchor)
+    replace('mix_voice(v, aram, auxA, auxB, colo_volume_group(is_music));',
+            'mix_voice(v, aram, auxA, auxB, colo_volume_group(is_music), probe, is_music);')
+    return source
+
+
+def adapt_mix_sound_cue(source):
+    call = '    w->voice = sndFXStartEx(d->fxid, vol, w->pan, 0);'
+    if source.count(call) != 1:
+        raise ValueError('固定版GSsndの効果音開始箇所が一致しません')
+    return ('extern "C" void orre_xd_mix_probe_cue(unsigned, unsigned, unsigned);\n'
+            + source.replace(call, call + '\n    orre_xd_mix_probe_cue(w->voice, id, d->fxid);'))
+
+
+def adapt_mix_cry_cue(source):
+    call = '    return pokemonDB_GetVoice(pokemon_GetPokemonDataId(fightOutPokemonGetPokemonPtr(fop)));'
+    if source.count(call) != 1:
+        raise ValueError('固定版の戦闘鳴き声箇所が一致しません')
+    return ('extern "C" void orre_xd_mix_probe_cry(unsigned);\n'
+            + source.replace(call, '    u32 sound = pokemonDB_GetVoice(pokemon_GetPokemonDataId(fightOutPokemonGetPokemonPtr(fop)));\n'
+                                  '    orre_xd_mix_probe_cry(sound);\n    return sound;'))
+
+
 def adapt_battle_audio_trace(source):
     signature = 'void fightSeqWazaExec(void* floor, u16 wazaId) {'
     call = '    fightSeq_CallWazaSeqCustom(floor, colo_effect_script(seq), 1);'

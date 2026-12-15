@@ -605,6 +605,57 @@ static int audio_test_loud_mix(OrreRuntime *runtime, AudioFixture *fixture) {
     return 1;
 }
 
+static int audio_test_mix_probe(OrreRuntime *runtime) {
+    // Numbers are synthetic, in the guest's byte order. The same hooks run
+    // when translated MusyX supplies a block from the installed title.
+    const uint32_t address = 0x80503000;
+    unsigned char *pcm = orre_guest_mem1(runtime->window, address, ORRE_AI_BLOCK * 4);
+    unsigned char *left = orre_guest_mem1(runtime->window, address + 0x300, ORRE_AI_BLOCK * 8);
+    unsigned char *right = orre_guest_mem1(runtime->window, address + 0x800, ORRE_AI_BLOCK * 8);
+    unsigned char *voice = orre_guest_mem1(runtime->window, address + 0xd00, ORRE_AI_BLOCK * 20);
+    unsigned char *aux = orre_guest_mem1(runtime->window, address + 0x1a00, ORRE_AI_BLOCK * 8);
+    if (!pcm || !left || !right || !voice || !aux) return 0;
+    memset(right, 0, ORRE_AI_BLOCK * 8);
+    for (unsigned block = 0; block < 3; ++block) {
+        const uint32_t owner = block == 0 ? 11 : 12;
+        if (!orre_xd_mix_probe_begin()) return 0;
+        if (block == 1) {
+            orre_xd_mix_probe_cry(34);
+            orre_xd_mix_probe_cue(92, 34, 57);
+        }
+        for (unsigned i = 0; i < ORRE_AI_BLOCK; ++i) {
+            const int dry = block == 0 ? 0 : (block == 1 && i < 32 ? 20000 : 0);
+            const int wet = block == 1 && i == ORRE_AI_BLOCK - 1 ? -19000 : 0;
+            audio_test_mix_word(left + i * 8, dry + wet);
+            orre_write_be32(aux + i * 4, (uint32_t)wet);
+            orre_write_be32(aux + (ORRE_AI_BLOCK + i) * 4, 0);
+            orre_write_be32(voice + i * 20, (uint32_t)dry);
+            orre_write_be32(voice + i * 20 + 4, 0);
+            orre_write_be32(voice + i * 20 + 8, 128 + i);
+            orre_write_be32(voice + i * 20 + 12, 65536);
+            orre_write_be32(voice + i * 20 + 16, 1 |
+                (block == 1 && i == 32 ? ORRE_MIX_LOOP | ORRE_MIX_END : 0));
+        }
+        orre_xd_mix_probe_voice(0, owner, 19, 0, 2, 300, 92, voice);
+        orre_xd_mix_probe_aux(aux);
+        orre_xd_musyx_output(pcm, left, right);
+    }
+    OrreAudioMetrics m;
+    if (!orre_ai_take_metrics(&m) || m.mix_jump_count != 3) return 0;
+    const OrreMixJumpNote *steal = &m.mix_jumps[0], *loop = &m.mix_jumps[1], *wet = &m.mix_jumps[2];
+    const unsigned full = (1u << ORRE_MIX_PROBE_POINTS) - 1;
+    const int valid = steal->stage == ORRE_MIX_VOICE && steal->frame_offset == 0 &&
+        steal->count == 1 && (steal->voices[0].flags & ORRE_MIX_STEAL) &&
+        steal->voices[0].kind == 3 && steal->voices[0].sound == 34 && steal->voices[0].effect == 57 &&
+        loop->stage == ORRE_MIX_VOICE && loop->frame_offset == 32 &&
+        (loop->voices[0].flags & ORRE_MIX_LOOP) && (loop->voices[0].flags & ORRE_MIX_END) &&
+        wet->stage == ORRE_MIX_AUX && wet->frame_offset == ORRE_AI_BLOCK - 1 &&
+        wet->valid == full && wet->points[ORRE_MIX_AUX][8] == -19000 && wet->points[ORRE_MIX_AUX][16] == 0;
+    if (!valid) return 0;
+    puts("ORRE_XD_AUDIO_JUMP_PROBE loop/stop/steal/aux and 17-point boundary capture");
+    return 1;
+}
+
 int orre_xd_test_scan_textured_xfb(OrreRuntime *runtime, void *xfb, uint16_t width, uint16_t height,
                                   OrreVideoPresent present, void *context) {
     OrreGuestWindow *memory = runtime->window;
@@ -771,6 +822,7 @@ int orre_xd_boot_audio_selftest(void) {
         AIStopDMA();
         fixture.ns += 1000000;
         ok = ok && orre_runtime_poll(&session.runtime) == 0 && audio_test_loud_mix(&session.runtime, &fixture) &&
+            audio_test_mix_probe(&session.runtime) &&
             audio_test_during_render_wait(&session.runtime, &fixture);
     }
     release(&session);

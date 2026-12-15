@@ -49,6 +49,7 @@ PAD_FUNCTIONS = frozenset('''
 DSP_FUNCTIONS = frozenset('DSPInit DSPAddTask DSPCancelTask DSPCheckMailToDSP DSPSendMailToDSP'.split())
 DSP_CALLBACKS = frozenset(('salAiGetDest', 'colo_musyx_mix'))
 AI_FUNCTIONS = frozenset('AIInit AIInitDMA AIRegisterDMACallback AIStartDMA AIStopDMA orre_xd_musyx_output orre_xd_musyx_voices orre_xd_audio_move orre_xd_audio_synth_callback orre_xd_audio_stream_backlog orre_xd_audio_bgm_refill_wait orre_xd_audio_bgm_position'.split())
+AI_FUNCTIONS |= frozenset('orre_xd_mix_probe_begin orre_xd_mix_probe_voice orre_xd_mix_probe_aux orre_xd_mix_probe_cry orre_xd_mix_probe_cue'.split())
 HSD_FUNCTIONS = frozenset(('hsdForgetClassLibrary', 'hsdObjIsDescendantOf'))
 BATTLE_CLOCK_FUNCTIONS = frozenset('colo_battle_anim colo_battle_sound_ok colo_battle_wait_stepf colo_xd_clock_scale'.split())
 BATTLE_CLOCK_CALLBACKS = frozenset(('wazaSequenceSysGetActiveWazaNum', 'windowGetActiveID'))

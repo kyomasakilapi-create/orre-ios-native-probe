@@ -6,6 +6,21 @@ enum { ORRE_AI_RATE = 32000, ORRE_AI_BLOCK = 160 };
 enum { ORRE_AUDIO_ROUTE_OTHER, ORRE_AUDIO_ROUTE_SPEAKER, ORRE_AUDIO_ROUTE_A2DP, ORRE_AUDIO_ROUTE_COUNT };
 typedef struct { uint32_t count; uint64_t first_ns, last_ns; } OrreAudioSilence;
 enum { ORRE_AUDIO_TRACE_MOVE, ORRE_AUDIO_TRACE_SILENCE, ORRE_AUDIO_TRACE_CAPACITY = 64 };
+enum { ORRE_MIX_PROBE_VOICES = 64, ORRE_MIX_PROBE_RADIUS = 8, ORRE_MIX_PROBE_POINTS = 17,
+       ORRE_MIX_PROBE_LIMIT = 3, ORRE_MIX_PROBE_STAGES = 4 };
+enum { ORRE_MIX_VOICE, ORRE_MIX_AUX, ORRE_MIX_SUM, ORRE_MIX_LIMITED };
+enum { ORRE_MIX_PLAYING = 1, ORRE_MIX_LOOP = 2, ORRE_MIX_END = 4,
+       ORRE_MIX_STEAL = 8, ORRE_MIX_FIRST = 16, ORRE_MIX_LOOPING = 32, ORRE_MIX_PAST_END = 64 };
+typedef struct {
+    uint32_t slot, voice, sample, format, kind, aram, pitch, since_start;
+    uint32_t flags, to_end, sound, effect;
+} OrreMixVoiceNote;
+typedef struct {
+    uint64_t time_ns;
+    uint32_t frame_offset, stage, channel, valid, count, source_slot, move;
+    int64_t points[ORRE_MIX_PROBE_STAGES][ORRE_MIX_PROBE_POINTS];
+    OrreMixVoiceNote voices[ORRE_MIX_PROBE_VOICES];
+} OrreMixJumpNote;
 typedef struct {
     uint64_t first_ns, last_ns;
     uint32_t kind, value, detail;
@@ -39,6 +54,10 @@ typedef struct {
     OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
     OrreAudioTraceEvent trace[ORRE_AUDIO_TRACE_CAPACITY];
     uint32_t trace_count, trace_dropped;
+    double mix_input_squares, mix_output_squares;
+    uint64_t mix_level_samples;
+    uint32_t mix_output_peak, mix_jump_count, mix_jump_omitted;
+    OrreMixJumpNote mix_jumps[ORRE_MIX_PROBE_LIMIT];
     uint32_t voice_samples, voices_min, voices_max, music_min, music_max, effects_min, effects_max;
     uint32_t peak, queued, returned, failures;
     uint32_t target_buffers, low_events, recoveries, silence_buffers;
@@ -76,6 +95,12 @@ void orre_ai_trace_silence(unsigned output, unsigned count, uint64_t first_ns, u
 void orre_xd_audio_move(unsigned move, unsigned sequence);
 void orre_xd_musyx_voices(unsigned music, unsigned effects);
 void orre_xd_musyx_output(void *destination, const void *left, const void *right);
+int orre_xd_mix_probe_begin(void);
+void orre_xd_mix_probe_voice(uint32_t slot, uint32_t voice, uint32_t sample, uint32_t format,
+                            uint32_t kind, uint32_t end, uint32_t vid, const void *frames);
+void orre_xd_mix_probe_aux(const void *bus);
+void orre_xd_mix_probe_cue(uint32_t vid, uint32_t sound, uint32_t effect);
+void orre_xd_mix_probe_cry(uint32_t sound);
 void AIInit(void *stack);
 void AIInitDMA(uint32_t address, uint32_t length);
 void AIStartDMA(void);
