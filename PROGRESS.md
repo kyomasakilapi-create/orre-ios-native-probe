@@ -15,7 +15,7 @@
 - 2026-12-15、macOS 26の再試行で発行数2→1を確認したが、アリーナの絶対インデックスを使う試行は画素比較に不合格。結合対象の頂点と相対インデックスを通常のバッチ用バッファーに詰める方式へ切り替えた。未使用のテクスチャ設定を挟む同じFIFO命令を、オン・オフの両方で実行して画素と発行数を比較する。
 
 - `b155fdb` は無料Mac Actionsで原作552単位と固定Metalの厳格リンク未解決0件、まとめ描きの合成画素一致とMetal発行2回→1回、無ディスク90秒、合成日本語と保存枠、IPA検査に合格した。検証済みの同じコミットをmainに取り込んだ。 [作業ブランチのMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49473165054)
-- mainからの再検査と非公開配布を開始した。次はIPAの保存を確認し、配布先から再取得して版・未署名arm64・ZIP CRC・ソースと実行ファイルの照合値を検証する。 [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49474905666)
+- mainの再検査に合格し、未署名IPAを本人専用リポジトリへ保存した。再取得して版・未署名arm64・ZIP CRC・ソースと実行ファイルの照合値を確認した。4,778,678バイト、IPA SHA-256 `6db97853d6a8b576bc5031f55f570d7ea3d14153153dca1ad88df9e19bea2364`。次は地点141付近と戦闘でまとめ描きの前後比較と表示を確認する。 [mainのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49474905666) [本人専用のbuild 52 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/8b7def8c35a4e0ead322065ef26abdad5284bd77/builds/expanded-retail/0.1.2-b52-b155fdb66653-6db97853d6a8/OrreAssetFreeProbe-0.1.2-b52-unsigned.ipa)
 
 ## build 51の作業記録
 
