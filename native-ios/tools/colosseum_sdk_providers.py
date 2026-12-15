@@ -152,7 +152,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if os_utilities:
         sources += OS_UTILITY_SOURCES
     if g1_matrix:
-        sources += ('colosseum_g1_hooks', 'xd_gs_threads')
+        sources += ('colosseum_g1_hooks', 'xd_gs_threads', 'xd_dsp')
     if message_queue_host:
         message_queue_impl(message_queue_host / 'os.c', ir_dir / 'colosseum_message_queue_pinned.inc')
         sources += ('colosseum_message_queue',)
@@ -166,6 +166,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             options = ['-fno-omit-frame-pointer', '-mno-omit-leaf-frame-pointer']
         elif g1_matrix and unit == 'xd_gs_threads':
             options = ['-DORRE_GC6E01_GS_THREADS', '-D_DARWIN_C_SOURCE']
+        elif g1_matrix and unit == 'xd_dsp':
+            options = ['-DORRE_GC6E01_DSP']
         elif unit == 'colosseum_message_queue':
             options = ['-I' + str(ir_dir)]
         elif matrix_host and unit == 'xd_matrix_bridge':
@@ -174,6 +176,10 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             source = projection
             options = ['-std=gnu11', '-DCOLO_XD=0', '-I' + str(matrix_host), '-include', core / 'xd_matrix_compat.h']
         subprocess.run([*compiler, *flags, *options, '-Wall', '-Wextra', '-Werror', '-S', '-emit-llvm', source, '-o', ir], check=True)
+        provider_objects.append(obj)
+        if matrix_host and unit == projection.stem:
+            # The host matrices are private to the bridge. Verify their signatures separately below.
+            continue
         text = ir.read_text(encoding='utf-8')
         if unit == 'guest_window' and not re.search(r'^@orre_guest_base = (?:local_unnamed_addr )?global i64 0, align 8$', text, re.M):
             raise ValueError('ゲストメモリー基点の型が一致しません')
@@ -190,7 +196,6 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if name in exports:
                 raise ValueError('ランタイムの関数提供元が重複しています: ' + name)
             exports[name] = signature
-        provider_objects.append(obj)
     if exports.get(RESTORE_VOID) != VOID_ABI:
         raise ValueError('戻り値なしの割り込み復帰の提供元が一致しません')
     thread_exports = {f'orre_gc6e01_{name}_{suffix}': abi for (name, suffix), abi in THREAD_ADAPTERS.items()}

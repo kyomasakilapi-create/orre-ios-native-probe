@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 from rewrite_ios_ir import bind_render_pre_update_timing, original_data_address, rewrite, rewrite_musyx_interpolation
-from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_frame_fifo_submit,
+from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_colosseum_musyx_callback, adapt_frame_fifo_submit,
                            adapt_mix_cry_cue, adapt_mix_fx_allocation, adapt_mix_sound_cue, adapt_musyx_callback,
                            adapt_musyx_jump_probe, adapt_musyx_pcm, adapt_musyx_stream)
 from xd_japanese_source import (adapt_japanese_dialogue, adapt_japanese_lookup, adapt_japanese_menu, adapt_title_sprite_trace, adapt_trainer_battle,
@@ -135,6 +135,13 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                         source = adapted
                     if unit in FIELD_SAVE_ADAPTERS:
                         flags += ['-I', Path(__file__).resolve().parents[1] / 'core']
+                else:
+                    audio_adapter = {'port_musyx_dsp': adapt_musyx_pcm,
+                                     'musyx_runtime_hw_dolphin': adapt_colosseum_musyx_callback}.get(unit)
+                    if audio_adapter:
+                        adapted = work / source.name
+                        adapted.write_text(audio_adapter(source.read_text(encoding='utf-8')), encoding='utf-8')
+                        source = adapted
                 compiled = run(CLANG + flags + ['-S', '-emit-llvm', source, '-o', raw], mirror)
                 (work / 'frontend.log').write_text(compiled.stdout + compiled.stderr, encoding='utf-8')
                 if compiled.returncode:

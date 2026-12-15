@@ -73,8 +73,8 @@ def projection_provider(source, output, *, g1=False):
     body, count = re.subn(r'^    static int dbg;[^\n]*\bcolo_log\([^\n]*\);\n', '', body, flags=re.M)
     if count != 1 or 'colo_log' in body:
         raise ValueError('固定版の投影行列のログを一意に確認できません')
-    names = ''.join(f'#define {name} orre_mtx_{name}\n' for name in sorted(PROJECTIONS))
-    output.write_text(names + body, encoding='utf-8')
+    renames = ''.join(f'#define {name} orre_mtx_{name}\n' for name in sorted(names))
+    output.write_text(renames + body, encoding='utf-8')
     return output
 
 

@@ -18,6 +18,23 @@ def adapt_musyx_callback(source):
     return hooks + source
 
 
+def adapt_colosseum_musyx_callback(source):
+    # Fixed GC6E01 uses the same ring and completion handshake with different names.
+    hooks = ('extern void orre_xd_audio_synth_callback(void);\n'
+             'extern void orre_xd_audio_synth_blocked(unsigned);\n'
+             'extern void orre_xd_audio_musyx_ring(void*);\n')
+    for old, new in (
+        ('    if (lbl_8047B090) {', '    if (lbl_8047B090) {\n        orre_xd_audio_synth_blocked(2);'),
+        ('    lbl_8047B0A4();', '    orre_xd_audio_synth_callback();\n    lbl_8047B0A4();'),
+        ('        lbl_8047B094 = 1;', '        orre_xd_audio_synth_blocked(1);\n        lbl_8047B094 = 1;'),
+        ('        lbl_8047B0A4 = callback;', '        orre_xd_audio_musyx_ring(lbl_8047B09C);\n        lbl_8047B0A4 = callback;'),
+    ):
+        if source.count(old) != 1:
+            raise ValueError('GC6E01のMusyX DMA通知箇所が一致しません')
+        source = source.replace(old, new)
+    return hooks + source
+
+
 def adapt_bgm_refill_trace(source):
     start = source.index('u32 _sndStreamCallback(void* buf1')
     callback = source[start:]

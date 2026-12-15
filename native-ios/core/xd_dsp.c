@@ -72,3 +72,29 @@ void DSPSendMailToDSP(uint32_t mail) {
     runtime->dsp_mixing = 0;
     runtime->dsp_resume = (OrreRuntimeEvent){report_task, runtime, 0x2c, runtime->dsp_generation, 0};
 }
+
+
+#if defined(ORRE_GC6E01_DSP)
+int32_t fn_800AE794(void) {
+    return DSPCheckMailToDSP();
+}
+
+int32_t DSPGetDMAStatus(void) {
+    return DSPCheckMailToDSP();
+}
+
+void DSPHalt(void) {
+    OrreRuntime *runtime = dsp();
+    // A mix runs to completion synchronously on this same guest thread.
+    if (runtime->dsp_mixing) abort();
+    runtime->dsp_receiving_list = 0;
+}
+
+void DSPReset(void) {
+    OrreRuntime *runtime = dsp();
+    runtime->dsp_task = 0;
+    ++runtime->dsp_generation;
+    runtime->dsp_receiving_list = runtime->dsp_initialized = 0;
+    runtime->dsp_resume = (OrreRuntimeEvent){0};
+}
+#endif
