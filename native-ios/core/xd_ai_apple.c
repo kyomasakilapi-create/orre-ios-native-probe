@@ -795,7 +795,8 @@ static void worker_metrics(void *context, OrreAudioMetrics *summary) {
         pthread_mutex_unlock(&output->device);
         if (summary->refill_silence && summary->trace_count < ORRE_AUDIO_TRACE_CAPACITY)
             summary->trace[summary->trace_count++] = (OrreAudioTraceEvent){
-                summary->refill_first_ns, last_silence, ORRE_AUDIO_TRACE_SILENCE, output_route, summary->refill_silence};
+                .first_ns=summary->refill_first_ns, .last_ns=last_silence, .kind=ORRE_AUDIO_TRACE_SILENCE,
+                .value=output_route, .detail=summary->refill_silence};
         output->recent.queued = summary->queued;
         output->recent.target_buffers = summary->target_buffers;
         output->recent.low_events = summary->low_events;
