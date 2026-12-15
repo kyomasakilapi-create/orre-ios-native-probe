@@ -42,7 +42,7 @@
 - 最初の2件のMac ActionsはARM64ランナー不足で検証を開始できなかった。再投入した起動セッションの検査は、合成ディスクの接続・解除、協調スレッドとMetalの構築まで合格。関数表の追加接続版とXDの会話寸法版でも無料Mac Actionsを投入した。 [起動サービスの厳格リンク](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49573421589) [関数表の追加接続](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49575715694) [XDの無ディスク回帰](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49576529025)
 - `4de34dc` のiPhone SDK厳格リンクで、入口・入口＋REL・起動サービス単体は未解決0件。起動セッション＋全関数表は1,735→1,708件、全オブジェクトは1,800→1,773件。重複は全範囲で0件。従来のタイトル経路27件はすべて解消し、到達可能になった戦闘処理で別名53件とオフライン戦闘フック1件が新たに見つかった。iPhoneでのタイトル表示は未確認。 [Macの件数](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49573421589)
 - 新たな54件も型照合して接続した。戦闘の種類・形式・遭遇表は、アドレスを返した提供元と対応する表の読取だけに渡ることを呼び出しごとに確認した。技の上書きフラグは固定版の3呼び出しで0か1を渡すことを確認し、ポインターと誤宣言されていた値を8ビットへ戻す。オフラインの戦闘フックは固定版と同じ `-1` を返し、原作の判定を使う。5単位にまたがる別名も同じ型を確認してラッパーを共用する。ローカルでタイトル経路の別名152件と全表向け80件をiOS ARM64のオブジェクトに生成した。
-- 再開位置は、追加54件を含むMacの厳格リンクの結果を読み、タイトル経路で新たに到達した依存と、起動セッション＋全表に残った件数を確認すること。作品別の製品起動・終了、GC6J01の文章・字形・タイトル絵、G1〜G4、XDの実機回帰、build 54の非公開配布はこれから。
+- 再開位置は `9fd4a95` のMac厳格リンクの結果。追加54件を含むタイトル経路で新たに到達した依存と、起動セッション＋全表の残り件数を確認する。作品別の製品起動・終了、GC6J01の文章・字形・タイトル絵、G1〜G4、XDの実機回帰、build 54の非公開配布はこれから。 [追加54件のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49578825000)
 
 ## build 53の戦闘音の修正
 
