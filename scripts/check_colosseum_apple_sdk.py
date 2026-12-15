@@ -70,6 +70,12 @@ def check(root, cache, jobs, renderer_build=None, rel_zstd_headers=None):
             (root / 'last-stage.log').write_bytes(process.stdout)
         if process.returncode:
             report_failure_location(process.stdout)
+            audit_report = root / 'reports/native-ios-colosseum-static-audit.json'
+            if audit_report.is_file():
+                audit = json.loads(audit_report.read_text(encoding='utf-8'))
+                for row in audit['単位別']:
+                    if row['状態'] != 'iOSオブジェクト生成成功' and re.fullmatch(r'[a-zA-Z0-9_]+', row['単位']):
+                        print('GC6E01 オブジェクト未生成: ' + row['単位'], flush=True)
             raise RuntimeError(f'{label}が終了コード {process.returncode} で停止しました。')
 
     suffix = ('-metal' if renderer_build else '') + ('-rel' if rel_zstd_headers else '')

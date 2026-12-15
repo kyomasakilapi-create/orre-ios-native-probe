@@ -236,7 +236,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if message_queue_host:
                 verify_queue_calls(unit, text)
             if volume_port and unit == volume_group_unit:
-                check_volume_calls(text, {'colo_volume_group': 2})
+                check_volume_calls(text, {'colo_volume_group': 1})
             if inputs:
                 text = normalize_motor_abi(unit, text)
                 if unit in INPUT_UNITS:
@@ -298,7 +298,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                                     'checked_calls': 1, 'return_addresses': 'native_image_offsets'}
     if volume_port:
         summary['audio_volume'] = {'source': 'host/settings.c', 'source_sha256': SETTINGS_SHA256,
-                                   'exports': sorted(VOLUME_ABI), 'call_counts': {'xd_ai': 1, volume_group_unit: 2}}
+                                   'exports': sorted(VOLUME_ABI), 'call_counts': {'xd_ai': 1, volume_group_unit: 1}}
     if message_queue_host:
         summary['message_queue_init'] = {'source': 'host/os.c', 'source_sha256': OS_SOURCE_SHA256,
                                          'checked_calls': {unit: len(calls) for unit, calls in QUEUE_CALLS.items()}}

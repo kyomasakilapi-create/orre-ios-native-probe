@@ -11,7 +11,7 @@ import shlex
 import subprocess
 import sys
 
-from rewrite_ios_ir import bind_render_pre_update_timing, original_data_address, rewrite, rewrite_musyx_interpolation
+from rewrite_ios_ir import bind_render_pre_update_timing, original_data_address, rewrite
 from xd_pcm_source import (adapt_battle_audio_trace, adapt_bgm_refill_trace, adapt_colosseum_musyx_callback, adapt_frame_fifo_submit,
                            adapt_mix_cry_cue, adapt_mix_fx_allocation, adapt_mix_sound_cue, adapt_musyx_callback,
                            adapt_musyx_jump_probe, adapt_musyx_pcm, adapt_musyx_stream)
@@ -173,6 +173,12 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
                     raise ValueError('フレームFIFOの既存IRを再生成してください')
                 if unit == 'game_pxdvs_app_fight_fightSeq_fightSeqWSWaza' and 'call void @orre_xd_audio_move(' not in text:
                     raise ValueError('技の既存IRを再生成してください')
+            elif unit == 'port_musyx_dsp' and any(f'call void @{name}(' not in text
+                                                   for name in ('orre_xd_musyx_output', 'orre_xd_musyx_voices')):
+                raise ValueError('GC6E01のMusyXミックス用IRを再生成してください')
+            elif unit == 'musyx_runtime_hw_dolphin' and any(f'call void @{name}(' not in text
+                                                           for name in ('orre_xd_audio_synth_callback', 'orre_xd_audio_musyx_ring')):
+                raise ValueError('GC6E01のMusyX DMA通知用IRを再生成してください')
             aliases = set()
             report = json.loads(metadata.read_text(encoding='utf-8'))
             syms = json.loads(Path(row['syms']).read_text(encoding='utf-8'))
@@ -223,8 +229,6 @@ def audit(root, port, jobs=4, reuse_ir=False, extra_plan=None, allow_variadic=Fa
             try:
                 if xd and unit == 'game_pxdvs_GSAPI_GSgfxM_render':
                     text = bind_render_pre_update_timing(text)
-                if not xd and unit == 'port_musyx_dsp':
-                    text = rewrite_musyx_interpolation(text)
                 ios.write_text(rewrite(text, data, allow_dispatch=True, allow_extra=bool(plan), function_aliases=aliases,
                                        allow_variadic=allow_variadic, rel_ranges=regions), encoding='utf-8', newline='\n')
             except ValueError as error:
