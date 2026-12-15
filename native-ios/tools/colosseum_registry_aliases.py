@@ -59,15 +59,17 @@ def plan(inputs):
                 excluded.add(alias)
             if alias in excluded:
                 continue
-            if line.startswith('declare ') and re.search(r'\.\.\.\)', line):
-                if unit in declarations[alias]:
+            if line.startswith('declare '):
+                variadic = bool(re.search(r'\.\.\.\)', line))
+                declared = None if variadic else signature(line, alias)
+                if unit in declarations[alias] or (not variadic and not declared):
                     excluded.add(alias)
-                declarations[alias][unit] = row
+                declarations[alias][unit] = row, declared
             elif DIRECT_CALL.match(line):
                 fixed, n = CALL_TYPE.subn('', line, count=1)
                 abi = signature(fixed, alias)
-                if abi and n == 1:
-                    calls[alias].append((unit, row, fixed, abi))
+                if abi:
+                    calls[alias].append((unit, row, fixed, abi, n))
                 else:
                     excluded.add(alias)
             else:
@@ -80,18 +82,29 @@ def plan(inputs):
         target = alias.rsplit('__c', 1)[0]
         uses = calls[alias]
         defined = provided[target]
-        if len(defined) != 1 or alias in provided or declarations[alias].keys() != {use[0] for use in uses}:
+        declared = declarations[alias]
+        if len(defined) != 1 or alias in provided or declared.keys() != {use[0] for use in uses}:
             continue
         provider = signature(defined[0], target)
         caller = uses[0][3]
         if not provider or any(use[3] != caller for use in uses) or not compatible_abi(caller, provider):
             continue
+        variadic = {unit for unit, (_, abi) in declared.items() if abi is None}
+        if any(abi != caller for unit, (_, abi) in declared.items() if unit not in variadic):
+            continue
+        if variadic:
+            if variadic != declared.keys() or any(not use[4] for use in uses):
+                continue
+        elif caller == provider:
+            # The original exact-ABI alias pass already supplies this symbol.
+            continue
         imports[target] = provider.declaration(target)
         wrappers.append(binding_ir(alias, caller, target, provider, integer_adaptation=True))
-        for unit, row in declarations[alias].items():
-            rewrites[unit][row] = caller.declaration(alias)
-        for unit, row, fixed, _ in uses:
-            rewrites[unit][row] = fixed
+        if variadic:
+            for unit, (row, _) in declared.items():
+                rewrites[unit][row] = caller.declaration(alias)
+            for unit, row, fixed, _, _ in uses:
+                rewrites[unit][row] = fixed
     return rewrites, '\n'.join([*imports.values(), *wrappers]), len(wrappers)
 
 

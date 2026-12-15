@@ -50,6 +50,17 @@ class RegistryAliases(unittest.TestCase):
         self.assertIn('sext i8 %r to i32', bindings)
         self.assertEqual(plan([('provider', provider.replace('signext i8', 'i8')), ('caller', caller)])[2], 0)
 
+    def test_fixed_declaration_is_adapted_only_for_a_verified_integer_difference(self):
+        provider = 'define i32 @sample(i16 zeroext %key) {'
+        caller = ('declare i32 @sample__c42(i32)\n'
+                  '  %value = call i32 @sample__c42(i32 4)\n')
+        rewrites, bindings, count = plan([('provider', provider), ('caller', caller)])
+        self.assertEqual(count, 1)
+        self.assertFalse(rewrites)
+        self.assertIn('trunc i32 %a0 to i16', bindings)
+        self.assertEqual(plan([('provider', provider.replace('i16 zeroext', 'i32')), ('caller', caller)])[2], 0)
+        self.assertEqual(plan([('provider', provider), ('caller', caller.replace('i32)', 'ptr)'))])[2], 0)
+
     def test_battle_table_address_stays_a_word_until_its_table_reader(self):
         name = 'fightKindDataBiosGetPtr__c2137'
         getter = f'  %record = call i32 @{name}(i32 noundef %kind)'
