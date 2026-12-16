@@ -15,6 +15,7 @@
 - ローカルの共通検査、合成GC6E01の権限・アリーナ・セッション・復帰、Bluetoothの5分相当の深さ制御・一時増加・緩やかな減少・遅延の算出が通った。無料MacではBluetoothの合成再生とXDの無ディスク90秒、iPhone SDKと配布を検証中。 [GC6E01のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044238) [build 55のMac検証と非公開配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044101)
 - `38ccd59` の無料MacでBluetoothの5分相当の合成試験、44.1kHzの合成変換、XDの無ディスク90秒、build 53・54の保存枠のbuild 55での復元、iPhone SDKリンクとIPA検査に合格した。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49737248484)
 - `d9d1717` のGC6E01 Mac検査で、合成ディスクのセッションからARM64の入口を呼び、終了値・二重呼出しの拒否・解除を確認した。起動サービス・タイトル・例外の未解決は0件になった。ゲストスタックが既存のGX FIFO提供元と重複したため、監査側の二重追加を除いた。全表＋起動セッションは1,178件、全オブジェクトは1,234件。起動から追加領域を保持した場合の未解決47件は、すべて直接呼び出しのない旧宣言から追加関数表へ入った別名だった。各関数ポインターの元アドレスとABIを照合する。追加領域の診断を続けながら、タイトル経路だけで保持されるDOL関数表も測る。 [GC6E01のMac結果](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044238)
+- 47件すべてに固定DOL関数表の本来の関数が見つかった。参照元は18単位で、うち13単位が戦闘処理。旧宣言は可変引数18件、固定で本来の関数とABIが異なるもの29件。次の接続では、関数ポインターを使う側の型と元アドレスを照合し、疑似IDを本来のゲストアドレスにできる対象を確かめる。 [スタック提供元を一つにしたMac再検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49739345946)
 
 ## build 54に向けたコロシアムの起動準備
 
