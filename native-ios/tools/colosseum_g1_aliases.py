@@ -12,7 +12,6 @@ from symbol_bindings import Scalar, Signature, parse_signature
 # A dash in a scalar separates its extension attribute from its LLVM type.
 ROWS = """
     floorRequestChange__c916 game_gs_title_80020F54 1 i32 i32 => void i32
-    fn_80005748__c1286 game_gs_title_80020F54 1 i32 => i32
     fn_8011B67C__c151 game_fight_out_pokemon_exact_802096E8 3 i32 ptr i32 => i32 ptr zeroext-i16
     fn_8011B67C__c629 game_fight_out_pokemon_exact_802096E8 1 i32 ptr i32 => i32 ptr zeroext-i16
     fn_8018F4C8__c1089 game_gs_title_80020F54 1 void ptr i32 ptr ptr => void ptr zeroext-i8 ptr ptr
