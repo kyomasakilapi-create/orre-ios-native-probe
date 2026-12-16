@@ -159,8 +159,9 @@ def build(root, clang=None, output=None, *, live_symbols=None):
     unique = {address: next(iter(names)) for address, names in sorted(candidates.items())
               if len(names) == 1 and address not in unsupported}
     dol = {address: definition for address, definition in unique.items() if address < 0x81800000}
-    if dol.get(0x800055E0, (None,))[0] != 'colo_game_main':
-        raise ValueError('固定版GC6E01のゲーム入口を登録できません')
+    main = dol.get(0x800055E0)
+    if not main or main[0] != 'colo_game_main' or not main[1] or word_signature(main[1]) != 'iip':
+        raise ValueError('固定版GC6E01のゲーム入口またはABIを登録できません')
     if dol.get(CALLBACK_ADDRESS) != (CALLBACK, None):
         raise ValueError('固定版GC6E01の例外処理入口を登録できません')
     if dol.get(DECREMENTER_ADDRESS) != (DECREMENTER_HANDLER, DECREMENTER_ABI):

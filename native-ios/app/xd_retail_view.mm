@@ -9,6 +9,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <mach/mach.h>
 #include "xd_bootstrap.h"
+#include "colosseum_boot_abi.h"
 #import "xd_touch_view.h"
 #import "xd_japanese_session.h"
 #import "xd_field_slots.h"
@@ -224,19 +225,28 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store) {
     const bool loaded = orre_disc_reader_load_mem1_with_map(disc.reader, memory.mem1,
                                                             ORRE_MEM1_SIZE, &boot, &map);
     recordBootMemory(@"GC6E01 MEM1配置後", OrreBootMemoryLaunch);
-    orre_guest_window_close(&memory);
 
     if (!loaded) {
+        orre_guest_window_close(&memory);
         const char *reason = orre_disc_reader_error(disc.reader);
         return [NSString stringWithFormat:@"GC6E01 DOL配置で停止。%@",
                 (reason ? [NSString stringWithUTF8String:reason] : nil) ?: @"セクションを配置できませんでした。"];
     }
     [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 DOL起動入口 %08X ／ MEM1配置 %zu領域",
                              boot.entry, map.count]];
+    OrreRuntime runtime{};
+    if (!orre_gc6e01_prepare_runtime(&runtime, &memory, &boot, orre_host_monotonic_ns, nullptr)) {
+        orre_guest_window_close(&memory);
+        return @"GC6E01 起動アリーナの検査で停止。MEM1とREL専用領域を確保できませんでした。";
+    }
+    [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 起動アリーナ %08X〜%08X ／ REL専用領域を確認",
+        orre_read_be32(memory.mem1 + 0x30), orre_read_be32(memory.mem1 + 0x34)]];
+    if (!orre_runtime_unbind(&runtime)) abort();
+    orre_guest_window_close(&memory);
     NSError *sourceError = nil;
     NSDictionary *source = [store inspectLanguageSource:&sourceError];
     [log recordPhase:OrreJapaneseSourceStatus(source, sourceError)];
-    return @"GC6E01 原作呼出し前で停止。iPhoneアプリのARM64起動セッションは接続作業中です。";
+    return @"GC6E01 関数表登録前で停止。iPhoneアプリでGC6E01のARM64関数表と描画サービスの統合が必要です。";
 }
 
 @interface OrreColosseumBootController : OrreBootLogController

@@ -24,7 +24,7 @@ def check(library):
         'colosseum_boot_abi', 'colosseum_rel_layout', 'colosseum_rel_fingerprint',
         'colosseum_rel_stage', 'colosseum_rel_runtime', 'colosseum_rel_entry', 'dvd_services',
         'function_dispatch', 'runtime_core', 'extra_image', 'guest_window', 'guest_access', 'xd_console_control',
-        'os_context', 'video', 'colosseum_exception',
+        'os_context', 'video', 'colosseum_exception', 'guest_stack', 'os_threads',
     ]
     with tempfile.TemporaryDirectory(prefix='orre-colosseum-session-') as directory:
         output = Path(directory)
@@ -32,7 +32,7 @@ def check(library):
         dynamic_loader = ['-ldl'] if sys.platform.startswith('linux') else []
         objects = []
         if sys.platform == 'darwin' and platform.machine() == 'arm64':
-            sources += ['thread_stack', 'native_thread', 'os_threads', 'guest_stack']
+            sources += ['thread_stack', 'native_thread']
             stack = output / 'guest_stack_arm64.o'
             subprocess.run([cc, *flags, '-c', core / 'guest_stack_arm64.S', '-o', stack], env=env, check=True)
             objects.append(stack)

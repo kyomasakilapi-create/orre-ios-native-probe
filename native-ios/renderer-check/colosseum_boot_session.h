@@ -6,6 +6,7 @@ extern "C" {
 
 #include "colosseum_rel_runtime.h"
 #include "dvd_services.h"
+#include "os_threads.h"
 #include "video.h"
 #include "xd_fifo.h"
 
@@ -42,6 +43,9 @@ int orre_gc6e01_boot_session_bind_with_functions(
     OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo, OrreDiscReader *reader,
     const OrreDiscDolMap *dol, const OrreExtraState *extra, const OrreGc6e01BootVideo *video,
     void *draw_interrupt_context, const OrreFunctionEntry *functions, size_t function_count);
+/* OS・描画・音声を準備したゲスト所有者が、固定版の入口をゲストスタックで一度呼ぶ。 */
+int orre_gc6e01_boot_session_call(OrreGc6e01BootSession *session, OrreThreads *threads, OrreExtraState *extra,
+                                  int32_t *exit_code, char *error, size_t capacity);
 /* 原作と追加サービスを止めた後、FIFOやゲスト窓の破棄前に呼ぶ。
  * VI待機中のスレッドが残っている場合は解除を拒否する。失敗時はsessionを保持する。 */
 int orre_gc6e01_boot_session_unbind(OrreGc6e01BootSession *session);

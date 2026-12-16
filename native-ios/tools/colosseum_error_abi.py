@@ -2,6 +2,7 @@
 import re
 
 from symbol_bindings import Scalar, Signature, parse_signature
+from extra_data import replace_symbols
 
 
 UNIT = 'game_main_tail'
@@ -27,6 +28,8 @@ DECREMENTER_ABI = Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr')))
 DECREMENTER_REFERENCE = re.compile(r'@"?__OSSetExceptionHandler"?(?![-\w.$])')
 DECREMENTER_CALL = re.compile(rf'\s+call void @{DECREMENTER_SETTER}\(i32 noundef 8, ptr noundef ({SSA})\) #\d+')
 DECREMENTER_POINTER_ADD = re.compile(rf'\s+({SSA}) = add i64 ({SSA}), {DECREMENTER_ADDRESS}')
+DECREMENTER_RETURN = 'orre_gc6e01_return_from_decrementer'
+DECREMENTER_RETURN_ABI = Signature(Scalar('void'), (Scalar('ptr'),))
 
 
 def verify_error_handler(unit, ir):
@@ -101,3 +104,17 @@ def verify_decrementer_handler(unit, ir):
 def normalize_error_handler(unit, ir):
     verify_error_handler(unit, ir)
     return REFERENCE.sub('@' + ERROR_ADAPTER, ir)
+
+
+def normalize_decrementer_return(unit, ir):
+    verify_decrementer_handler(unit, ir)
+    references = [line for line in ir.splitlines() if re.search(r'@OSLoadContext(?![-\w.$])', line)]
+    if unit != UNIT and not references:
+        return ir
+    if unit == UNIT and len(references) == 2 and all(parse_signature(line) == ('OSLoadContext', DECREMENTER_RETURN_ABI)
+                                                   for line in references):
+        handler = re.search(rf'^define [^\n]*@{DECREMENTER_HANDLER}\([^\n]*\n(.*?)(?=^\}})', ir, re.M | re.S)
+        if handler and re.search(rf'^\s+call void @OSLoadContext\(ptr noundef {SSA}\) #\d+\n  ret void\n\Z',
+                                 handler[1], re.M) and sum(line.startswith('declare ') for line in references) == 1:
+            return replace_symbols(ir, {'OSLoadContext': DECREMENTER_RETURN})
+    raise ValueError(f'{unit}: 固定版Decrementer例外の復帰ABIまたは末尾の呼出し位置が一致しません')

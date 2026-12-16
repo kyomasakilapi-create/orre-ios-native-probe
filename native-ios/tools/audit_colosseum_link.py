@@ -26,11 +26,12 @@ from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
 
 
-BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', 'orre_gc6e01_boot_session_unbind')
-BOOT_SERVICE_ROOTS = ('orre_gc6e01_boot_session_bind_with_functions', 'orre_gc6e01_boot_session_unbind')
+BOOT_CALL_ROOTS = ('orre_gc6e01_boot_session_call', 'orre_gc6e01_boot_session_unbind')
+BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', *BOOT_CALL_ROOTS)
+BOOT_SERVICE_ROOTS = ('orre_gc6e01_boot_session_bind_with_functions', *BOOT_CALL_ROOTS)
 TITLE_ROOTS = ('fn_80020618', 'titleMenuMain')
 SESSION_PHASES = ('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_title_services',
-                  'boot_title_with_retained_registry', 'boot_session_and_rel_roots')
+                  'boot_title_with_extra_image', 'boot_title_with_retained_registry', 'boot_session_and_rel_roots')
 
 
 def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=(), name=None):
@@ -288,10 +289,17 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
             result['boot_title_services'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=boot_title_roots, name='boot-title-services')
-            if result['boot_title_services']['exit_code'] == 0:
+            if extra:
+                boot_title_roots = (*boot_title_roots, 'orre_compiled_extra')
+                result['boot_title_with_extra_image'] = strict_link(
+                    command, directory, objects, True, apple_options=apple_options,
+                    roots=boot_title_roots, name='boot-title-extra-image')
+            complete_boot = 'boot_title_with_extra_image' if extra else 'boot_title_services'
+            if result[complete_boot]['exit_code'] == 0:
                 from build_colosseum_registry import build as build_registry
                 nm = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', 'nm', '-gUj',
-                                              directory / 'boot-title-services.macho'], text=True)
+                                              directory / ('boot-title-extra-image.macho' if extra else 'boot-title-services.macho')],
+                                             text=True)
                 live = {name[1:] for name in nm.splitlines() if name.startswith('_')}
                 subset = directory / 'boot-title-registry'
                 summary = build_registry(root, clang, subset, live_symbols=live)

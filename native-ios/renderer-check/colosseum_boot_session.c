@@ -7,9 +7,11 @@
 #include "colosseum_boot_abi.h"
 #include "colosseum_draw_done.h"
 #include "colosseum_exception.h"
+#include "guest_stack.h"
 #include "os_context.h"
 #include "xd_fifo_sdk.h"
 #include <stdio.h>
+#include <string.h>
 #if defined(__APPLE__) || defined(__linux__)
 #include <dlfcn.h>
 #endif
@@ -139,4 +141,45 @@ int orre_gc6e01_boot_session_bind(OrreGc6e01BootSession *session, OrreRuntime *r
                                   const OrreGc6e01BootVideo *video, void *draw_interrupt_context) {
     return orre_gc6e01_boot_session_bind_with_functions(session, runtime, fifo, reader, dol, extra, video,
         draw_interrupt_context, orre_colosseum_functions, orre_colosseum_function_count);
+}
+
+typedef struct {
+    OrreExtraState *extra;
+    int32_t (*entry)(int32_t, void *);
+    int32_t exit_code;
+    char *error;
+    size_t capacity;
+} Gc6e01Entry;
+
+static void *call_gc6e01_entry(void *context) {
+    Gc6e01Entry *boot = context;
+    if (!orre_extra_initialize(boot->extra, boot->error, boot->capacity)) return NULL;
+    orre_xd_startup_diagnostic("GC6E01 ARM64原作入口 800055E0 を呼出し。");
+    boot->exit_code = boot->entry(0, NULL);
+    orre_xd_startup_diagnostic("GC6E01 ARM64原作入口から復帰。");
+    return boot;
+}
+
+int orre_gc6e01_boot_session_call(OrreGc6e01BootSession *session, OrreThreads *threads, OrreExtraState *extra,
+                                  int32_t *exit_code, char *error, size_t capacity) {
+    const uint32_t entry = UINT32_C(0x800055e0); // Transformed C entry after the disc's PPC loader entry.
+    OrreRuntime *runtime = orre_runtime_current();
+    if (!session || !runtime || session->runtime != runtime || !runtime->initialized || runtime->polling ||
+        !session->dispatch || session->dispatch != orre_dispatch_current() || !session->video || !session->draw_done_bound ||
+        !orre_threads_has_execution(threads) || !extra || extra != session->dispatch->extra || extra->phase != 1 || !exit_code) {
+        snprintf(error, capacity, "GC6E01 起動セッションまたはゲスト所有者が未準備です。");
+        return 0;
+    }
+    const char *abi = orre_dispatch_word_signature(entry);
+    OrreNativeFunction native = orre_dispatch_lookup(session->dispatch, entry);
+    if (!native || !abi || strcmp(abi, "iip")) {
+        snprintf(error, capacity, "GC6E01 ARM64原作入口の関数表または型が一致しません。");
+        return 0;
+    }
+    Gc6e01Entry boot = {extra, (int32_t (*)(int32_t, void *))native, 0, error, capacity};
+    void *returned = NULL;
+    if (!orre_guest_stack_call(runtime->window, call_gc6e01_entry, &boot, &returned, error, capacity) ||
+        returned != &boot) return 0;
+    *exit_code = boot.exit_code;
+    return 1;
 }

@@ -8,7 +8,8 @@ import unittest
 
 NATIVE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(NATIVE / 'tools'))
-from colosseum_error_abi import CALLBACK, DECREMENTER_ADDRESS, DECREMENTER_HANDLER, UNIT, verify_decrementer_handler
+from colosseum_error_abi import (CALLBACK, DECREMENTER_ADDRESS, DECREMENTER_HANDLER, DECREMENTER_RETURN, UNIT,
+                                 normalize_decrementer_return, verify_decrementer_handler)
 from native_test_support import native_tools
 
 
@@ -21,14 +22,20 @@ REGISTRATION = f'''define void @{CALLBACK}(i32 %error, ptr %context, ...) {{
 }}
 declare void @__OSSetExceptionHandler(i32 noundef, ptr noundef) #1
 define void @{DECREMENTER_HANDLER}(i32 %exception, ptr %context) {{
+  call void @OSLoadContext(ptr noundef %context) #1
   ret void
 }}
+declare void @OSLoadContext(ptr)
 '''
 
 
 class ColosseumExceptionTests(unittest.TestCase):
     def test_fixed_registration_and_handler_abi(self):
         verify_decrementer_handler(UNIT, REGISTRATION)
+        self.assertEqual(normalize_decrementer_return(UNIT, REGISTRATION).count('@' + DECREMENTER_RETURN), 2)
+        with self.assertRaisesRegex(ValueError, '末尾'):
+            normalize_decrementer_return(UNIT, REGISTRATION.replace('#1\n  ret void\n}\ndeclare void @OSLoadContext',
+                                                                      '#1\n  call void @other()\n  ret void\n}\ndeclare void @OSLoadContext'))
         invalid = (
             ('unexpected_unit', REGISTRATION),
             (UNIT, REGISTRATION.replace(CALLBACK, 'another_callback')),
@@ -44,14 +51,15 @@ class ColosseumExceptionTests(unittest.TestCase):
     def test_registration_and_guest_context(self):
         core = NATIVE / 'core'
         _, cc, _, flags, env, extension = native_tools()
-        modules = ('colosseum_exception', 'runtime_core', 'function_dispatch', 'extra_image', 'guest_window', 'guest_access')
+        modules = ('colosseum_exception', 'runtime_core', 'function_dispatch', 'extra_image', 'guest_window', 'guest_access',
+                   'os_context')
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / ('colosseum-exception' + extension)
             subprocess.run([cc, *flags, '-std=c11', '-DORRE_RUNTIME_BUILD', '-Wall', '-Wextra', '-Werror',
                             '-I', core, NATIVE / 'tests/colosseum_exception_test.c',
                             *(core / (module + '.c') for module in modules), '-o', executable], env=env, check=True)
             subprocess.run([executable], env=env, check=True, timeout=10)
-            for reason in ('exception', 'type', 'pointer', 'owner', 'clear-owner'):
+            for reason in ('exception', 'type', 'pointer', 'owner', 'clear-owner', 'return-other-context'):
                 with self.subTest(reason=reason):
                     rejected = subprocess.run([executable, f'--reject-{reason}'], env=env, timeout=10)
                     self.assertEqual(rejected.returncode, 73)

@@ -1,5 +1,6 @@
 #include "colosseum_exception.h"
 #include "function_dispatch.h"
+#include "os_context.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +52,12 @@ int main(int argc, char **argv) {
             CHECK(orre_dispatch_release_current(&dispatch));
             __OSSetExceptionHandler(8, clear ? NULL : guest_handler);
         }
+        if (!strcmp(argv[1], "--reject-return-other-context")) {
+            __OSSetExceptionHandler(8, guest_handler);
+            OSSetCurrentContext(orre_guest_mem1(&window, 0x80010000, ORRE_CONTEXT_SIZE));
+            runtime.interrupts = 0;
+            orre_gc6e01_return_from_decrementer(orre_guest_mem1(&window, 0x80011000, ORRE_CONTEXT_SIZE));
+        }
         return 1;
     }
     CHECK(argc == 1);
@@ -66,6 +73,16 @@ int main(int argc, char **argv) {
     __OSSetExceptionHandler(8, guest_handler);
     CHECK(!memcmp(slots + 4, "\x80\x00\x64\xa0", 4));
     CHECK(orre_read_be32(slots) == 0x11223344 && orre_read_be32(slots + 8) == 0x55667788);
+    unsigned char *saved = orre_guest_mem1(&window, 0x80010000, ORRE_CONTEXT_SIZE);
+    CHECK(saved);
+    OSSetCurrentContext(saved);
+    saved[0x1a3] = 3;
+    orre_write_be32(saved + 408, 0x80004560);
+    runtime.interrupts = 0;
+    orre_gc6e01_return_from_decrementer(saved);
+    CHECK(OSGetCurrentContext() == saved && saved[0x1a3] == 1 &&
+          orre_read_be32(saved + 408) == 0x80004560 && !runtime.interrupts);
+    runtime.interrupts = 1;
     __OSSetExceptionHandler(8, NULL);
     CHECK(!orre_read_be32(slots + 4));
 

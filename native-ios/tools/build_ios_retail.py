@@ -139,7 +139,8 @@ def compile_app(app, work, root, renderer_source):
     objects = []
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
     sources += XD_TEXT_PACK_SOURCES + [XD_MESSAGE_SOURCE, APP / 'xd_japanese_session.m', APP / 'xd_field_slots.m']
-    sources += [NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c', 'xd_official_text.c')]
+    sources += [NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c',
+                                                     'xd_official_text.c', 'colosseum_boot_abi.c')]
     sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', APP / 'xd_touch_view.m', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:
         obj = work / f'{source.stem}.o'
@@ -255,6 +256,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_xd_startup_checkpoint', '_orre_disc_reader_open',
                 '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc',
                 '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view', '_orre_create_colosseum_boot_view',
+                '_orre_gc6e01_prepare_runtime',
                 '_OBJC_CLASS_$_OrreXdTextPack', '_OBJC_CLASS_$_OrreXdTextPackStore'}
     if not required <= symbols:
         raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')

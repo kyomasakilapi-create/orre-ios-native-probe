@@ -4,8 +4,9 @@ import re
 import subprocess
 
 from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
-from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_SETTER, ERROR_ADAPTER,
-                                 SETTER_ABI as ERROR_SETTER_ABI, normalize_error_handler, verify_decrementer_handler)
+from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_RETURN, DECREMENTER_RETURN_ABI, DECREMENTER_SETTER,
+                                 ERROR_ADAPTER, SETTER_ABI as ERROR_SETTER_ABI, normalize_decrementer_return,
+                                 normalize_error_handler)
 from colosseum_g1_hooks import OPTIONAL_HOOKS, remove_unavailable_optional_hooks
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (G1_MATRICES, LEGACY_UNIT, PROJECTIONS, check_g1_matrix_provider,
@@ -24,7 +25,7 @@ SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'os_threads',
                       'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection',
-                      'colosseum_stack_trace', 'colosseum_exception')
+                      'colosseum_stack_trace', 'colosseum_exception', 'guest_stack')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 HOST_ONLY_PAD = frozenset(('orre_touch_pad_snapshot', 'orre_touch_pad_set_state', 'orre_touch_pad_sample'))
 RESTORE = 'OSRestoreInterrupts'
@@ -212,7 +213,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('固定版のスタック診断の提供元または呼出元が一致しません')
     if os_utilities and exports.get(ERROR_ADAPTER) != ERROR_SETTER_ABI:
         raise ValueError('固定版の例外処理登録の提供元が一致しません')
-    if os_utilities and exports.get(DECREMENTER_SETTER) != DECREMENTER_ABI:
+    if os_utilities and (exports.get(DECREMENTER_SETTER) != DECREMENTER_ABI or
+                         exports.get(DECREMENTER_RETURN) != DECREMENTER_RETURN_ABI):
         raise ValueError('固定版のDecrementer例外登録の提供元が一致しません')
     if message_queue_host and (exports.get(QUEUE_INIT) != QUEUE_INIT_ABI or QUEUE_CALLS.keys() - units.keys()):
         raise ValueError('固定版のメッセージキュー初期化の提供元または呼出元が不足しています')
@@ -257,7 +259,9 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 normalized_error = normalize_error_handler(unit, text)
                 if normalized_error != text:
                     text = normalized[unit] = normalized_error
-                verify_decrementer_handler(unit, text)
+                decremented = normalize_decrementer_return(unit, text)
+                if decremented != text:
+                    text = normalized[unit] = decremented
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text
@@ -283,6 +287,10 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         context_switch = ir_dir / 'xd_gs_context_arm64.o'
         subprocess.run([*compiler, '-c', core / 'xd_gs_context_arm64.S', '-o', context_switch], check=True)
         provider_objects.append(context_switch)
+    if os_utilities:
+        stack_switch = ir_dir / 'guest_stack_arm64.o'
+        subprocess.run([*compiler, '-c', core / 'guest_stack_arm64.S', '-o', stack_switch], check=True)
+        provider_objects.append(stack_switch)
     replacements = {}
     for unit, text in {**normalized, **rewritten}.items():
         ir, obj = ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')

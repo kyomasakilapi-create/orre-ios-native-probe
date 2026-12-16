@@ -421,6 +421,7 @@ jobs:
           for phase, label in (('entry_and_title_roots', 'G1'),
                                ('boot_services_and_rel_roots', '起動サービス'),
                                ('boot_title_services', '起動サービスとタイトル'),
+                               ('boot_title_with_extra_image', '起動・タイトルと追加領域'),
                                ('boot_title_with_retained_registry', '起動・タイトル用の関数表')):
               for field, reason in (('undefined_symbols', '未解決'), ('duplicate_symbols', '重複')):
                   for symbol in report.get(phase, {}).get(field, []):

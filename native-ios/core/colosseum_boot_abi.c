@@ -28,6 +28,18 @@ int orre_gc6e01_arena_ready(const OrreRuntime *runtime) {
         orre_guest_main(window, low, high - low) && orre_guest_main(window, high, rel_size);
 }
 
+int orre_gc6e01_prepare_runtime(OrreRuntime *runtime, OrreGuestWindow *window, const OrreDiscBoot *boot,
+                                OrreClockNanoseconds clock, void *context) {
+    void *arena_high = orre_guest_main(window, COLO_REL_BASE, 0);
+    if (!arena_high || !orre_runtime_bind(runtime, window, boot, clock, context)) return 0;
+    OSSetArenaHi(arena_high);
+    if (!orre_gc6e01_arena_ready(runtime)) {
+        if (!orre_runtime_unbind(runtime)) abort();
+        return 0;
+    }
+    return 1;
+}
+
 uint32_t orre_gc6e01_gsmem_extra(void) {
     if (!orre_gc6e01_arena_ready(orre_runtime_current())) abort();
     return COLO_HEAP_EXTRA;

@@ -62,9 +62,16 @@ static void handle_decrementer(uint32_t exception, void *context) {
     abort();
 }
 
+static int32_t synthetic_game_entry(int32_t argc, void *argv) {
+    const OrreRuntime *runtime = orre_runtime_current();
+    if (argc || argv || !runtime || !runtime->window->stack_in_use) abort();
+    return 55;
+}
+
 const OrreFunctionEntry orre_colosseum_functions[] = {
     {0x80003100, completed, "synthetic", "", "v"},
     {0x80003104, (OrreNativeFunction)handle_xd_error, "synthetic fixed-argument handler", NULL, "vipii"},
+    {0x800055e0, (OrreNativeFunction)synthetic_game_entry, "synthetic entry", NULL, "iip"},
     {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
     {0x800064a0, (OrreNativeFunction)handle_decrementer, "synthetic decrementer handler", NULL, "vip"},
     {0x801bfd10, (OrreNativeFunction)post_retrace, "synthetic post retrace", NULL, "vi"},
@@ -301,7 +308,28 @@ int main(int argc, char **argv) {
     CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
                          orre_colosseum_functions, orre_colosseum_function_count));
     CHECK(!VIGetRetraceCount() && !VIGetCurrentFrameBuffer());
+    int32_t exit_code = -1;
+    CHECK(!orre_gc6e01_boot_session_call(&session, NULL, &extra, &exit_code, error, sizeof error));
+    CHECK(exit_code == -1 && extra.phase == 1);
+#if defined(__APPLE__) && defined(__aarch64__)
+    void *main_thread = orre_guest_mem1(&window, 0x80011400, 0x318);
+    void *idle_context = orre_guest_mem1(&window, 0x80011800, ORRE_CONTEXT_SIZE);
+    OrreThreads *threads = orre_threads_bind(&runtime, session.dispatch, main_thread, idle_context, error, sizeof error);
+    CHECK(threads);
+    OSInit();
+    runtime.xd_startup_diagnostic = NULL;
+    CHECK(orre_gc6e01_boot_session_call(&session, threads, &extra, &exit_code, error, sizeof error));
+    CHECK(exit_code == 55 && extra.phase == 2 && !window.stack_in_use);
+    CHECK(!orre_gc6e01_boot_session_call(&session, threads, &extra, &exit_code, error, sizeof error));
+    CHECK(orre_threads_shutdown(threads, error, sizeof error));
+#endif
     CHECK(!sdk.failed_lookup && orre_gc6e01_boot_session_unbind(&session) && orre_runtime_unbind(&runtime));
+    OrreDiscBoot short_arena = boot;
+    short_arena.arena_low = 0x81300000;
+    CHECK(!orre_gc6e01_prepare_runtime(&runtime, &window, &short_arena, clock_ns, &now));
+    CHECK(!orre_runtime_current() && !window.runtime_users);
+    CHECK(orre_gc6e01_prepare_runtime(&runtime, &window, &boot, clock_ns, &now));
+    CHECK(orre_gc6e01_arena_ready(&runtime) && orre_runtime_unbind(&runtime));
     orre_guest_window_close(&window);
     CHECK(!window.mem1);
     orre_disc_reader_close(reader);
