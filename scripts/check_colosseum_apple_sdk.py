@@ -37,7 +37,8 @@ def link_summary(result):
     if aliases := (result.get('shared_runtime') or {}).get('registry_aliases'):
         lines.append(f'関数表の可変長宣言を固定ABIへ接続: {aliases["functions"]}件、呼出し {aliases["units"]}単位')
     if scope := result.get('boot_title_with_retained_registry'):
-        lines.append(f'起動・タイトルのリンクで生存したDOL関数の登録: {scope["dol_entries"]}件')
+        image = '含む' if scope.get('with_extra_image') else '別検査'
+        lines.append(f'起動・タイトルのリンクで生存したDOL関数の登録: {scope["dol_entries"]}件、追加領域 {image}')
     return lines
 
 

@@ -289,16 +289,16 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
             result['boot_title_services'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=boot_title_roots, name='boot-title-services')
+            image_roots = (*boot_title_roots, 'orre_compiled_extra')
             if extra:
-                boot_title_roots = (*boot_title_roots, 'orre_compiled_extra')
                 result['boot_title_with_extra_image'] = strict_link(
                     command, directory, objects, True, apple_options=apple_options,
-                    roots=boot_title_roots, name='boot-title-extra-image')
-            complete_boot = 'boot_title_with_extra_image' if extra else 'boot_title_services'
-            if result[complete_boot]['exit_code'] == 0:
+                    roots=image_roots, name='boot-title-extra-image')
+            complete_boot = extra and result['boot_title_with_extra_image']['exit_code'] == 0
+            if complete_boot or result['boot_title_services']['exit_code'] == 0:
                 from build_colosseum_registry import build as build_registry
                 nm = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', 'nm', '-gUj',
-                                              directory / ('boot-title-extra-image.macho' if extra else 'boot-title-services.macho')],
+                                              directory / ('boot-title-extra-image.macho' if complete_boot else 'boot-title-services.macho')],
                                              text=True)
                 live = {name[1:] for name in nm.splitlines() if name.startswith('_')}
                 subset = directory / 'boot-title-registry'
@@ -307,11 +307,13 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                 if objects.count(original) != 1:
                     raise ValueError('置き換えるGC6E01の全関数表を確認できません')
                 scoped = [subset / 'function_registry.o' if obj == original else obj for obj in objects]
-                subset_roots = (*boot_title_roots, *BOOT_SESSION_ROOTS)
+                retained_roots = image_roots if complete_boot else boot_title_roots
+                subset_roots = (*retained_roots, *BOOT_SESSION_ROOTS)
                 result['boot_title_with_retained_registry'] = strict_link(
                     command, directory, scoped, True, apple_options=apple_options,
                     roots=subset_roots, name='boot-title-retained-registry')
                 result['boot_title_with_retained_registry']['dol_entries'] = summary['dol_entries']
+                result['boot_title_with_retained_registry']['with_extra_image'] = bool(complete_boot)
             result['boot_session_and_rel_roots'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=(*roots, *BOOT_SESSION_ROOTS), name='boot-session-rel')

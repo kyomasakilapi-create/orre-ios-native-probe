@@ -13,6 +13,8 @@
 - コロシアムのARM64セッションに `800055E0` の型付き原作呼出しを追加した。協調スレッド所有者、OS、描画セッションと追加領域を確認し、ゲストスタックで初期化と入口呼出しを1回だけ行う。Macの合成セッションで戻り値・再入拒否を確認する。厳格リンクでは追加領域の関数参照を含む段階を設けた。製品アプリでは固定版のMEM1に加え起動アリーナとREL領域を確認し、GC6E01の関数表登録前までを報告する。
 - ローカルの固定版IR（XD 552単位・GC6E01 1,633単位）では、`colo_game_main` を含めて両作品に同名の外部関数定義が3,892件あった。製品リンクでは原作側の名前を作品ごとに分け、共有SDKやMetalへは照合済みの入口から接続する。起動用だけに絞った関数表でも、残ったシンボルと実際の間接呼出しを確認してから原作実行を許可する。
 - ローカルの共通検査、合成GC6E01の権限・アリーナ・セッション・復帰、Bluetoothの5分相当の深さ制御・一時増加・緩やかな減少・遅延の算出が通った。無料MacではBluetoothの合成再生とXDの無ディスク90秒、iPhone SDKと配布を検証中。 [GC6E01のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044238) [build 55のMac検証と非公開配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044101)
+- `38ccd59` の無料MacでBluetoothの5分相当の合成試験、44.1kHzの合成変換、XDの無ディスク90秒、build 53・54の保存枠のbuild 55での復元、iPhone SDKリンクとIPA検査に合格した。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49737248484)
+- `d9d1717` のGC6E01 Mac検査で、合成ディスクのセッションからARM64の入口を呼び、終了値・二重呼出しの拒否・解除を確認した。起動サービス・タイトル・例外の未解決は0件になった。ゲストスタックが既存のGX FIFO提供元と重複したため、監査側の二重追加を除いた。全表＋起動セッションは1,178件、全オブジェクトは1,234件。起動から追加領域を保持した場合の未解決47件は、すべて直接呼び出しのない旧宣言から追加関数表へ入った別名だった。各関数ポインターの元アドレスとABIを照合する。追加領域の診断を続けながら、タイトル経路だけで保持されるDOL関数表も測る。 [GC6E01のMac結果](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044238)
 
 ## build 54に向けたコロシアムの起動準備
 

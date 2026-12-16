@@ -25,7 +25,7 @@ SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'os_threads',
                       'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection',
-                      'colosseum_stack_trace', 'colosseum_exception', 'guest_stack')
+                      'colosseum_stack_trace', 'colosseum_exception')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 HOST_ONLY_PAD = frozenset(('orre_touch_pad_snapshot', 'orre_touch_pad_set_state', 'orre_touch_pad_sample'))
 RESTORE = 'OSRestoreInterrupts'
@@ -287,10 +287,6 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         context_switch = ir_dir / 'xd_gs_context_arm64.o'
         subprocess.run([*compiler, '-c', core / 'xd_gs_context_arm64.S', '-o', context_switch], check=True)
         provider_objects.append(context_switch)
-    if os_utilities:
-        stack_switch = ir_dir / 'guest_stack_arm64.o'
-        subprocess.run([*compiler, '-c', core / 'guest_stack_arm64.S', '-o', stack_switch], check=True)
-        provider_objects.append(stack_switch)
     replacements = {}
     for unit, text in {**normalized, **rewritten}.items():
         ir, obj = ir_dir / (unit + '.ll'), ir_dir / (unit + '.o')
