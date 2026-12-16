@@ -26,6 +26,7 @@ DVD_FILE_ABI = {
     'DVDReadAsync': Signature(I32, (PTR, PTR, I32, I32, PTR, I32)),
     'DVDSeekAsyncPrio': Signature(I32, (PTR, I32, PTR, I32)),
     'DVDGetDriveStatus': Signature(I32, ()),
+    'DVDSetAutoFatalMessaging': Signature(Scalar('void'), (I32,)),
 }
 DVD_FILE_CALLERS = {
     'DVDConvertPathToEntrynum': {'game_gs_dvd_candidate_80167E64': 1},
@@ -41,12 +42,16 @@ DVD_FILE_CALLERS = {
     'DVDReadAsync': {'game_gs_dvd_candidate_80167E64': 1},
     'DVDSeekAsyncPrio': {'game_gs_dvd_candidate_80167040': 1},
     'DVDGetDriveStatus': {'game_gs_dvd_candidate_80167040': 1},
+    'DVDSetAutoFatalMessaging': {'game_gs_dvd_r47_prefix': 1},
 }
 DVD_ABI = {DVD_INIT: DVD_INIT_ABI, **DVD_FILE_ABI}
 DVD_CALLERS = {DVD_INIT: dict.fromkeys(DVD_INIT_CALLERS, 1), **DVD_FILE_CALLERS}
 VOID_CLOSE_UNITS = DVD_FILE_CALLERS['DVDClose'].keys() - {'dolphin_thp_THPPlayer'}
 VOID_CLOSE_DECLARE = re.compile(r'^(declare (?:dso_local )?)void (?=@DVDClose\()', re.M)
 VOID_CLOSE_CALL = re.compile(r'^( +)((?:(?:tail|notail) )?call )void (?=@DVDClose\()', re.M)
+AUTO_FATAL_UNIT = 'game_gs_dvd_r47_prefix'
+AUTO_FATAL_CALL = re.compile(r'^( +)(%[A-Za-z_.][-\w.]*) = call i32 (@DVDSetAutoFatalMessaging\(i32 noundef 1\) #\d+)$', re.M)
+AUTO_FATAL_DECLARATION = re.compile(r'^(declare (?:dso_local )?)i32 (?=@DVDSetAutoFatalMessaging\()', re.M)
 
 DVD_ROOTS = ('orre_dvd_bind', 'orre_dvd_shutdown')
 DVD_EXPORTS = {*DVD_ABI, *DVD_ROOTS, 'orre_dvd_unbind'}
@@ -84,6 +89,35 @@ def normalize_dvd_close(units, output, compiler):
         subprocess.run([*compiler, '-O2', '-Wno-override-module', '-c', path, '-o', obj], check=True)
         replacements[unit] = obj
     return replacements
+
+
+def normalize_auto_fatal_call(text):
+    functions = list(re.finditer(r'^define [^\n]*@GSdvdInit\([^\n]*\n(.*?)(?=^\})', text, re.M | re.S))
+    if len(functions) != 1:
+        raise ValueError('固定版のGSdvdInitを一意に確認できません')
+    init = functions[0]
+    body = init[1]
+    calls = list(AUTO_FATAL_CALL.finditer(body))
+    if len(calls) != 1 or len(re.findall(re.escape(calls[0][2]) + r'(?![-\w.])', body)) != 1:
+        raise ValueError('固定版でDVD自動エラー表示の戻り値が使われるか、呼出し数が一致しません')
+    body = AUTO_FATAL_CALL.sub(r'\g<1>call void \g<3>', body)
+    text = text[:init.start(1)] + body + text[init.end(1):]
+    text, declarations = AUTO_FATAL_DECLARATION.subn(r'\g<1>void ', text)
+    if declarations != 1:
+        raise ValueError('固定版のDVD自動エラー表示の宣言が一致しません')
+    return text
+
+
+def normalize_dvd_auto_fatal(units, output, compiler):
+    path, digest = units[AUTO_FATAL_UNIT]
+    source = path.read_bytes()
+    if hashlib.sha256(source).hexdigest() != digest:
+        raise ValueError('固定版のDVD自動エラー表示の呼出元IRが一致しません')
+    ir = output / (AUTO_FATAL_UNIT + '.ll')
+    ir.write_text(normalize_auto_fatal_call(source.decode('utf-8')), encoding='utf-8')
+    obj = ir.with_suffix('.o')
+    subprocess.run([*compiler, '-O2', '-Wno-override-module', '-c', ir, '-o', obj], check=True)
+    return {AUTO_FATAL_UNIT: obj}
 
 
 def verify_dvd_calls(units, signatures=DVD_ABI, expected=DVD_CALLERS):
@@ -168,7 +202,7 @@ APPLE_IOS_CLANG = ('xcrun', '--sdk', 'iphoneos', 'clang', '-arch', 'arm64', '-mi
 
 def build_dvd_providers(units, core, output, zstd, *, compiler=APPLE_IOS_CLANG):
     output.mkdir(exist_ok=True)
-    replacements = normalize_dvd_close(units, output, compiler)
+    replacements = {**normalize_dvd_close(units, output, compiler), **normalize_dvd_auto_fatal(units, output, compiler)}
     checked_units = dict(units)
     for unit, obj in replacements.items():
         path = obj.with_suffix('.ll')

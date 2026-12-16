@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_dvd_providers import DVD_FILE_ABI, DVD_INIT, DVD_INIT_ABI, DVD_INIT_CALLERS, verify_dvd_calls
+from colosseum_dvd_providers import (DVD_FILE_ABI, DVD_INIT, DVD_INIT_ABI, DVD_INIT_CALLERS,
+                                     normalize_auto_fatal_call, verify_dvd_calls)
 
 
 SOURCE = 'declare dso_local void @DVDInit() #1\n  call void @DVDInit() #2\n'
@@ -47,3 +48,19 @@ class ColosseumDvdTests(unittest.TestCase):
             self.verify({'file': source + call}, signatures, expected)
         with self.assertRaises(ValueError):
             self.verify({'file': source, 'alias': '@p = global ptr @DVDOpen\n'}, signatures, expected)
+
+    def test_auto_fatal_return_is_discarded_before_binding_void_provider(self):
+        name = 'DVDSetAutoFatalMessaging'
+        source = f'''define i32 @GSdvdInit() {{
+entry:
+  %old = call i32 @{name}(i32 noundef 1) #2
+  ret i32 0
+}}
+declare i32 @{name}(i32)
+'''
+        updated = normalize_auto_fatal_call(source)
+        self.assertIn(f'call void @{name}(i32 noundef 1)', updated)
+        expected = {name: {'init': 1}}
+        self.assertEqual(self.verify({'init': updated}, {name: DVD_FILE_ABI[name]}, expected), expected)
+        with self.assertRaisesRegex(ValueError, '戻り値'):
+            normalize_auto_fatal_call(source.replace('ret i32 0', 'ret i32 %old'))
