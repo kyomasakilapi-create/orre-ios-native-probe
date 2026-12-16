@@ -30,11 +30,14 @@ def report_failure_location(output):
 
 def link_summary(result):
     phases = ('all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots',
-              'entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_session_and_rel_roots')
+              'entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_title_services',
+              'boot_title_with_retained_registry', 'boot_session_and_rel_roots')
     lines = [f'{phase}: 未解決 {result[phase]["undefined_count"]}、重複 {result[phase]["duplicate_count"]}、'
              f'終了コード {result[phase]["exit_code"]}' for phase in phases if phase in result]
     if aliases := (result.get('shared_runtime') or {}).get('registry_aliases'):
         lines.append(f'関数表の可変長宣言を固定ABIへ接続: {aliases["functions"]}件、呼出し {aliases["units"]}単位')
+    if scope := result.get('boot_title_with_retained_registry'):
+        lines.append(f'起動・タイトルのリンクで生存したDOL関数の登録: {scope["dol_entries"]}件')
     return lines
 
 

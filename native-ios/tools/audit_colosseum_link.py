@@ -10,6 +10,7 @@ from colosseum_apple_sdk import (APPLE_LD, build_apple_media, metal_archive, par
                                  sdk_link_options)
 from colosseum_boot_providers import build_boot_providers
 from colosseum_dvd_providers import DVD_ROOTS, build_dvd_providers
+from colosseum_error_abi import CALLBACK, DECREMENTER_HANDLER
 from colosseum_g1_aliases import build_g1_aliases
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
 from colosseum_gx_fifo_init import build_gx_fifo_init_provider
@@ -28,6 +29,8 @@ from xd_static_tools import compiler, compiler_include, linker
 BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', 'orre_gc6e01_boot_session_unbind')
 BOOT_SERVICE_ROOTS = ('orre_gc6e01_boot_session_bind_with_functions', 'orre_gc6e01_boot_session_unbind')
 TITLE_ROOTS = ('fn_80020618', 'titleMenuMain')
+SESSION_PHASES = ('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_title_services',
+                  'boot_title_with_retained_registry', 'boot_session_and_rel_roots')
 
 
 def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=(), name=None):
@@ -281,6 +284,26 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
             result['boot_services_and_rel_roots'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=(*roots, *BOOT_SERVICE_ROOTS), name='boot-services-rel')
+            boot_title_roots = (*roots, *BOOT_SERVICE_ROOTS, *TITLE_ROOTS, CALLBACK, DECREMENTER_HANDLER)
+            result['boot_title_services'] = strict_link(
+                command, directory, objects, True, apple_options=apple_options,
+                roots=boot_title_roots, name='boot-title-services')
+            if result['boot_title_services']['exit_code'] == 0:
+                from build_colosseum_registry import build as build_registry
+                nm = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', 'nm', '-gUj',
+                                              directory / 'boot-title-services.macho'], text=True)
+                live = {name[1:] for name in nm.splitlines() if name.startswith('_')}
+                subset = directory / 'boot-title-registry'
+                summary = build_registry(root, clang, subset, live_symbols=live)
+                original = directory / 'rel-providers/registry/function_registry.o'
+                if objects.count(original) != 1:
+                    raise ValueError('置き換えるGC6E01の全関数表を確認できません')
+                scoped = [subset / 'function_registry.o' if obj == original else obj for obj in objects]
+                subset_roots = (*boot_title_roots, *BOOT_SESSION_ROOTS)
+                result['boot_title_with_retained_registry'] = strict_link(
+                    command, directory, scoped, True, apple_options=apple_options,
+                    roots=subset_roots, name='boot-title-retained-registry')
+                result['boot_title_with_retained_registry']['dol_entries'] = summary['dol_entries']
             result['boot_session_and_rel_roots'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=(*roots, *BOOT_SESSION_ROOTS), name='boot-session-rel')
@@ -289,7 +312,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
         dvd_symbols = {'_DVDInit', *('_' + symbol for symbol in DVD_ROOTS)}
         phases = ['all_objects', 'currently_reachable_from_entry', 'entry_and_rel_roots']
         if boot_session_included:
-            phases.extend(('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_session_and_rel_roots'))
+            phases.extend(phase for phase in SESSION_PHASES if phase in result)
         for phase in phases:
             link = result[phase]
             conflicts = dvd_symbols.intersection(link['undefined_symbols'] + link['duplicate_symbols'])
@@ -299,7 +322,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     report_path.write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     labels = ('all_objects', 'currently_reachable_from_entry') + (('entry_and_rel_roots',) if rel else ())
     if boot_session_included:
-        labels += ('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_session_and_rel_roots')
+        labels += tuple(label for label in SESSION_PHASES if label in result)
     for label in labels:
         counts = result[label]
         print(f'{label}: 未解決 {counts["undefined_count"]}、重複 {counts["duplicate_count"]}')

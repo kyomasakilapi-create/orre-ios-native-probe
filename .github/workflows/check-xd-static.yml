@@ -419,7 +419,9 @@ jobs:
           for line in lines:
               print(f'::notice title=GC6E01 strict link::{line}')
           for phase, label in (('entry_and_title_roots', 'G1'),
-                               ('boot_services_and_rel_roots', '起動サービス')):
+                               ('boot_services_and_rel_roots', '起動サービス'),
+                               ('boot_title_services', '起動サービスとタイトル'),
+                               ('boot_title_with_retained_registry', '起動・タイトル用の関数表')):
               for field, reason in (('undefined_symbols', '未解決'), ('duplicate_symbols', '重複')):
                   for symbol in report.get(phase, {}).get(field, []):
                       if re.fullmatch(r'[A-Za-z_.$][A-Za-z0-9_.$]*', symbol):

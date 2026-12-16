@@ -58,6 +58,8 @@
 - 可変長の旧宣言に加え、固定引数の旧宣言も全呼び出しと宣言の型が一致し、提供元との差が同じ整数幅変換で説明できる場合に限り接続した。全表の接続はローカル生成で197→463件。比較用のMach-O LLD全体リンク（Apple SDKなし）は未解決2,029→1,566件、新規未解決と重複は0件。 [タイトル経路の追加9件を含むMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49677991106)
 - `6d1b26d` のMac検証で、タイトル経路の未解決は9→0件、起動セッション＋全表は1,457→1,448件になった。タイトル経路は `fn_80005748__c1286` の重複1件でリンクできなかった。プレイ時間の整数戻り値を修正した結果、手動の別名接続に加えて、固定型が一致する別名の自動接続も同じシンボルを生成していた。ローカルの固定IRで自動接続が選ばれることを確認し、手動の接続を外した。 [Macの診断結果](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49677991106)
 - `24143c3` のMacでXDの無ディスク90秒、合成日本語・字形、build 53の保存枠のbuild 54での復元、起動報告74件、iPhoneアプリのリンクが通った。IPAの検査で、ファイル名と検査側はbuild 54だが `Info.plist` がbuild 53のままのため停止した。 `Info.plist` を54にし、生成・検査・配布で同じ版番号とファイル名を参照するようにした。配布は検査に合格した修正版で行う。 [Macの検証記録](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49678415822)
+- `511dbda` のMac検証で463別名を接続し、起動セッション＋全表は1,448→1,191件、全オブジェクトは1,513→1,247件。タイトル経路は、後から手動接続を外したプレイ時間の重複1件を除くと未解決0件。重複解消後の検査と、版番号修正後の配布を開始した。 [463別名のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49678937183) [重複解消後のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49679874337) [IPAの再検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49680472929)
+- 起動サービスとタイトルを一緒に厳格リンクする検査を追加した。成功時は、そのリンクで残ったDOL関数だけを型付き関数表に入れ、起動セッションともう一度リンクする。全表の検査も続ける。ローカルでは、起動入口と例外処理の3項目に絞った関数表をiOS ARM64へ生成し、25 RELの入口75件が含まれることを確認した。この方法で実際に間接呼出しされた関数は、実機の起動順で照合する。
 
 ## build 53の戦闘音の修正
 

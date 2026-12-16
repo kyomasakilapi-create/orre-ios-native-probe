@@ -103,7 +103,7 @@ def rel_functions_source(layouts):
     return '\n'.join(lines) + '\n'
 
 
-def build(root, clang=None, output=None):
+def build(root, clang=None, output=None, *, live_symbols=None):
     root = root.resolve()
     directory = root / 'build'
     build_dir = directory / 'native-port-colosseum-pin/build'
@@ -165,6 +165,13 @@ def build(root, clang=None, output=None):
         raise ValueError('固定版GC6E01の例外処理入口を登録できません')
     if dol.get(DECREMENTER_ADDRESS) != (DECREMENTER_HANDLER, DECREMENTER_ABI):
         raise ValueError('固定版GC6E01のDecrementer例外処理入口を登録できません')
+    all_dol_entries = len(dol)
+    if live_symbols is not None:
+        # The diagnostic table keeps only code already retained by a strict link.
+        # An unseen indirect target remains a lookup failure.
+        dol = {address: entry for address, entry in dol.items() if entry[0] in live_symbols}
+        if not {0x800055E0, CALLBACK_ADDRESS, DECREMENTER_ADDRESS} <= dol.keys():
+            raise ValueError('起動用の関数表に入口または例外処理がありません')
     # REL入口はDOL関数表から分け、実行時はロード済みのモジュールだけを検索する。
     for name, layout in modules.items():
         entries = {unique[address][0]: address for address in module_candidates[name] & unique.keys()
@@ -192,12 +199,13 @@ def build(root, clang=None, output=None):
         source.write_text(generated, encoding='utf-8')
         subprocess.run([*flags, '-c', source, '-o', source.with_suffix('.o')], check=True)
 
-    summary = {'disc_id': 'GC6E01', 'dol_entries': len(dol), 'rel_candidates': len(unique) - len(dol),
+    summary = {'disc_id': 'GC6E01', 'dol_entries': len(dol), 'rel_candidates': len(unique) - all_dol_entries,
                'ambiguous_addresses': sorted(address for address, names in candidates.items() if len(names) > 1),
                'unsupported_addresses': sorted(unsupported), 'address_refs_without_provider': sorted(uses - unique.keys())}
     (output / 'rel_candidates.json').write_text(json.dumps(rel_manifest, indent=2) + '\n', encoding='utf-8')
     summary_path.write_text(json.dumps(summary, indent=2) + '\n', encoding='utf-8')
     print(f'GC6E01: DOL登録 {len(dol)}、REL候補 {summary["rel_candidates"]}、未登録の関数アドレス参照 {len(uses - unique.keys())}')
+    return summary
 
 
 if __name__ == '__main__':
