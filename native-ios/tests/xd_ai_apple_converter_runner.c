@@ -227,6 +227,63 @@ static int check_clock_steering(int ppm) {
     return total + 1 >= expected && total <= expected + 1;
 }
 
+static void set_mock_depth(QueueCallbacks *callbacks, unsigned depth) {
+    atomic_store(&callbacks->available, (1u << (callbacks->capacity - depth)) - 1);
+}
+
+static int check_bluetooth_delay(void) {
+    dispatch_semaphore_t wake = dispatch_semaphore_create(0);
+    if (!wake) return 0;
+    QueueCallbacks callbacks = {.capacity = BT_MAX_TARGET + 1, .target = TARGET_BUFFERS};
+    AppleAudio audio = {.wake = wake, .callbacks = &callbacks, .output = ORRE_AUDIO_ROUTE_A2DP,
+                        .target = TARGET_BUFFERS, .started = 1};
+    OrreAudioDelay *delay = &audio.route_delay[ORRE_AUDIO_ROUTE_A2DP];
+    uint64_t now = 1000000000;
+    int ok = queue_limit(&audio) == 7;
+    for (unsigned i = 0; i < 300 * BUFFERS_PER_SECOND; ++i) {
+        set_mock_depth(&callbacks, 5);
+        observe_bluetooth_depth(&audio, now, false);
+        set_mock_depth(&callbacks, 7);
+        observe_bluetooth_depth(&audio, now + 5000000, false);
+        now += bt_shortfall_interval;
+    }
+    ok &= audio.target == 6 && !delay->target_misses && !delay->raised_for_miss;
+    set_mock_depth(&callbacks, 5);
+    observe_bluetooth_depth(&audio, now, false);
+    observe_bluetooth_depth(&audio, now + bt_shortfall_interval, false);
+    observe_bluetooth_depth(&audio, now + 2 * bt_shortfall_interval, false);
+    ok &= audio.target == 7 && queue_limit(&audio) == 8 && delay->target_misses == 1 && delay->raised_for_miss == 1;
+    set_mock_depth(&callbacks, 7);
+    now += bt_raise_interval + bt_shortfall_interval;
+    observe_bluetooth_depth(&audio, now, false);
+    set_mock_depth(&callbacks, 1);
+    observe_bluetooth_depth(&audio, ++now, true);
+    ok &= audio.target == 8 && delay->target_misses == 2 && delay->raised_for_silence == 1;
+    set_mock_depth(&callbacks, 8);
+    observe_bluetooth_depth(&audio, ++now, false);
+    observe_bluetooth_depth(&audio, now += bt_stable_interval, false);
+    observe_bluetooth_depth(&audio, now + bt_stable_interval, false);
+    ok &= audio.target == 6 && queue_limit(&audio) == 7 && delay->lowered == 2;
+
+    const uint32_t generation = orre_ai_apple_session_changed(44100, 1, ORRE_AUDIO_ROUTE_A2DP, 0.2, 0.010);
+    audio.route = atomic_load(&session_snapshot);
+    audio.queue = (AudioQueueRef)(uintptr_t)1; // Delay snapshot only. No AudioQueue calls.
+    audio.device_rate = 44100;
+    audio.queue_frames = 882;
+    audio.staged_frames = 220;
+    audio.pending_report_frames = ORRE_AI_BLOCK;
+    measure_queue_delay(&audio, 7);
+    ok &= delay->generation == generation && delay->timing_available && delay->output_us == 200000 &&
+        delay->io_us == 10000 && delay->app_us == 149988;
+    audio.queue = NULL;
+    audio.callbacks = NULL;
+    orre_ai_apple_session_changed(48000, 1, ORRE_AUDIO_ROUTE_SPEAKER, 0.01, 0.005);
+    ok &= sync_session(&audio) && audio.target == TARGET_BUFFERS && audio.output == ORRE_AUDIO_ROUTE_SPEAKER &&
+        delay->target_misses == 2 && !audio.bt_last_raise;
+    dispatch_release(wake);
+    return ok;
+}
+
 static int check_output_worker(void) {
     AppleOutput *output = calloc(1, sizeof *output);
     if (!output) return 0;
@@ -254,10 +311,7 @@ static int check_output_worker(void) {
 int main(void) {
     OrreAudioMetrics sine = {0}, square = {0};
     OrreAudioMetrics bluetooth = {0};
-    const int bluetooth_ok = check_signal(&bluetooth, 0, 44100) &&
-        target_for_route(ORRE_AUDIO_ROUTE_SPEAKER, 0.2, 0.01) == 6 &&
-        target_for_route(ORRE_AUDIO_ROUTE_A2DP, 0.2, 0.01) == 17 &&
-        target_for_route(ORRE_AUDIO_ROUTE_A2DP, 1, 0.01) == BUFFERS - 2;
+    const int bluetooth_ok = check_signal(&bluetooth, 0, 44100) && check_bluetooth_delay();
     const int sine_ok = check_signal(&sine, 0, DEVICE_RATE);
     const int square_ok = check_signal(&square, 1, DEVICE_RATE);
     const int rails_ok = check_rails();
@@ -269,12 +323,13 @@ int main(void) {
     if (!clock_ok || !worker_ok) fprintf(stderr, "PCM clock or worker hand-off failed\n");
     if (!gain_ok) fprintf(stderr, "AudioQueue secondary audio gain failed\n");
     if (!refill_ok || !disposed_window_ok) fprintf(stderr, "AudioQueue refill pressure counters failed\n");
+    if (!bluetooth_ok) fprintf(stderr, "Bluetooth pressure adaptation or latency accounting failed\n");
     printf("{\"input_hz\":32000,\"output_hz\":48000,\"signed_rail_check\":%s,\"queue_pressure_check\":%s,"
-           "\"clock_5min\":%s,\"worker_handoff\":%s,"
+           "\"clock_5min\":%s,\"worker_handoff\":%s,\"bluetooth_delay\":%s,"
            "\"sine\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "},"
            "\"square\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "}}\n",
            rails_ok ? "true" : "false", refill_ok && disposed_window_ok ? "true" : "false",
-           clock_ok ? "true" : "false", worker_ok ? "true" : "false",
+           clock_ok ? "true" : "false", worker_ok ? "true" : "false", bluetooth_ok ? "true" : "false",
            sine.output_samples, sine.output_rail_positive, sine.output_rail_negative,
            square.output_samples, square.output_rail_positive, square.output_rail_negative);
     return !(sine_ok && square_ok && rails_ok && refill_ok && disposed_window_ok && gain_ok && bluetooth_ok && clock_ok && worker_ok);

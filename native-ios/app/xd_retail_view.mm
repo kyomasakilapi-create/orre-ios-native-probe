@@ -1471,10 +1471,11 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     else if ([category isEqualToString:AVAudioSessionCategoryAmbient]) category = @"ambient";
     BOOL playInSilentMode = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioInSilentModeSetting];
     [bootLog() recordPhase:[NSString stringWithFormat:
-        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld カテゴリ %@ マナーモードでも音を出す %@ ほかのアプリの音を優先 %@ ほかのアプリの音 %@",
+        @"音声経路｜%@ 出力 %@ %uHz 再生許可%d 世代%u セッションエラー%ld カテゴリ %@ マナーモードでも音を出す %@ ほかのアプリの音を優先 %@ ほかのアプリの音 %@ ／ iOS出力遅延 %.1fms・I/O周期 %.1fms",
         reason, types.count ? [types componentsJoinedByString:@"＋"] : @"なし",
         sampleRate, playable != NO, _audioPublishedGeneration, (long)error.code, category, playInSilentMode ? @"オン" : @"オフ",
-        prioritizeOthers ? @"オン" : @"オフ", _secondaryAudio ? @"あり" : @"なし"]];
+        prioritizeOthers ? @"オン" : @"オフ", _secondaryAudio ? @"あり" : @"なし",
+        session.outputLatency * 1000, session.IOBufferDuration * 1000]];
 }
 
 - (void)activateRetailAudioSession:(NSString *)reason configure:(BOOL)configure {
@@ -2036,7 +2037,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         }
         if (audio.target_buffers && audio.minimum_buffers >= 0)
             audioDepth = [NSString stringWithFormat:
-                @"%u秒時点｜目標 %u ／ 実測最少 %d ／ 最新 %u ／ 目標を下回った回数 %u ／ 再充填完了 %u ／ 補充無音 %u",
+                @"%u秒時点｜目標 %u ／ 実測最少 %d ／ 最新 %u ／ 目標境界の通過 %u（通常の返却を含む） ／ 再充填完了 %u ／ 補充無音 %u",
                 sampleSecond, audio.target_buffers, audio.minimum_buffers, audio.queued,
                 audio.low_events, audio.recoveries, audio.silence_buffers];
         if (audioDepth) {
@@ -2048,6 +2049,18 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 if (silence.count && silence.first_ns >= _inputStartNs)
                     [byOutput appendFormat:@"（初回 %.3f秒、最終 %.3f秒）",
                         double(silence.first_ns - _inputStartNs) / 1e9, double(silence.last_ns - _inputStartNs) / 1e9];
+                const OrreAudioDelay &delay = audio.route_delay[output];
+                if (!delay.generation) continue;
+                [byOutput appendFormat:@"\n音声遅延｜%@ 世代%u 目標%u個 ／ アプリ保持推定 %.1fms",
+                    labels[output], delay.generation, delay.target, delay.app_us / 1000.0];
+                if (delay.timing_available)
+                    [byOutput appendFormat:@" ／ iOS出力 %.1fms・I/O周期 %.1fms ／ 合計推定 %.1fms",
+                        delay.output_us / 1000.0, delay.io_us / 1000.0,
+                        (delay.app_us + delay.output_us + delay.io_us) / 1000.0];
+                else [byOutput appendString:@" ／ iOS出力とI/O周期は未計測"];
+                if (output == ORRE_AUDIO_ROUTE_A2DP)
+                    [byOutput appendFormat:@" ／ 目標割れ（20ms持続または補充無音）%u ／ 自動増加 不足 %u・無音 %u ／ 自動減少 %u",
+                        delay.target_misses, delay.raised_for_miss, delay.raised_for_silence, delay.lowered];
             }
             audioDepth = byOutput;
         }
@@ -2220,10 +2233,19 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         NSString *minimum = audio.window_minimum_buffers >= 0 ?
             [NSString stringWithFormat:@"%d", audio.window_minimum_buffers] : @"—";
         sample = [sample stringByAppendingFormat:
-            @" ／ キュー世代%u 再構築%u PCM投入%u 最大間隔%.1fms 返却%u 最少%@ 目標割れ+%u 補充域%u 全返却%u 補充無音%u",
+            @" ／ キュー世代%u 再構築%u PCM投入%u 最大間隔%.1fms 返却%u 最少%@ 目標境界+%u 補充域%u 全返却%u 補充無音%u",
             audio.session_generation, audio.queue_rebuilds, audio.pcm_enqueued,
             double(audio.pcm_enqueue_max_gap_ns) / 1e6, audio.returned, minimum, audio.window_target_crossings,
             audio.window_shallow_returns, audio.drained, audio.refill_silence];
+        for (unsigned route = 0; route < ORRE_AUDIO_ROUTE_COUNT; ++route) {
+            const OrreAudioDelay &delay = audio.route_delay[route];
+            if (!delay.generation || delay.generation != audio.session_generation) continue;
+            sample = [sample stringByAppendingFormat:@" ／ アプリ保持 %.1fms", delay.app_us / 1000.0];
+            if (route == ORRE_AUDIO_ROUTE_A2DP)
+                sample = [sample stringByAppendingFormat:@" BT目標割れ累計%u 増加累計%llu 減少累計%u",
+                    delay.target_misses, serial((uint64_t)delay.raised_for_miss + delay.raised_for_silence), delay.lowered];
+            break;
+        }
     }
     if (_requestedLoadSlot) {
         NSString *load = _resumePlayableAt ? [NSString stringWithFormat:@"枠復元後 +%.1fs", MAX(0, now - _resumePlayableAt)] :

@@ -11,14 +11,18 @@
 #include <string.h>
 
 enum {
-    BUFFERS = 24, TARGET_BUFFERS = 6, RATE_MASK = (1u << 20) - 1, TARGET_SHIFT = 20, OUTPUT_SHIFT = 25,
+    BUFFERS = 24, TARGET_BUFFERS = 6, BT_MAX_TARGET = 12, RATE_MASK = (1u << 20) - 1, OUTPUT_SHIFT = 25,
     BUFFERS_PER_SECOND = 50, CHANNELS = 2, FRAME_BYTES = CHANNELS * sizeof(int16_t),
     INPUT_EXHAUSTED = -64001, QUEUE_STATE_ALLOC_FAILED = -108,
     MAX_CLOCK_PPM = 1500, CLOCK_UNIT = 1000000, FADE_FRAMES = 64,
 };
 static const uint32_t session_playable = UINT32_C(1) << 31;
 static const uint64_t retry_interval = UINT64_C(250000000);
+static const uint64_t bt_shortfall_interval = UINT64_C(20000000);
+static const uint64_t bt_raise_interval = UINT64_C(5000000000);
+static const uint64_t bt_stable_interval = UINT64_C(90000000000);
 static atomic_uint_fast64_t session_snapshot;
+static atomic_uint_fast64_t session_timing;
 static atomic_bool output_muted;
 
 void orre_ai_apple_set_output_muted(int muted) {
@@ -27,7 +31,8 @@ void orre_ai_apple_set_output_muted(int muted) {
 
 typedef struct {
     AudioQueueBufferRef buffers[BUFFERS];
-    unsigned capacity, target, refill_floor;
+    unsigned capacity, refill_floor;
+    atomic_uint target;
     atomic_uint available, audible;
     atomic_uint_fast64_t played_frames;
     atomic_uint returned, drained, low_events, shallow_returns, min_depth, window_min_depth;
@@ -49,10 +54,14 @@ typedef struct {
     unsigned input_buffer;
     uint32_t device_rate, queue_frames, staged_frames;
     uint32_t queue_rebuilds, dropped_frames, failures, returned, drained;
+    uint32_t pending_report_frames;
     uint32_t low_events, reported_low_events, recovered, silence_buffers, min_depth, window_min_depth;
     bool refilling, applied_mute;
     unsigned target, output;
     OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
+    OrreAudioDelay route_delay[ORRE_AUDIO_ROUTE_COUNT];
+    uint64_t bt_below_since, bt_stable_since, bt_last_raise;
+    bool bt_shortfall_reported;
     uint64_t output_samples, output_rail_positive, output_rail_negative;
     uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
     uint64_t first_pcm_ns, play_ns, refill_first_ns;
@@ -65,14 +74,9 @@ typedef struct {
     int started, primed, reported_pcm, prepared_before, measure_output, playback_ended;
 } AppleAudio;
 
-static unsigned target_for_route(unsigned output, double latency, double io) {
-    if (output != ORRE_AUDIO_ROUTE_A2DP) return TARGET_BUFFERS;
-    // Reserve six buffers of PCM plus the route latency and one hardware I/O period.
-    double extra = (latency + io) * BUFFERS_PER_SECOND;
-    if (extra >= BUFFERS - TARGET_BUFFERS - 2) return BUFFERS - 2;
-    if (!(extra > 0)) return TARGET_BUFFERS + 1;
-    unsigned whole = (unsigned)extra;
-    return TARGET_BUFFERS + whole + (extra > whole);
+static uint32_t timing_units(double seconds) {
+    if (!(seconds >= 0) || seconds >= 6.5535) return UINT16_MAX;
+    return (uint32_t)(seconds * 10000 + 0.5);
 }
 
 uint32_t orre_ai_apple_session_changed(uint32_t rate, int playable, unsigned output, double latency, double io) {
@@ -80,9 +84,10 @@ uint32_t orre_ai_apple_session_changed(uint32_t rate, int playable, unsigned out
     uint32_t generation = (uint32_t)(current >> 32) + 1;
     if (!generation) generation = 1;
     if (output >= ORRE_AUDIO_ROUTE_COUNT) output = ORRE_AUDIO_ROUTE_OTHER;
-    uint32_t device = (rate & RATE_MASK) | (target_for_route(output, latency, io) << TARGET_SHIFT) |
-                      (output << OUTPUT_SHIFT);
+    uint32_t device = (rate & RATE_MASK) | (output << OUTPUT_SHIFT);
     if (playable && rate && rate <= RATE_MASK) device |= session_playable;
+    atomic_store_explicit(&session_timing, (uint64_t)generation << 32 | timing_units(latency) << 16 | timing_units(io),
+                          memory_order_release);
     atomic_store_explicit(&session_snapshot, (uint64_t)generation << 32 | device, memory_order_release);
     return generation;
 }
@@ -109,7 +114,7 @@ static void completed(void *context, AudioQueueRef queue, AudioQueueBufferRef bu
                 if (!depth) atomic_fetch_add_explicit(&callbacks->drained, 1, memory_order_relaxed);
                 if (depth < callbacks->refill_floor)
                     atomic_fetch_add_explicit(&callbacks->shallow_returns, 1, memory_order_relaxed);
-                if (before == callbacks->target)
+                if (before == atomic_load_explicit(&callbacks->target, memory_order_relaxed))
                     atomic_fetch_add_explicit(&callbacks->low_events, 1, memory_order_relaxed);
                 unsigned minimum = atomic_load_explicit(&callbacks->min_depth, memory_order_relaxed);
                 while (depth < minimum && !atomic_compare_exchange_weak_explicit(
@@ -189,6 +194,8 @@ static void stop(void *context) {
     audio->clock_phase = audio->clock_ppm = audio->clock_error_samples = audio->clock_observations = 0;
     audio->clock_update_at = audio->starvation_started = 0;
     audio->clock_last_error = 0;
+    audio->bt_stable_since = audio->bt_below_since = 0;
+    audio->bt_shortfall_reported = false;
     audio->primed = 0;
     audio->retry_at = audio->running_check_at = 0;
     audio->reported_pcm = 0;
@@ -209,7 +216,8 @@ static int sync_session(AppleAudio *audio) {
         audio->route = route;
         audio->first_pcm_ns = audio->play_ns = 0;
         audio->device_rate = (uint32_t)route & RATE_MASK;
-        audio->target = ((uint32_t)route >> TARGET_SHIFT) & 31u;
+        audio->target = TARGET_BUFFERS;
+        audio->bt_last_raise = 0;
         audio->output = ((uint32_t)route >> OUTPUT_SHIFT) & 3u;
     }
     // The macOS runner has no AVAudioSession and uses its existing 32 kHz stream.
@@ -247,8 +255,8 @@ static OSStatus prepare(AppleAudio *audio) {
     QueueCallbacks *callbacks = calloc(1, sizeof *callbacks);
     if (!callbacks) return QUEUE_STATE_ALLOC_FAILED;
     audio->callbacks = callbacks;
-    callbacks->target = audio->target;
-    callbacks->capacity = audio->target + 2;
+    atomic_init(&callbacks->target, audio->target);
+    callbacks->capacity = audio->wake && audio->output == ORRE_AUDIO_ROUTE_A2DP ? BT_MAX_TARGET + 1 : audio->target + 2;
     callbacks->refill_floor = playback_refill_floor(audio->output);
     callbacks->wake = audio->wake;
     if (callbacks->wake) dispatch_retain(callbacks->wake);
@@ -412,6 +420,47 @@ static unsigned queue_depth(const AppleAudio *audio) {
         atomic_load_explicit(&audio->callbacks->available, memory_order_acquire));
 }
 
+static unsigned queue_limit(const AppleAudio *audio) {
+    return audio->wake && audio->output == ORRE_AUDIO_ROUTE_A2DP ? audio->target + 1 : audio->callbacks->capacity;
+}
+
+static void set_queue_target(AppleAudio *audio, unsigned target) {
+    audio->target = target;
+    atomic_store_explicit(&audio->callbacks->target, target, memory_order_relaxed);
+    audio->clock_error_samples = audio->clock_observations = 0;
+    audio->clock_update_at = 0;
+}
+
+static void observe_bluetooth_depth(AppleAudio *audio, uint64_t now, bool padded) {
+    if (!audio->wake || audio->output != ORRE_AUDIO_ROUTE_A2DP || !audio->started) return;
+    OrreAudioDelay *delay = &audio->route_delay[ORRE_AUDIO_ROUTE_A2DP];
+    if (!padded && queue_depth(audio) >= audio->target) {
+        audio->bt_below_since = 0;
+        audio->bt_shortfall_reported = false;
+        if (!audio->bt_stable_since) audio->bt_stable_since = now;
+        if (audio->target > TARGET_BUFFERS && now - audio->bt_stable_since >= bt_stable_interval) {
+            set_queue_target(audio, audio->target - 1);
+            audio->bt_stable_since = now;
+            ++delay->lowered;
+        }
+        return;
+    }
+    if (!audio->bt_below_since) audio->bt_below_since = now;
+    const bool sustained = now - audio->bt_below_since >= bt_shortfall_interval;
+    if (!padded && (!sustained || audio->bt_shortfall_reported)) return;
+    if (!audio->bt_shortfall_reported) ++delay->target_misses;
+    audio->bt_shortfall_reported = true;
+    audio->bt_stable_since = 0;
+    // Change only the amount of real PCM admitted. Existing PCM stays in order.
+    if (audio->target < BT_MAX_TARGET &&
+        (!audio->bt_last_raise || now - audio->bt_last_raise >= bt_raise_interval)) {
+        set_queue_target(audio, audio->target + 1);
+        audio->bt_last_raise = now;
+        if (padded) ++delay->raised_for_silence;
+        else ++delay->raised_for_miss;
+    }
+}
+
 // Slowly steer the guest PCM towards the hardware queue with headroom for the next return.
 static void update_clock(AppleAudio *audio, uint64_t now) {
     if (!audio->wake || !audio->started) return;
@@ -465,6 +514,7 @@ static void refill(AppleAudio *audio) {
         if (!audio->started || queue_depth(audio) != 0 || audio->starvation_started) return;
         if (!enqueue(audio, true)) return;
         const uint64_t now = orre_host_monotonic_ns(NULL);
+        observe_bluetooth_depth(audio, now, true);
         if (!audio->starvation_started) audio->starvation_started = now;
         if (!audio->refill_first_ns) audio->refill_first_ns = now;
         audio->refill_last_ns = now;
@@ -542,6 +592,8 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
             audio->refilling = true;
             audio->started = 0;
             audio->playback_ended = 1;
+            audio->bt_stable_since = audio->bt_below_since = 0;
+            audio->bt_shortfall_reported = false;
             atomic_store_explicit(&audio->callbacks->monitor_drain, false, memory_order_relaxed);
         }
     }
@@ -571,7 +623,7 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     }
 
     if (!audio->wake) refill(audio);
-    const unsigned prime = audio->wake ? audio->callbacks->capacity : audio->target;
+    const unsigned prime = audio->wake ? queue_limit(audio) : audio->target;
     if (!audio->started && mute_ready &&
         queue_depth(audio) >= prime && now >= audio->retry_at) {
         const uint64_t started = audio->measure_output ? orre_host_monotonic_ns(NULL) : 0;
@@ -593,6 +645,26 @@ static void submit(void *context, const int16_t *samples, size_t frames) {
     }
 }
 
+static void measure_queue_delay(AppleAudio *audio, unsigned queued) {
+    if (!audio->queue || !audio->device_rate) return;
+    OrreAudioDelay *delay = &audio->route_delay[audio->output];
+    const uint32_t generation = (uint32_t)(audio->route >> 32);
+    if (delay->generation != generation) delay->timing_available = 0;
+    delay->generation = generation;
+    delay->target = audio->target;
+    // The callback only reports whole returned buffers. This counts a playing buffer in full.
+    const uint64_t frames = (uint64_t)queued * audio->queue_frames + audio->staged_frames;
+    delay->app_us = (uint32_t)(frames * CLOCK_UNIT / audio->device_rate +
+                              (uint64_t)audio->pending_report_frames * CLOCK_UNIT / ORRE_AI_RATE);
+    const uint64_t timing = atomic_load_explicit(&session_timing, memory_order_acquire);
+    const uint32_t output = (timing >> 16) & UINT16_MAX, io = timing & UINT16_MAX;
+    if (generation && (timing >> 32) == generation && output != UINT16_MAX && io != UINT16_MAX) {
+        delay->output_us = output * 100;
+        delay->io_us = io * 100;
+        delay->timing_available = 1;
+    }
+}
+
 static void metrics(void *context, OrreAudioMetrics *summary) {
     AppleAudio *audio = context;
     // Collecting a report must not stop or dispose a queue on the render path.
@@ -600,8 +672,10 @@ static void metrics(void *context, OrreAudioMetrics *summary) {
         atomic_load_explicit(&session_snapshot, memory_order_acquire);
     summary->queued = audio->queue ?
         queue_depth(audio) : 0;
-    summary->target_buffers = route ? ((uint32_t)route >> TARGET_SHIFT) & 31u : TARGET_BUFFERS;
+    summary->target_buffers = audio->target ? audio->target : TARGET_BUFFERS;
     memcpy(summary->route_silence, audio->route_silence, sizeof summary->route_silence);
+    measure_queue_delay(audio, summary->queued);
+    memcpy(summary->route_delay, audio->route_delay, sizeof summary->route_delay);
     summary->low_events = audio->low_events;
     unsigned minimum = audio->min_depth;
     if (audio->callbacks) {
@@ -736,7 +810,7 @@ static void *output_worker(void *context) {
                 return NULL;
             }
             const bool playable = sync_session(sink);
-            const bool space = !sink->callbacks || queue_depth(sink) < sink->callbacks->capacity;
+            const bool space = !sink->callbacks || queue_depth(sink) < queue_limit(sink);
             pthread_mutex_lock(&output->input);
             const bool have_pcm = space && !output->reset && output->count > 0;
             if (have_pcm) {
@@ -751,6 +825,8 @@ static void *output_worker(void *context) {
                 update_output_gain(sink);
                 refill(sink);
             }
+            if (sink->started && sink->output == ORRE_AUDIO_ROUTE_A2DP)
+                observe_bluetooth_depth(sink, orre_host_monotonic_ns(NULL), false);
             pthread_mutex_unlock(&output->device);
             if (!have_pcm) break;
         }
@@ -784,6 +860,18 @@ static void worker_stop(void *context) {
     dispatch_semaphore_signal(output->sink.wake);
 }
 
+static uint32_t input_metrics(AppleOutput *output, OrreAudioMetrics *summary) {
+    uint32_t frames = 0;
+    pthread_mutex_lock(&output->input);
+    for (unsigned i = 0; i < output->count; ++i)
+        frames += output->ring[(output->head + i) % PCM_RING_BLOCKS].frames;
+    summary->pcm_ring_depth = output->count;
+    summary->pcm_ring_overflows = output->overflows;
+    output->overflows = 0;
+    pthread_mutex_unlock(&output->input);
+    return frames;
+}
+
 static void worker_metrics(void *context, OrreAudioMetrics *summary) {
     AppleOutput *output = context;
     AppleAudio *sink = &output->sink;
@@ -791,6 +879,7 @@ static void worker_metrics(void *context, OrreAudioMetrics *summary) {
     if (!pthread_mutex_trylock(&output->device)) {
         const unsigned output_route = sink->output;
         const uint64_t last_silence = sink->refill_last_ns;
+        sink->pending_report_frames = input_metrics(output, summary);
         metrics(sink, summary);
         pthread_mutex_unlock(&output->device);
         if (summary->refill_silence && summary->trace_count < ORRE_AUDIO_TRACE_CAPACITY)
@@ -806,6 +895,7 @@ static void worker_metrics(void *context, OrreAudioMetrics *summary) {
         output->recent.silence_buffers = summary->silence_buffers;
         output->recent.recoveries = summary->recoveries;
         memcpy(output->recent.route_silence, summary->route_silence, sizeof summary->route_silence);
+        memcpy(output->recent.route_delay, summary->route_delay, sizeof summary->route_delay);
     } else {
         summary->queued = output->recent.queued;
         summary->target_buffers = output->recent.target_buffers;
@@ -818,12 +908,9 @@ static void worker_metrics(void *context, OrreAudioMetrics *summary) {
         summary->minimum_buffers = summary->window_minimum_buffers = -1;
         summary->queue_metrics_deferred = 1;
         memcpy(summary->route_silence, output->recent.route_silence, sizeof summary->route_silence);
+        memcpy(summary->route_delay, output->recent.route_delay, sizeof summary->route_delay);
+        input_metrics(output, summary);
     }
-    pthread_mutex_lock(&output->input);
-    summary->pcm_ring_depth = output->count;
-    summary->pcm_ring_overflows = output->overflows;
-    output->overflows = 0;
-    pthread_mutex_unlock(&output->input);
 }
 
 static void worker_dispose(void *context) {

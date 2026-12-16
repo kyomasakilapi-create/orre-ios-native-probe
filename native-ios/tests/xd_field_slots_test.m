@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { Build = 42, Build53 = 53, Build54 = 54, Map = 77, Seed = 0x12345678, Position = 0x20, Party = 0x40, Flags = 0x80 };
+enum { Build = 42, Build53 = 53, Build54 = 54, Build55 = 55, Map = 77, Seed = 0x12345678, Position = 0x20, Party = 0x40, Flags = 0x80 };
 
 @interface FieldFixture : NSObject
 @property(nonatomic, strong) NSURL *root;
@@ -83,7 +83,7 @@ static void original_session(FieldFixture *fixture, BOOL save) {
         fixture.requested = NO;
         memset(guest, 0xba, ORRE_XD_FIELD_SAVE_BYTES);
     } else {
-        fixture.restore = OrreXdFieldSlotRead(fixture.root, fixture.slot, &disc, Build54, NULL);
+        fixture.restore = OrreXdFieldSlotRead(fixture.root, fixture.slot, &disc, Build55, NULL);
         assert(fixture.restore && orre_xd_field_pending());
         assert(orre_xd_field_load(NULL) == Map + fixture.slot);
         assert(!orre_xd_field_load(guest));
@@ -131,7 +131,7 @@ int main(void) {
         assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 4, NULL));
         assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build + 10, NULL));
         assert(OrreXdFieldSlotRead(fixture.root, 1, &disc, Build53, NULL));
-        assert(!OrreXdFieldSlotRead(fixture.root, 1, &disc, Build54 + 1, NULL));
+        assert(!OrreXdFieldSlotRead(fixture.root, 1, &disc, Build55 + 1, NULL));
         OrreDiscRevision other = disc;
         other.game_id[0] = 'X';
         assert(!OrreXdFieldSlotRead(fixture.root, 1, &other, Build, NULL));
@@ -151,6 +151,8 @@ int main(void) {
         OrreXdFieldSlot *slot = OrreXdFieldSlotRead(fixture.root, fixture.slot, &disc, Build, NULL);
         assert(OrreXdFieldSlotWrite(fixture.root, fixture.slot, &disc, Build53, slot.observation, slot.state, NULL));
         assert(!OrreXdFieldSlotRead(fixture.root, fixture.slot, &disc, Build53 - 1, NULL));
+        original_session(fixture, NO);
+        assert(OrreXdFieldSlotWrite(fixture.root, fixture.slot, &disc, Build54, slot.observation, slot.state, NULL));
         original_session(fixture, NO);
         assert([normal isEqualToData:[NSData dataWithContentsOfURL:normalCard]]);
         assert([NSFileManager.defaultManager removeItemAtURL:fixture.root error:NULL]);

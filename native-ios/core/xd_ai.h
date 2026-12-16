@@ -5,6 +5,11 @@
 enum { ORRE_AI_RATE = 32000, ORRE_AI_BLOCK = 160 };
 enum { ORRE_AUDIO_ROUTE_OTHER, ORRE_AUDIO_ROUTE_SPEAKER, ORRE_AUDIO_ROUTE_A2DP, ORRE_AUDIO_ROUTE_COUNT };
 typedef struct { uint32_t count; uint64_t first_ns, last_ns; } OrreAudioSilence;
+typedef struct {
+    uint32_t generation, app_us, output_us, io_us, target;
+    uint32_t target_misses, raised_for_miss, raised_for_silence, lowered;
+    int timing_available;
+} OrreAudioDelay;
 enum { ORRE_AUDIO_TRACE_MOVE, ORRE_AUDIO_TRACE_SILENCE, ORRE_AUDIO_TRACE_DMA,
        ORRE_AUDIO_TRACE_FX_REQUEST, ORRE_AUDIO_TRACE_FX_ALLOCATED, ORRE_AUDIO_TRACE_FX_FAILED,
        ORRE_AUDIO_TRACE_FX_PLAY, ORRE_AUDIO_TRACE_FX_STOP, ORRE_AUDIO_TRACE_CAPACITY = 64 };
@@ -57,6 +62,7 @@ typedef struct {
     uint64_t route_dispose_ns, queue_prepare_ns, queue_start_ns;
     OrreWorkMetrics work;
     OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
+    OrreAudioDelay route_delay[ORRE_AUDIO_ROUTE_COUNT];
     OrreAudioTraceEvent trace[ORRE_AUDIO_TRACE_CAPACITY];
     uint32_t trace_count, trace_dropped;
     double mix_input_squares, mix_output_squares;
