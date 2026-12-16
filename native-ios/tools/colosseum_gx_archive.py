@@ -10,7 +10,7 @@ from colosseum_gx_textures import (GS_TEXTURE_PROVIDER_ABI, GS_TEXTURE_TARGETS, 
                                    THP_TEXTURE_ABI, gs_texture_width_adapters, texture_family_calls)
 from colosseum_renderer_ir import compile_abi_sources
 from function_providers import NAME
-from symbol_bindings import Scalar, Signature, parse_signature
+from symbol_bindings import Scalar, Signature, binding_ir, parse_signature
 
 
 HALF = Scalar('i16', 'zeroext')
@@ -45,6 +45,22 @@ DEPTH_NATIVE_ABI = {
 }
 DEPTH_TARGETS = {'GXInitTexObj': 'orre_gc6e01_GXInitDepthTexture', 'GXLoadTexObj': 'orre_gc6e01_GXLoadDepthTexture'}
 DEPTH_BRIDGE_ABI = {DEPTH_TARGETS[name]: signature for name, signature in DEPTH_NATIVE_ABI.items()}
+VERTEX_ABI = {
+    'GXBegin': Signature(VOID, (WORD, WORD, HALF)),
+    'GXCallDisplayList': Signature(VOID, (Scalar('ptr'), WORD)),
+    'GXClearVtxDesc': Signature(VOID, ()),
+    'GXFlush': Signature(VOID, ()),
+    'GXSetArray': Signature(VOID, (WORD, Scalar('ptr'), BYTE)),
+    'GXSetVtxAttrFmt': Signature(VOID, (WORD, WORD, WORD, WORD, BYTE)),
+    'GXSetVtxDesc': Signature(VOID, (WORD, WORD)),
+}
+VERTEX_TARGETS = {name: 'orre_sms_' + name for name in VERTEX_ABI}
+ARRAY_POINTER_UNITS = frozenset(('game_gs_gfx_layer_exact_800D76A8', 'game_gs_gfx_layer_exact_800D7A70'))
+ARRAY_LEGACY_DECLARATION = re.compile(r'^(declare (?:dso_local )?void @GXSetArray\(i32 noundef, )i32 noundef'
+                                      r'(?=, i8 noundef zeroext\) #\d+$)', re.M)
+THP_BEGIN_UNIT = 'dolphin_thp_THPDraw'
+THP_BEGIN_TARGET = 'orre_gc6e01_GXBeginTHP'
+THP_BEGIN_ABI = Signature(VOID, (BYTE, BYTE, HALF))
 EXACT = {
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
     'GXSetCullMode': Signature(VOID, (WORD,)),
@@ -56,12 +72,13 @@ EXACT = {
     'GXGetYScaleFactor': Signature(FLOAT, (HALF, HALF)),
     'GXGetTexBufferSize': Signature(WORD, (HALF, HALF, WORD, BYTE, BYTE)),
     **{COPY_TARGETS[name]: signature for name, signature in COPY_STATE.items()},
+    **{VERTEX_TARGETS[name]: signature for name, signature in VERTEX_ABI.items()},
 }
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
 ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI, **GS_TEXTURE_PROVIDER_ABI}
-GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI}
+GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI, THP_BEGIN_TARGET: THP_BEGIN_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
 PIXEL_SYNC_ABI = Signature(VOID, ())
@@ -185,7 +202,16 @@ def check_depth_texture_calls(text):
 def gate_unit(unit, text, exports):
     references, local = [], set()
     pixel_sync = PIXEL_SYNC_TARGET in exports
-    targets = {**COPY_TARGETS, PIXEL_SYNC: PIXEL_SYNC_TARGET} if pixel_sync else COPY_TARGETS
+    targets = {**COPY_TARGETS, **VERTEX_TARGETS}
+    if pixel_sync:
+        targets[PIXEL_SYNC] = PIXEL_SYNC_TARGET
+    if unit == THP_BEGIN_UNIT:
+        targets['GXBegin'] = THP_BEGIN_TARGET
+    if unit in ARRAY_POINTER_UNITS and VERTEX_TARGETS['GXSetArray'] in exports:
+        # Guest pointer rewriting fixed both call operands. Match their declarations to the calls.
+        text, declarations = ARRAY_LEGACY_DECLARATION.subn(r'\g<1>ptr', text)
+        if declarations != 1:
+            raise ValueError(f'{unit}: 固定版の頂点配列の宣言が一致しません')
     allowed_calls = {**GAME_CALLS, PIXEL_SYNC_TARGET: PIXEL_SYNC_ABI} if pixel_sync else GAME_CALLS
     gp_metric = GP_METRIC_TARGET in exports
     if gp_metric:
@@ -283,7 +309,13 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     bridge_text = bridge_ir.read_text(encoding='utf-8')
     check_copy_bridge(bridge_text, depth=True)
     check_provider_signatures(bridge_text, THP_TEXTURE_ABI)
-    bridge_ir.write_text(bridge_text + '\n' + gs_texture_width_adapters(bridge_text), encoding='utf-8')
+    begin_target = VERTEX_TARGETS['GXBegin']
+    begin_provider = VERTEX_ABI['GXBegin']
+    # THP's movie quad passes two unsigned bytes where the renderer expects SDK enums.
+    begin_bridge = binding_ir(THP_BEGIN_TARGET, THP_BEGIN_ABI, begin_target, begin_provider,
+                              integer_adaptation=True)
+    bridge_ir.write_text(bridge_text + '\n' + gs_texture_width_adapters(bridge_text) + '\n' +
+                         begin_provider.declaration(begin_target) + '\n' + begin_bridge, encoding='utf-8')
     if (expected_renderer.keys() | {DEPTH_MAP}) - exports:
         raise ValueError('描画アーカイブの照合済みGX関数が不足しています')
     if DRAW_RENDERER_ABI.keys() & exports and DRAW_REQUIRED_EXPORTS - exports:
@@ -310,7 +342,7 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
             ir.write_text(updated, encoding='utf-8')
             subprocess.run([*command, ir, '-o', obj], check=True)
             replacements[unit] = obj
-    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys() | TEXTURE_CALL_ABI.keys()
+    expected = EXACT.keys() | COPY_BRIDGE_ABI.keys() | DEPTH_BRIDGE_ABI.keys() | TEXTURE_CALL_ABI.keys() | {THP_BEGIN_TARGET}
     if PIXEL_SYNC_TARGET in exports:
         expected.add(PIXEL_SYNC_TARGET)
     if gp_metric:
@@ -343,8 +375,10 @@ def verify_archive_imports(objects, archive, report):
         raise ValueError('GX呼び出しの照合後に描画アーカイブが変更されました')
     exports = gx_symbols([archive], '-gUj')
     incoming = gx_symbols(list(objects), '-uj')
-    targets = COPY_TARGETS.keys() | GS_TEXTURE_TARGETS.keys()
+    targets = COPY_TARGETS.keys() | GS_TEXTURE_TARGETS.keys() | VERTEX_TARGETS.keys() | {THP_BEGIN_TARGET}
     allowed = ALLOWED.keys() | (GS_TEXTURE_PROVIDER_ABI.keys() & set(report.get('checked_gx_imports', ())))
+    if THP_BEGIN_TARGET in report.get('checked_gx_imports', ()):
+        allowed.add(THP_BEGIN_TARGET)
     if PIXEL_SYNC_TARGET in exports:
         targets.add(PIXEL_SYNC)
         if PIXEL_SYNC_TARGET in report['checked_gx_imports']:

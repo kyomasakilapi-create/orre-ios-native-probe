@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from colosseum_gx_archive import (ALLOWED, ARCHIVE_ABI, DEPTH_MAP, DEPTH_TARGETS, DEPTH_UNIT, DRAW_BRIDGE_ABI,
                                   DRAW_REQUIRED_EXPORTS, DRAW_UNIT, GP_METRIC, GP_METRIC_TARGET, GP_METRIC_UNIT,
-                                  PIXEL_SYNC_TARGET,
+                                  PIXEL_SYNC_TARGET, THP_BEGIN_TARGET, THP_BEGIN_UNIT, VERTEX_TARGETS,
                                   SYNC_CALLBACK, SYNC_SET,
                                   check_copy_bridge, check_provider_signatures, gate_unit, gx_symbols,
                                   verify_archive_imports)
@@ -19,6 +19,18 @@ from symbol_bindings import binding_ir
 
 
 class ColosseumGxArchiveTests(unittest.TestCase):
+    def test_thp_begin_expands_only_the_fixed_unsigned_argument_widths(self):
+        source = 'declare void @GXBegin(i8 zeroext, i8 zeroext, i16 zeroext)\n'
+        exports = {VERTEX_TARGETS['GXBegin']}
+        updated, checked, blocked = gate_unit(THP_BEGIN_UNIT, source, exports)
+        self.assertIn('@' + THP_BEGIN_TARGET, updated)
+        self.assertEqual(checked, {THP_BEGIN_TARGET})
+        self.assertFalse(blocked)
+        with self.assertRaisesRegex(ValueError, '呼び出しのABI'):
+            gate_unit('other', source, exports)
+        native = source.replace('i8 zeroext, i8 zeroext', 'i32, i32')
+        self.assertIn('@' + VERTEX_TARGETS['GXBegin'], gate_unit('other', native, exports)[0])
+
     def test_gp_clock_selector_is_bound_only_for_the_fixed_original_call(self):
         original = '''declare void @fn_800BD91C(i32, i32)
 define void @fn_80101FB8() {
