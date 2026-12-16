@@ -65,6 +65,7 @@
 - `c664d46` の無料Mac Actionsで、入口・入口＋REL・タイトル経路・起動サービス単体の厳格リンクはすべて終了コード0、未解決0件、重複0件。起動セッション＋全表は1,191件、全オブジェクトは1,247件、どちらも重複0件。iPhoneアプリから原作入口を呼んだ結果とG1の表示は別途確認する。 [重複解消後のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49679874337)
 - 頂点描画の7つのGX入口を固定Metalの型と照合した。頂点配列の2単位は、変換済み呼び出しのゲストポインターに古い宣言を合わせた。THPの `GXBegin` だけは2つの符号なし8ビット引数を32ビットへ拡張する。固定IRの11単位とTHPの変換をiOS ARM64へ生成し、別の単位で狭い引数の宣言を拒否する試験を通した。この接続はXDのコードを変更しない。
 - IPAはmacOS 15での割り当て待ちを取り消し、同じ `ec870ed` で標準無料のmacOS 26を使用した。起動タイトルと起動用関数表の計測は別のMacジョブで進めた。 [IPAのMac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49682252193) [DVDの追加分と起動用関数表の検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49682298967)
+- 再開位置は、起動サービスとタイトルをまとめた厳格リンク、続いて起動用に絞った関数表の結果。通った範囲から、GC6E01の `colo_game_main`（`int32_t (int32_t, void *)`）の実呼出しへ進む。DOL配置後のアリーナ、追加領域の初期化、OSの文脈、描画と音声の所有者と解除を組み立て、未登録の間接呼出しは既存のGC6報告へ出す。GC6J01の接続は `GSmsgFindMessage` と `GSmsgFontOpen`、FSYSの読み込み完了を起点とする。タイトルの素材は出所と形式が合ったときに既存の絵の照合を利用する。 [頂点描画のMac検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49683171316)
 
 ## build 53の戦闘音の修正
 
