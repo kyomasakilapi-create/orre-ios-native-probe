@@ -16,6 +16,8 @@
 - `38ccd59` の無料MacでBluetoothの5分相当の合成試験、44.1kHzの合成変換、XDの無ディスク90秒、build 53・54の保存枠のbuild 55での復元、iPhone SDKリンクとIPA検査に合格した。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49737248484)
 - `d9d1717` のGC6E01 Mac検査で、合成ディスクのセッションからARM64の入口を呼び、終了値・二重呼出しの拒否・解除を確認した。起動サービス・タイトル・例外の未解決は0件になった。ゲストスタックが既存のGX FIFO提供元と重複したため、監査側の二重追加を除いた。全表＋起動セッションは1,178件、全オブジェクトは1,234件。起動から追加領域を保持した場合の未解決47件は、すべて直接呼び出しのない旧宣言から追加関数表へ入った別名だった。各関数ポインターの元アドレスとABIを照合する。追加領域の診断を続けながら、タイトル経路だけで保持されるDOL関数表も測る。 [GC6E01のMac結果](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044238)
 - 47件すべてに固定DOL関数表の本来の関数が見つかった。参照元は18単位で、うち13単位が戦闘処理。旧宣言は可変引数18件、固定で本来の関数とABIが異なるもの29件。次の接続では、関数ポインターを使う側の型と元アドレスを照合し、疑似IDを本来のゲストアドレスにできる対象を確かめる。 [スタック提供元を一つにしたMac再検査](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49739345946)
+- build 55（`d9d1717`）を標準無料macOS 26で検証し、非公開で配布した。Bluetoothの待機制御、無ディスク90秒、音声DMA、日本語の合成試験、build 53・54の保存枠復元、iPhone SDK厳格リンク未解決0件、起動ログ74項目が合格。非公開リポジトリから再取得し、版・CRC・未署名arm64・SHA-256を確認した。サイズ4,796,427バイト（build 54より1,009バイト増）、SHA-256 `5f97f10cd51beb862df2d11b9f8de2156f41f6d287fb3c2903a95ed97cc6f66b`。 [Mac検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49738044101) [非公開build 55 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/f9ee109de8b277e77df805de05d1799253f76767/builds/expanded-retail/0.1.2-b55-d9d1717840f6-5f97f10cd51b/OrreAssetFreeProbe-0.1.2-b55-unsigned.ipa)
+- iPhoneでのBluetoothのアプリ保持150ms以下・補充無音0・目標割れ50回以下／5分は未計測。配布したコロシアムは関数表登録前で停止し、G1〜G4とGC6J01の実行時差し替えはこれから。原作入口を含むMac側のセッションと製品リンクの進捗を区別する。 [実機再試験](cloud/実機再試験_日本語.md#build-55の実機確認)
 
 ## build 54に向けたコロシアムの起動準備
 
