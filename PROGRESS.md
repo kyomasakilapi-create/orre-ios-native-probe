@@ -60,6 +60,7 @@
 - `24143c3` のMacでXDの無ディスク90秒、合成日本語・字形、build 53の保存枠のbuild 54での復元、起動報告74件、iPhoneアプリのリンクが通った。IPAの検査で、ファイル名と検査側はbuild 54だが `Info.plist` がbuild 53のままのため停止した。 `Info.plist` を54にし、生成・検査・配布で同じ版番号とファイル名を参照するようにした。配布は検査に合格した修正版で行う。 [Macの検証記録](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49678415822)
 - `511dbda` のMac検証で463別名を接続し、起動セッション＋全表は1,448→1,191件、全オブジェクトは1,513→1,247件。タイトル経路は、後から手動接続を外したプレイ時間の重複1件を除くと未解決0件。重複解消後の検査と、版番号修正後の配布を開始した。 [463別名のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49678937183) [重複解消後のMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49679874337) [IPAの再検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49680472929)
 - 起動サービスとタイトルを一緒に厳格リンクする検査を追加した。成功時は、そのリンクで残ったDOL関数だけを型付き関数表に入れ、起動セッションともう一度リンクする。全表の検査も続ける。ローカルでは、起動入口と例外処理の3項目に絞った関数表をiOS ARM64へ生成し、25 RELの入口75件が含まれることを確認した。この方法で実際に間接呼出しされた関数は、実機の起動順で照合する。
+- 全表の残りについて、起動で使うDVDの非同期読込・シーク・ドライブ状態の3件を固定版の宣言と呼び出しで照合し、共有DVDサービスへ接続した。読込とシークの完了通知は既存のGC6用キューに入る。固定IRの全呼出元を検証し、iOS ARM64の提供オブジェクトを生成した。残り件数への反映はApple SDKのリンクで確認する。
 
 ## build 53の戦闘音の修正
 

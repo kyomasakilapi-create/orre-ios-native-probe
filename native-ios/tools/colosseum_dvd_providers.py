@@ -23,6 +23,9 @@ DVD_FILE_ABI = {
     'DVDGetCommandBlockStatus': Signature(I32, (PTR,)),
     'DVDClose': Signature(I32, (PTR,)),
     'DVDRead': Signature(I32, (PTR, PTR, I32, I32, I32)),
+    'DVDReadAsync': Signature(I32, (PTR, PTR, I32, I32, PTR, I32)),
+    'DVDSeekAsyncPrio': Signature(I32, (PTR, I32, PTR, I32)),
+    'DVDGetDriveStatus': Signature(I32, ()),
 }
 DVD_FILE_CALLERS = {
     'DVDConvertPathToEntrynum': {'game_gs_dvd_candidate_80167E64': 1},
@@ -35,6 +38,9 @@ DVD_FILE_CALLERS = {
                  'game_menu_menu_candidate_80073E8C_gc20': 2, 'game_menu_menu_candidate_r47_80079C1C': 2},
     'DVDRead': {'dolphin_thp_THPPlayer': 6, 'dolphin_thp_THPRead': 1, 'game_gs_dvd_candidate_80167E64': 1,
                 'game_menu_menu_candidate_80073E8C_gc20': 2, 'game_menu_menu_candidate_r47_80079C1C': 1},
+    'DVDReadAsync': {'game_gs_dvd_candidate_80167E64': 1},
+    'DVDSeekAsyncPrio': {'game_gs_dvd_candidate_80167040': 1},
+    'DVDGetDriveStatus': {'game_gs_dvd_candidate_80167040': 1},
 }
 DVD_ABI = {DVD_INIT: DVD_INIT_ABI, **DVD_FILE_ABI}
 DVD_CALLERS = {DVD_INIT: dict.fromkeys(DVD_INIT_CALLERS, 1), **DVD_FILE_CALLERS}
@@ -46,7 +52,8 @@ DVD_ROOTS = ('orre_dvd_bind', 'orre_dvd_shutdown')
 DVD_EXPORTS = {*DVD_ABI, *DVD_ROOTS, 'orre_dvd_unbind'}
 DVD_IMPORTS = {
     'abort', 'free', 'memcmp', 'bcmp', 'memset', '__memcpy_chk', '__memset_chk', 'orre_disc_reader_inspect',
-    'orre_runtime_active', 'orre_runtime_remove_events', 'orre_guest_pointer',
+    'orre_runtime_active', 'orre_runtime_remove_events', 'orre_runtime_enqueue_completion',
+    'orre_guest_pointer', 'orre_guest_logical',
     'orre_write_be32', 'orre_dispatch_lookup',
     'orre_disc_reader_entry', 'orre_disc_reader_find', 'orre_guest_checked',
     'orre_guest_string', 'orre_read_be32', 'orre_runtime_poll', 'orre_disc_reader_read',
@@ -137,7 +144,9 @@ def build_selected_dvd_provider(core, output, compiler):
     built = output / 'dvd-init.o'
     command = [*compiler, '-O2', '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_GC6E01_COMPLETIONS']
     subprocess.run([*command, '-S', '-emit-llvm', core / 'dvd_services.c', '-o', provider], check=True)
-    source = replace_symbols(provider.read_text(encoding='utf-8'), {'DVDReadPrio': 'DVDRead'})
+    source = replace_symbols(provider.read_text(encoding='utf-8'), {
+        'DVDReadPrio': 'DVDRead', 'DVDReadAsyncPrio': 'DVDReadAsync',
+    })
     checked.write_text(select_rules(source, DVD_EXPORTS), encoding='utf-8')
     optimized = subprocess.check_output([*compiler, '-O2', '-x', 'ir', '-S', '-emit-llvm', checked, '-o', '-'],
                                         text=True)
