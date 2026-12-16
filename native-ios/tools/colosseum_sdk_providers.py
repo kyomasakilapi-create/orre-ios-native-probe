@@ -13,7 +13,8 @@ from colosseum_matrix_providers import (G1_MATRICES, LEGACY_UNIT, PROJECTIONS, c
                                         normalize_vector_declarations, projection_provider)
 from colosseum_message_queue import (OS_SOURCE_SHA256, QUEUE_CALLS, QUEUE_INIT, QUEUE_INIT_ABI,
                                      message_queue_impl, verify_queue_calls)
-from colosseum_thread_abi import ADAPTERS as THREAD_ADAPTERS, CALLERS as THREAD_CALLERS, normalize_thread_abi
+from colosseum_thread_abi import (ADAPTERS as THREAD_ADAPTERS, CALLERS as THREAD_CALLERS,
+                                  JOIN_RESULT_ABI, JOIN_RESULT_UNIT, normalize_join_result, normalize_thread_abi)
 from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
@@ -202,7 +203,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
         raise ValueError('戻り値なしの割り込み復帰の提供元が一致しません')
     thread_exports = {f'orre_gc6e01_{name}_{suffix}': abi for (name, suffix), abi in THREAD_ADAPTERS.items()}
     if os_utilities and (any(exports.get(name) != abi for name, abi in thread_exports.items()) or
-                         THREAD_CALLERS.keys() - units.keys()):
+                         (THREAD_CALLERS.keys() | {JOIN_RESULT_UNIT}) - units.keys() or
+                         exports.get('OSJoinThread') != JOIN_RESULT_ABI):
         raise ValueError('固定版のスレッドの提供元または呼出元が一致しません')
     if os_utilities and (exports.get(MI_FUNCTION) != MI_ABI or MI_UNIT not in units):
         raise ValueError('固定版のメモリー保護の提供元または呼出元が一致しません')
@@ -247,6 +249,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if os_utilities and unit in THREAD_CALLERS:
                 text = normalize_thread_abi(unit, text)
                 normalized[unit] = text
+            if os_utilities and unit == JOIN_RESULT_UNIT:
+                text = normalized[unit] = normalize_join_result(text)
             if os_utilities:
                 verify_memory_protection_calls(unit, text)
                 verify_stack_pointer_calls(unit, text)

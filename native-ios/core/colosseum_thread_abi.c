@@ -32,3 +32,8 @@ void orre_gc6e01_OSSetIdleFunction_clear(uint32_t entry, uint32_t parameter, uin
     if (entry || parameter || stack || size) abort();
     (void)OSSetIdleFunction(NULL, NULL, NULL, 0);
 }
+
+void orre_gc6e01_fn_800A1E54_discard(void *thread, uint32_t output) {
+    if (output) abort();
+    (void)OSJoinThread(thread, NULL);
+}

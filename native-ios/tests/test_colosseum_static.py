@@ -28,15 +28,20 @@ class ColosseumStaticTests(unittest.TestCase):
         source = '''declare dso_local void @OSEnableScheduler() #1
 declare dso_local void @OSCreateThread(ptr, ptr, ptr, ptr, i32, i32, i32) #1
 declare dso_local void @OSResumeThread(ptr) #1
-define void @fn_80006378() {
+declare dso_local void @fn_800A1E54(ptr, i32) #1
+define void @fn_80006378(ptr %thread) {
   call void @OSEnableScheduler() #2
   call void @OSCreateThread(ptr null, ptr null, ptr null, ptr null, i32 8192, i32 1, i32 0) #2
   call void @OSResumeThread(ptr null) #2
+  call void @fn_800A1E54(ptr %thread, i32 0) #2
   ret void
 }
 '''
         normalized = normalize_thread_abi('game_main_tail', source)
         self.assertEqual(normalized.count('@orre_gc6e01_OSEnableScheduler_void()'), 2)
+        self.assertEqual(normalized.count('@orre_gc6e01_fn_800A1E54_discard('), 2)
+        with self.assertRaisesRegex(ValueError, '終了待ちの出力先'):
+            normalize_thread_abi('game_main_tail', source.replace('ptr %thread, i32 0', 'ptr %thread, i32 1'))
         for modified in (source.replace('call void @OSEnableScheduler()', 'call i32 @OSEnableScheduler()'),
                          source.replace('call void @OSEnableScheduler()', 'call void @OSEnableScheduler(i32 0)')):
             with self.subTest(modified=modified), self.assertRaisesRegex(ValueError, 'スレッドのABI'):
