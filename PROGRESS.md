@@ -57,6 +57,7 @@
 - 配布前の点検で、保存枠の読込判定がbuild 52までの版間互換に限られていた。build 53・54で保存形式とゲスト配置に差がないことをソースで確認し、build 54で旧枠を読み込めるようにした。合成検査にbuild 53の枠をbuild 54で再起動後に読み、地点・位置・向き・手持ち・フラグ・乱数・所持金を照合する手順を追加した。先行配布ジョブは取消済み。 [取消済みの配布ジョブ](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49676998194) [修正版の検証と配布](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49678415822)
 - 可変長の旧宣言に加え、固定引数の旧宣言も全呼び出しと宣言の型が一致し、提供元との差が同じ整数幅変換で説明できる場合に限り接続した。全表の接続はローカル生成で197→463件。比較用のMach-O LLD全体リンク（Apple SDKなし）は未解決2,029→1,566件、新規未解決と重複は0件。 [タイトル経路の追加9件を含むMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49677991106)
 - `6d1b26d` のMac検証で、タイトル経路の未解決は9→0件、起動セッション＋全表は1,457→1,448件になった。タイトル経路は `fn_80005748__c1286` の重複1件でリンクできなかった。プレイ時間の整数戻り値を修正した結果、手動の別名接続に加えて、固定型が一致する別名の自動接続も同じシンボルを生成していた。ローカルの固定IRで自動接続が選ばれることを確認し、手動の接続を外した。 [Macの診断結果](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49677991106)
+- `24143c3` のMacでXDの無ディスク90秒、合成日本語・字形、build 53の保存枠のbuild 54での復元、起動報告74件、iPhoneアプリのリンクが通った。IPAの検査で、ファイル名と検査側はbuild 54だが `Info.plist` がbuild 53のままのため停止した。 `Info.plist` を54にし、生成・検査・配布で同じ版番号とファイル名を参照するようにした。配布は検査に合格した修正版で行う。 [Macの検証記録](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/49678415822)
 
 ## build 53の戦闘音の修正
 

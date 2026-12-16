@@ -11,16 +11,15 @@ import struct
 import subprocess
 import zipfile
 
-from build_disc_library import build as build_disc_library
-from check_runtime_services import check as check_dvd_services
-
 NATIVE = Path(__file__).resolve().parents[1]
 APP = NATIVE / 'app'
 EXPANDED = APP / 'expanded'
 EXECUTABLE = 'OrreAssetFreeProbe'
 BUNDLE_ID = 'dev.orre.assetfreeprobe'
-VERSION = '0.1.2'
-BUILD = '54'
+RETAIL_INFO = plistlib.loads((EXPANDED / 'Info.plist').read_bytes())
+VERSION = RETAIL_INFO['CFBundleShortVersionString']
+BUILD = RETAIL_INFO['CFBundleVersion']
+IPA_NAME = f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
 PREFIX = f'Payload/{EXECUTABLE}.app/'
 REPORT_NAME = 'native-ios-xd-device-boot.json'
 LICENSES = {
@@ -42,6 +41,9 @@ def read_json(path):
 
 
 def test_mac_disc(work, zstd):
+    from build_disc_library import build as build_disc_library
+    from check_runtime_services import check as check_dvd_services
+
     fixture = bytearray(0x4000)
     fixture[:6] = b'GC6E01'
     struct.pack_into('>I', fixture, 0x1c, 0xc2339f3d)
@@ -238,7 +240,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     app = output / PREFIX
     app.mkdir(parents=True)
     compile_app(app, output, root, renderer_source)
-    info = plistlib.loads((EXPANDED / 'Info.plist').read_bytes())
+    info = dict(RETAIL_INFO)
     notice = (NATIVE / 'LICENSE').read_text(encoding='utf-8')
     dependencies = read_json(NATIVE.parent / 'cloud/dependencies.lock.json')['repositories']
     commits = {row['path']: row['commit'] for row in dependencies}
@@ -256,7 +258,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
                 '_OBJC_CLASS_$_OrreXdTextPack', '_OBJC_CLASS_$_OrreXdTextPackStore'}
     if not required <= symbols:
         raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')
-    ipa = output / f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
+    ipa = output / IPA_NAME
     if {path.name for path in app.iterdir()} != BUNDLE_FILES:
         raise RuntimeError('アプリの同梱物が予定と一致しません')
     with zipfile.ZipFile(ipa, 'w', compression=zipfile.ZIP_DEFLATED) as archive:

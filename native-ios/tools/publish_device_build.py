@@ -15,7 +15,7 @@ import zipfile
 TARGET='git@github.com:kyomasakilapi-create/orre-ios-device-builds.git'
 
 def validate_retail(ipa, value):
-    from build_ios_retail import BUILD, BUNDLE_FILES, BUNDLE_ID, EXECUTABLE, VERSION, inspect_ipa
+    from build_ios_retail import BUILD, BUNDLE_FILES, BUNDLE_ID, IPA_NAME, VERSION, inspect_ipa
     source = os.environ.get('GITHUB_SHA', '')
     if (not re.fullmatch(r'[0-9a-f]{40}', source) or value['ソースコミット'] != source
             or (value['版'], value['ビルド番号'], value['バンドルID']) != (VERSION, BUILD, BUNDLE_ID)
@@ -44,7 +44,7 @@ def validate_retail(ipa, value):
             or not value['Mac合成ディスク試験']['ディスク取り込み'].startswith('PASS: disc import ')
             or not value['Mac合成ディスク試験']['DVD制御と非同期読み込み'].startswith('時刻・アリーナ・割り込み・DVD同期/非同期通知')
             or value['同梱ファイル'] != sorted(BUNDLE_FILES)
-            or ipa.name != f'{EXECUTABLE}-{VERSION}-b{BUILD}-unsigned.ipa'
+            or ipa.name != IPA_NAME
             or inspect_ipa(ipa) != value['実行ファイルSHA256']):
         raise RuntimeError('iPhone向け原作起動候補の検証記録が一致しません')
     return Path('builds/expanded-retail') / f"{VERSION}-b{BUILD}-{source[:12]}-{value['IPA SHA256'][:12]}"
