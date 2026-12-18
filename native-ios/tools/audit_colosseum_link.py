@@ -12,6 +12,7 @@ from colosseum_boot_providers import build_boot_providers
 from colosseum_dvd_providers import DVD_ROOTS, build_dvd_providers
 from colosseum_error_abi import CALLBACK, DECREMENTER_HANDLER
 from colosseum_fade_callbacks import build_fade_callbacks
+from colosseum_fight_callbacks import build_fight_callbacks
 from colosseum_g1_aliases import build_g1_aliases
 from colosseum_gx_archive import build_gx_archive_providers, verify_archive_imports
 from colosseum_gx_fifo_init import build_gx_fifo_init_provider
@@ -224,6 +225,10 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                         replace_units(objects, order, units, changed_fade)
                         objects.append(fade_aliases)
                         runtime['fade_callback_aliases'] = fade_count
+                        fight_aliases, fight_count = build_fight_callbacks(
+                            units, registry_text, addresses, directory, toolchain)
+                        objects.append(fight_aliases)
+                        runtime['fight_callback_aliases'] = fight_count
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
