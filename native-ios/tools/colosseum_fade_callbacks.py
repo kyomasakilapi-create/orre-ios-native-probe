@@ -15,6 +15,8 @@ PTR = Scalar('ptr')
 FLOAT = Scalar('float')
 CALLBACK = Signature(BYTE, (BYTE, FLOAT, FLOAT, FLOAT, FLOAT, PTR))
 SETTER = Signature(Scalar('void'), (PTR,))
+GRID_ARGS = (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)
+CARD_FORWARD = 'fn_801C5F6C__c415'
 
 # Fixed DOL addresses and extra-image IDs. The IDs preserve each assignment's
 # provenance. Integer callbacks return the low byte used by fadeDaemon.
@@ -22,20 +24,18 @@ SLOTS = {
     0x12000028: ('fadeEffectHookFunction_Doku__c243', 0x801C4A44, CALLBACK.arguments),
     0x1200002C: ('fn_801C4CB8__c620', 0x801C4CB8, (WORD, PTR, FLOAT, FLOAT)),
     0x12000030: ('fn_801C54FC__c680', 0x801C54FC, (WORD, FLOAT, FLOAT)),
-    0x12000034: ('fn_801C5530__c734', 0x801C5530, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x1200003C: ('fn_801C55D8__c788', 0x801C55D8, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x12000040: ('fn_801C5F6C__c969', 0x801C5F6C, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x12000044: ('fn_801C5ED0__c886', 0x801C5ED0, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x12000048: ('fn_801C5898__c838', 0x801C5898, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x1200004C: ('fn_801C5898__c10', 0x801C5898, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x12000050: ('fn_801C5F6C__c1001', 0x801C5F6C, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x12000054: ('fn_801C5ED0__c931', 0x801C5ED0, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x12000058: ('fn_801C5ED0__c141', 0x801C5ED0, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
-    0x1200005C: ('fn_801C5F6C__c1035', 0x801C5F6C, (WORD, PTR, FLOAT, FLOAT, FLOAT, FLOAT)),
+    0x12000034: ('fn_801C5530__c734', 0x801C5530, GRID_ARGS),
+    0x12000038: ('fadeEffectHookFunction_carde__c331', 0x801C4C98, GRID_ARGS),
+    0x1200003C: ('fn_801C55D8__c788', 0x801C55D8, GRID_ARGS),
+    0x12000040: ('fn_801C5F6C__c969', 0x801C5F6C, GRID_ARGS),
+    0x12000044: ('fn_801C5ED0__c886', 0x801C5ED0, GRID_ARGS),
+    0x12000048: ('fn_801C5898__c838', 0x801C5898, GRID_ARGS),
+    0x1200004C: ('fn_801C5898__c10', 0x801C5898, GRID_ARGS),
+    0x12000050: ('fn_801C5F6C__c1001', 0x801C5F6C, GRID_ARGS),
+    0x12000054: ('fn_801C5ED0__c931', 0x801C5ED0, GRID_ARGS),
+    0x12000058: ('fn_801C5ED0__c141', 0x801C5ED0, GRID_ARGS),
+    0x1200005C: ('fn_801C5F6C__c1035', 0x801C5F6C, GRID_ARGS),
 }
-# carde's current provider returns a float from a legacy declaration. Keep that
-# unresolved until its return register can be verified against the original.
-UNRESOLVED_CARDE = 0x12000038
 
 SET_CALL = re.compile(r'^(  call void @fadeSetFunctionOnly\()i32 noundef '
                       r'ptrtoint \(ptr (inttoptr \(i32 (\d+) to ptr\)) to i32\)(\) #\d+)$', re.M)
@@ -55,9 +55,31 @@ def wrapper(alias, target, signature):
             '  %byte = trunc i32 %result to i8\n  ret i8 %byte\n}\n')
 
 
+def normalize_card_forwarder(effect):
+    # The fixed carde body forwards a single call and returns its result. Its
+    # legacy float declaration selects an FP return register on ARM64, while
+    # the actual callee returns a word and fadeDaemon consumes the low byte.
+    name = 'fadeEffectHookFunction_carde'
+    body = re.search(r'^define dso_local float @' + name + r'\([^\n]*\n.*?^}', effect, re.M | re.S)
+    decl = re.findall(r'^declare [^\n]*@' + CARD_FORWARD + r'\([^\n]*', effect, re.M)
+    calls = list(re.finditer(r'^  (%[-\w.]+) = call float @' + CARD_FORWARD + r'\([^\n]*',
+                             body[0], re.M)) if body else []
+    legacy = Signature(FLOAT, GRID_ARGS)
+    if (not body or len(decl) != 1 or effect.count('@' + CARD_FORWARD + '(') != 2 or
+            effect.count('@' + name + '(') != 1 or len(calls) != 1 or
+            parse_signature(body[0])[1] != legacy or parse_signature(decl[0])[1] != legacy or
+            parse_signature(calls[0][0])[1] != legacy or
+            re.findall(r'^  ret [^\n]+', body[0], re.M) != ['  ret float ' + calls[0][1]]):
+        raise ValueError('GC6E01のcardeからの戻り値の受け渡しが一致しません')
+    forwarded = body[0].replace('define dso_local float @', 'define dso_local i32 @', 1)
+    forwarded = forwarded.replace('call float @' + CARD_FORWARD, 'call i32 @fn_801C5F6C', 1)
+    forwarded = forwarded.replace('ret float ' + calls[0][1], 'ret i32 ' + calls[0][1], 1)
+    return effect.replace(body[0], forwarded, 1).replace(decl[0] + '\n', '', 1)
+
+
 def plan(inputs, registry, addresses):
     effect, daemon = inputs[EFFECT], inputs[DAEMON]
-    allowed = set(SLOTS) | {UNRESOLVED_CARDE}
+    allowed = set(SLOTS)
     uses = list(SET_CALL.finditer(effect))
     if Counter(int(use[3]) for use in uses) != Counter(allowed) or len(SET_DECL.findall(effect)) != 1:
         raise ValueError('GC6E01のフェード登録引数が変わりました')
@@ -77,7 +99,8 @@ def plan(inputs, registry, addresses):
     names = {alias for alias, _, _ in SLOTS.values()}
     symbols = re.compile(r'@(?:' + '|'.join(map(re.escape, sorted(names))) + r')\b')
     for unit, text in inputs.items():
-        if unit != EFFECT and (id_pattern.search(text) or symbols.search(text)):
+        if unit != EFFECT and (id_pattern.search(text) or symbols.search(text) or
+                               '@fadeEffectHookFunction_carde(' in text or '@' + CARD_FORWARD in text):
             raise ValueError('GC6E01のフェードの追加IDに別の参照があります: ' + unit)
         if unit not in (EFFECT, DAEMON) and '@fadeSetFunctionOnly(' in text:
             raise ValueError('GC6E01のフェード登録に別の呼出しがあります: ' + unit)
@@ -85,6 +108,7 @@ def plan(inputs, registry, addresses):
             symbols.search(line) and not line.startswith('declare ') for line in effect.splitlines()):
         raise ValueError('GC6E01のフェードの追加IDに別の参照があります')
 
+    effect = normalize_card_forwarder(effect)
     imports, wrappers = {}, []
     for extra_id, (alias, address, args) in SLOTS.items():
         target = alias.rsplit('__c', 1)[0]
