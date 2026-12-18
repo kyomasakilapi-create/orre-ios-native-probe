@@ -10,6 +10,11 @@ typedef struct {
     uint32_t target_misses, raised_for_miss, raised_for_silence, lowered;
     int timing_available;
 } OrreAudioDelay;
+enum { ORRE_AUDIO_RESUME_HISTORY = 16 };
+enum { ORRE_AUDIO_RESUME_WATCHING, ORRE_AUDIO_RESUME_TRIMMED, ORRE_AUDIO_RESUME_ENDED };
+typedef struct {
+    uint32_t generation, before_us, after_us, discarded_us, elapsed_us, status;
+} OrreAudioResume;
 enum { ORRE_AUDIO_TRACE_MOVE, ORRE_AUDIO_TRACE_SILENCE, ORRE_AUDIO_TRACE_DMA,
        ORRE_AUDIO_TRACE_FX_REQUEST, ORRE_AUDIO_TRACE_FX_ALLOCATED, ORRE_AUDIO_TRACE_FX_FAILED,
        ORRE_AUDIO_TRACE_FX_PLAY, ORRE_AUDIO_TRACE_FX_STOP, ORRE_AUDIO_TRACE_CAPACITY = 64 };
@@ -63,6 +68,8 @@ typedef struct {
     OrreWorkMetrics work;
     OrreAudioSilence route_silence[ORRE_AUDIO_ROUTE_COUNT];
     OrreAudioDelay route_delay[ORRE_AUDIO_ROUTE_COUNT];
+    OrreAudioResume resume[ORRE_AUDIO_RESUME_HISTORY];
+    uint32_t resume_count, resume_omitted;
     OrreAudioTraceEvent trace[ORRE_AUDIO_TRACE_CAPACITY];
     uint32_t trace_count, trace_dropped;
     double mix_input_squares, mix_output_squares;

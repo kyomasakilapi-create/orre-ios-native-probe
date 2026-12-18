@@ -106,7 +106,7 @@ OrreXdFieldSlot *OrreXdFieldSlotRead(NSURL *root, NSUInteger slot, const OrreDis
     // Builds 42 through 54 share the same format and guest layout. The saved Hero already carries the money.
     const uint32_t savedBuild = orre_read_be32(bytes + 12);
     if (memcmp(bytes, expected, 12) || memcmp(bytes + 16, expected + 16, 36) ||
-        (savedBuild != build && !(savedBuild >= 42 && savedBuild < build && build <= 55)) ||
+        (savedBuild != build && !(savedBuild >= 42 && savedBuild < build && build <= 56)) ||
         memcmp(bytes + 60, expected + 60, 4)) {
         failure(error, @"保存枠の版番号またはディスクが現在の設定と一致しません。");
         return nil;

@@ -2,7 +2,7 @@
 #import <ImageIO/ImageIO.h>
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
-       HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, CallFailureLimit = 640,
+       HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, AudioDepthLimit = 2400, CallFailureLimit = 640,
        LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 600,
        AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 400,
        JapaneseLimit = 60000, WidthHistoryLimit = 3, WidthArchiveLength = 24000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
@@ -171,7 +171,7 @@ static NSString *ReportText(NSDictionary *run) {
                 run[@"periodicRemoved"] ?: @0, [valid componentsJoinedByString:@"\n"]];
     }
     NSString *depth = run[@"audioDepth"];
-    if ([depth isKindOfClass:NSString.class] && depth.length <= SampleLimit)
+    if ([depth isKindOfClass:NSString.class] && depth.length <= AudioDepthLimit)
         text = [text stringByAppendingFormat:@"\n音声キューの全実行集計\n%@\n", depth];
     NSString *windows = AudioWindows(run);
     if (windows) text = [text stringByAppendingString:windows];
@@ -274,7 +274,6 @@ static NSString *EscapeHTML(NSString *value) {
                 {@"memoryWarning", @"前回のiOSメモリー警告"},
                 {@"timingSample", @"前回の動作時間計測"},
                 {@"heartbeat", @"前回の最終稼働確認"},
-                {@"audioDepth", @"前回の音声キュー集計"},
                 {@"resumeResult", @"前回のその場セーブ照合"},
                 {@"resumeTiming", @"前回のその場セーブ時間"},
             };
@@ -283,6 +282,9 @@ static NSString *EscapeHTML(NSString *value) {
                 if ([sample isKindOfClass:NSString.class] && [sample length] <= SampleLimit + 32)
                     summary = [summary stringByAppendingFormat:@"%@　%@\n", samples[i][1], sample];
             }
+            NSString *depth = previous[@"audioDepth"];
+            if ([depth isKindOfClass:NSString.class] && depth.length <= AudioDepthLimit)
+                summary = [summary stringByAppendingFormat:@"前回の音声キュー集計　%@\n", depth];
             NSString *japanese = previous[@"japanese"];
             if ([japanese isKindOfClass:NSString.class] && japanese.length <= JapaneseLimit) {
                 for (NSString *line in [japanese componentsSeparatedByString:@"\n"]) {
@@ -388,7 +390,7 @@ static NSString *EscapeHTML(NSString *value) {
             _run[@"periodicRemoved"] = @([_run[@"periodicRemoved"] unsignedLongLongValue] + 1);
         }
         [rows addObject:sample];
-        if (audioDepth.length && audioDepth.length <= SampleLimit) _run[@"audioDepth"] = audioDepth;
+        if (audioDepth.length && audioDepth.length <= AudioDepthLimit) _run[@"audioDepth"] = audioDepth;
         // The periodic writer commits this along with the full diagnostic snapshot.
     }
 }

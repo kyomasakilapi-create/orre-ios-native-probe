@@ -308,10 +308,78 @@ static int check_output_worker(void) {
     return count == 0;
 }
 
+static int check_bluetooth_resume(void) {
+    AppleOutput *output = calloc(1, sizeof *output);
+    if (!output) return 0;
+    QueueCallbacks callbacks = {.capacity = BT_MAX_TARGET + 1, .target = TARGET_BUFFERS};
+    output->sink = (AppleAudio){
+        .device_rate = 44100, .queue_frames = 882, .target = TARGET_BUFFERS, .started = 1,
+        .output = ORRE_AUDIO_ROUTE_A2DP, .queue = (AudioQueueRef)(uintptr_t)1, .callbacks = &callbacks,
+        .clock_ppm = -MAX_CLOCK_PPM, .staged_frames = 220,
+    };
+    output->head = 27;
+    output->count = 27;
+    for (unsigned i = 0; i < output->count; ++i) {
+        PcmBlock *block = &output->ring[(output->head + i) % PCM_RING_BLOCKS];
+        block->frames = ORRE_AI_BLOCK;
+        for (unsigned frame = 0; frame < ORRE_AI_BLOCK; ++frame) {
+            const int16_t sample = 8000 - (int)(i * ORRE_AI_BLOCK + frame);
+            block->samples[frame * CHANNELS] = sample;
+            block->samples[frame * CHANNELS + 1] = -sample;
+        }
+    }
+    uint64_t now = UINT64_C(1000000000);
+    set_mock_depth(&callbacks, 7);
+    output->sink.route = UINT64_C(1) << 32;
+    observe_bluetooth_resume(output, true, now);
+    observe_bluetooth_resume(output, true, now + resume_excess_time);
+    int ok = !output->resume_count && output->count == 27;
+    output->sink.route = UINT64_C(2) << 32;
+    observe_bluetooth_resume(output, false, now += resume_excess_time);
+    output->sink.route = UINT64_C(3) << 32;
+    observe_bluetooth_resume(output, true, ++now);
+    observe_bluetooth_resume(output, true, now + resume_excess_time - 1);
+    OrreAudioResume *record = output->resume;
+    ok &= output->resume_count == 1 && record->before_us == 279988 && !record->discarded_us;
+
+    // An AudioQueue return allows keeping the 8 ms overlap under 150 ms.
+    set_mock_depth(&callbacks, 6);
+    observe_bluetooth_resume(output, true, now + resume_excess_time);
+    const unsigned kept = input_frames(output);
+    const unsigned discarded = 27 * ORRE_AI_BLOCK - kept;
+    ok &= record->status == ORRE_AUDIO_RESUME_TRIMMED && record->elapsed_us == 2000000 &&
+        record->before_us == 259988 && record->after_us <= 150000 && record->discarded_us == pcm_us(discarded) &&
+        kept >= RESUME_FADE_FRAMES && queue_depth(&output->sink) == 6 &&
+        output->sink.clock_ppm == -MAX_CLOCK_PPM && !output->sink.silence_buffers;
+    if (kept >= RESUME_FADE_FRAMES) {
+        const unsigned end = RESUME_FADE_FRAMES - 1;
+        ok &= output->ring[0].samples[0] == 8000 && output->ring[0].samples[1] == -8000 &&
+            output->ring[end / ORRE_AI_BLOCK].samples[(end % ORRE_AI_BLOCK) * CHANNELS] == 8000 - (int)(discarded + end);
+    }
+    observe_bluetooth_resume(output, true, now += resume_excess_time + 100000);
+    ok &= input_frames(output) == kept;
+    output->sink.output = ORRE_AUDIO_ROUTE_SPEAKER;
+    output->sink.route = UINT64_C(4) << 32;
+    observe_bluetooth_resume(output, true, now);
+    observe_bluetooth_resume(output, true, now + resume_excess_time);
+    ok &= output->resume_count == 1 && input_frames(output) == kept;
+
+    // The production observer never trims beyond the bounded recovery window.
+    output->sink.output = ORRE_AUDIO_ROUTE_A2DP;
+    output->sink.route = UINT64_C(5) << 32;
+    observe_bluetooth_resume(output, true, now);
+    observe_bluetooth_resume(output, true, now + resume_window);
+    ok &= output->resume_count == 2 && output->resume[1].status == ORRE_AUDIO_RESUME_ENDED &&
+        !output->resume[1].discarded_us && input_frames(output) == kept;
+    free(output);
+    return ok;
+}
+
 int main(void) {
     OrreAudioMetrics sine = {0}, square = {0};
     OrreAudioMetrics bluetooth = {0};
     const int bluetooth_ok = check_signal(&bluetooth, 0, 44100) && check_bluetooth_delay();
+    const int resume_ok = check_bluetooth_resume();
     const int sine_ok = check_signal(&sine, 0, DEVICE_RATE);
     const int square_ok = check_signal(&square, 1, DEVICE_RATE);
     const int rails_ok = check_rails();
@@ -324,13 +392,15 @@ int main(void) {
     if (!gain_ok) fprintf(stderr, "AudioQueue secondary audio gain failed\n");
     if (!refill_ok || !disposed_window_ok) fprintf(stderr, "AudioQueue refill pressure counters failed\n");
     if (!bluetooth_ok) fprintf(stderr, "Bluetooth pressure adaptation or latency accounting failed\n");
+    if (!resume_ok) fprintf(stderr, "Bluetooth post-resume PCM splice failed\n");
     printf("{\"input_hz\":32000,\"output_hz\":48000,\"signed_rail_check\":%s,\"queue_pressure_check\":%s,"
-           "\"clock_5min\":%s,\"worker_handoff\":%s,\"bluetooth_delay\":%s,"
+           "\"clock_5min\":%s,\"worker_handoff\":%s,\"bluetooth_delay\":%s,\"bluetooth_resume\":%s,"
            "\"sine\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "},"
            "\"square\":{\"samples\":%" PRIu64 ",\"positive\":%" PRIu64 ",\"negative\":%" PRIu64 "}}\n",
            rails_ok ? "true" : "false", refill_ok && disposed_window_ok ? "true" : "false",
-           clock_ok ? "true" : "false", worker_ok ? "true" : "false", bluetooth_ok ? "true" : "false",
+           clock_ok ? "true" : "false", worker_ok ? "true" : "false", bluetooth_ok ? "true" : "false", resume_ok ? "true" : "false",
            sine.output_samples, sine.output_rail_positive, sine.output_rail_negative,
            square.output_samples, square.output_rail_positive, square.output_rail_negative);
-    return !(sine_ok && square_ok && rails_ok && refill_ok && disposed_window_ok && gain_ok && bluetooth_ok && clock_ok && worker_ok);
+    return !(sine_ok && square_ok && rails_ok && refill_ok && disposed_window_ok && gain_ok && bluetooth_ok &&
+             resume_ok && clock_ok && worker_ok);
 }

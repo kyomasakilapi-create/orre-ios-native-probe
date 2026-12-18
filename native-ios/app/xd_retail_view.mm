@@ -857,7 +857,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
             for (unsigned scene = 1; scene <= 2; ++scene) {
                 NSDictionary *row = [settings dictionaryForKey:qualityResultKey(scene, scale, 4, msaa, YES)];
                 NSString *value = row ? [NSString stringWithFormat:
-                    @"%.1ffps・GX%.0f・Metal%.0f・バッチ/primitive %.3f・FIFO%.0fms・GPU待ち%.0fms・目標割れ+%u・%@",
+                    @"%.1ffps・GX%.0f・Metal%.0f・バッチ/primitive %.3f・FIFO%.0fms・GPU待ち%.0fms・境界通過+%u・%@",
                     [row[@"fps"] doubleValue], [row[@"gx"] doubleValue], [row[@"draws"] doubleValue],
                     [row[@"batchRatio"] doubleValue], [row[@"fifo"] doubleValue], [row[@"wait"] doubleValue],
                     [row[@"low"] unsignedIntValue], thermalLabel((NSProcessInfoThermalState)[row[@"thermal"] integerValue])] : @"未測定";
@@ -1082,7 +1082,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     const double fps = _qualityWindow.frames / span;
     const BOOL maintained = fps >= 29.5 && _qualityWindow.minimumFPS >= 28.0;
     [bootLog() recordPhase:[NSString stringWithFormat:
-        @"画質試作｜%@ %@ ／ %.1f秒 %u区間 ／ GP FIFO %.1fms/秒 ／ VI提示 %.1fms/秒 ／ 表示 平均%.1f 最低%.1ffps ／ 最大間隔 %.1fms ／ thermalState 最終%@・最高%@ ／ 30fps %@ ／ 目標割れ +%llu",
+        @"画質試作｜%@ %@ ／ %.1f秒 %u区間 ／ GP FIFO %.1fms/秒 ／ VI提示 %.1fms/秒 ／ 表示 平均%.1f 最低%.1ffps ／ 最大間隔 %.1fms ／ thermalState 最終%@・最高%@ ／ 30fps %@ ／ 境界通過 +%llu",
         qualityScene(_qualityWindow.scene), [self qualityPreset], span, _qualityWindow.samples,
         _qualityWindow.fifoMs / span, _qualityWindow.viMs / span, fps, _qualityWindow.minimumFPS,
         _qualityWindow.maximumGapMs, thermalLabel(thermal), thermalLabel(_qualityWindow.peakThermal),
@@ -2045,10 +2045,11 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 std::sqrt(audio.mix_output_squares / audio.mix_level_samples) / 32768.0,
                 double(audio.mix_peak) / 32768.0, double(audio.mix_output_peak) / 32768.0];
         }
-        if (audio.target_buffers && audio.minimum_buffers >= 0)
+        if (audio.target_buffers && (audio.minimum_buffers >= 0 || audio.resume_count))
             audioDepth = [NSString stringWithFormat:
-                @"%u秒時点｜目標 %u ／ 実測最少 %d ／ 最新 %u ／ 目標境界の通過 %u（通常の返却を含む） ／ 再充填完了 %u ／ 補充無音 %u",
-                sampleSecond, audio.target_buffers, audio.minimum_buffers, audio.queued,
+                @"%u秒時点｜目標 %u ／ 実測最少 %@ ／ 最新 %u ／ 境界通過 %u（通常の返却を含む） ／ 再充填完了 %u ／ 補充無音 %u",
+                sampleSecond, audio.target_buffers, audio.minimum_buffers < 0 ? @"—" :
+                    [NSString stringWithFormat:@"%d", audio.minimum_buffers], audio.queued,
                 audio.low_events, audio.recoveries, audio.silence_buffers];
         if (audioDepth) {
             NSMutableString *byOutput = [audioDepth mutableCopy];
@@ -2072,6 +2073,16 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                     [byOutput appendFormat:@" ／ 目標割れ（20ms持続または補充無音）%u ／ 自動増加 不足 %u・無音 %u ／ 自動減少 %u",
                         delay.target_misses, delay.raised_for_miss, delay.raised_for_silence, delay.lowered];
             }
+            for (unsigned i = 0; i < audio.resume_count; ++i) {
+                const OrreAudioResume &resume = audio.resume[i];
+                NSString *status = resume.status == ORRE_AUDIO_RESUME_TRIMMED ? @"整理済み" :
+                    resume.status == ORRE_AUDIO_RESUME_WATCHING ? @"観測中" : @"整理なし";
+                [byOutput appendFormat:@"\nBluetooth復帰｜世代%u %@ ／ 保持推定 %.1f→%.1fms ／ 廃棄 %.1fms ／ 経過 %.2f秒",
+                    resume.generation, status, resume.before_us / 1000.0, resume.after_us / 1000.0,
+                    resume.discarded_us / 1000.0, resume.elapsed_us / 1e6];
+            }
+            if (audio.resume_omitted)
+                [byOutput appendFormat:@"\nBluetooth復帰｜記録上限を超えた古い世代 %u件", audio.resume_omitted];
             audioDepth = byOutput;
         }
         const double sourceRate = audio.window_ticks ? audio.dma_frames * 40500000.0 / audio.window_ticks : 0;
@@ -2219,7 +2230,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         @"フレーム計測｜原作 %.1f/s（XFBコピー） ／ 表示 %.1f/s ／ 最大表示間隔 %.1fms ／ タッチ→更新画面の最大推定 %@ ／ ゲーム時計 %.1f%% ／ 原作ロック間隔 %uリトレース",
         gameFPS, displayFPS, maxGap, touchTiming, 100.0 * gameTimeRate, consoleStep]];
     NSString *sample = [NSString stringWithFormat:
-        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 目標割れ %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム消費（通常の半分を含む）最大%u標本 更新前の残り %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u 不足%u フェード%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
+        @"%u秒｜映像 F%llu 描画 %llu ／ FIFO %.1fms ／ コピー設定の分割省略 %llu ／ 音声DMA %u ／ 待機 %u/%u ／ 境界通過 %u 回復 %u ／ fps %.0f/%.0f 間隔 %.0fms 入力 %@ ／ ゲーム時計 %.0f%% ロック %uリトレース ／ GPU待ち %.0fms commit %llu 同期 %llu→%llu ／ ストリーム消費（通常の半分を含む）最大%u標本 更新前の残り %u/%u回 最大%u標本(%.1fms) BGM補充待ち %u回 超過最大 %.1fms ／ MusyX %u/%u 不足%u フェード%u ／ PCM跳び %u(境界%u) 制限 %u/%u",
         sampleSecond, serial(s.displayed_frame), v(ORRE_METAL_DRAW),
         double(audio.work.ticks[ORRE_WORK_FIFO_REPLAY]) / 40500.0, v(ORRE_COPY_SETUP_NO_FLUSH), audio.dma_dispatches,
         audio.queued, audio.target_buffers, audio.low_events, audio.recoveries, gameFPS, displayFPS, maxGap, touchTiming,
@@ -2243,7 +2254,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         NSString *minimum = audio.window_minimum_buffers >= 0 ?
             [NSString stringWithFormat:@"%d", audio.window_minimum_buffers] : @"—";
         sample = [sample stringByAppendingFormat:
-            @" ／ キュー世代%u 再構築%u PCM投入%u 最大間隔%.1fms 返却%u 最少%@ 目標境界+%u 補充域%u 全返却%u 補充無音%u",
+            @" ／ キュー世代%u 再構築%u PCM投入%u 最大間隔%.1fms 返却%u 最少%@ 境界通過+%u 補充域%u 全返却%u 補充無音%u",
             audio.session_generation, audio.queue_rebuilds, audio.pcm_enqueued,
             double(audio.pcm_enqueue_max_gap_ns) / 1e6, audio.returned, minimum, audio.window_target_crossings,
             audio.window_shallow_returns, audio.drained, audio.refill_silence];

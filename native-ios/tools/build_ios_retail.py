@@ -235,6 +235,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
                                      '原作形式のテクスチャ記述子と描画', '合成照明のBP・XFとMetalの画素',
                                      '警告画面相当の自作2DリストとMetal完了・VI')):
         raise RuntimeError('Macの無ディスク起動基盤とMetal検査の成功が必要です')
+    if not host['AudioConverterの32kHzから48kHzへの合成PCM変換'].get('bluetooth_resume'):
+        raise RuntimeError('MacでBluetooth復帰時のPCM整理の合成検査が必要です')
     output.mkdir()
     tests = test_mac_disc(output, zstd)
     logs = test_mac_boot_log(output)
