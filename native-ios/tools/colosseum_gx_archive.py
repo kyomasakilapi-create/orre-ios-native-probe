@@ -62,11 +62,19 @@ THP_BEGIN_UNIT = 'dolphin_thp_THPDraw'
 THP_BEGIN_TARGET = 'orre_gc6e01_GXBeginTHP'
 THP_BEGIN_ABI = Signature(VOID, (BYTE, BYTE, HALF))
 EXACT = {
+    'GXInvalidateTexAll': Signature(VOID, ()),
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
+    'GXSetBlendMode': Signature(VOID, (WORD,) * 4),
     'GXSetCullMode': Signature(VOID, (WORD,)),
     'GXSetCurrentMtx': Signature(VOID, (WORD,)),
+    'GXSetNumChans': Signature(VOID, (BYTE,)),
+    'GXSetNumTevStages': Signature(VOID, (BYTE,)),
+    'GXSetNumTexGens': Signature(VOID, (BYTE,)),
     'GXSetScissor': Signature(VOID, (WORD,) * 4),
     'GXSetTevDirect': Signature(VOID, (WORD,)),
+    'GXSetTevKAlphaSel': Signature(VOID, (WORD, WORD)),
+    'GXSetTevKColorSel': Signature(VOID, (WORD, WORD)),
+    'GXSetTevSwapModeTable': Signature(VOID, (WORD,) * 5),
     'GXSetViewport': Signature(VOID, (FLOAT,) * 6),
     'GXSetViewportJitter': Signature(VOID, (FLOAT,) * 6 + (WORD,)),
     'GXGetYScaleFactor': Signature(FLOAT, (HALF, HALF)),

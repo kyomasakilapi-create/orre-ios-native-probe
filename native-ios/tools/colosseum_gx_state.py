@@ -17,6 +17,13 @@ FLAGS = ('GXSetAlphaUpdate', 'GXSetCoPlanar', 'GXSetColorUpdate', 'GXSetDither',
 # ここで扱う変換はSDKの符号なし8ビット型と32ビット型の間だけ。行列やコールバックは別途扱う。
 STATE_TYPES = {
     **{name: ((BYTE,), (WORD,)) for name in FLAGS},
+    'GXSetChanCtrl': ((WORD, BYTE, WORD, WORD, WORD, WORD, WORD), (WORD,) + (BYTE,) * 6),
+    **{name: ((WORD,) * 3, (WORD, BYTE, BYTE)) for name in ('GXSetIndTexCoordScale', 'GXSetIndTexOrder')},
+    **{name: ((WORD,) * 5, (WORD,) + (BYTE,) * 4) for name in ('GXSetTevAlphaIn', 'GXSetTevColorIn')},
+    **{name: ((WORD, WORD, WORD, WORD, BYTE, WORD), (WORD,) + (BYTE,) * 5)
+       for name in ('GXSetTevAlphaOp', 'GXSetTevColorOp')},
+    'GXSetTevIndirect': ((WORD,) * 7 + (BYTE, BYTE, WORD), (WORD,) + (BYTE,) * 9),
+    'GXSetTevOrder': ((WORD,) * 4, (WORD,) + (BYTE,) * 3),
     'GXSetZMode': ((BYTE, WORD, BYTE), (WORD, WORD, WORD)),
     'GXSetTexCoordGen2': ((WORD, WORD, WORD, WORD, BYTE, WORD), (WORD,) * 6),
     'GXSetDispCopyGamma': ((WORD,), (BYTE,)),

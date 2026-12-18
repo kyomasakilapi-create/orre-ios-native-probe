@@ -32,6 +32,7 @@ def normalize_projection_abi(unit, text):
 
 
 G1_MATRICES = frozenset("""
+C_MTXLookAt PSMTXTransApply
 PSMTXConcat PSMTXCopy PSMTXMultVec PSMTXMultVecSR PSMTXQuat PSMTXRotAxisRad PSMTXRotRad PSMTXScale
 PSVECAdd PSVECCrossProduct PSVECDotProduct PSVECMag PSVECNormalize PSVECScale PSVECSquareMag PSVECSubtract
 """.split())

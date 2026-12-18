@@ -106,6 +106,7 @@ BRIDGE_3F(C_QUATSlerp, QUAT, QUAT, QUAT)
 BRIDGE_3F(C_QUATLerp, QUAT, QUAT, QUAT)
 BRIDGE_2(C_QUATMtx, QUAT, MTX)
 BRIDGE_2(PSQUATInverse, QUAT, QUAT)
+#endif
 
 void orre_mtx_C_MTXLookAt(uint32_t, uint32_t, uint32_t, uint32_t);
 void C_MTXLookAt(void *matrix, void *eye, void *up, void *target) {
@@ -113,7 +114,6 @@ void C_MTXLookAt(void *matrix, void *eye, void *up, void *target) {
                         guest_address(up, VEC), guest_address(target, VEC));
 }
 
-#endif
 void orre_mtx_PSMTXScale(uint32_t, float, float, float);
 void PSMTXScale(void *matrix, float x, float y, float z) {
     orre_mtx_PSMTXScale(guest_address(matrix, MTX), x, y, z);
@@ -129,12 +129,12 @@ void orre_mtx_PSMTXScaleApply(uint32_t, uint32_t, float, float, float);
 void PSMTXScaleApply(void *source, void *target, float x, float y, float z) {
     orre_mtx_PSMTXScaleApply(guest_address(source, MTX), guest_address(target, MTX), x, y, z);
 }
+#endif
 
 void orre_mtx_PSMTXTransApply(uint32_t, uint32_t, float, float, float);
 void PSMTXTransApply(void *source, void *target, float x, float y, float z) {
     orre_mtx_PSMTXTransApply(guest_address(source, MTX), guest_address(target, MTX), x, y, z);
 }
-#endif
 #endif
 
 void orre_mtx_C_MTXFrustum(uint32_t, float, float, float, float, float, float);

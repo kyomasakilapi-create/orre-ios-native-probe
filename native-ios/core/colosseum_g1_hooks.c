@@ -13,6 +13,12 @@ float colo_frame_step_at(void *caller, uint32_t retraces) {
     return (float)retraces;
 }
 
+float colo_frame_half_step(void) {
+    // The fixed GC6E01 session uses original VI retraces. The port supplies
+    // a fractional step here only when its 120 Hz update mode is active.
+    return 0.0f;
+}
+
 void colo_msgctrl_check(uint32_t control, uint32_t callback, uint32_t mode, uint32_t result) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime || !runtime->xd_diagnostic_mode || mode != 1 || !result ||
