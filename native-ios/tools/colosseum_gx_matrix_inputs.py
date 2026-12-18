@@ -14,22 +14,33 @@ from xd_battle_rules import select_rules
 POSITION = 'GXLoadPosMtxImm'
 NORMAL = 'GXLoadNrmMtxImm'
 PROJECTION = 'GXSetProjection'
-MATRICES = (POSITION, NORMAL, PROJECTION)
+TEXTURE = 'GXLoadTexMtxImm'
+INDIRECT = 'GXSetIndTexMtx'
+MATRICES = (POSITION, NORMAL, PROJECTION, TEXTURE, INDIRECT)
 POINTER = Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32')))
 ADDRESS = Signature(Scalar('void'), (Scalar('i32'), Scalar('i32')))
+INPUT_ABI = {
+    **dict.fromkeys((POSITION, NORMAL, PROJECTION), POINTER),
+    TEXTURE: Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32'), Scalar('i32'))),
+    INDIRECT: Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr'), Scalar('i8', 'zeroext'))),
+}
+SDK_ABI = {**INPUT_ABI, INDIRECT: Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr'), Scalar('i8', 'signext')))}
+INDIRECT_READER = 'orre_gc6e01_read_indirect_matrix'
 POINTER_CALLS = {
     'dolphin_thp_THPDraw': {POSITION: 1, PROJECTION: 1},
     'game_gs_gfx_range_800D9AF0': {PROJECTION: 2},
-    'game_psdisp': {POSITION: 2},
+    'game_psdisp': {POSITION: 2, TEXTURE: 1},
     'hsd_cobj': {PROJECTION: 4},
     'hsd_displayfunc': {POSITION: 1},
-    'hsd_pobj': {POSITION: 4, NORMAL: 4},
+    'hsd_pobj': {POSITION: 4, NORMAL: 4, TEXTURE: 4},
     'hsd_shadow': {POSITION: 1},
+    'hsd_tobj': {TEXTURE: 8},
+    'game_gs_gfx_layer_candidate_800D923C': {INDIRECT: 1},
 }
 ADDRESS_CALLS = {
     'game_gs_gfx_layer_candidate_800D7D90': {POSITION: 1},
     'game_gs_gfx_layer_exact_800D7A70': {POSITION: 1, NORMAL: 1},
-    'game_gs_gfx_layer_exact_800D7E5C': {POSITION: 9, NORMAL: 9},
+    'game_gs_gfx_layer_exact_800D7E5C': {POSITION: 9, NORMAL: 9, TEXTURE: 2},
 }
 HOST_CALLS = {'port_pbrfx': {POSITION: 1}}
 CALLS = {**POINTER_CALLS, **ADDRESS_CALLS, **HOST_CALLS}
@@ -46,7 +57,6 @@ def bridge_symbol(name, suffix=''):
 
 def adapt_matrix_imports(unit, text):
     expected = CALLS.get(unit, {})
-    signature = ADDRESS if unit in ADDRESS_CALLS else POINTER
     suffix = '_guest_address' if unit in ADDRESS_CALLS else '_native' if unit in HOST_CALLS else ''
     declaration, calls = Counter(), Counter()
     for line in text.splitlines():
@@ -57,6 +67,8 @@ def adapt_matrix_imports(unit, text):
             raise ValueError(f'{unit}: GX行列の参照を一意に照合できません')
         match, = matches
         name = match[2]
+        use_address = unit in ADDRESS_CALLS and name in (POSITION, NORMAL)
+        signature = ADDRESS if use_address else INPUT_ABI[name]
         is_declaration = line.startswith('declare ')
         if (name not in expected or match[1] or not line[match.end():].startswith('(') or
                 not (is_declaration or re.search(r'\bcall\b', line[:match.start()])) or
@@ -65,7 +77,8 @@ def adapt_matrix_imports(unit, text):
         (declaration if is_declaration else calls)[name] += 1
     if dict(calls) != expected or declaration != Counter(expected.keys()):
         raise ValueError(f'{unit}: 固定版のGX行列呼出し件数が一致しません')
-    return replace_symbols(text, {name: bridge_symbol(name, suffix) for name in expected})
+    return replace_symbols(text, {name: bridge_symbol(name, suffix if name in (POSITION, NORMAL) else '')
+                                  for name in expected})
 
 
 def check_abi(text, kind, signatures):
@@ -86,11 +99,13 @@ def check_abi(text, kind, signatures):
 
 
 def matrix_bridge_ir(shared, renderer):
-    sdk = {name: POINTER for name in MATRICES}
-    names = {'orre_xd_' + name: bridge_symbol(name) for name in MATRICES}
-    check_abi(renderer, 'define', sdk)
-    check_abi(shared, 'define', dict.fromkeys(names, POINTER))
-    check_abi(shared, 'declare', {**sdk, DIAGNOSTIC: DIAGNOSTIC_ABI})
+    readers = {**{'orre_xd_' + name: signature for name, signature in INPUT_ABI.items() if name != INDIRECT},
+               INDIRECT_READER: INPUT_ABI[INDIRECT]}
+    names = {name: bridge_symbol(INDIRECT if name == INDIRECT_READER else name.removeprefix('orre_xd_'))
+             for name in readers}
+    check_abi(renderer, 'define', SDK_ABI)
+    check_abi(shared, 'define', readers)
+    check_abi(shared, 'declare', {**SDK_ABI, DIAGNOSTIC: DIAGNOSTIC_ABI})
     selected = replace_symbols(select_rules(shared, names.keys()), names)
     # XDのFIFO提供元を持ち込まず、同じ範囲検査の診断とabortを保つ。
     selected, count = re.subn(r'^declare [^\n]* @' + DIAGNOSTIC + r'\([^\n]+\)[^\n]*\n', '', selected, flags=re.M)
@@ -117,11 +132,11 @@ define internal void @{diagnostic}(ptr %message, ptr %caller) {{
 
 
 def check_bridge_ir(text):
-    expected = {**{bridge_symbol(name): POINTER for name in MATRICES},
+    expected = {**{bridge_symbol(name): signature for name, signature in INPUT_ABI.items()},
                 **{bridge_symbol(name, '_guest_address'): ADDRESS for name in (POSITION, NORMAL)},
                 bridge_symbol(POSITION, '_native'): POINTER}
     check_abi(text, 'define', expected)
-    check_abi(text, 'declare', dict.fromkeys(MATRICES, POINTER))
+    check_abi(text, 'declare', SDK_ABI)
     exports, imports = set(), set()
     for line in text.splitlines():
         if line.startswith('@') and '= external' in line:
@@ -144,7 +159,8 @@ def build_gx_matrix_input_providers(units, native, port, output, clang, headers,
     work = output / 'gx-matrix-inputs'
     work.mkdir(exist_ok=True)
     sources = (native / 'renderer-check/xd_gx_matrices.cpp', port / 'ext/sms_gx/src/gx_api.cpp')
-    (_, shared), (_, renderer) = compile_abi_sources(native, port, work, clang, headers, cxx_headers, sources)
+    (_, shared), (_, renderer) = compile_abi_sources(
+        native, port, work, [*clang, '-DORRE_GC6E01_MATRIX_INPUTS'], headers, cxx_headers, sources)
     ir = work / 'gx-matrix-bridge.ll'
     ir.write_text(matrix_bridge_ir(shared.read_text(encoding='utf-8'), renderer.read_text(encoding='utf-8')), encoding='utf-8')
     command = [*clang, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',

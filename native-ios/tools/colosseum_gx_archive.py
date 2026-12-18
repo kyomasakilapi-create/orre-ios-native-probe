@@ -85,7 +85,10 @@ EXACT = {
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
-ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI, **GS_TEXTURE_PROVIDER_ABI}
+TEV_COLOR_TARGET = 'orre_xd_GXSetTevKColor'
+TEV_COLOR_ABI = Signature(VOID, (WORD, WORD))
+ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI, **GS_TEXTURE_PROVIDER_ABI,
+               TEV_COLOR_TARGET: TEV_COLOR_ABI}
 GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI, THP_BEGIN_TARGET: THP_BEGIN_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
@@ -225,6 +228,9 @@ def gate_unit(unit, text, exports):
     if gp_metric:
         targets = {**targets, GP_METRIC: GP_METRIC_TARGET}
         allowed_calls = {**allowed_calls, GP_METRIC_TARGET: GP_METRIC_ABI}
+    if TEV_COLOR_TARGET in exports:
+        targets = {**targets, 'GXSetTevKColor': TEV_COLOR_TARGET}
+        allowed_calls = {**allowed_calls, TEV_COLOR_TARGET: TEV_COLOR_ABI}
     if DRAW_REQUIRED_EXPORTS <= exports:
         targets = {**targets, **DRAW_TARGETS}
         allowed_calls = {**allowed_calls, **DRAW_BRIDGE_ABI}
@@ -306,7 +312,7 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     gp_metric = GP_METRIC_TARGET in exports
     source = port / 'ext/sms_gx/src/gx_api.cpp'
     check_source = work / 'gx_api_with_guest_texture.cpp'
-    source_check = f'#include "{source}"\n#include "xd_texture_objects.inc"\n'
+    source_check = f'#include "{source}"\n#include "xd_texture_objects.inc"\n#include "xd_color_abi.inc"\n'
     if gp_metric:
         source_check += GC6E01_CLOCK_METRIC_SOURCE
     check_source.write_text(source_check, encoding='utf-8')
@@ -355,6 +361,8 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
         expected.add(PIXEL_SYNC_TARGET)
     if gp_metric:
         expected.add(GP_METRIC_TARGET)
+    if TEV_COLOR_TARGET in exports:
+        expected.add(TEV_COLOR_TARGET)
     bridges = [bridge_ir.with_suffix('.o')]
     if draw_enabled:
         expected.update(DRAW_BRIDGE_ABI)

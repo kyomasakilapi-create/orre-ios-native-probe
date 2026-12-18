@@ -6,7 +6,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from colosseum_gx_matrix_inputs import (
-    MATRICES, NORMAL, POSITION, PROJECTION, adapt_matrix_imports, bridge_symbol, matrix_bridge_ir,
+    INDIRECT, INDIRECT_READER, INPUT_ABI, NORMAL, POSITION, PROJECTION, SDK_ABI,
+    adapt_matrix_imports, bridge_symbol, matrix_bridge_ir,
 )
 
 
@@ -47,11 +48,16 @@ class ColosseumGxMatrixInputTests(unittest.TestCase):
                 adapt_matrix_imports(unit, text)
 
     def test_native_and_guest_bridge_use_different_paths(self):
-        renderer = '\n'.join(f'define void @{name}(ptr %p, i32 %i) {{\n  ret void\n}}' for name in MATRICES)
+        def params(signature):
+            return ', '.join(f'{arg.argument()} %p{i}' for i, arg in enumerate(signature.arguments))
+
+        renderer = '\n'.join(f'define void @{name}({params(signature)}) {{\n  ret void\n}}'
+                             for name, signature in SDK_ABI.items())
         shared = '\n'.join(
-            f'declare void @{name}(ptr, i32)\n'
-            f'define void @orre_xd_{name}(ptr %p, i32 %i) {{\n  call void @{name}(ptr %p, i32 %i)\n  ret void\n}}'
-            for name in MATRICES
+            f'{SDK_ABI[name].declaration(name)}\n'
+            f'define void @{INDIRECT_READER if name == INDIRECT else "orre_xd_" + name}({params(signature)}) {{\n'
+            f'  call void @{name}({params(SDK_ABI[name])})\n  ret void\n}}'
+            for name, signature in INPUT_ABI.items()
         ) + '\ndeclare void @orre_xd_report_renderer_fatal(ptr, ptr)\n'
         adapted = matrix_bridge_ir(shared, renderer)
         native = re.search(r'define void @' + bridge_symbol(POSITION, '_native') + r'\([^\n]+\n([^}]+)', adapted)[1]

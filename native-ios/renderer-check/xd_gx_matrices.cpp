@@ -55,6 +55,14 @@ extern "C" void orre_xd_GXLoadTexMtxImm(const void *source, u32 index, u32 type)
     GXLoadTexMtxImm(native, index, GXTexMtxType(type));
 }
 
+#if defined(ORRE_GC6E01_MATRIX_INPUTS)
+extern "C" void orre_gc6e01_read_indirect_matrix(u32 index, const void *source, u8 exponent) {
+    float native[2][3];
+    readFloats(source, 6, native);
+    GXSetIndTexMtx(GXIndTexMtxID(index), native, static_cast<s8>(exponent));
+}
+#endif
+
 extern "C" void orre_xd_GXSetProjection(const void *source, u32 type) {
     float native[4][4];
     readFloats(source, 16, native);
