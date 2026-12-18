@@ -23,6 +23,7 @@ from colosseum_host_log_cache import build_host_log_cache_providers
 from colosseum_registry_aliases import build_registry_aliases
 from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link_providers
 from colosseum_renderer_ir import compile_abi_sources
+from colosseum_scene_callbacks import build_scene_callbacks
 from colosseum_sdk_providers import build_sdk_providers
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
@@ -229,6 +230,10 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                             units, registry_text, addresses, directory, toolchain)
                         objects.append(fight_aliases)
                         runtime['fight_callback_aliases'] = fight_count
+                        scene_aliases, scene_count = build_scene_callbacks(
+                            units, registry_text, addresses, directory, toolchain)
+                        objects.append(scene_aliases)
+                        runtime['scene_callback_aliases'] = scene_count
     if extra:
         registry = directory / 'extra-registry.o'
         subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-ffreestanding', '-nostdinc',
