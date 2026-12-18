@@ -61,6 +61,17 @@ class RegistryAliases(unittest.TestCase):
         self.assertEqual(plan([('provider', provider.replace('i16 zeroext', 'i32')), ('caller', caller)])[2], 0)
         self.assertEqual(plan([('provider', provider), ('caller', caller.replace('i32)', 'ptr)'))])[2], 0)
 
+    def test_void_caller_can_discard_an_actual_return_value(self):
+        provider = 'define float @sample(i32 %key) {'
+        caller = ('declare void @sample__c42(...)\n'
+                  '  call void (i32) @sample__c42(i32 4)\n')
+        rewrites, bindings, count = plan([('provider', provider), ('caller', caller)])
+        self.assertEqual(count, 1)
+        self.assertEqual(rewrites['caller'][0], 'declare void @sample__c42(i32)')
+        self.assertIn('call float @sample(i32 %a0)\n  ret void', bindings)
+        self.assertEqual(plan([('provider', provider.replace('float', 'void')),
+                              ('caller', caller.replace('void', 'i32'))])[2], 0)
+
     def test_battle_table_address_stays_a_word_until_its_table_reader(self):
         name = 'fightKindDataBiosGetPtr__c2137'
         getter = f'  %record = call i32 @{name}(i32 noundef %kind)'

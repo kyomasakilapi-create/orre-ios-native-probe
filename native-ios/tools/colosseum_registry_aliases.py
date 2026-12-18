@@ -23,6 +23,7 @@ def signature(line, name):
 
 
 WORD = Scalar('i32')
+VOID = Scalar('void')
 PROMOTED = frozenset(Scalar(kind, extension) for kind in ('i8', 'i16')
                      for extension in ('signext', 'zeroext'))
 
@@ -30,8 +31,8 @@ PROMOTED = frozenset(Scalar(kind, extension) for kind in ('i8', 'i16')
 def compatible_abi(caller, provider):
     # Legacy C declarations promote byte and halfword arguments to integer words.
     # Keep the conversion limited to those types and use the declared extension
-    # when widening. An incompatible return or an invented pointer needs review.
-    if caller.result != provider.result and not (caller.result == WORD and provider.result in PROMOTED):
+    # when widening. A void call can discard the provider's result.
+    if caller.result not in (provider.result, VOID) and not (caller.result == WORD and provider.result in PROMOTED):
         return False
     if len(caller.arguments) != len(provider.arguments):
         return False
@@ -99,7 +100,8 @@ def plan(inputs):
             # The original exact-ABI alias pass already supplies this symbol.
             continue
         imports[target] = provider.declaration(target)
-        wrappers.append(binding_ir(alias, caller, target, provider, integer_adaptation=True))
+        wrappers.append(binding_ir(alias, caller, target, provider, integer_adaptation=True,
+                                   discard_result=caller.result == VOID))
         if variadic:
             for unit, (row, _) in declared.items():
                 rewrites[unit][row] = caller.declaration(alias)

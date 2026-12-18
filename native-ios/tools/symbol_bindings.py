@@ -72,7 +72,7 @@ def word_signature(signature):
     return result + ''.join(arguments)
 
 
-def binding_ir(name, source, target, destination, integer_adaptation=False):
+def binding_ir(name, source, target, destination, integer_adaptation=False, discard_result=False):
     """引数と戻り値を明示したwrapper。集約型・引数数不一致・暗黙のptr変換は拒否する。"""
     if len(source.arguments) != len(destination.arguments): raise ValueError('引数数が一致しません: ' + name)
     lines = ['define ' + source.result.llvm() + ' @' + name + '(' +
@@ -95,7 +95,8 @@ def binding_ir(name, source, target, destination, integer_adaptation=False):
         value = convert('%a' + str(i), old, new, 'v' + str(i))
         args.append(new.argument() + ' ' + value)
     call = 'call ' + destination.result.llvm() + ' @' + target + '(' + ', '.join(args) + ')'
-    if source.result.kind == destination.result.kind == 'void': lines.extend(['  ' + call, '  ret void'])
+    if source.result.kind == 'void' and (destination.result.kind == 'void' or discard_result):
+        lines.extend(['  ' + call, '  ret void'])
     elif 'void' in (source.result.kind, destination.result.kind): raise ValueError('voidと非voidの戻り値は接続しません')
     else:
         lines.append('  %r = ' + call)
