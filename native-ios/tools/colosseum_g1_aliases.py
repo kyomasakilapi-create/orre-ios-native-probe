@@ -455,6 +455,35 @@ def verify_pointer_uses(alias, body, call, source, destination):
         raise ValueError('GC6E01の別名のゲストポインター引数を確認できません: ' + alias)
 
 
+TITLE_MENU_UNIT = 'game_gs_title_80020F54'
+TITLE_MENU_CALL = re.compile(
+    r'^( +)(%[-.\w]+) = call i32 \(i32, i32, ptr, i32, i32, i32, \.\.\.\) @menuOpenCustom'
+    r'\(i32 noundef 170, (i32 noundef %[-.\w]+), (ptr noundef %[-.\w]+), '
+    r'i32 noundef 0, i32 noundef 1, i32 noundef 0\)( #\d+)$', re.M)
+
+
+def normalize_title_menu(text):
+    function, = (body for body in FUNCTION.finditer(text) if re.match(r'^define .*?@titleMenuMain\(', body[0]))
+    native = 'i32 (i32, i32, ptr, i32, i8, i32, ...) @menuOpenCustom'
+
+    def typed_call(site):
+        indent, result, active, data, attributes = site.groups()
+        return (f'{indent}call void @orre_gc6e01_title_menu_requested()\n'
+                f'{indent}{result} = call {native}(i32 noundef 170, {active}, {data}, '
+                f'i32 noundef 0, i8 noundef zeroext 1, i32 noundef 0){attributes}\n'
+                f'{indent}call void @orre_gc6e01_title_menu_result(i32 {result})')
+
+    body, calls = TITLE_MENU_CALL.subn(typed_call, function[0])
+    text = text[:function.start()] + body + text[function.end():]
+    declaration = r'^declare dso_local i32 @menuOpenCustom\(i32 noundef, \.\.\.\)( #\d+)$'
+    text, declarations = re.subn(declaration, r'declare dso_local i32 @menuOpenCustom(i32, i32, ptr, i32, i8 zeroext, i32, ...)\1',
+                                text, flags=re.M)
+    if (calls, declarations) != (1, 1) or len(re.findall(r'@menuOpenCustom\(', text)) != 2:
+        raise ValueError('GC6E01のタイトルメニュー0xAAの呼出ABIが一致しません')
+    return text + ('\ndeclare void @orre_gc6e01_title_menu_requested()\n'
+                   'declare void @orre_gc6e01_title_menu_result(i32)\n')
+
+
 MATH_UNIT = 'game_hero_move'
 MATH_ALIASES = {'sin__c991': 'sin', 'cos__c1025': 'cos'}
 MATH_ABI = Signature(Scalar('double'), (Scalar('double'),))
@@ -504,6 +533,8 @@ def rewrite_callers(units):
     targets = {alias.rsplit('__c', 1)[0] for alias, *_ in rows}
     pattern = re.compile(r'^define .*?@(' + '|'.join(sorted(targets)) + r')\(')
     for unit, text in units:
+        if unit == TITLE_MENU_UNIT:
+            text = normalize_title_menu(text)
         if unit in MIXED_ALIASES:
             text = separate_mixed_calls(unit, text, rows)
         if unit == MATH_UNIT:

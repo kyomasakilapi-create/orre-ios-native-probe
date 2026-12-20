@@ -216,7 +216,8 @@ static void recordBootMemory(NSString *moment, OrreBootMemorySampleKind kind) {
 static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01RetailHost *host, BOOL *completed) {
     OrreBootLog *log = bootLog();
     NSError *error = nil;
-    OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:store gameID:@"GC6E01" error:&error];
+    __attribute__((objc_precise_lifetime)) OrreRetailDisc *disc =
+        [[OrreRetailDisc alloc] initWithStore:store gameID:@"GC6E01" error:&error];
     if (!disc) return [NSString stringWithFormat:@"GC6E01 ディスク照合で停止。%@",
                        error.localizedDescription ?: @"北米版GC6E01 rev0を確認できません。"];
 
