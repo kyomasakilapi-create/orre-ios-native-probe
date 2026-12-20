@@ -10,7 +10,7 @@ void colo_hd_models_open(int32_t entry);
 #endif
 
 #define OVERLAY_BASE UINT32_C(0xf0000000)
-enum { OVERLAY_LIMIT = 2048 };
+enum { OVERLAY_LIMIT = 2048, DVD_RESULT_CANCELED = -3, DVD_STATE_CANCELED = 10 };
 struct OrreDvdOverlay {
     OrreDvdOverlay *older;
     uint32_t entry, offset, length, capacity, from, original_length, head_length;
@@ -298,7 +298,7 @@ static void done(void *context,int32_t result,uint32_t serial) {
     unsigned char *info=orre_guest_pointer(dvd->runtime->window,address,0x3c);
     if(!info) abort();
     h->pending=0; h->callback=0; --dvd->pending;
-    orre_write_be32(info+0xc,result<0 ? UINT32_MAX : 0);
+    orre_write_be32(info+0xc,result==DVD_RESULT_CANCELED ? DVD_STATE_CANCELED : result<0 ? UINT32_MAX : 0);
     if(callback) {
         OrreNativeFunction function=orre_dispatch_lookup(dvd->dispatch,callback);
         if(!function) abort();
@@ -313,7 +313,7 @@ int orre_dvd_shutdown(OrreDvd *dvd) {
         if(orre_runtime_remove_events(dvd->runtime,done,h)!=1) abort();
         unsigned char *info=orre_guest_pointer(dvd->runtime->window,h->address,0x3c);
         if(!info) abort();
-        orre_write_be32(info+0xc,10); h->pending=0; h->callback=0; --dvd->pending;
+        orre_write_be32(info+0xc,DVD_STATE_CANCELED); h->pending=0; h->callback=0; --dvd->pending;
     }
     return orre_dvd_unbind(dvd);
 }
@@ -341,6 +341,18 @@ int32_t DVDSeekAsyncPrio(void *pointer,int32_t offset,void *callback,int32_t pri
        !callback_address(callback,&cb) || (uint32_t)offset>h->size) return 0;
     orre_write_be32(info+8,2); orre_write_be32(info+0x10,(uint32_t)offset); orre_write_be32(info+0x20,0);
     return post(h,info,cb,0);
+}
+int32_t DVDCancel(void *pointer) {
+    OrreDvdHandle *h=handle(pointer,NULL);
+    if(!h) return -1;
+    if(!h->pending) return 0;
+    // I/O is performed on the guest thread. Remove the queued completion
+    // before reporting cancellation so it cannot also deliver success.
+    if(orre_runtime_remove_events(current->runtime,done,h)!=1) return -1;
+    const int32_t interrupts=OSDisableInterrupts();
+    done(h,DVD_RESULT_CANCELED,h->serial);
+    OSRestoreInterrupts(interrupts);
+    return 0;
 }
 int32_t DVDGetCommandBlockStatus(void *pointer) {
     if(!active(current)) return -1;

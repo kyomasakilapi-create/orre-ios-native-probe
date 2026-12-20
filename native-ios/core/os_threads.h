@@ -6,7 +6,7 @@ typedef struct OrreThreads OrreThreads;
 /* Apple ARM64用の協調スケジューラー。ゲームコードの実行権は常に一つ。
  * main_threadは呼出側で確保した0x318バイトのゲストTCB。idle_contextは別の0x2c8バイト。
  * 両方をshutdownまで保持し、bind/shutdownは同じスレッドで行う。
- * タイマー通知は安全な地点で受ける。非協調の割り込み、OSCancelThread、優先度継承は未実装。 */
+ * タイマー通知は安全な地点で受ける。非協調の割り込みと優先度継承は未実装。 */
 OrreThreads *orre_threads_bind(OrreRuntime *runtime,OrreDispatchState *dispatch,void *main_thread,
                                void *idle_context,char *error,size_t capacity);
 /* 実行権を持つゲストスレッドからだけ真を返す。ctxはbindが返したスケジューラー。 */
@@ -23,6 +23,7 @@ void OSYieldThread(void);
 void OSInitThreadQueue(void *queue);
 void OSSleepThread(void *queue);
 void OSWakeupThread(void *queue);
+void OSCancelThread(void *thread);
 int32_t OSSetThreadPriority(void *thread,int32_t priority);
 int32_t OSGetThreadPriority(void *thread);
 int32_t OSJoinThread(void *thread,void *value);

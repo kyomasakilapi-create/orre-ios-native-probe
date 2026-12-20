@@ -6,6 +6,7 @@ extern s32 OSGetThreadPriority(void *),OSSetThreadPriority(void *,s32),OSDisable
 extern s32 OSDisableScheduler(void),OSEnableScheduler(void);
 extern void __OSReschedule(void);
 extern void OSInitThreadQueue(void *),OSSleepThread(void *),OSWakeupThread(void *),OSYieldThread(void);
+extern void OSCancelThread(void *);
 extern void *OSGetCurrentThread(void);
 static u8 a[0x318],b[0x318],stack_a[4100],stack_b[4100];
 static u32 queue[2],value;
@@ -35,6 +36,15 @@ static void *suspender(void *parameter) {
     WORK(stage==5); stage=6;
     WORK(OSSuspendThread(OSGetCurrentThread())==0); WORK(stage==6);
     stage=7; return parameter;
+}
+static void *movie_reader(void *parameter) {
+    WORK(stage==7); stage=8;
+    OSSleepThread(queue);
+    WORK(0); return parameter;
+}
+static void *movie_reader_reopened(void *parameter) {
+    WORK(stage==8); stage=9;
+    return parameter;
 }
 u32 orre_os_threads_probe(void) {
     stage=failure=checks=local_address=0; value=0;
@@ -68,6 +78,15 @@ u32 orre_os_threads_probe(void) {
     ASSERT(OSResumeThread(a)==1); OSYieldThread(); ASSERT(stage==6 && *(u32 *)(a+0x2cc)==1);
     ASSERT(OSResumeThread(a)==1); ASSERT(OSJoinThread(a,&value) && value==0x42);
     ASSERT(stage==7 && OSGetCurrentThread()==main_thread);
+    ASSERT(OSCreateThread(a,movie_reader,0,stack_a+4096,4096,16,1));
+    ASSERT(OSResumeThread(a)==1); OSYieldThread();
+    ASSERT(stage==8 && queue[0]==(u32)a && queue[1]==(u32)a);
+    OSCancelThread(a);
+    ASSERT(queue[0]==0 && queue[1]==0);
+    OSWakeupThread(queue); OSYieldThread();
+    ASSERT(stage==8 && *(u16 *)(a+0x2c8)==0);
+    ASSERT(OSCreateThread(a,movie_reader_reopened,(void *)0x45,stack_a+4096,4096,16,0));
+    ASSERT(OSResumeThread(a)==1); ASSERT(OSJoinThread(a,&value) && value==0x45 && stage==9);
     ASSERT(local_address>=0x22000000 && local_address<0x23000000);
     ASSERT(OSDisableScheduler()==0);
     return failure;

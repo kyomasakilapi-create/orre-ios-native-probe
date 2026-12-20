@@ -22,6 +22,7 @@ DVD_FILE_ABI = {
     'DVDGetCurrentDiskID': Signature(PTR, ()),
     'DVDGetCommandBlockStatus': Signature(I32, (PTR,)),
     'DVDClose': Signature(I32, (PTR,)),
+    'DVDCancel': Signature(I32, (PTR,)),
     'DVDRead': Signature(I32, (PTR, PTR, I32, I32, I32)),
     'DVDReadAsync': Signature(I32, (PTR, PTR, I32, I32, PTR, I32)),
     'DVDSeekAsyncPrio': Signature(I32, (PTR, I32, PTR, I32)),
@@ -37,6 +38,7 @@ DVD_FILE_CALLERS = {
     'DVDGetCommandBlockStatus': {'game_gs_dvd_candidate_80167040': 1},
     'DVDClose': {'dolphin_thp_THPPlayer': 7, 'game_gs_dvd_candidate_80167E64': 1,
                  'game_menu_menu_candidate_80073E8C_gc20': 2, 'game_menu_menu_candidate_r47_80079C1C': 2},
+    'DVDCancel': {'dolphin_thp_THPPlayer': 1},
     'DVDRead': {'dolphin_thp_THPPlayer': 6, 'dolphin_thp_THPRead': 1, 'game_gs_dvd_candidate_80167E64': 1,
                 'game_menu_menu_candidate_80073E8C_gc20': 2, 'game_menu_menu_candidate_r47_80079C1C': 1},
     'DVDReadAsync': {'game_gs_dvd_candidate_80167E64': 1},
@@ -63,6 +65,7 @@ DVD_IMPORTS = {
     'orre_disc_reader_entry', 'orre_disc_reader_find', 'orre_guest_checked',
     'orre_guest_string', 'orre_read_be32', 'orre_runtime_poll', 'orre_disc_reader_read',
     'orre_runtime_work_begin', 'orre_runtime_work_end',
+    'OSDisableInterrupts', 'OSRestoreInterrupts',
 }
 
 

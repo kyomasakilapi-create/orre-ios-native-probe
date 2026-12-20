@@ -310,6 +310,35 @@ void OSWakeupThread(void *pointer) {
     OrreThreads *m=required(); pthread_mutex_lock(&m->lock); wake(m,logical(m,pointer));
     select_thread(m,0); pthread_mutex_unlock(&m->lock);
 }
+void OSCancelThread(void *pointer) {
+    OrreThreads *m=required();
+    pthread_mutex_lock(&m->lock);
+    Thread *t=find(m,logical(m,pointer));
+    if(!t || t->state==FINISHED) { pthread_mutex_unlock(&m->lock); return; }
+    if(t==m->threads || (t==self && m->runtime->polling)) abort();
+    if(t==self) {
+        finish_thread(m,t,NULL);
+        pthread_exit(NULL);
+    }
+    // The scheduler executes only one guest thread at a time. A different
+    // thread is parked in wait_turn and exits there without resuming guest code.
+    uint32_t queue=t->queue;
+    t->cancelled=1; t->value=0; t->state=FINISHED; t->queue=0; update(t);
+    if(queue) {
+        memset(memory(m,t->guest,0x318)+0x2e0,0,8);
+        queue_rebuild(m,queue);
+    }
+    pthread_cond_signal(&t->condition);
+    // Retain guest execution while the canceled pthread leaves its wait.
+    // Joining with the lock held would prevent it from waking.
+    pthread_mutex_unlock(&m->lock);
+    void *result=NULL; char error[256];
+    if(!orre_native_thread_join(&t->native,&result,error,sizeof(error))) abort();
+    pthread_mutex_lock(&m->lock);
+    wake(m,t->guest+0x2e8);
+    select_thread(m,0);
+    pthread_mutex_unlock(&m->lock);
+}
 int32_t OSSetThreadPriority(void *pointer,int32_t priority) {
     if(priority<0 || priority>31) return 0;
     OrreThreads *m=required(); pthread_mutex_lock(&m->lock); Thread *t=find(m,logical(m,pointer));

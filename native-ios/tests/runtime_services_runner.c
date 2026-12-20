@@ -120,8 +120,15 @@ int orre_runtime_services_self_test(const char *fixture_path,char *message,size_
     CHECK(DVDGetCommandBlockStatus(info)==0 && callback_count==1);
     CHECK(DVDSeekAsyncPrio(info,4,(void *)(uintptr_t)0x80003100,2));
     CHECK(DVDGetDriveStatus()==0 && callback_count==2 && callback_result==0);
+    CHECK(OSDisableInterrupts()==1);
+    CHECK(DVDReadAsyncPrio(info,buffer,8,0,(void *)(uintptr_t)0x80003100,2));
+    CHECK(DVDCancel(info)==0 && callback_count==3 && callback_result==-3 && callback_pointer==info);
+    CHECK(callback_interrupts==0 && DVDGetCommandBlockStatus(info)==10 && DVDCancel(info)==0);
+    CHECK(OSRestoreInterrupts(1)==0 && callback_count==3);
+    CHECK(DVDSeekAsyncPrio(info,0,NULL,2) && DVDGetCommandBlockStatus(info)==0);
     CHECK(DVDGetCurrentDiskID()==window.mem1);
     CHECK(DVDClose(info)); CHECK(!DVDClose(info));
+    CHECK(DVDCancel(info)==-1);
     CHECK(DVDOpen(path,info));
     static const uint8_t head[]={'[',' '}, tail[]={' ',']'};
     CHECK(colo_disc_rebuild(2,head,sizeof(head),2,tail,sizeof(tail)));
