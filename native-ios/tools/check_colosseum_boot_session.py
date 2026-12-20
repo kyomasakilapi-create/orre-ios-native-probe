@@ -24,7 +24,7 @@ def check(library):
         'colosseum_boot_abi', 'colosseum_rel_layout', 'colosseum_rel_fingerprint',
         'colosseum_rel_stage', 'colosseum_rel_runtime', 'colosseum_rel_entry', 'dvd_services',
         'function_dispatch', 'runtime_core', 'extra_image', 'guest_window', 'guest_access', 'xd_console_control',
-        'os_context', 'video', 'colosseum_exception', 'guest_stack', 'os_threads',
+        'os_context', 'video', 'colosseum_exception', 'guest_stack', 'os_threads', 'xd_pad',
     ]
     with tempfile.TemporaryDirectory(prefix='orre-colosseum-session-') as directory:
         output = Path(directory)
@@ -39,7 +39,7 @@ def check(library):
         subprocess.run([cc, *flags, '-std=c11', '-Wall', '-Wextra', '-Werror', '-DORRE_RUNTIME_BUILD',
                         '-I', core, '-I', renderer, NATIVE / 'tests/colosseum_boot_session_test.c',
                         *(core / (name + '.c') for name in sources), *objects, library, *dynamic_loader,
-                        '-o', executable],
+                        '-pthread', '-o', executable],
                        env=env, check=True)
         subprocess.run([executable], env=env, check=True, timeout=30)
         reported = subprocess.run([executable, '--missing-indirect'], env=env, capture_output=True,

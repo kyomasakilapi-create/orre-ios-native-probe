@@ -1,6 +1,7 @@
 /* ディスク版照合で合成ISOを拒否したあと、照合後の同じ処理を直接検査する。 */
 #include "../renderer-check/colosseum_boot_session.c"
 #include "xd_console_control.h"
+#include "xd_pad.h"
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -62,9 +63,21 @@ static void handle_decrementer(uint32_t exception, void *context) {
     abort();
 }
 
+static const uint32_t pad_address = UINT32_C(0x80011200);
+int32_t PADInit(void);
+uint32_t PADRead(void *status);
+
+static void read_touch(void *context, OrrePadSample samples[ORRE_PAD_PORTS], int polling) {
+    samples[0] = orre_touch_pad_sample(context, NULL, polling);
+}
+static void close_touch(void *context) { orre_touch_pad_close(context); }
+OrrePadBackend orre_apple_pad_backend(void) { abort(); }
+
 static int32_t synthetic_game_entry(int32_t argc, void *argv) {
     const OrreRuntime *runtime = orre_runtime_current();
     if (argc || argv || !runtime || !runtime->window->stack_in_use) abort();
+    unsigned char *pad = orre_guest_mem1(runtime->window, pad_address, ORRE_PAD_PORTS * 12);
+    if (!pad || !PADInit() || PADRead(pad) || pad[0] || pad[1] || pad[2] || pad[3]) abort();
     return 55;
 }
 
@@ -130,6 +143,7 @@ uint32_t ARGetBaseAddress(void) { return 0; }
 void ARInit(void *allocation_stack, uint32_t stack_count) { (void)allocation_stack; (void)stack_count; }
 void orre_host_wait_ns(void *context, uint64_t ns) { (void)context; (void)ns; }
 static uint64_t clock_ns(void *context) { return *(const uint64_t *)context; }
+uint64_t orre_host_monotonic_ns(void *unused) { (void)unused; return UINT64_C(17000000); }
 static unsigned diagnostics;
 static void report(void *context, const char *message) {
     if (context != &diagnostics) _Exit(74);
@@ -273,6 +287,18 @@ int main(int argc, char **argv) {
     now = 34000000;
     CHECK(orre_runtime_poll(&runtime) == 1 && VIGetRetraceCount() == 2 && retrace.post == 2 &&
           OSGetCurrentContext() == game_context);
+    OrreTouchPad *touch = orre_touch_pad_open();
+    CHECK(touch);
+    OrrePadBackend backend = {.context = touch, .read = read_touch, .dispose = close_touch};
+    CHECK(orre_pad_bind(&runtime, &backend) && PADInit());
+    unsigned char *pad = orre_guest_mem1(&window, pad_address, ORRE_PAD_PORTS * 12);
+    CHECK(pad && !PADRead(pad) && !pad[0] && !pad[1] && pad[22] == 0xff);
+    orre_touch_pad_set_active(touch, 1);
+    orre_touch_pad_button(touch, ORRE_PAD_A | ORRE_PAD_START, 1);
+    orre_touch_pad_stick(touch, -56, 56);
+    CHECK(!PADRead(pad) && pad[0] == 0x11 && !pad[1] && (int8_t)pad[2] == -56 && pad[3] == 56);
+    orre_touch_pad_set_active(touch, 0);
+    CHECK(!PADRead(pad) && !pad[0] && !pad[1] && !pad[2] && !pad[3]);
     CHECK(!orre_console_dispatch_error(&runtime, 15, draw_context, 0, 0));
     orre_gc6e01_set_error_handler(15, orre_guest_mem1(&window, 0x80006378, 1));
     CHECK(orre_console_dispatch_error(&runtime, 15, draw_context, 0x01020304, 0x89abcdef));
@@ -333,6 +359,6 @@ int main(int argc, char **argv) {
     orre_guest_window_close(&window);
     CHECK(!window.mem1);
     orre_disc_reader_close(reader);
-    puts("合成GC6E01起動セッションで再走査通知・黒表示・XFB切替・解除を確認しました。");
+    puts("合成GC6E01起動セッションで再走査通知・XFB切替・タッチ入力と解除を確認しました。");
     return 0;
 }
