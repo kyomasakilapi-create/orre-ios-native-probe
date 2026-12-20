@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from audit_colosseum_link import RETAIL_PRIVATE, isolate_retail_objects
 from colosseum_symbol_namespace import (HEADER, LC_SYMTAB, N_INDR, NLIST, SYMTAB,
                                          ObjectSymbols, collision_plan, rewrite_gc6_objects)
 
@@ -54,6 +55,23 @@ class ColosseumSymbolNamespace(unittest.TestCase):
             self.assertEqual(modified.name(actual[2][3]), b'_orre_gc6_native_entry')
             self.assertEqual([name for _, name, _, _ in ObjectSymbols(second.read_bytes()).external()],
                              [b'_orre_gc6_native_entry', b'_orre_gc6_table'])
+
+
+    def test_retail_keeps_its_entry_and_owns_its_generated_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            guest, caller, table, archive = (root / name for name in ('guest.o', 'boot.o', 'table.o', 'shared.a'))
+            entry, image = b'_colo_game_main', b'_orre_compiled_extra'
+            driver = b'_orre_gc6e01_retail_enter'
+            write_object(guest, [(entry, 0x0F, 24)])
+            write_object(caller, [(driver, 0x0F, 20), (image, 0x01, 0)])
+            write_object(table, [(name, 0x0F, 48) for name in sorted(RETAIL_PRIVATE - {entry})] + [(entry, 0x01, 0)])
+            objects = isolate_retail_objects([guest, caller, table, '-force_load', archive], root / 'out')
+            self.assertEqual(objects[-2:], ['-force_load', archive])
+            names = lambda path: {name for _, name, _, _ in ObjectSymbols(path.read_bytes()).external()}
+            self.assertEqual(names(objects[1]), {driver, b'_orre_gc6_native_orre_compiled_extra'})
+            self.assertIn(b'_orre_gc6_native_colo_game_main', names(objects[0]) & names(objects[2]))
+            self.assertFalse(RETAIL_PRIVATE & set().union(*(names(path) for path in objects[:3])))
 
 
 if __name__ == '__main__':

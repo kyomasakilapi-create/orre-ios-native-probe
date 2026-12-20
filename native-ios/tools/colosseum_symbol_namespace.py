@@ -82,21 +82,25 @@ class ObjectSymbols:
         return bytes(edited)
 
 
-def collision_plan(xd_guests, gc6_guests):
-    def names(paths):
-        result = set()
-        for path in paths:
-            result.update(ObjectSymbols(Path(path).read_bytes()).definitions())
-        return result
+def external_definitions(objects):
+    result = set()
+    for path in objects:
+        result.update(ObjectSymbols(Path(path).read_bytes()).definitions())
+    return result
 
-    xd, gc6 = names(xd_guests), names(gc6_guests)
-    collisions = xd & gc6
-    if any(not name.startswith(b'_') for name in collisions):
-        raise ValueError('未対応のMach-O外部シンボルを確認しました')
-    mapping = {name: PREFIX + name[1:] for name in collisions}
-    if set(mapping.values()) & (xd | gc6):
+
+def namespace_plan(gc6_definitions, names, other_definitions=()):
+    if not names <= gc6_definitions or any(not name.startswith(b'_') for name in names):
+        raise ValueError('GC6E01向けに分ける外部シンボルの提供元を確認できません')
+    mapping = {name: PREFIX + name[1:] for name in names}
+    if set(mapping.values()) & (gc6_definitions | set(other_definitions)):
         raise ValueError('GC6E01向けシンボル名がすでに使われています')
     return mapping
+
+
+def collision_plan(xd_guests, gc6_guests):
+    xd, gc6 = external_definitions(xd_guests), external_definitions(gc6_guests)
+    return namespace_plan(gc6, xd & gc6, xd)
 
 
 def rewrite_gc6_objects(objects, mapping, output):

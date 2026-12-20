@@ -25,6 +25,7 @@ from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link
 from colosseum_renderer_ir import compile_abi_sources
 from colosseum_scene_callbacks import build_scene_callbacks
 from colosseum_sdk_providers import build_sdk_providers
+from colosseum_symbol_namespace import external_definitions, namespace_plan, rewrite_gc6_objects
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
 
@@ -34,6 +35,7 @@ BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', *BOOT_CALL_ROOTS)
 BOOT_SERVICE_ROOTS = ('orre_gc6e01_boot_session_bind_with_functions', *BOOT_CALL_ROOTS)
 TITLE_ROOTS = ('fn_80020618', 'titleMenuMain')
 RETAIL_ENTRY = 'orre_gc6e01_retail_enter'
+RETAIL_PRIVATE = {b'_colo_game_main', b'_orre_compiled_extra', b'_orre_extra_functions', b'_orre_extra_ctors'}
 SESSION_PHASES = ('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_title_services',
                   'boot_title_with_extra_image', 'boot_title_with_retained_registry', 'retail_entry_with_image',
                   'boot_session_and_rel_roots')
@@ -69,6 +71,16 @@ def strict_link(command, directory, objects, entry_only, *, apple_options=None, 
         raise RuntimeError('厳格リンク診断を完了できませんでした: ' + log[-1600:])
     return {'exit_code': linked.returncode, 'undefined_count': len(undefined), 'duplicate_count': len(duplicates),
             'undefined_symbols': undefined, 'duplicate_symbols': duplicates, 'direct_entry_dependencies': sorted(set(direct))}
+
+
+def isolate_retail_objects(objects, output):
+    def is_object(path):
+        return isinstance(path, Path) and path.suffix == '.o'
+
+    inputs = [path for path in objects if is_object(path)]
+    mapping = namespace_plan(external_definitions(inputs), RETAIL_PRIVATE)
+    rewritten = iter(rewrite_gc6_objects(inputs, mapping, output))
+    return [next(rewritten) if is_object(path) else path for path in objects]
 
 
 def prepared_objects(root, units):
@@ -338,9 +350,11 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                 result['boot_title_with_retained_registry']['dol_entries'] = summary['dol_entries']
                 result['boot_title_with_retained_registry']['with_extra_image'] = bool(complete_boot)
                 if extra:
+                    product = isolate_retail_objects(scoped, directory / 'retail-namespace')
                     result['retail_entry_with_image'] = strict_link(
-                        command, directory, scoped, True, apple_options=apple_options,
+                        command, directory, product, True, apple_options=apple_options,
                         name='retail-entry-with-image', entry=RETAIL_ENTRY)
+                    result['retail_entry_with_image']['namespaced_guest_symbols'] = len(RETAIL_PRIVATE)
                     result['retail_entry_with_image']['dol_entries'] = summary['dol_entries']
             result['boot_session_and_rel_roots'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,

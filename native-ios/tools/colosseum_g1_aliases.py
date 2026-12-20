@@ -215,6 +215,35 @@ FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
     windowGetActiveID__c882 game_menuSub 1 ptr => i32
     wsRunScript__c947 game_fight_range_exact_8022DCB8 1 void ptr i32 i32 => void ptr ptr zeroext-i8
 """
+# Pointers and scalar widths used by the additional image's retained callbacks.
+FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
+    _fightFloorCreateFightOutPokemonPtrAry__FP11FIGHT_FLOORPP15FightOutPokemonbUcP15FightOutPokemon__c738 game_fight_floor_candidate_801F2350 1 i32 i32 ptr i32 i32 i32 => i32 ptr ptr zeroext-i8 zeroext-i8 ptr
+    fightOutPokemonGetTokuseiDataId__c903 game_fight_range_exact_8021C0F4 1 i32 i32 => zeroext-i16 ptr
+    fightTargetGetPtrAsNowFightType__c1876 game_fight_floor_exact_801F33E8 3 ptr i32 ptr => ptr i32 i32
+    fightTargetGetPtrAsNowFightType__c1897 game_fight_floor_exact_801F33E8 3 ptr i32 ptr => ptr i32 i32
+    fightTargetGetPtr__c793 game_fight_menu 1 i32 i32 ptr i32 => i32 i32 i32 i32
+    fightTargetGetTragetPtrToRelativeHostSideFightTargetId__c843 game_fight_menu 1 i32 ptr i32 => i32 i32 i32
+    fightTypeDataBiosGetEntryPokemonNum__c509 game_fight_target_exact_801F0204 1 i32 i32 => zeroext-i8 ptr
+    fightTypeDataBiosGetFightoutPokemonNum__c167 game_fight_target_exact_801F0204 1 i32 i32 => zeroext-i8 ptr
+    fightTypeDataBiosGetFightoutPokemonNum__c436 game_fight_target_exact_801F0204 1 i32 i32 => zeroext-i8 ptr
+    fightTypeDataBiosGetPtr__c356 game_fight_target_exact_801F0204 1 i32 i32 => ptr zeroext-i16
+    fightTypeDataBiosGetPtr__c642 game_fight_target_exact_801F0204 1 i32 i32 => ptr zeroext-i16
+    fightTypeDataBiosGetTrainerNum__c267 game_fight_target_exact_801F0204 1 i32 i32 => zeroext-i8 ptr
+    menuOpenCustom__c927 game_menuSub 1 void i32 ptr ptr i32 i32 i32 => i32 i32 i32 ptr i32 zeroext-i8 i32
+    peopleIsInGroup__c520 game_floor 1 i32 i32 i32 => ptr i32 i32
+    peopleOpen__c448 game_floor 1 i32 i32 i32 i32 => ptr i32 i32 i32
+    pokemonGetSoubiItemDataId__c892 game_fight_out_pokemon 1 i32 ptr => zeroext-i16 i32
+    pokemonGetStatus__c155 game_fight_range_8022BE2C 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c255 game_fight_range_8022BE2C 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c269 game_fight_trainer_ai_waza_damage 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c343 game_fight_range_8022BE2C 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c426 game_fight_range_8022BE2C 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c497 game_fight_range_8022BE2C 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c565 game_fight_range_8022BE2C 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c70 game_gbaCommunication_exact_800973EC 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    wsRunScript__c431 game_fight_range_exact_80222C44 1 void ptr i32 i32 => void ptr ptr zeroext-i8
+    wsRunScript__c807 game_fight_range_exact_8022DCB8 1 void ptr i32 i32 => void ptr ptr zeroext-i8
+"""
 POINTER_ALIASES = frozenset(line.split()[0] for line in (POINTER_ROWS.rstrip() + FLOOR_ROWS).strip().splitlines())
 TABLE_GETTERS = {
     'fightEncountDataBiosGet': 'fightEncountDataBiosGetPtr__c2108',
@@ -222,6 +251,7 @@ TABLE_GETTERS = {
     'fightTypeDataBiosGet': 'fightTypeDataBiosGetPtr__c2122',
 }
 VARIADIC = 'menuOpenCustom'
+FIXED_SCRIPT_WORDS = {'wsRunScript__c431': 2151122846, 'wsRunScript__c807': 2151126631}
 PLAYTIME = 'fn_80005748'
 UNSIGNED_CONVERSION = '__cvt_fp2unsigned'
 
@@ -318,6 +348,19 @@ def normalize_playtime(text):
     return text
 
 
+def fixed_script_word(body, definition, expected_address):
+    word = re.fullmatch(r'ptrtoint ptr (%[-.\w]+) to i32', definition)
+    if not word:
+        return False
+    absolute = re.search(r'^ +' + re.escape(word[1]) + r' = inttoptr i64 (%[-.\w]+) to ptr$', body, re.M)
+    if not absolute:
+        return False
+    offset = re.search(r'^ +' + re.escape(absolute[1]) + r' = add i64 (%[-.\w]+), ' +
+                       str(expected_address) + r'$', body, re.M)
+    return bool(offset and re.search(r'^ +' + re.escape(offset[1]) +
+                                     r' = load i64, ptr @orre_guest_base, align 8$', body, re.M))
+
+
 def verify_pointer_uses(alias, body, call, source, destination):
     table = next((prefix for prefix in TABLE_GETTERS if alias.startswith(prefix)), None)
     integer_result = source.result.kind == 'ptr' and destination.result.kind != 'ptr'
@@ -353,6 +396,8 @@ def verify_pointer_uses(alias, body, call, source, destination):
             # address returned by gamedataGetStatus with selector 1.
             logical = re.fullmatch(r'or i32 (%[-.\w]+), 0', definition[1])
             if logical and re.search(r'^ +' + re.escape(logical[1]) + r' = call i32 @llvm\.bswap\.i32\(i32 ', body, re.M):
+                continue
+            if alias in FIXED_SCRIPT_WORDS and fixed_script_word(body, definition[1], FIXED_SCRIPT_WORDS[alias]):
                 continue
             if alias.startswith('pokemonCreate__c') and re.fullmatch(
                     r'call i32 @gamedataGetStatus__c(?:1563|1661)\(i32 noundef 0, i32 noundef 1\) #\d+', definition[1]):
