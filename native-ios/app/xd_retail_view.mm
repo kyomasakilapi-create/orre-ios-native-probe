@@ -25,9 +25,13 @@
 extern "C" uint64_t orre_xd_resume_clock_ticks(void);
 extern "C" uint64_t orre_xd_resume_clock_events(void);
 extern "C" int orre_xd_resume_fast_active(void);
-extern "C" int orre_gc6e01_retail_enter(OrreRuntime *, OrreDiscReader *, const OrreDiscDolMap *,
-                                       const OrreGc6e01RetailHost *, int32_t *, char *, size_t)
-    __attribute__((weak_import));
+static auto colosseumRetailEntry() -> decltype(&orre_gc6e01_retail_enter) {
+#if defined(ORRE_GC6E01_RETAIL)
+    return orre_gc6e01_retail_enter;
+#else
+    return nullptr;
+#endif
+}
 
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
 NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
@@ -247,10 +251,11 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01Reta
     [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 起動アリーナ %08X〜%08X ／ REL専用領域を確認",
         orre_read_be32(memory.mem1 + 0x30), orre_read_be32(memory.mem1 + 0x34)]];
     NSString *result = @"GC6E01 関数表登録前で停止。このアプリのリンクにはGC6E01のARM64起動入口がありません。";
-    if (host && orre_gc6e01_retail_enter) {
+    const auto enter = colosseumRetailEntry();
+    if (host && enter) {
         char detail[512] = {};
         int32_t exitCode = 0;
-        *completed = orre_gc6e01_retail_enter(&runtime, disc.reader, &map, host, &exitCode, detail, sizeof detail);
+        *completed = enter(&runtime, disc.reader, &map, host, &exitCode, detail, sizeof detail);
         result = *completed ? [NSString stringWithFormat:@"GC6E01 原作入口から復帰しました（%d）。", exitCode]
                             : (detail[0] ? [NSString stringWithUTF8String:detail] : @"GC6E01 起動処理が停止しました。");
     }
@@ -2560,7 +2565,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 @end
 
 UIViewController *orre_create_colosseum_boot_view(OrreDiscStore *store) {
-    if (orre_gc6e01_retail_enter) return [[OrreRetailController alloc] initWithColosseumStore:store];
+    if (colosseumRetailEntry()) return [[OrreRetailController alloc] initWithColosseumStore:store];
     return [[OrreColosseumBootController alloc] initWithStore:store];
 }
 
