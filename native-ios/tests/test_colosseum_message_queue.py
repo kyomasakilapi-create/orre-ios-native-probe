@@ -54,6 +54,6 @@ class ColosseumMessageQueueTests(unittest.TestCase):
                             '-I', str(core), '-I', str(work), str(tests / 'colosseum_message_queue_test.c'),
                             *(str(core / (name + '.c')) for name in sources), '-o', str(executable)], check=True, env=env)
             subprocess.run([str(executable)], check=True, env=env)
-            for invalid in ('unaligned', 'short-buffer', 'zero-capacity'):
+            for invalid in ('unaligned', 'short-buffer', 'zero-capacity', 'invalid-state'):
                 with self.subTest(invalid=invalid):
                     self.assertEqual(subprocess.run([str(executable), invalid], env=env).returncode, 42)

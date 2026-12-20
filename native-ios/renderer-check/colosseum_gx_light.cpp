@@ -38,6 +38,20 @@ extern "C" void orre_gc6e01_GXInitLightAttn(void *object, float a0, float a1, fl
     storeWords(guest, native, attenuation, 6);
 }
 
+extern "C" void orre_gc6e01_GXInitLightSpot(void *object, float cutoff, uint32_t function) {
+    auto *guest = lightBytes(object);
+    GXLightObj native{};
+    GXInitLightSpot(&native, cutoff, GXSpotFn(function));
+    storeWords(guest, native, attenuation, 3);
+}
+
+extern "C" void orre_gc6e01_GXInitLightDistAttn(void *object, float distance, float brightness, uint32_t function) {
+    auto *guest = lightBytes(object);
+    GXLightObj native{};
+    GXInitLightDistAttn(&native, distance, brightness, GXDistAttnFn(function));
+    storeWords(guest, native, attenuation + 3, 3);
+}
+
 extern "C" void orre_gc6e01_GXInitLightPos(void *object, float x, float y, float z) {
     auto *guest = lightBytes(object);
     GXLightObj native{};

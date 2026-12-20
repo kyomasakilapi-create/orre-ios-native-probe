@@ -87,15 +87,25 @@ extern "C" void orre_gc6e01_GXSetCopyFilter(u8 antialias, const void *, u8 verti
     GXSetCopyFilter(GX_FALSE, nullptr, vertical, filter);
 }
 
-extern "C" void orre_gc6e01_GXCopyDisp(const void *destination, u8 clear) {
+namespace {
+void *copyDestination(const void *destination, u8 clear) {
     OrreRuntime *runtime = orre_runtime_current();
     uint32_t address;
     // 描画部の表示コピーは宛先をGPUテクスチャのキーに使う。32バイト単位のBPアドレスも同じXFBを指すことを確かめる。
     void *xfb = runtime && orre_guest_logical(runtime->window, destination, &address) &&
                 address > ORRE_MEM1_BASE && !(address & 31) ? orre_guest_main(runtime->window, address, 32) : nullptr;
     if (!xfb || GXPC_PhysToPtr(address - ORRE_MEM1_BASE) != xfb || clear > 1) {
-        orre_xd_startup_diagnostic("GXCopyDisp: 表示先の整列、ゲストメモリーまたは描画窓が一致しません。");
+        orre_xd_startup_diagnostic("GX EFBコピー: 宛先の整列、ゲストメモリーまたは描画窓が一致しません。");
         std::abort();
     }
-    GXCopyDisp(xfb, clear);
+    return xfb;
+}
+}
+
+extern "C" void orre_gc6e01_GXCopyDisp(const void *destination, u8 clear) {
+    GXCopyDisp(copyDestination(destination, clear), clear);
+}
+
+extern "C" void orre_gc6e01_GXCopyTex(const void *destination, u8 clear) {
+    GXCopyTex(copyDestination(destination, clear), clear);
 }

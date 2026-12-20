@@ -23,6 +23,7 @@ COPY_STATE = {
 }
 COPY_BRIDGE = {
     'GXCopyDisp': Signature(VOID, (Scalar('ptr'), BYTE)),
+    'GXCopyTex': Signature(VOID, (Scalar('ptr'), BYTE)),
     'GXSetCopyClear': Signature(VOID, (WORD, WORD)),
     'GXSetCopyFilter': Signature(VOID, (BYTE, Scalar('ptr'), BYTE, Scalar('ptr'))),
 }
@@ -31,6 +32,7 @@ COPY_TARGETS = {**{name: 'orre_sms_' + name for name in COPY_STATE},
 COPY_BRIDGE_ABI = {COPY_TARGETS[name]: signature for name, signature in COPY_BRIDGE.items()}
 COPY_NATIVE_ABI = {
     'orre_sms_GXCopyDisp': COPY_BRIDGE['GXCopyDisp'],
+    'GXCopyTex': COPY_BRIDGE['GXCopyTex'],
     'orre_sms_GXSetCopyClear': Signature(VOID, (Scalar('i64'), WORD)),
     'orre_sms_GXSetCopyFilter': COPY_BRIDGE['GXSetCopyFilter'],
 }
@@ -61,34 +63,54 @@ ARRAY_LEGACY_DECLARATION = re.compile(r'^(declare (?:dso_local )?void @GXSetArra
 THP_BEGIN_UNIT = 'dolphin_thp_THPDraw'
 THP_BEGIN_TARGET = 'orre_gc6e01_GXBeginTHP'
 THP_BEGIN_ABI = Signature(VOID, (BYTE, BYTE, HALF))
+INDIRECT_CALLS = {
+    'fn_800BBC7C': ('GXSetTevIndWarp', (WORD, BYTE, BYTE, BYTE, BYTE), (WORD, WORD, BYTE, BYTE, WORD)),
+    'fn_800BBCE0': ('GXSetTevIndTile', (WORD, BYTE) + (HALF,) * 4 + (BYTE,) * 4,
+                    (WORD, WORD) + (HALF,) * 4 + (WORD,) * 4),
+    'fn_800BBE8C': ('GXSetTevIndBumpST', (WORD, BYTE, BYTE), (WORD,) * 3),
+    'fn_800BBF98': ('GXSetTevIndBumpXYZ', (WORD, BYTE, BYTE), (WORD,) * 3),
+    'fn_800BBFDC': ('GXSetTevIndRepeat', (WORD,), (WORD,)),
+}
+INDIRECT_TARGETS = {name: 'orre_gc6e01_' + group[0] for name, group in INDIRECT_CALLS.items()}
+INDIRECT_ABI = {INDIRECT_TARGETS[name]: Signature(VOID, group[1]) for name, group in INDIRECT_CALLS.items()}
 EXACT = {
     'GXInvalidateTexAll': Signature(VOID, ()),
+    'GXInvalidateVtxCache': Signature(VOID, ()),
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
     'GXSetBlendMode': Signature(VOID, (WORD,) * 4),
     'GXSetCullMode': Signature(VOID, (WORD,)),
     'GXSetCurrentMtx': Signature(VOID, (WORD,)),
+    'GXSetDstAlpha': Signature(VOID, (BYTE, BYTE)),
+    'GXSetFieldMode': Signature(VOID, (BYTE, BYTE)),
     'GXSetNumChans': Signature(VOID, (BYTE,)),
     'GXSetNumTevStages': Signature(VOID, (BYTE,)),
     'GXSetNumTexGens': Signature(VOID, (BYTE,)),
+    'GXSetPixelFmt': Signature(VOID, (WORD, WORD)),
     'GXSetScissor': Signature(VOID, (WORD,) * 4),
     'GXSetTevDirect': Signature(VOID, (WORD,)),
     'GXSetTevKAlphaSel': Signature(VOID, (WORD, WORD)),
     'GXSetTevKColorSel': Signature(VOID, (WORD, WORD)),
+    'GXSetTevOp': Signature(VOID, (WORD, WORD)),
+    'GXSetTevSwapMode': Signature(VOID, (WORD,) * 3),
     'GXSetTevSwapModeTable': Signature(VOID, (WORD,) * 5),
+    'GXSetTexCopyDst': Signature(VOID, (HALF, HALF, WORD, BYTE)),
+    'GXSetTexCopySrc': Signature(VOID, (HALF,) * 4),
     'GXSetViewport': Signature(VOID, (FLOAT,) * 6),
     'GXSetViewportJitter': Signature(VOID, (FLOAT,) * 6 + (WORD,)),
     'GXGetYScaleFactor': Signature(FLOAT, (HALF, HALF)),
     'GXGetTexBufferSize': Signature(WORD, (HALF, HALF, WORD, BYTE, BYTE)),
+    'GXSetZTexture': Signature(VOID, (WORD,) * 3),
+    **{target: Signature(VOID, args) for target, _, args in INDIRECT_CALLS.values()},
     **{COPY_TARGETS[name]: signature for name, signature in COPY_STATE.items()},
     **{VERTEX_TARGETS[name]: signature for name, signature in VERTEX_ABI.items()},
 }
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
-TEV_COLOR_TARGET = 'orre_xd_GXSetTevKColor'
-TEV_COLOR_ABI = Signature(VOID, (WORD, WORD))
+COLOR_TARGETS = {name: 'orre_xd_' + name for name in ('GXSetTevKColor', 'GXSetChanAmbColor', 'GXSetChanMatColor')}
+COLOR_ABI = dict.fromkeys(COLOR_TARGETS.values(), Signature(VOID, (WORD, WORD)))
 ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI, **GS_TEXTURE_PROVIDER_ABI,
-               TEV_COLOR_TARGET: TEV_COLOR_ABI}
+               **COLOR_ABI}
 GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI, THP_BEGIN_TARGET: THP_BEGIN_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
@@ -122,7 +144,8 @@ DRAW_RENDERER_ABI = {
     'orre_sms_GXDestroyDrawFenceGC6E01': Signature(VOID, (Scalar('ptr'),)),
 }
 DRAW_REQUIRED_EXPORTS = DRAW_RENDERER_ABI.keys() | {'orre_sms_GXFlush'}
-GX = r'(?:(?:orre_sms_|orre_xd_|orre_gc6e01_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin|' + GP_METRIC + ')'
+GX = (r'(?:(?:orre_sms_|orre_xd_|orre_gc6e01_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin|' +
+      GP_METRIC + '|' + '|'.join(INDIRECT_CALLS) + ')')
 REFERENCE = re.compile(r'@(?:"(' + GX + r')"|(' + GX + r')(?![-\w.$]))')
 LINK_SYMBOL = re.compile(r'_' + GX)
 LOCAL = re.compile(r'\b(?:internal|private)\b')
@@ -228,9 +251,13 @@ def gate_unit(unit, text, exports):
     if gp_metric:
         targets = {**targets, GP_METRIC: GP_METRIC_TARGET}
         allowed_calls = {**allowed_calls, GP_METRIC_TARGET: GP_METRIC_ABI}
-    if TEV_COLOR_TARGET in exports:
-        targets = {**targets, 'GXSetTevKColor': TEV_COLOR_TARGET}
-        allowed_calls = {**allowed_calls, TEV_COLOR_TARGET: TEV_COLOR_ABI}
+    targets.update({name: target for name, target in COLOR_TARGETS.items() if target in exports})
+    allowed_calls = {**allowed_calls, **COLOR_ABI}
+    if INDIRECT_TARGETS.keys() & set(referenced_symbol(match) for match in REFERENCE.finditer(text)):
+        if unit != 'game_gs_gfx_layer_candidate_800D923C':
+            raise ValueError(f'{unit}: 間接テクスチャの固定版描画入口の参照元が一致しません')
+        targets.update(INDIRECT_TARGETS)
+        allowed_calls.update(INDIRECT_ABI)
     if DRAW_REQUIRED_EXPORTS <= exports:
         targets = {**targets, **DRAW_TARGETS}
         allowed_calls = {**allowed_calls, **DRAW_BRIDGE_ABI}
@@ -328,8 +355,15 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     # THP's movie quad passes two unsigned bytes where the renderer expects SDK enums.
     begin_bridge = binding_ir(THP_BEGIN_TARGET, THP_BEGIN_ABI, begin_target, begin_provider,
                               integer_adaptation=True)
+    indirect_bridges = []
+    for name, (target, source_arguments, target_arguments) in INDIRECT_CALLS.items():
+        incoming, provider = Signature(VOID, source_arguments), Signature(VOID, target_arguments)
+        indirect_bridges.extend((provider.declaration(target),
+                                 binding_ir(INDIRECT_TARGETS[name], incoming, target, provider,
+                                            integer_adaptation=True)))
     bridge_ir.write_text(bridge_text + '\n' + gs_texture_width_adapters(bridge_text) + '\n' +
-                         begin_provider.declaration(begin_target) + '\n' + begin_bridge, encoding='utf-8')
+                         begin_provider.declaration(begin_target) + '\n' + begin_bridge + '\n' +
+                         '\n'.join(indirect_bridges), encoding='utf-8')
     if (expected_renderer.keys() | {DEPTH_MAP}) - exports:
         raise ValueError('描画アーカイブの照合済みGX関数が不足しています')
     if DRAW_RENDERER_ABI.keys() & exports and DRAW_REQUIRED_EXPORTS - exports:
@@ -361,8 +395,8 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
         expected.add(PIXEL_SYNC_TARGET)
     if gp_metric:
         expected.add(GP_METRIC_TARGET)
-    if TEV_COLOR_TARGET in exports:
-        expected.add(TEV_COLOR_TARGET)
+    expected.update(COLOR_ABI.keys() & exports)
+    expected.update(INDIRECT_ABI)
     bridges = [bridge_ir.with_suffix('.o')]
     if draw_enabled:
         expected.update(DRAW_BRIDGE_ABI)
@@ -392,7 +426,12 @@ def verify_archive_imports(objects, archive, report):
     exports = gx_symbols([archive], '-gUj')
     incoming = gx_symbols(list(objects), '-uj')
     targets = COPY_TARGETS.keys() | GS_TEXTURE_TARGETS.keys() | VERTEX_TARGETS.keys() | {THP_BEGIN_TARGET}
-    allowed = ALLOWED.keys() | (GS_TEXTURE_PROVIDER_ABI.keys() & set(report.get('checked_gx_imports', ())))
+    checked = set(report.get('checked_gx_imports', ()))
+    allowed = ALLOWED.keys() | (GS_TEXTURE_PROVIDER_ABI.keys() & checked)
+    targets.update(COLOR_TARGETS)
+    targets.update(INDIRECT_TARGETS)
+    targets.update(INDIRECT_ABI)
+    allowed.update((COLOR_ABI.keys() | INDIRECT_ABI.keys()) & checked)
     if THP_BEGIN_TARGET in report.get('checked_gx_imports', ()):
         allowed.add(THP_BEGIN_TARGET)
     if PIXEL_SYNC_TARGET in exports:

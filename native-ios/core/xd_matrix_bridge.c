@@ -56,18 +56,18 @@ float orre_xd_matrix_read(uint32_t address) {
     void orre_mtx_##name(uint32_t, uint32_t, uint32_t, float); \
     void name(void *a, void *b, void *c, float f) { orre_mtx_##name(guest_address(a, A), guest_address(b, B), guest_address(c, C), f); }
 
-#if !defined(ORRE_GC6E01_G1_MATRIX)
 void orre_mtx_PSMTXIdentity(uint32_t);
 void PSMTXIdentity(void *matrix) { orre_mtx_PSMTXIdentity(guest_address(matrix, MTX)); }
 
-#endif
 BRIDGE_2(PSMTXCopy, MTX, MTX)
-#if !defined(ORRE_GC6E01_G1_MATRIX)
 BRIDGE_2(PSMTXTranspose, MTX, MTX)
-#endif
 BRIDGE_2(PSMTXQuat, MTX, QUAT)
-#if !defined(ORRE_GC6E01_G1_MATRIX)
 BRIDGE_INVERSE(PSMTXInverse)
+#if defined(ORRE_GC6E01_G1_MATRIX)
+void orre_gc6e01_PSMTXInverse_void(void *source, void *target) {
+    (void)PSMTXInverse(source, target);
+}
+#else
 BRIDGE_INVERSE(PSMTXInvXpose)
 #endif
 BRIDGE_3(PSMTXConcat, MTX, MTX, MTX)
@@ -91,17 +91,15 @@ BRIDGE_VECTOR_SCALAR(C_VECDistance, PSVECDistance)
 BRIDGE_VECTOR_SCALAR(PSVECDistance, PSVECDistance)
 #endif
 BRIDGE_VECTOR_SCALAR(PSVECDotProduct, PSVECDotProduct)
-#if !defined(ORRE_GC6E01_G1_MATRIX)
 BRIDGE_VECTOR_SCALAR(PSVECSquareDistance, PSVECSquareDistance)
-#endif
 BRIDGE_2(PSVECNormalize, VEC, VEC)
 BRIDGE_3(PSVECAdd, VEC, VEC, VEC)
 BRIDGE_3(PSVECSubtract, VEC, VEC, VEC)
 BRIDGE_3(PSVECCrossProduct, VEC, VEC, VEC)
 BRIDGE_2F(PSVECScale, VEC, VEC)
-#if !defined(ORRE_GC6E01_G1_MATRIX)
 BRIDGE_3(PSQUATMultiply, QUAT, QUAT, QUAT)
 BRIDGE_2F(C_QUATRotAxisRad, QUAT, VEC)
+#if !defined(ORRE_GC6E01_G1_MATRIX)
 BRIDGE_3F(C_QUATSlerp, QUAT, QUAT, QUAT)
 BRIDGE_3F(C_QUATLerp, QUAT, QUAT, QUAT)
 BRIDGE_2(C_QUATMtx, QUAT, MTX)
@@ -124,13 +122,12 @@ void orre_mtx_PSMTXTrans(uint32_t, float, float, float);
 void PSMTXTrans(void *matrix, float x, float y, float z) {
     orre_mtx_PSMTXTrans(guest_address(matrix, MTX), x, y, z);
 }
+#endif
 
 void orre_mtx_PSMTXScaleApply(uint32_t, uint32_t, float, float, float);
 void PSMTXScaleApply(void *source, void *target, float x, float y, float z) {
     orre_mtx_PSMTXScaleApply(guest_address(source, MTX), guest_address(target, MTX), x, y, z);
 }
-#endif
-
 void orre_mtx_PSMTXTransApply(uint32_t, uint32_t, float, float, float);
 void PSMTXTransApply(void *source, void *target, float x, float y, float z) {
     orre_mtx_PSMTXTransApply(guest_address(source, MTX), guest_address(target, MTX), x, y, z);
@@ -152,7 +149,7 @@ void C_MTXPerspective(void *matrix, float vertical_fov, float aspect, float near
     orre_mtx_C_MTXPerspective(guest_address(matrix, MTX44), vertical_fov, aspect, near_z, far_z);
 }
 
-#if !defined(ORRE_GC6E01_PROJECTION_ONLY) && !defined(ORRE_GC6E01_G1_MATRIX)
+#if !defined(ORRE_GC6E01_PROJECTION_ONLY)
 void orre_mtx_C_MTXLightFrustum(uint32_t, float, float, float, float, float, float, float, float, float);
 void C_MTXLightFrustum(void *matrix, float t, float b, float l, float r, float n, float ss, float st, float ts, float tt) {
     orre_mtx_C_MTXLightFrustum(guest_address(matrix, MTX), t, b, l, r, n, ss, st, ts, tt);

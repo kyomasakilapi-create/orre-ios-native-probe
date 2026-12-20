@@ -253,6 +253,10 @@ define void @orre_gc6e01_GXCopyDisp(ptr %xfb, i8 zeroext %clear) {
   call void @orre_sms_GXCopyDisp(ptr %xfb, i8 zeroext %clear)
   ret void
 }
+define void @orre_gc6e01_GXCopyTex(ptr %image, i8 zeroext %clear) {
+  call void @GXCopyTex(ptr %image, i8 zeroext %clear)
+  ret void
+}
 define void @orre_gc6e01_GXSetCopyFilter(i8 zeroext %aa, ptr %pattern, i8 zeroext %vf, ptr %taps) {
   call void @orre_sms_GXSetCopyFilter(i8 zeroext 0, ptr null, i8 zeroext %vf, ptr %taps)
   ret void

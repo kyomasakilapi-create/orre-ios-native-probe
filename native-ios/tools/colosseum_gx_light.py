@@ -11,6 +11,7 @@ from symbol_bindings import Scalar, Signature, parse_signature
 PTR, WORD, FLOAT, VOID = map(Scalar, ('ptr', 'i32', 'float', 'void'))
 LIGHT_ABI = {name: Signature(VOID, (PTR, *arguments)) for name, arguments in {
     'GXInitLightColor': (WORD,), 'GXInitLightAttn': (FLOAT,) * 6,
+    'GXInitLightSpot': (FLOAT, WORD), 'GXInitLightDistAttn': (FLOAT, FLOAT, WORD),
     'GXInitLightPos': (FLOAT,) * 3, 'GXInitLightDir': (FLOAT,) * 3, 'GXLoadLightObjImm': (WORD,),
 }.items()}
 LIGHT_TARGETS = {name: 'orre_gc6e01_' + name for name in LIGHT_ABI}

@@ -9,8 +9,8 @@ from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_RETURN, DECREMENTE
                                  normalize_error_handler)
 from colosseum_g1_hooks import OPTIONAL_HOOKS, remove_unavailable_optional_hooks
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
-from colosseum_matrix_providers import (G1_MATRICES, LEGACY_UNIT, PROJECTIONS, check_g1_matrix_provider,
-                                        check_projection_provider, normalize_projection_abi,
+from colosseum_matrix_providers import (G1_MATRICES, INVERSE_VOID_UNITS, LEGACY_UNIT, PROJECTIONS, check_g1_matrix_provider,
+                                        check_projection_provider, normalize_inverse_calls, normalize_projection_abi,
                                         normalize_vector_declarations, projection_provider)
 from colosseum_message_queue import (OS_SOURCE_SHA256, QUEUE_CALLS, QUEUE_INIT, QUEUE_INIT_ABI,
                                      message_queue_impl, verify_queue_calls)
@@ -269,6 +269,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 text = normalized[unit] = remove_unavailable_optional_hooks(unit, text)
             if g1_matrix and unit == 'game_gs_math_vec':
                 text = normalized[unit] = normalize_vector_declarations(unit, text)
+            if g1_matrix and unit in INVERSE_VOID_UNITS:
+                text = normalized[unit] = normalize_inverse_calls(unit, text)
             yield unit, text
 
     rewritten, imports = check_imports(contents(), exports)

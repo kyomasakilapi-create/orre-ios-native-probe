@@ -32,7 +32,8 @@ def normalize_projection_abi(unit, text):
 
 
 G1_MATRICES = frozenset("""
-C_MTXLookAt PSMTXTransApply
+C_MTXLightFrustum C_MTXLightOrtho C_MTXLightPerspective C_MTXLookAt C_QUATRotAxisRad
+PSMTXIdentity PSMTXInverse PSMTXScaleApply PSMTXTranspose PSMTXTransApply PSQUATMultiply PSVECSquareDistance
 PSMTXConcat PSMTXCopy PSMTXMultVec PSMTXMultVecSR PSMTXQuat PSMTXRotAxisRad PSMTXRotRad PSMTXScale
 PSVECAdd PSVECCrossProduct PSVECDotProduct PSVECMag PSVECNormalize PSVECScale PSVECSquareMag PSVECSubtract
 """.split())
@@ -41,7 +42,7 @@ PSVECAdd PSVECCrossProduct PSVECDotProduct PSVECMag PSVECNormalize PSVECScale PS
 def normalize_vector_declarations(unit, text):
     if unit != 'game_gs_math_vec':
         return text
-    for name, count in (('PSVECDotProduct', 2), ('PSVECMag', 1)):
+    for name, count in (('PSVECDotProduct', 2), ('PSVECMag', 1), ('PSVECSquareDistance', 2)):
         signature = Signature(Scalar('float'), (Scalar('ptr'),) * count)
         reference = f'@{name}('
         calls = [line for line in text.splitlines() if reference in line and 'call float ' in line]
@@ -52,6 +53,21 @@ def normalize_vector_declarations(unit, text):
         if changed != 1:
             raise ValueError('GC6E01のベクトル関数の旧宣言が一致しません: ' + name)
     return text
+
+
+INVERSE_VOID_UNITS = frozenset(('game_gs_math_mtx', 'game_gs_model_parse', 'game_psdisp'))
+
+
+def normalize_inverse_calls(unit, text):
+    target = 'PSMTXInverse'
+    signature = Signature(Scalar('void'), (Scalar('ptr'),) * 2)
+    references = [line for line in text.splitlines() if '@' + target + '(' in line]
+    if not references or sum(line.startswith('declare ') for line in references) != 1 or any(
+            parse_signature(line) != (target, signature) or
+            not (line.startswith('declare ') or line.lstrip().startswith('call void '))
+            for line in references):
+        raise ValueError(f'{unit}: 戻り値を使わないPSMTXInverseの呼び出しが一致しません')
+    return text.replace('@PSMTXInverse(', '@orre_gc6e01_PSMTXInverse_void(')
 
 
 def projection_provider(source, output, *, g1=False):
@@ -66,7 +82,7 @@ def projection_provider(source, output, *, g1=False):
         raise ValueError('固定版の投影行列の提供元が一致しません')
     body = '#include <math.h>\ntypedef f32 M44[4][4];\nstatic void st44(' + projection
     if g1:
-        body = text.split('void C_MTXLightFrustum(', 1)[0]
+        body = text.split('/* C_ names the game may call:', 1)[0]
         names = set(re.findall(r'^(?:void|u32|f32) ((?:PS|C_)\w+)\(', body, re.M))
         if not G1_MATRICES <= names:
             raise ValueError('固定版のG1行列・ベクトルの提供元が一致しません')
