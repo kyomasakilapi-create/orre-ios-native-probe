@@ -354,6 +354,12 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     result['retail_entry_with_image'] = strict_link(
                         command, directory, product, True, apple_options=apple_options,
                         name='retail-entry-with-image', entry=RETAIL_ENTRY)
+                    if result['retail_entry_with_image']['exit_code'] == 0:
+                        pairs = [(str(original), str(isolated))
+                                 for original, isolated in zip(scoped, product, strict=True)
+                                 if isinstance(original, Path) and original.suffix == '.o']
+                        (directory / 'retail-entry-with-image.objects.json').write_text(
+                            json.dumps(pairs, indent=2) + '\n', encoding='utf-8')
                     result['retail_entry_with_image']['namespaced_guest_symbols'] = len(RETAIL_PRIVATE)
                     result['retail_entry_with_image']['dol_entries'] = summary['dol_entries']
             result['boot_session_and_rel_roots'] = strict_link(

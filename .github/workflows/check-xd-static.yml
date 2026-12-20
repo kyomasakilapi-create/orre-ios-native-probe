@@ -8,6 +8,7 @@ on:
         options:
           - xd
           - gc6e01
+          - dual
         default: xd
       mac_runner:
         description: 標準無料のApple Siliconランナー
@@ -34,7 +35,7 @@ jobs:
   check:
     if: github.event.repository.private == false && inputs.title != 'gc6e01'
     runs-on: ${{ inputs.mac_runner == 'macos-26' && 'macos-26' || 'macos-15' }}
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: 診断ツールを取得
         shell: bash
@@ -238,13 +239,13 @@ jobs:
           source="$RUNNER_TEMP/xd-metal-source"
           build="$RUNNER_TEMP/xd-metal-build"
           sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          python3 - "$source" <<'PY'
+          python3 - "$source" "${{ inputs.title }}" <<'PY'
           import sys
           sys.path.insert(0, 'native-ios/tools')
           from fetch_metal_renderer import fetch
           from adapt_metal_renderer import adapt
           source = sys.argv[1]
-          adapt(source, fetch(source), bridge=True, fifo=True)
+          adapt(source, fetch(source), bridge=True, fifo=True, gc6e01=sys.argv[2] == 'dual')
           PY
           cmake -S native-ios/renderer-check -B "$build" -G Ninja \
             -DORRE_RENDERER_SOURCE="$source" -DORRE_RENDERER_BRIDGE=ON -DCMAKE_BUILD_TYPE=Release \
@@ -298,12 +299,29 @@ jobs:
           set -euo pipefail
           python3 native-ios/tools/build_macos_startup.py --root "$RUNNER_TEMP/xd-audit" \
             --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source"
+      - name: GC6E01の起動セッションとiPhone SDKリンクを検証
+        if: inputs.title == 'dual'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s native-ios/tests -p 'test_colosseum_*.py'
+          python3 native-ios/tools/build_disc_library.py --native native-ios \
+            --zstd "$RUNNER_TEMP/xd-zstd" --output "$RUNNER_TEMP/gc6e01-disc-test"
+          python3 native-ios/tools/check_colosseum_boot_session.py \
+            --library "$RUNNER_TEMP/gc6e01-disc-test/libdisc_reader.dylib"
+          python3 scripts/check_colosseum_apple_sdk.py --root "$RUNNER_TEMP/gc6e01-audit" \
+            --cache "$RUNNER_TEMP/gc6e01-cache" --renderer-build "$RUNNER_TEMP/xd-metal-build" \
+            --rel-zstd-headers "$RUNNER_TEMP/xd-zstd"
       - name: ディスク取り込みと無ディスク時のエラーをMacで試験し、iPhone用IPAを生成・検査
         if: inputs.device_boot
         shell: bash
         run: |
           set -euo pipefail
-          python3 native-ios/tools/build_ios_retail.py --root "$RUNNER_TEMP/xd-audit" \
+          gc6_args=()
+          if [[ "${{ inputs.title }}" == dual ]]; then
+            gc6_args+=(--colosseum-root "$RUNNER_TEMP/gc6e01-audit")
+          fi
+          python3 native-ios/tools/build_ios_retail.py "${gc6_args[@]}" --root "$RUNNER_TEMP/xd-audit" \
             --zstd "$RUNNER_TEMP/xd-zstd" --renderer-source "$RUNNER_TEMP/xd-metal-source" \
             --renderer-build "$RUNNER_TEMP/xd-metal-build" --output "$RUNNER_TEMP/xd-device-boot"
       - name: 合成ディスクの取り込みと参照の互換性を試験
@@ -312,7 +330,7 @@ jobs:
           python3 native-ios/tools/build_ios_retail.py --check-discs \
             --zstd "$RUNNER_TEMP/xd-zstd" --output "$RUNNER_TEMP/xd-disc-check"
       - name: 検査済みIPAを本人専用リポジトリに保存
-        if: inputs.device_boot && inputs.deliver_boot && github.repository == 'kyomasakilapi-create/orre-ios-native-probe'
+        if: inputs.title == 'dual' && inputs.device_boot && inputs.deliver_boot && github.repository == 'kyomasakilapi-create/orre-ios-native-probe'
         shell: bash
         env:
           ORRE_DEVICE_DEPLOY_KEY: ${{ secrets.ORRE_DEVICE_DEPLOY_KEY }}
@@ -334,6 +352,7 @@ jobs:
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-link-metal.json
             ${{ runner.temp }}/xd-audit/reports/native-macos-xd-startup.json
             ${{ runner.temp }}/xd-audit/reports/native-ios-xd-device-boot.json
+            ${{ runner.temp }}/gc6e01-audit/reports/gc6e01-apple-sdk-link.json
           retention-days: 1
           if-no-files-found: ignore
   check-gc6e01:

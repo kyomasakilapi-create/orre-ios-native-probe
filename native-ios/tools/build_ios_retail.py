@@ -128,7 +128,7 @@ def test_mac_boot_log(work):
     return result
 
 
-def compile_app(app, work, root, renderer_source):
+def compile_app(app, work, root, renderer_source, colosseum_root=None):
     sdk = run('xcrun', '--sdk', 'iphoneos', '--show-sdk-path')
     xcrun = ['xcrun', '--sdk', 'iphoneos']
     includes = [APP, EXPANDED, NATIVE / 'core', NATIVE / 'renderer-check',
@@ -140,7 +140,11 @@ def compile_app(app, work, root, renderer_source):
     sources = [EXPANDED / name for name in ('main.m', 'runtime_check.c', 'disc_import.m', 'disc_policy.c')]
     sources += XD_TEXT_PACK_SOURCES + [XD_MESSAGE_SOURCE, APP / 'xd_japanese_session.m', APP / 'xd_field_slots.m']
     sources += [NATIVE / 'core' / name for name in ('xd_font_bank.c', 'xd_japanese_fonts.c', 'xd_japanese_measure.c',
-                                                     'xd_official_text.c', 'colosseum_boot_abi.c')]
+                                                     'xd_official_text.c')]
+    if colosseum_root:
+        flags.append('-DORRE_GC6E01_RETAIL=1')
+    else:
+        sources.append(NATIVE / 'core/colosseum_boot_abi.c')
     sources += [APP / 'xd_disc_open.m', APP / 'xd_boot_log.m', APP / 'xd_retail_view.mm', APP / 'xd_touch_view.m', NATIVE / 'renderer-check/xd_bootstrap.c']
     for source in sources:
         obj = work / f'{source.stem}.o'
@@ -154,13 +158,22 @@ def compile_app(app, work, root, renderer_source):
         raise RuntimeError('全体厳格リンクの入力を確認できません')
     args[entry] = '_main'
     args[args.index('-o') + 1] = str(app / EXECUTABLE)
-    run(*xcrun, 'ld', *args, '-no_adhoc_codesign', *objects,
+    dual = None
+    if colosseum_root:
+        from dual_retail_link import link_inputs
+        gc6_flags, dual = link_inputs(args, root, colosseum_root, work / 'colosseum-objects')
+        args.extend(gc6_flags)
+    response = work / 'device-link.rsp'
+    response.write_text('\n'.join(json.dumps(str(arg), ensure_ascii=False) for arg in [*args, *objects]) + '\n',
+                        encoding='utf-8')
+    run(*xcrun, 'ld', '@' + str(response), '-no_adhoc_codesign',
         '-framework', 'MetalKit', '-framework', 'UniformTypeIdentifiers', '-framework', 'AVFoundation', '-framework', 'Network',
         '-framework', 'CoreGraphics', '-framework', 'ImageIO', '-framework', 'QuartzCore')
     shader = work / 'probe.air'
     run(*xcrun, 'metal', '-std=ios-metal2.3', '-mios-version-min=17.4',
         '-c', EXPANDED / 'preview.metal', '-o', shader)
     run(*xcrun, 'metallib', shader, '-o', app / 'probe.metallib')
+    return dual
 
 
 def copy_licenses(app, root, renderer_source, renderer_build):
@@ -217,7 +230,7 @@ def inspect_ipa(ipa):
     return hashlib.sha256(data).hexdigest()
 
 
-def build(root, zstd, renderer_source, renderer_build, output):
+def build(root, zstd, renderer_source, renderer_build, output, colosseum_root=None):
     reports = root / 'reports'
     strict = read_json(reports / 'native-ios-xd-link-metal.json')
     if (strict['未解決シンボル数'], strict['リンク終了コード'], strict['入力単位数']) != (0, 0, 552):
@@ -242,7 +255,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
     logs = test_mac_boot_log(output)
     app = output / PREFIX
     app.mkdir(parents=True)
-    compile_app(app, output, root, renderer_source)
+    dual = compile_app(app, output, root, renderer_source, colosseum_root)
     info = dict(RETAIL_INFO)
     notice = (NATIVE / 'LICENSE').read_text(encoding='utf-8')
     dependencies = read_json(NATIVE.parent / 'cloud/dependencies.lock.json')['repositories']
@@ -260,6 +273,9 @@ def build(root, zstd, renderer_source, renderer_build, output):
                 '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view', '_orre_create_colosseum_boot_view',
                 '_orre_gc6e01_prepare_runtime',
                 '_OBJC_CLASS_$_OrreXdTextPack', '_OBJC_CLASS_$_OrreXdTextPackStore'}
+    if dual:
+        required.update({'_orre_gc6e01_retail_enter', '_orre_gc6_native_colo_game_main',
+                         '_orre_colosseum_functions', '_orre_gc6_native_orre_compiled_extra'})
     if not required <= symbols:
         raise RuntimeError(f'原作起動または取り込みの接続が不足しています {sorted(required - symbols)}')
     ipa = output / IPA_NAME
@@ -277,6 +293,8 @@ def build(root, zstd, renderer_source, renderer_build, output):
               '同梱ファイル': sorted(BUNDLE_FILES), 'IPAファイル名': ipa.name,
               'IPAバイト数': ipa.stat().st_size, 'IPA SHA256': hashlib.sha256(ipa.read_bytes()).hexdigest(),
               '実行ファイルSHA256': executable_hash}
+    if dual:
+        report['二作品の厳格リンク'] = dual | {'未解決': 0, '重複': 0, '原作の実機起動': '未実施'}
     (reports / REPORT_NAME).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(f'{VERSION} build {BUILD} のIPA検査に合格しました。', flush=True)
 
@@ -284,7 +302,7 @@ def build(root, zstd, renderer_source, renderer_build, output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check-discs', action='store_true')
-    for name in ('root', 'zstd', 'renderer-source', 'renderer-build', 'output'):
+    for name in ('root', 'zstd', 'renderer-source', 'renderer-build', 'output', 'colosseum-root'):
         parser.add_argument('--' + name, required=name in ('zstd', 'output'), type=lambda value: Path(value).resolve())
     args = vars(parser.parse_args())
     if args.pop('check_discs'):
@@ -295,6 +313,6 @@ if __name__ == '__main__':
             EXPANDED / 'disc_import.m', EXPANDED / 'main.m', APP / 'xd_disc_open.m', *XD_TEXT_PACK_SOURCES)
         print('ディスク取り込みと画面のiPhone SDKコンパイル検査に合格しました。', flush=True)
     else:
-        if any(value is None for value in args.values()):
+        if any(args[name] is None for name in ('root', 'renderer_source', 'renderer_build')):
             parser.error('IPA生成には --root、--renderer-source、--renderer-build が必要です')
         build(**args)

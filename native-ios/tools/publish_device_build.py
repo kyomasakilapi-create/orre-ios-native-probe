@@ -19,6 +19,10 @@ def validate_retail(ipa, value):
     source = os.environ.get('GITHUB_SHA', '')
     if (not re.fullmatch(r'[0-9a-f]{40}', source) or value['ソースコミット'] != source
             or (value['版'], value['ビルド番号'], value['バンドルID']) != (VERSION, BUILD, BUNDLE_ID)
+            or (BUILD == '57' and not (
+                (dual := value.get('二作品の厳格リンク', {})).get('GC6E01生成単位') == 1633
+                and dual.get('共有Metalアーカイブ') == 1
+                and dual.get('未解決') == dual.get('重複') == 0))
             or value['成功'] is not True or value['原作ROMの入力'] is not False
             or value['実機向け厳格リンク未解決数'] != 0 or value['原作の静的生成単位数'] != 552
             or not value['Mac無ディスク試験']['Metal初期化']
