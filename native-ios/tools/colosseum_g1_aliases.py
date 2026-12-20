@@ -4,7 +4,7 @@ import hashlib
 import re
 import subprocess
 
-from extra_data import split_top
+from extra_data import replace_symbols, split_top
 from function_providers import FUNCTION
 from symbol_bindings import Scalar, Signature, parse_signature
 
@@ -192,6 +192,18 @@ FLOOR_ROWS = """
     statusCheckWriteJoutaiDataId__c2076 game_fight_floor_exact_801F4460 1 i32 ptr i32 => i32 ptr zeroext-i16
     std103_battleGetResult__c2092 game_fight_floor_exact_801F4460 1 i32 => zeroext-i16
 """
+# The additional image reaches the battle setup and move-result handlers.
+FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
+    fightActionBiosSetActorFightTargetPtr__c791 game_fight_action_range_candidate_801F1170 1 void ptr i32 => void ptr ptr
+    fightActionBiosSetBuffDataPtr__c683 game_fight_action_range_candidate_801F1170 1 void ptr i32 => void ptr ptr
+    fightActionBiosSetFightActionDataPtr__c558 game_fight_action_range_candidate_801F1170 1 void ptr i32 => void ptr ptr
+    fightActionBiosSetMotoFightActionDataPtr__c841 game_fight_action_range_candidate_801F1170 1 void ptr i32 => void ptr ptr
+    itemGetStatus__c1758 game_pokemon_range_exact_801229F4 2 i32 i32 i32 i32 i32 => i32 ptr zeroext-i16 zeroext-i16 zeroext-i16
+    itemGetStatus__c1765 game_pokemon_range_exact_801229F4 1 i32 i32 zeroext-i16 i32 i32 => i32 ptr zeroext-i16 zeroext-i16 zeroext-i16
+    wazaGetStatus__c975 game_fight_out_pokemon_exact_802096E8 1 ptr ptr i32 i32 i32 => i32 ptr zeroext-i16 zeroext-i16 i32
+    windowGetActiveID__c882 game_menuSub 1 ptr => i32
+    wsRunScript__c947 game_fight_range_exact_8022DCB8 1 void ptr i32 i32 => void ptr ptr zeroext-i8
+"""
 POINTER_ALIASES = frozenset(line.split()[0] for line in (POINTER_ROWS.rstrip() + FLOOR_ROWS).strip().splitlines())
 TABLE_GETTERS = {
     'fightEncountDataBiosGet': 'fightEncountDataBiosGetPtr__c2108',
@@ -356,12 +368,31 @@ def verify_pointer_uses(alias, body, call, source, destination):
         raise ValueError('GC6E01の別名のゲストポインター引数を確認できません: ' + alias)
 
 
+MATH_UNIT = 'game_hero_move'
+MATH_ALIASES = {'sin__c991': 'sin', 'cos__c1025': 'cos'}
+MATH_ABI = Signature(Scalar('double'), (Scalar('double'),))
+
+
+def normalize_hero_trig(text):
+    for alias, target in MATH_ALIASES.items():
+        refs = re.findall(r'^.*@' + alias + r'\b.*$', text, re.M)
+        declarations = [line for line in refs if line.startswith('declare ')]
+        calls = [line for line in refs if re.match(r'^ +%[-.\w]+ = call double ', line)]
+        if (len(refs) != 2 or len(declarations) != 1 or len(calls) != 1 or
+                target in re.findall(r'^declare .*?@(\w+)\(', text, re.M) or
+                any(parse_signature(line) != (alias, MATH_ABI) for line in refs)):
+            raise ValueError('固定版の主人公移動の三角関数ABIが一致しません: ' + alias)
+    return replace_symbols(text, MATH_ALIASES)
+
+
 def rewrite_callers(units):
     rows = tuple(specs())
     by_unit, definitions = defaultdict(list), defaultdict(list)
     targets = {alias.rsplit('__c', 1)[0] for alias, *_ in rows}
     pattern = re.compile(r'^define .*?@(' + '|'.join(sorted(targets)) + r')\(')
     for unit, text in units:
+        if unit == MATH_UNIT:
+            by_unit[unit] = text = normalize_hero_trig(text)
         if unit in {row[1] for row in rows}:
             by_unit[unit] = text
         for line in text.splitlines():

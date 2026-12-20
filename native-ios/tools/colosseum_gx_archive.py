@@ -73,6 +73,7 @@ INDIRECT_CALLS = {
 }
 INDIRECT_TARGETS = {name: 'orre_gc6e01_' + group[0] for name, group in INDIRECT_CALLS.items()}
 INDIRECT_ABI = {INDIRECT_TARGETS[name]: Signature(VOID, group[1]) for name, group in INDIRECT_CALLS.items()}
+INDIRECT_NATIVE_ABI = {target: Signature(VOID, args) for target, _, args in INDIRECT_CALLS.values()}
 EXACT = {
     'GXInvalidateTexAll': Signature(VOID, ()),
     'GXInvalidateVtxCache': Signature(VOID, ()),
@@ -100,7 +101,6 @@ EXACT = {
     'GXGetYScaleFactor': Signature(FLOAT, (HALF, HALF)),
     'GXGetTexBufferSize': Signature(WORD, (HALF, HALF, WORD, BYTE, BYTE)),
     'GXSetZTexture': Signature(VOID, (WORD,) * 3),
-    **{target: Signature(VOID, args) for target, _, args in INDIRECT_CALLS.values()},
     **{COPY_TARGETS[name]: signature for name, signature in COPY_STATE.items()},
     **{VERTEX_TARGETS[name]: signature for name, signature in VERTEX_ABI.items()},
 }
@@ -110,7 +110,7 @@ ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
 COLOR_TARGETS = {name: 'orre_xd_' + name for name in ('GXSetTevKColor', 'GXSetChanAmbColor', 'GXSetChanMatColor')}
 COLOR_ABI = dict.fromkeys(COLOR_TARGETS.values(), Signature(VOID, (WORD, WORD)))
 ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI, **GS_TEXTURE_PROVIDER_ABI,
-               **COLOR_ABI}
+               **COLOR_ABI, **INDIRECT_NATIVE_ABI}
 GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI, THP_BEGIN_TARGET: THP_BEGIN_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
@@ -412,8 +412,8 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
         draw_object = draw_ir.with_suffix('.o')
         subprocess.run([*command, draw_ir, '-o', draw_object], check=True)
         bridges.append(draw_object)
-    if expected - checked:
-        raise ValueError('固定版GC6E01の照合対象GX呼び出しが不足しています')
+    if missing := expected - checked:
+        raise ValueError('固定版GC6E01の照合対象GX呼び出しが不足しています: ' + ', '.join(sorted(missing)))
     subprocess.run([*command, bridge_ir, '-o', bridges[0]], check=True)
     return replacements, bridges, {'archive_sha256': digest, 'checked_gx_imports': sorted(checked),
                                   'quarantined_gx_imports': sorted(blocked), 'rewritten_units': sorted(replacements)}
@@ -431,6 +431,7 @@ def verify_archive_imports(objects, archive, report):
     targets.update(COLOR_TARGETS)
     targets.update(INDIRECT_TARGETS)
     targets.update(INDIRECT_ABI)
+    targets.update(INDIRECT_NATIVE_ABI)
     allowed.update((COLOR_ABI.keys() | INDIRECT_ABI.keys()) & checked)
     if THP_BEGIN_TARGET in report.get('checked_gx_imports', ()):
         allowed.add(THP_BEGIN_TARGET)

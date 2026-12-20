@@ -15,8 +15,12 @@ def report_failure_location(output):
     # 固定ソースや生成IRの断片を含む行は公開ログへ転記しない。
     compiler = re.compile(r'^(.+?):(\d+):(\d+): (?:fatal )?error: (.+)$')
     python = re.compile(r'^\s+File "([^"]+)", line (\d+), in (\w+)$')
+    gx = re.compile(r'ValueError: (?:照合を経ない原作GX参照があります|固定版GC6E01の照合対象GX呼び出しが不足しています): '
+                    r'[A-Za-z_][\w]*(?:, [A-Za-z_][\w]*)*', re.ASCII)
     for line in output.decode('utf-8', errors='replace').splitlines():
         if re.fullmatch(r'ValueError: GC6E01 共有ABI [\w/.$-]+: [ぁ-んァ-ヶ一-龯・ー]+[。]?', line):
+            print(line, flush=True)
+        elif gx.fullmatch(line):
             print(line, flush=True)
         elif location := compiler.match(line):
             path = Path(location[1])
