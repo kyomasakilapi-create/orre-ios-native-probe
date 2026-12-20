@@ -9,7 +9,8 @@
 - build 56までに固定されていたXD保存枠の互換上限を、同じ保存形式・ゲスト配置を使うbuild 57まで更新した。合成試験にbuild 53・54・56で書いた枠のbuild 57での再入場と照合を追加した。
 - 先行Mac検証ではXDの無ディスク90秒、GC6E01の起動セッションと単体の製品入口、合成日本語・保存枠が通った。二作品のリンク入力を組む段階で、同じFIFOソースでもZigとApple Clangが生成するC++の弱い定義が異なり、共有実装の照合で停止した。強い定義と外部から参照される弱い定義を引き続き検査し、同じソース内だけの弱い補助関数の差を許容した。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50581756747)
 - build 57で既存のXD保存枠を再入場・照合するMacの合成試験が合格した。DVD接続の出力先には共有のZstandardに加え、ABIを補正した作品側の呼出元も入る。Zstandardの実ファイルと対応したものだけを共用し、作品側の呼出元は残すように修正した。 [保存枠を含むMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50582310955)
-- 次にやること：無料Mac Actionsで合成試験と二作品を含むiPhone向けの厳格リンクを実行し、未解決と重複を確認する。結果をもとに修正し、合格後にだけ本人専用の非公開リポジトリへ保存する。iPhoneのG1は未確認。
+- Apple ldで二作品を含むiPhone実行ファイルの厳格リンクに成功し、両方の入口とGC6E01の関数表・追加領域を確認した。IPA生成前の記号検査が、Mac検証プログラム用の `GXPC_PresentXFB` を要求して停止した。iPhoneのUIKit表示が実際に使う `GXPC_ReadXFB` の検査に修正した。 [二作品の実機向けリンク検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50583519452)
+- 次にやること：修正後のMac Actionsで二作品の厳格リンクと合成試験を再確認し、未署名IPAを生成して本人専用の非公開リポジトリへ保存する。iPhoneのG1は未確認。
 
 ## コロシアムの製品起動入口（2026-12-20）
 

@@ -268,8 +268,10 @@ def build(root, zstd, renderer_source, renderer_build, output, colosseum_root=No
     (app / 'Info.plist').write_bytes(plistlib.dumps(info))
     copy_licenses(app, root, renderer_source, renderer_build)
     symbols = set(run('xcrun', 'nm', '-gUj', app / EXECUTABLE).splitlines())
+    # The iPhone view reads back XFB pixels. PresentXFB is used by the Mac runner
+    # and can be removed by dead stripping the iPhone executable.
     required = {'_main', '_colo_game_main', '_orre_xd_boot_retail', '_orre_xd_startup_checkpoint', '_orre_disc_reader_open',
-                '_GXPC_PresentXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc',
+                '_GXPC_ReadXFB', '_OBJC_CLASS_$_OrreDiscStore', '_OBJC_CLASS_$_OrreRetailDisc',
                 '_OBJC_CLASS_$_OrreBootLog', '_orre_create_xd_boot_log_view', '_orre_create_colosseum_boot_view',
                 '_orre_gc6e01_prepare_runtime',
                 '_OBJC_CLASS_$_OrreXdTextPack', '_OBJC_CLASS_$_OrreXdTextPackStore'}
