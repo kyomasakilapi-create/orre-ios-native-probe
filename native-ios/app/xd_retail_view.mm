@@ -250,6 +250,9 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01Reta
     }
     [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 起動アリーナ %08X〜%08X ／ REL専用領域を確認",
         orre_read_be32(memory.mem1 + 0x30), orre_read_be32(memory.mem1 + 0x34)]];
+    NSError *sourceError = nil;
+    NSDictionary *source = [store inspectLanguageSource:&sourceError];
+    [log recordPhase:OrreJapaneseSourceStatus(source, sourceError)];
     NSString *result = @"GC6E01 関数表登録前で停止。このアプリのリンクにはGC6E01のARM64起動入口がありません。";
     const auto enter = colosseumRetailEntry();
     if (host && enter) {
@@ -261,9 +264,6 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01Reta
     }
     if (!orre_runtime_unbind(&runtime)) abort();
     orre_guest_window_close(&memory);
-    NSError *sourceError = nil;
-    NSDictionary *source = [store inspectLanguageSource:&sourceError];
-    [log recordPhase:OrreJapaneseSourceStatus(source, sourceError)];
     return result;
 }
 
@@ -1746,6 +1746,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
             if (self->_colosseum) {
+                [bootLog() recordStartupStage:@"GC6E01 コロシアムの起動入口。ディスクを照合中。"];
                 OrreRetailPad controls{self->_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreGc6e01RetailHost host{(__bridge void *)self, startRenderer, stopRenderer,
@@ -1753,7 +1754,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 BOOL completed = NO;
                 NSString *result = prepareColosseumBoot(self->_store, &host, &completed);
                 controls.physical.dispose(controls.physical.context);
-                [bootLog() recordStartupStage:result];
+                [bootLog() recordPhase:result];
                 [self finishRetailWithMessage:result completed:completed];
                 return;
             }
@@ -2399,7 +2400,8 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     _lastUIPresentedAt = NSProcessInfo.processInfo.systemUptime;
     if (!_firstFrame) {
         _firstFrame = YES;
-        NSString *message = @"原作の初回画面を受信しました。";
+        NSString *message = _colosseum ? @"GC6E01 原作の初回画面をUIKitに表示しました。" :
+                                          @"原作の初回画面を受信しました。";
         if (!_resumeHelpVisible) _status.text = message;
         [bootLog() recordPhase:message];
     }

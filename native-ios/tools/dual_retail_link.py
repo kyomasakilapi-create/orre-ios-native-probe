@@ -22,6 +22,8 @@ SHARED = {
     **{f'gx-fifo-init-provider/{name}.o': f'core_{name}.o'
        for name in ('guest_stack', 'guest_stack_arm64')},
     'guest_bridge.o': 'renderer-check_guest_bridge.o',
+    'xd_ai_apple.o': 'core_xd_ai_apple.o',
+    'xd_pad_apple.o': 'core_xd_pad_apple.o',
     'dvd-providers/disc_reader.o': 'core_disc_reader.o',
 }
 
@@ -30,7 +32,7 @@ def linked_objects(args, directory):
     return [Path(arg) for arg in args if arg.endswith('.o') and Path(arg).is_relative_to(directory)]
 
 
-def link_inputs(xd_args, xd_root, gc6_root, output):
+def link_inputs(xd_args, xd_root, gc6_root, output, app_objects=()):
     report = json.loads((gc6_root / 'reports/gc6e01-apple-sdk-link.json').read_text(encoding='utf-8'))
     if report['rom_input'] is not False or report['source_commit'] != os.environ.get('GITHUB_SHA', report['source_commit']):
         raise ValueError('GC6E01の検査コミットとディスク入力なしの条件が一致しません')
@@ -53,7 +55,7 @@ def link_inputs(xd_args, xd_root, gc6_root, output):
 
     xd_runtime = xd_root / 'build/native-ios-runtime-fifo/objects'
     runtime_objects = sorted(xd_runtime.glob('*.o'))
-    xd_objects = linked_objects(xd_args, xd_root) + runtime_objects
+    xd_objects = [*linked_objects(xd_args, xd_root), *runtime_objects, *app_objects]
     xd_names = external_definitions(xd_objects)
 
     pairs = json.loads(gc6_link.with_suffix('.objects.json').read_text(encoding='utf-8'))
@@ -70,10 +72,11 @@ def link_inputs(xd_args, xd_root, gc6_root, output):
             # Both builds use the same SHA-pinned Zstandard sources. Use the XD
             # archive copies, which are already forced in for the common reader.
             if not provider:
-                matches = [item.name for item in runtime_objects if item.name in
-                           {f'{group}_{source.name}' for group in ('common', 'decompress')}]
-                if len(matches) == 1:
-                    provider = matches[0]
+                matches = [f'{group}_{source.name}' for group in ('common', 'decompress')
+                           if (xd_runtime / f'{group}_{source.name}').is_file()]
+                if len(matches) != 1:
+                    raise ValueError(f'共有ディスクのZstandard提供元が一致しません: {relative}')
+                provider, = matches
         if provider:
             if not external_definitions([path]) <= external_definitions([xd_runtime / provider]):
                 raise ValueError(f'共有実装の外部定義が不足しています: {relative}')
@@ -101,5 +104,5 @@ def link_inputs(xd_args, xd_root, gc6_root, output):
         flags.extend(('-framework', framework))
     summary = {'GC6E01生成単位': report['source_units'], 'GC6E01登録DOL関数': stage['dol_entries'],
                'GC6E01分離シンボル': len(names) + stage['namespaced_guest_symbols'],
-               '共有オブジェクト': len(shared), '共有Metalアーカイブ': 1}
+               '共有ランタイム提供元': len(shared), '共有Metalアーカイブ': 1}
     return flags, summary

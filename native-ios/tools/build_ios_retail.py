@@ -161,7 +161,7 @@ def compile_app(app, work, root, renderer_source, colosseum_root=None):
     dual = None
     if colosseum_root:
         from dual_retail_link import link_inputs
-        gc6_flags, dual = link_inputs(args, root, colosseum_root, work / 'colosseum-objects')
+        gc6_flags, dual = link_inputs(args, root, colosseum_root, work / 'colosseum-objects', objects)
         args.extend(gc6_flags)
     response = work / 'device-link.rsp'
     response.write_text('\n'.join(json.dumps(str(arg), ensure_ascii=False) for arg in [*args, *objects]) + '\n',
