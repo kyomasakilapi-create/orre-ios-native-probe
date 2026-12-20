@@ -69,6 +69,24 @@ define void @fn_80101FB8() {
                 verify_archive_imports(objects, archive, report)
             verify_archive_imports(objects, archive, report)
 
+    @patch('colosseum_gx_archive.gx_symbols')
+    def test_indirect_texture_archive_requires_the_typed_bridge(self, read_symbols):
+        source = 'declare void @fn_800BBC7C(i32, i8 zeroext, i8 zeroext, i8 zeroext, i8 zeroext)\n'
+        native = 'GXSetTevIndWarp'
+        bridge = 'orre_gc6e01_GXSetTevIndWarp'
+        updated, checked, blocked = gate_unit('game_gs_gfx_layer_candidate_800D923C', source, {native})
+        self.assertEqual(updated, source.replace('fn_800BBC7C', bridge))
+        self.assertEqual(checked, {bridge})
+        self.assertFalse(blocked)
+        with tempfile.TemporaryDirectory() as directory:
+            archive = Path(directory) / 'renderer.a'
+            archive.write_bytes(b'fixture')
+            report = {'archive_sha256': hashlib.sha256(b'fixture').hexdigest(), 'checked_gx_imports': sorted(checked)}
+            read_symbols.side_effect = ({native}, {bridge}, {native}, {native})
+            verify_archive_imports([Path('original.o')], archive, report)
+            with self.assertRaisesRegex(ValueError, native):
+                verify_archive_imports([Path('original.o')], archive, report)
+
     def test_gs_texture_initializers_adapt_scalar_widths_for_guest_descriptors(self):
         original = '''declare void @GXInitTlutObj(ptr, ptr, i32, i32)
 declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i32)
