@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-## 二作品を同じiPhoneアプリへ接続（build 57候補）
+## 二作品を同じiPhoneアプリへ接続（build 57）
 
 - build 56の配布済みIPAを保持し、二作品を組み込む候補はbuild 57とした。
 - XDとGC6E01を同じMac Actionsのジョブで生成し、両方が同じMetalアーカイブを使う構成を追加した。GC6E01の起動・タイトル用の関数表と追加領域を使う。ゲストメモリー、スケジューラー、描画接続は共用し、衝突する作品側のシンボルは関数表からの参照も含めて分離する。
@@ -10,7 +10,10 @@
 - 先行Mac検証ではXDの無ディスク90秒、GC6E01の起動セッションと単体の製品入口、合成日本語・保存枠が通った。二作品のリンク入力を組む段階で、同じFIFOソースでもZigとApple Clangが生成するC++の弱い定義が異なり、共有実装の照合で停止した。強い定義と外部から参照される弱い定義を引き続き検査し、同じソース内だけの弱い補助関数の差を許容した。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50581756747)
 - build 57で既存のXD保存枠を再入場・照合するMacの合成試験が合格した。DVD接続の出力先には共有のZstandardに加え、ABIを補正した作品側の呼出元も入る。Zstandardの実ファイルと対応したものだけを共用し、作品側の呼出元は残すように修正した。 [保存枠を含むMac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50582310955)
 - Apple ldで二作品を含むiPhone実行ファイルの厳格リンクに成功し、両方の入口とGC6E01の関数表・追加領域を確認した。IPA生成前の記号検査が、Mac検証プログラム用の `GXPC_PresentXFB` を要求して停止した。iPhoneのUIKit表示が実際に使う `GXPC_ReadXFB` の検査に修正した。 [二作品の実機向けリンク検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50583519452)
-- 次にやること：修正後のMac Actionsで二作品の厳格リンクと合成試験を再確認し、未署名IPAを生成して本人専用の非公開リポジトリへ保存する。iPhoneのG1は未確認。
+- ソース `4103d74` の無料Mac Actionsで、XDの552単位とGC6E01の1,633単位から一つの実機用arm64実行ファイルを生成した。実機向けの厳格リンクは未解決0・重複0。GC6E01のDOL関数表2,256件、作品別に分離したシンボル4,068件、共用ランタイム提供元21件、共用Metalアーカイブ1個。 [最終Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50585219456)
+- Macの合成検査で、GC6E01の関数表登録、原作入口の1回呼出し、再入拒否、VI・XFB・タッチ入力、終了時の解放を確認した。XDは無ディスク90秒、合成日本語、保存枠の照合、通常カードの再読込、音声DMAの合成完了と未更新時のフェード、Bluetooth復帰時のPCM整理が合格した。
+- IPAを本人専用の非公開リポジトリへ保存した。Git上のIPAを検査記録と照合し、4,925,472バイト、SHA-256 `d4287ba930cf629fbfcc662c164ad77a382b78f9d89fcba010f2e10b05320f05`、未署名、実機iOS用arm64を確認した。 [build 57 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/1e8b8cf1da4e9ce6153d081de41ab9680855fd7c/builds/expanded-retail/0.1.2-b57-4103d7466b9e-d4287ba930cf/OrreAssetFreeProbe-0.1.2-b57-unsigned.ipa) [検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/1e8b8cf1da4e9ce6153d081de41ab9680855fd7c/builds/expanded-retail/0.1.2-b57-4103d7466b9e-d4287ba930cf/build-report.json)
+- 次にやること：iPhoneでコロシアムを選び、G1タイトル表示と十字キー入力を確認する。止まった場合は起動報告に記録された最後の段階から再開する。GC6J01による日本語表示とG2〜G4はG1確認後に進める。
 
 ## コロシアムの製品起動入口（2026-12-20）
 
