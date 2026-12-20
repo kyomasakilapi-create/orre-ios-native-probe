@@ -194,6 +194,17 @@ FLOOR_ROWS = """
 """
 # The additional image reaches the battle setup and move-result handlers.
 FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
+    GSmodelGetPart__c13 game_field_candidate_801183EC 1 ptr i32 i32 => ptr ptr i32
+    fightFloorBiosGetFightFloorPtr__c2008 game_fight_floor_exact_801F4460 1 i32 => ptr
+    fightFloorDataBiosGetPtr__c2003 game_fight_floor_exact_801F4460 1 i32 zeroext-i16 => ptr zeroext-i16
+    fightFloorDataBiosSetFloorDataId__c2020 game_fight_floor_exact_801F4460 1 void i32 zeroext-i16 => void ptr zeroext-i16
+    fightFloorDataBiosSetName__c2014 game_fight_floor_exact_801F4460 1 void i32 i32 => void ptr i32
+    fightFloorGetStatus__c1998 game_fight_floor_exact_801F4460 1 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    fightTargetGetPtr__c47 game_fight_target_exact_801F0204 1 ptr i32 i32 i32 => i32 i32 i32 i32
+    floorOpenModel__c1247 game_field_exact_80117E58 1 ptr i32 i32 => i32 i32 i32
+    joutaiDataBiosGetObjectKind__c1619 game_field_exact_8011A280 2 ptr zeroext-i16 => zeroext-i8 zeroext-i16
+    statusCheckWriteJoutaiDataId__c2032 game_fight_floor_exact_801F4460 1 i32 i32 zeroext-i16 => i32 ptr zeroext-i16
+    statusGetStatus__c1652 game_field_exact_8011A280 2 ptr ptr ptr i32 i32 i32 => i32 i32 i32 i32 i32 i32
     fightActionBiosSetActorFightTargetPtr__c791 game_fight_action_range_candidate_801F1170 1 void ptr i32 => void ptr ptr
     fightActionBiosSetBuffDataPtr__c683 game_fight_action_range_candidate_801F1170 1 void ptr i32 => void ptr ptr
     fightActionBiosSetFightActionDataPtr__c558 game_fight_action_range_candidate_801F1170 1 void ptr i32 => void ptr ptr
