@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import shlex
 
-from colosseum_symbol_namespace import external_definitions, namespace_plan, rewrite_gc6_objects
+from colosseum_symbol_namespace import ObjectSymbols, external_definitions, namespace_plan, rewrite_gc6_objects
 
 
 # These providers own process-wide guest memory, scheduling or rendering state.
@@ -63,6 +63,7 @@ def link_inputs(xd_args, xd_root, gc6_root, output, app_objects=()):
     if ordered_gc6 != [Path(row[1]) for row in pairs]:
         raise ValueError('GC6E01の検査済みオブジェクトの順序が一致しません')
     shared = set()
+    missing_weak = set()
     game_objects = []
     for (original, _), path in zip(pairs, ordered_gc6, strict=True):
         source = Path(original)
@@ -78,8 +79,15 @@ def link_inputs(xd_args, xd_root, gc6_root, output, app_objects=()):
                     raise ValueError(f'共有ディスクのZstandard提供元が一致しません: {relative}')
                 provider, = matches
         if provider:
-            if not external_definitions([path]) <= external_definitions([xd_runtime / provider]):
-                raise ValueError(f'共有実装の外部定義が不足しています: {relative}')
+            definitions = ObjectSymbols(path.read_bytes())
+            missing = definitions.definitions() - external_definitions([xd_runtime / provider])
+            required = missing - definitions.weak_definitions()
+            if required:
+                raise ValueError(f'共有実装の外部定義が不足しています: {relative}: '
+                                 + ', '.join(name.decode('ascii') for name in sorted(required)))
+            # Zig and Apple Clang emit different weak C++ template helpers for
+            # the same source. A dropped helper must have no unserved caller.
+            missing_weak.update(missing)
             if relative in SHARED:
                 shared.add(relative)
         else:
@@ -88,6 +96,12 @@ def link_inputs(xd_args, xd_root, gc6_root, output, app_objects=()):
         raise ValueError(f'共有するオブジェクトが不足しています: {sorted(SHARED.keys() - shared)}')
 
     gc6_names = external_definitions(game_objects)
+    unmatched_helpers = missing_weak - gc6_names - xd_names
+    if unmatched_helpers:
+        for path in game_objects:
+            if unavailable := unmatched_helpers & ObjectSymbols(path.read_bytes()).imports():
+                raise ValueError('共用ランタイムで未提供の弱い外部参照があります: '
+                                 + ', '.join(name.decode('ascii') for name in sorted(unavailable)))
     names = namespace_plan(gc6_names, xd_names & gc6_names, xd_names)
     isolated_objects = rewrite_gc6_objects(game_objects, names, output)
     if xd_names & external_definitions(isolated_objects):

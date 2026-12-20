@@ -20,10 +20,11 @@ def write_object(path, rows):
         return start
 
     records = bytearray()
-    for name, flags, value_or_target in rows:
+    for name, flags, value_or_target, *descriptions in rows:
+        description = descriptions[0] if descriptions else 0
         name_index = index(name)
         value = index(value_or_target) if isinstance(value_or_target, bytes) else value_or_target
-        records.extend(NLIST.pack(name_index, flags, 0, 0, value))
+        records.extend(NLIST.pack(name_index, flags, 0, description, value))
     symbol_offset = HEADER.size + SYMTAB.size + 8
     path.write_bytes(HEADER.pack(0xFEEDFACF, 0x0100000C, 0, 1, 1, SYMTAB.size, 0, 0) +
                      SYMTAB.pack(LC_SYMTAB, SYMTAB.size, symbol_offset, len(rows),

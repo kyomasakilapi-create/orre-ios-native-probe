@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from test_colosseum_symbol_namespace import write_object
-from colosseum_symbol_namespace import ObjectSymbols
+from colosseum_symbol_namespace import N_WEAK_DEF, ObjectSymbols
 from dual_retail_link import SHARED, link_inputs
 
 
@@ -63,6 +63,17 @@ class DualRetailLink(unittest.TestCase):
             self.assertIn(b'_orre_gc6_native_game_function', guest.definitions())
             self.assertEqual({name for _, name, _, _ in table.external()}, {b'_orre_gc6_native_game_function'})
             self.assertIn(b'_host0', {name for _, name, _, _ in guest.external()})
+
+    def test_compiler_weak_helper_can_be_dropped_only_without_a_caller(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'GITHUB_SHA': 'abcd'}):
+            root = Path(directory)
+            args, xd, gc6 = self.make_inputs(root)
+            write_object(gc6 / 'build/strict/_host0.o', [(b'_host0', 0x0F, 24),
+                                                         (b'_cxx_inline', 0x1F, 48, N_WEAK_DEF)])
+            link_inputs(args, xd, gc6, root / 'isolated')
+            write_object(gc6 / 'build/strict/table.o', [(b'_game_function', 0x01, 0), (b'_cxx_inline', 0x01, 0)])
+            with self.assertRaisesRegex(ValueError, '未提供の弱い外部参照'):
+                link_inputs(args, xd, gc6, root / 'isolated')
 
     def test_rejects_missing_shared_symbols(self):
         with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {'GITHUB_SHA': 'abcd'}):

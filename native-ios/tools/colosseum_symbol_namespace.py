@@ -11,7 +11,7 @@ NLIST = struct.Struct('<IBBHQ')
 MH_MAGIC_64, CPU_TYPE_ARM64, MH_OBJECT = 0xFEEDFACF, 0x0100000C, 1
 LC_SYMTAB = 2
 N_STAB, N_TYPE, N_EXT = 0xE0, 0x0E, 0x01
-N_UNDF, N_INDR = 0x0, 0x0A
+N_UNDF, N_INDR, N_WEAK_DEF = 0x0, 0x0A, 0x0080
 PREFIX = b'_orre_gc6_native_'
 
 
@@ -58,6 +58,13 @@ class ObjectSymbols:
 
     def definitions(self):
         return {name for _, name, kind, value in self.external() if name and (kind != N_UNDF or value)}
+
+    def weak_definitions(self):
+        return {name for offset, name, kind, _ in self.external()
+                if kind != N_UNDF and NLIST.unpack_from(self.contents, offset)[3] & N_WEAK_DEF}
+
+    def imports(self):
+        return {name for _, name, kind, value in self.external() if kind == N_UNDF and not value}
 
     def renamed(self, mapping):
         edited = bytearray(self.contents)
@@ -107,13 +114,15 @@ def rewrite_gc6_objects(objects, mapping, output):
     """Pass all GC6 link inputs that use guest names, including generated tables."""
     output.mkdir(exist_ok=True, parents=True)
     renamed = []
-    supplied = Counter()
+    supplied, weak = Counter(), Counter()
     for i, path in enumerate(objects):
         obj = ObjectSymbols(path.read_bytes())
         supplied.update(obj.definitions() & mapping.keys())
+        weak.update(obj.weak_definitions() & mapping.keys())
         destination = output / f'{i:05d}-{path.name}'
         destination.write_bytes(obj.renamed(mapping))
         renamed.append(destination)
-    if supplied.keys() != mapping.keys() or any(count != 1 for count in supplied.values()):
+    if supplied.keys() != mapping.keys() or any(count != 1 and count != weak[name]
+                                               for name, count in supplied.items()):
         raise ValueError('GC6E01側の外部シンボル提供元を一意に確認できません')
     return renamed
