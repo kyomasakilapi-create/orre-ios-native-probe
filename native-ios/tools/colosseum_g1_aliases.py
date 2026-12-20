@@ -245,6 +245,8 @@ FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
     wsRunScript__c807 game_fight_range_exact_8022DCB8 1 void ptr i32 i32 => void ptr ptr zeroext-i8
 """
 FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
+    fightSideGetValidFightTrainerPtr__c1586 game_fight_floor_candidate_801F61EC 1 ptr ptr zeroext-i16 => i32 i32 zeroext-i16
+    fightTargetGetPtr__c1569 game_fight_floor_candidate_801F61EC 1 ptr i32 ptr zeroext-i16 => i32 i32 i32 i32
     fightFloorLoopValidFightOutPokemon__c29_empty game_fight_range_80211A00 4 void i32 ptr i32 i32 => zeroext-i8 ptr ptr ptr zeroext-i8
     fightFloorLoopValidFightOutPokemon__c29_buffer game_fight_range_80211A00 2 void i32 ptr ptr i32 => zeroext-i8 ptr ptr ptr zeroext-i8
     fightOutPokemonIsPokemonJoutaiDataId__c639 game_fight_range_exact_8022DCB8 1 signext-i8 i32 i32 => signext-i16 ptr ptr
