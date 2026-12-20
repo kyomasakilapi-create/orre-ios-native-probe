@@ -155,7 +155,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
     if os_utilities:
         sources += OS_UTILITY_SOURCES
     if g1_matrix:
-        sources += ('colosseum_g1_hooks', 'xd_gs_threads', 'xd_dsp')
+        sources += ('colosseum_g1_hooks', 'colosseum_title_trace', 'xd_gs_threads', 'xd_dsp')
     if message_queue_host:
         message_queue_impl(message_queue_host / 'os.c', ir_dir / 'colosseum_message_queue_pinned.inc')
         sources += ('colosseum_message_queue',)

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_g1_aliases import normalize_title_menu
+from colosseum_g1_aliases import normalize_title_menu, trace_title_cursor
 from colosseum_g1_hooks import restore_retail_script_dispatch, select_retail_calls
 
 
@@ -38,6 +38,22 @@ define i32 @titleMenuMain(i32 %active, ptr %data) {
         self.assertIn('call void @orre_gc6e01_title_menu_result(i32 %selection)', result)
         with self.assertRaisesRegex(ValueError, 'タイトルメニュー'):
             normalize_title_menu(source.replace('i32 noundef 170', 'i32 noundef 171'))
+
+    def test_title_cursor_trace_observes_the_existing_input_handler(self):
+        source = """define dso_local void @menuCursorNormal(ptr noundef %window) #0 {
+entry:
+  call void @ChangeCursor(ptr %window)
+  ret void
+}
+"""
+        result = trace_title_cursor(source)
+        events = ['call i32 @orre_gc6e01_title_cursor(ptr %window)',
+                  'call void @ChangeCursor(ptr %window)',
+                  'call void @orre_gc6e01_title_cursor_changed(ptr %window, i32 %orre.title.cursor)']
+        timestamps = [result.index(event) for event in events]
+        self.assertEqual(timestamps, sorted(timestamps))
+        with self.assertRaisesRegex(ValueError, '終了箇所'):
+            trace_title_cursor(source.replace('  ret void', '  ret void\n  ret void'))
 
     def test_stock_script_keeps_the_original_command_table(self):
         functions = []

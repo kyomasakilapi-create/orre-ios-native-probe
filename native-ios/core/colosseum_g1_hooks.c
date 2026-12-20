@@ -19,16 +19,6 @@ float colo_frame_half_step(void) {
     return 0.0f;
 }
 
-void orre_gc6e01_title_menu_requested(void) {
-    orre_xd_startup_diagnostic("GC6E01 タイトルメニュー0xAA 開始要求。");
-}
-
-void orre_gc6e01_title_menu_result(int32_t result) {
-    char message[96];
-    snprintf(message, sizeof message, "GC6E01 タイトルメニュー0xAA 選択処理から復帰（結果 %d）。", result);
-    orre_xd_startup_diagnostic(message);
-}
-
 void colo_msgctrl_check(uint32_t control, uint32_t callback, uint32_t mode, uint32_t result) {
     OrreRuntime *runtime = orre_runtime_current();
     if (!runtime || !runtime->xd_diagnostic_mode || mode != 1 || !result ||

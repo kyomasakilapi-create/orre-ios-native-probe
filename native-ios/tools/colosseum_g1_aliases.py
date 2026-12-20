@@ -458,6 +458,11 @@ def verify_pointer_uses(alias, body, call, source, destination):
 
 
 TITLE_MENU_UNIT = 'game_gs_title_80020F54'
+TITLE_CURSOR_UNIT = 'game_menu_r50_80102F38_o3'
+TITLE_CURSOR_READER = {
+    'menuGetCursor': Signature(Scalar('i32'), (Scalar('i32'),)),
+    'windowSearchID': Signature(Scalar('ptr'), (Scalar('i32'),)),
+}
 TITLE_MENU_CALL = re.compile(
     r'^( +)(%[-.\w]+) = call i32 \(i32, i32, ptr, i32, i32, i32, \.\.\.\) @menuOpenCustom'
     r'\(i32 noundef 170, (i32 noundef %[-.\w]+), (ptr noundef %[-.\w]+), '
@@ -484,6 +489,20 @@ def normalize_title_menu(text):
         raise ValueError('GC6E01のタイトルメニュー0xAAの呼出ABIが一致しません')
     return text + ('\ndeclare void @orre_gc6e01_title_menu_requested()\n'
                    'declare void @orre_gc6e01_title_menu_result(i32)\n')
+
+
+def trace_title_cursor(text):
+    header = r'define dso_local void @menuCursorNormal\(ptr noundef %window\) #\d+ \{'
+    function, = (body for body in FUNCTION.finditer(text) if re.fullmatch(header, body[0].splitlines()[0]))
+    body, begin = re.subn(r'^entry:$', r'entry:\n  %orre.title.cursor = call i32 @orre_gc6e01_title_cursor(ptr %window)',
+                          function[0], count=1, flags=re.M)
+    body, end = re.subn(r'^  ret void$', r'  call void @orre_gc6e01_title_cursor_changed(ptr %window, i32 %orre.title.cursor)'
+                        r'\n  ret void', body, flags=re.M)
+    if (begin, end) != (1, 1):
+        raise ValueError('GC6E01のタイトル選択位置を測る開始または終了箇所が一致しません')
+    text = text[:function.start()] + body + text[function.end():]
+    return text + ('\ndeclare i32 @orre_gc6e01_title_cursor(ptr)\n'
+                   'declare void @orre_gc6e01_title_cursor_changed(ptr, i32)\n')
 
 
 MATH_UNIT = 'game_hero_move'
@@ -532,11 +551,13 @@ def separate_mixed_calls(unit, text, rows):
 def rewrite_callers(units):
     rows = tuple(specs())
     by_unit, definitions = defaultdict(list), defaultdict(list)
-    targets = {alias.rsplit('__c', 1)[0] for alias, *_ in rows}
+    targets = {alias.rsplit('__c', 1)[0] for alias, *_ in rows} | TITLE_CURSOR_READER.keys()
     pattern = re.compile(r'^define .*?@(' + '|'.join(sorted(targets)) + r')\(')
     for unit, text in units:
         if unit == TITLE_MENU_UNIT:
             text = normalize_title_menu(text)
+        if unit == TITLE_CURSOR_UNIT:
+            by_unit[unit] = text = trace_title_cursor(text)
         if unit in MIXED_ALIASES:
             text = separate_mixed_calls(unit, text, rows)
         if unit == MATH_UNIT:
@@ -551,6 +572,9 @@ def rewrite_callers(units):
                         raise ValueError('固定版メニューの可変引数が一致しません')
                     line = line.replace(', ...)', ')', 1)
                 definitions[target].append(parse_signature(line)[1])
+
+    if any(definitions[name] != [signature] for name, signature in TITLE_CURSOR_READER.items()):
+        raise ValueError('GC6E01のタイトル選択位置の取得ABIが一致しません')
 
     declarations, wrappers = {}, {}
     for alias, unit, expected, source, destination in rows:

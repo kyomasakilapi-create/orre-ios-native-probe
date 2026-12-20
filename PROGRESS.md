@@ -11,6 +11,8 @@
 - `titleMenuMain` は先にメニュー0x7Fを開き、`windowGetActiveID` を引数にして `menuOpenCustom(0xAA, …)` を実行する。0xAAの呼出しを提供側と同じ固定引数・符号なし8ビット幅にそろえ、要求時刻と選択処理の戻り値を記録する。これらは描画・カーソル移動の証拠とは別に扱う。GC6E01のディスクリーダーは入口の復帰とサービス解除まで所有側が保持する。
 - Apple ARM64で、製品用と同じ起動処理を合成ディスクに通し、関数表登録・ゲスト入口1回・再入拒否・解除に合格した。Apple SDKで製品入口の未解決は `b5f19ab` の49件から `481c2f2` の25件へ減少。26件を解消した先で、戦闘対象とトレーナーの2別名が新たに到達可能になった。重複0、全表＋起動セッションは994件。新たな2件も、ゲストポインターの由来・戻り値を32ビット論理値に戻す使用先を確認し、ローカルでiOS ARM64へ生成した。 [入口と合成試験](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50576925661) [名前分離を含むApple SDK診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50577090065)
 - XD単体のiPhoneアプリで、未搭載のコロシアム入口への弱参照をApple ldが拒否した。製品にコロシアムを含めるビルドでだけ `ORRE_GC6E01_RETAIL` により入口を参照する。XD単体と同じ構成では従来のコロシアム診断へ進む。iPhone向けリンクはどちらも未解決を許容しない。 [弱参照の再現](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50576925362)
+- `c26e7f6` の製品入口は未解決25→2件、重複0。起動セッション＋全表は971件。残った2件は、上で型照合とARM64生成を済ませた戦闘対象・トレーナーの別名と一致した。 [製品入口2件のApple SDK診断](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50577395410)
+- 選択位置は `menuCursorNormal` の前後を比較する。対象の窓が `windowSearchID(0xAA)` と一致したときだけ `menuGetCursor` で原作の選択位置を読み、変化した場合だけ開始位置と移動先を報告に残す。0xAA要求・選択戻り値、PADReadへの到達、UIKitが提示した画面を別に判定できる。ローカルのGC6E01合成検査は88件中87件成功、Apple専用の1件は対象外。
 - G1の合格判定は実際にタイトルメニュー0xAAを描いたフレームの提示。入力の合格判定は同じ実行でのPADReadと選択位置の変化。リンク結果や合成ディスクでの表示経路と分けて扱う。
 
 ## コロシアムのタイトル経路を再開（2026-12-20）
