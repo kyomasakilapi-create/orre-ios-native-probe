@@ -44,7 +44,9 @@ class DualRetailLink(unittest.TestCase):
         write_object(guest, [(b'_game_function', 0x0F, 72), (b'_orre_gc6e01_retail_enter', 0x0F, 24),
                              (b'_orre_gc6_native_colo_game_main', 0x0F, 48), (shared_names[0], 0x01, 0)])
         write_object(table, [(b'_game_function', 0x01, 0)])
-        pairs.extend([str(path), str(path)] for path in (guest, table))
+        # The DVD provider directory also contains rewritten guest callers.
+        pairs.append([str(gc6_link / 'dvd-providers/game_dvd_caller.o'), str(guest)])
+        pairs.append([str(table), str(table)])
         (gc6_link / 'retail-entry-with-image.objects.json').write_text(json.dumps(pairs), encoding='utf-8')
         (gc6_link / 'retail-entry-with-image.rsp').write_text(
             '\n'.join(map(json.dumps, [*gc6_args, *(row[1] for row in pairs)])), encoding='utf-8')

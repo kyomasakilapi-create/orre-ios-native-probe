@@ -75,9 +75,10 @@ def link_inputs(xd_args, xd_root, gc6_root, output, app_objects=()):
             if not provider:
                 matches = [f'{group}_{source.name}' for group in ('common', 'decompress')
                            if (xd_runtime / f'{group}_{source.name}').is_file()]
-                if len(matches) != 1:
-                    raise ValueError(f'共有ディスクのZstandard提供元が一致しません: {relative}')
-                provider, = matches
+                if len(matches) > 1:
+                    raise ValueError(f'共有ディスクのZstandard提供元が一意に決まりません: {relative}')
+                if matches:
+                    provider, = matches
         if provider:
             definitions = ObjectSymbols(path.read_bytes())
             missing = definitions.definitions() - external_definitions([xd_runtime / provider])
