@@ -244,6 +244,26 @@ FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
     wsRunScript__c431 game_fight_range_exact_80222C44 1 void ptr i32 i32 => void ptr ptr zeroext-i8
     wsRunScript__c807 game_fight_range_exact_8022DCB8 1 void ptr i32 i32 => void ptr ptr zeroext-i8
 """
+FLOOR_ROWS = FLOOR_ROWS.rstrip() + """
+    fightFloorLoopValidFightOutPokemon__c29_empty game_fight_range_80211A00 4 void i32 ptr i32 i32 => zeroext-i8 ptr ptr ptr zeroext-i8
+    fightFloorLoopValidFightOutPokemon__c29_buffer game_fight_range_80211A00 2 void i32 ptr ptr i32 => zeroext-i8 ptr ptr ptr zeroext-i8
+    fightOutPokemonIsPokemonJoutaiDataId__c639 game_fight_range_exact_8022DCB8 1 signext-i8 i32 i32 => signext-i16 ptr ptr
+    fightOutPokemonIsPokemonJoutaiDataId__c856 game_fight_range_exact_8021C0F4 1 zeroext-i8 i32 i32 => signext-i16 ptr ptr
+    fightOutPokemonIsPokemonJoutaiDataId__c858 game_fight_range_exact_8022DCB8 1 zeroext-i8 ptr i32 => signext-i16 ptr ptr
+    joutaiDataBiosGetStatusKind__c22 game_fight_out_pokemon_candidate_80202810 7 zeroext-i16 ptr => zeroext-i16 zeroext-i16
+    peopleInfoBiosGetPtr__c1739 game_hero_move 1 ptr i32 => ptr ptr
+    peopleSearchID__c80 game_hero_move 1 ptr i32 => ptr ptr
+    pokemonGetStatus__c351_word game_fight_range_exact_80222C44 3 i32 i32 i32 i32 i32 => i32 ptr i32 i32 i32
+    pokemonGetStatus__c351_pointer game_fight_range_exact_80222C44 4 i32 ptr i32 i32 i32 => i32 ptr i32 i32 i32
+"""
+STATUS_IDS = {'fightOutPokemonIsPokemonJoutaiDataId__c639': '60',
+              'fightOutPokemonIsPokemonJoutaiDataId__c856': '11',
+              'fightOutPokemonIsPokemonJoutaiDataId__c858': '59'}
+MIXED_ALIASES = {
+    'game_fight_range_80211A00': 'fightFloorLoopValidFightOutPokemon__c29',
+    'game_fight_range_exact_80222C44': 'pokemonGetStatus__c351',
+}
+POINTER_WORD_PROVIDERS = {'peopleInfoBiosGetPtr__c1739': 'getObjID', 'peopleSearchID__c80': 'peopleIsInGroup'}
 POINTER_ALIASES = frozenset(line.split()[0] for line in (POINTER_ROWS.rstrip() + FLOOR_ROWS).strip().splitlines())
 TABLE_GETTERS = {
     'fightEncountDataBiosGet': 'fightEncountDataBiosGetPtr__c2108',
@@ -298,6 +318,10 @@ def wrapper(alias, source, destination):
         elif alias == 'pokemonSetWazaStatus__c1800' and name == 'arg2' and before.kind == 'ptr' and after.kind == 'i8':
             # The caller forwards the replacement flag (0 or 1) through a pointer declaration.
             operation = f'ptrtoint ptr {value} to i8'
+        elif alias == 'joutaiDataBiosGetStatusKind__c22' and name == 'arg0' and (before.kind, after.kind) == ('ptr', 'i16'):
+            operation = f'ptrtoint ptr {value} to i16'
+        elif alias in STATUS_IDS and name == 'returned' and (before.kind, after.kind) == ('i16', 'i8'):
+            operation = f'trunc i16 {value} to i8'
         elif before.kind == 'i32' and after.kind in ('i8', 'i16'):
             operation = f'trunc i32 {value} to {after.kind}'
         elif before.kind in ('i8', 'i16') and after.kind == 'i32' and before.extension:
@@ -384,14 +408,21 @@ def verify_pointer_uses(alias, body, call, source, destination):
         return
     parameters = re.search('@' + alias + r'\((.*)\)(?: #\d+)?$', call)
     arguments = split_top(parameters[1])
-    for original, expected, param in zip(source.arguments, destination.arguments, arguments, strict=True):
+    for index, (original, expected, param) in enumerate(zip(source.arguments, destination.arguments, arguments, strict=True)):
         if (original.kind == 'ptr') == (expected.kind == 'ptr'):
             continue
         value = param.split()[-1]
         if original.kind == 'i32' and value == '0':
             continue
+        if index == 1 and original.kind == 'i32' and value == STATUS_IDS.get(alias):
+            continue
         definition = re.search(r'^ +' + re.escape(value) + r' = (.*)$', body, re.M)
         if definition and original.kind == 'i32':
+            provider = POINTER_WORD_PROVIDERS.get(alias)
+            if provider and re.fullmatch(r'call i32 @' + provider + r'\(i32 [^(),]+' +
+                                         (r', i32 [^(),]+' if provider == 'peopleIsInGroup' else '') +
+                                         r'\)(?: #\d+)?', definition[1]):
+                continue
             # Null, a big-endian guest word read from memory, or the attestation
             # address returned by gamedataGetStatus with selector 1.
             logical = re.fullmatch(r'or i32 (%[-.\w]+), 0', definition[1])
@@ -441,12 +472,40 @@ def normalize_hero_trig(text):
     return replace_symbols(text, MATH_ALIASES)
 
 
+def separate_mixed_calls(unit, text, rows):
+    original = MIXED_ALIASES[unit]
+    choices = {source: (alias, expected) for alias, caller, expected, source, _ in rows
+               if caller == unit and alias.startswith(original + '_')}
+    count = defaultdict(int)
+    declarations = (signature.declaration(alias) for signature, (alias, _) in choices.items())
+    declaration = re.compile(r'^declare .*?@' + original + r'\(.*$', re.M)
+    text, declared = declaration.subn('\n'.join(declarations), text)
+
+    def typed_call(line):
+        fixed = re.sub(r'\([^()]*\) (?=@' + original + r'\()', '', line[0], count=1)
+        if 'call ' not in fixed:
+            raise ValueError('GC6E01の別名が直接呼び出しではありません: ' + original)
+        _, signature = parse_signature(fixed)
+        if signature not in choices:
+            raise ValueError('GC6E01の混在する呼出ABIが一致しません: ' + original)
+        alias, _ = choices[signature]
+        count[alias] += 1
+        return fixed.replace('@' + original + '(', '@' + alias + '(')
+
+    text = re.sub(r'^.*@' + original + r'\b.*$', typed_call, text, flags=re.M)
+    if declared != 1 or count != dict(choices.values()):
+        raise ValueError('GC6E01の混在する呼出件数が一致しません: ' + original)
+    return text
+
+
 def rewrite_callers(units):
     rows = tuple(specs())
     by_unit, definitions = defaultdict(list), defaultdict(list)
     targets = {alias.rsplit('__c', 1)[0] for alias, *_ in rows}
     pattern = re.compile(r'^define .*?@(' + '|'.join(sorted(targets)) + r')\(')
     for unit, text in units:
+        if unit in MIXED_ALIASES:
+            text = separate_mixed_calls(unit, text, rows)
         if unit == MATH_UNIT:
             by_unit[unit] = text = normalize_hero_trig(text)
         if unit in {row[1] for row in rows}:

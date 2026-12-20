@@ -7,7 +7,8 @@ from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir,
 from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_RETURN, DECREMENTER_RETURN_ABI, DECREMENTER_SETTER,
                                  ERROR_ADAPTER, SETTER_ABI as ERROR_SETTER_ABI, normalize_decrementer_return,
                                  normalize_error_handler)
-from colosseum_g1_hooks import OPTIONAL_HOOKS, remove_unavailable_optional_hooks
+from colosseum_g1_hooks import (OPTIONAL_HOOKS, SCRIPT_UNITS, STOCK_CALLS, remove_unavailable_optional_hooks,
+                                  restore_retail_script_dispatch, select_retail_calls)
 from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
 from colosseum_matrix_providers import (G1_MATRICES, INVERSE_VOID_UNITS, LEGACY_UNIT, PROJECTIONS, check_g1_matrix_provider,
                                         check_projection_provider, normalize_inverse_calls, normalize_projection_abi,
@@ -267,6 +268,10 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 normalized[unit] = text
             if g1_matrix and unit in OPTIONAL_HOOKS:
                 text = normalized[unit] = remove_unavailable_optional_hooks(unit, text)
+            if g1_matrix and unit in STOCK_CALLS:
+                text = normalized[unit] = select_retail_calls(unit, text)
+            if g1_matrix and unit in SCRIPT_UNITS:
+                text = normalized[unit] = restore_retail_script_dispatch(unit, text)
             if g1_matrix and unit == 'game_gs_math_vec':
                 text = normalized[unit] = normalize_vector_declarations(unit, text)
             if g1_matrix and unit in INVERSE_VOID_UNITS:
