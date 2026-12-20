@@ -33,14 +33,17 @@ BOOT_CALL_ROOTS = ('orre_gc6e01_boot_session_call', 'orre_gc6e01_boot_session_un
 BOOT_SESSION_ROOTS = ('orre_gc6e01_boot_session_bind', *BOOT_CALL_ROOTS)
 BOOT_SERVICE_ROOTS = ('orre_gc6e01_boot_session_bind_with_functions', *BOOT_CALL_ROOTS)
 TITLE_ROOTS = ('fn_80020618', 'titleMenuMain')
+RETAIL_ENTRY = 'orre_gc6e01_retail_enter'
 SESSION_PHASES = ('entry_and_title_roots', 'boot_services_and_rel_roots', 'boot_title_services',
-                  'boot_title_with_extra_image', 'boot_title_with_retained_registry', 'boot_session_and_rel_roots')
+                  'boot_title_with_extra_image', 'boot_title_with_retained_registry', 'retail_entry_with_image',
+                  'boot_session_and_rel_roots')
 
 
-def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=(), name=None):
+def strict_link(command, directory, objects, entry_only, *, apple_options=None, roots=(), name=None,
+                entry='colo_game_main'):
     name = name or ('entry-rel' if roots else 'entry' if entry_only else 'all')
     version, variant = apple_options if apple_options else ('18.5', ['--error-limit=0'])
-    args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', version, '-e', '_colo_game_main',
+    args = ['-arch', 'arm64', '-platform_version', 'ios', '17.4', version, '-e', '_' + entry,
             '-undefined', 'error', *variant, '-o', str(directory / (name + '.macho'))]
     if entry_only:
         args.append('-dead_strip')
@@ -265,13 +268,14 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
     if renderer_build:
         verify_archive_imports(objects, archive, gx_archive)
         if dvd and 'orre_gc6e01_GXSetDrawDone' in gx_archive['checked_gx_imports']:
-            boot_session = core.parent / 'renderer-check/colosseum_boot_session.c'
-            (_, session_ir), = compile_abi_sources(core.parent, source.parent, directory, toolchain,
-                                                    runtime_headers, gx_state_headers, (boot_session,))
-            session_object = session_ir.with_suffix('.o')
-            subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
-                            '-ffp-contract=off', '-fno-stack-protector', '-c', session_ir, '-o', session_object], check=True)
-            objects.append(session_object)
+            renderer = core.parent / 'renderer-check'
+            sources = [renderer / name for name in ('colosseum_boot_session.c', 'colosseum_retail.c')]
+            for _, ir in compile_abi_sources(core.parent, source.parent, directory, toolchain,
+                                             runtime_headers, gx_state_headers, sources):
+                obj = ir.with_suffix('.o')
+                subprocess.run([*toolchain, '--no-default-config', '--target=arm64-apple-ios17.4.0', '-O2',
+                                '-ffp-contract=off', '-fno-stack-protector', '-c', ir, '-o', obj], check=True)
+                objects.append(obj)
             boot_session_included = True
         objects.extend([*gx_archive_bridges, gx_light_bridge, *gx_matrix_bridges, gx_memory_bridge,
                         *gx_fifo_providers,
@@ -333,6 +337,11 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     roots=subset_roots, name='boot-title-retained-registry')
                 result['boot_title_with_retained_registry']['dol_entries'] = summary['dol_entries']
                 result['boot_title_with_retained_registry']['with_extra_image'] = bool(complete_boot)
+                if extra:
+                    result['retail_entry_with_image'] = strict_link(
+                        command, directory, scoped, True, apple_options=apple_options,
+                        name='retail-entry-with-image', entry=RETAIL_ENTRY)
+                    result['retail_entry_with_image']['dol_entries'] = summary['dol_entries']
             result['boot_session_and_rel_roots'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=(*roots, *BOOT_SESSION_ROOTS), name='boot-session-rel')

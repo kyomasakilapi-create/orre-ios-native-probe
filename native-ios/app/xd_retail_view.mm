@@ -10,6 +10,7 @@
 #include <mach/mach.h>
 #include "xd_bootstrap.h"
 #include "colosseum_boot_abi.h"
+#include "colosseum_retail.h"
 #import "xd_touch_view.h"
 #import "xd_japanese_session.h"
 #import "xd_field_slots.h"
@@ -24,6 +25,9 @@
 extern "C" uint64_t orre_xd_resume_clock_ticks(void);
 extern "C" uint64_t orre_xd_resume_clock_events(void);
 extern "C" int orre_xd_resume_fast_active(void);
+extern "C" int orre_gc6e01_retail_enter(OrreRuntime *, OrreDiscReader *, const OrreDiscDolMap *,
+                                       const OrreGc6e01RetailHost *, int32_t *, char *, size_t)
+    __attribute__((weak_import));
 
 NSString *const OrreAudioInSilentModeSetting = @"OrreAudioInSilentMode";
 NSString *const OrreAudioPrioritizeOthersSetting = @"OrreAudioPrioritizeOthers";
@@ -209,7 +213,7 @@ static void recordBootMemory(NSString *moment, OrreBootMemorySampleKind kind) {
     [bootLog() recordMemorySummary:[NSString stringWithFormat:@"メモリー計測｜%@｜%@", moment, usage] kind:kind];
 }
 
-static NSString *prepareColosseumBoot(OrreDiscStore *store) {
+static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01RetailHost *host, BOOL *completed) {
     OrreBootLog *log = bootLog();
     NSError *error = nil;
     OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:store gameID:@"GC6E01" error:&error];
@@ -241,12 +245,20 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store) {
     }
     [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 起動アリーナ %08X〜%08X ／ REL専用領域を確認",
         orre_read_be32(memory.mem1 + 0x30), orre_read_be32(memory.mem1 + 0x34)]];
+    NSString *result = @"GC6E01 関数表登録前で停止。このアプリのリンクにはGC6E01のARM64起動入口がありません。";
+    if (host && orre_gc6e01_retail_enter) {
+        char detail[512] = {};
+        int32_t exitCode = 0;
+        *completed = orre_gc6e01_retail_enter(&runtime, disc.reader, &map, host, &exitCode, detail, sizeof detail);
+        result = *completed ? [NSString stringWithFormat:@"GC6E01 原作入口から復帰しました（%d）。", exitCode]
+                            : (detail[0] ? [NSString stringWithUTF8String:detail] : @"GC6E01 起動処理が停止しました。");
+    }
     if (!orre_runtime_unbind(&runtime)) abort();
     orre_guest_window_close(&memory);
     NSError *sourceError = nil;
     NSDictionary *source = [store inspectLanguageSource:&sourceError];
     [log recordPhase:OrreJapaneseSourceStatus(source, sourceError)];
-    return @"GC6E01 関数表登録前で停止。iPhoneアプリでGC6E01のARM64関数表と描画サービスの統合が必要です。";
+    return result;
 }
 
 @interface OrreColosseumBootController : OrreBootLogController
@@ -291,7 +303,7 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store) {
         NSString *reason;
         @autoreleasepool {
             recordBootMemory(@"GC6E01 起動入口", OrreBootMemoryLaunch);
-            reason = prepareColosseumBoot(self->_store);
+            reason = prepareColosseumBoot(self->_store, nullptr, nullptr);
             [log recordStartupStage:reason];
             [log recordVideoSummary:@"GC6E01 G1〜G4 未到達 ／ fps・GPU待ち・合成不足 未計測"];
             [log finishWithState:@"GC6E01 起動診断終了"];
@@ -304,10 +316,6 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store) {
     });
 }
 @end
-
-UIViewController *orre_create_colosseum_boot_view(OrreDiscStore *store) {
-    return [[OrreColosseumBootController alloc] initWithStore:store];
-}
 
 struct OrreRetailPad {
     OrreTouchPad *touch;
@@ -346,6 +354,8 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics loadSlot:(NSUInteger)slot;
+- (instancetype)initWithColosseumStore:(OrreDiscStore *)store;
+- (void)finishRetailWithMessage:(NSString *)message completed:(BOOL)completed;
 - (unsigned)frameLifecycle;
 - (void)reportPhase:(OrreXdBootPhase)phase;
 - (void)recordMetalWait:(const char *)function;
@@ -416,6 +426,10 @@ static void recordMetalWait(void *context, const char *function) {
 
 static void reportDiagnostic(void *, const char *message) {
     [bootLog() recordPhase:[NSString stringWithUTF8String:message]];
+}
+
+static void reportColosseumStage(void *, const char *message) {
+    [bootLog() recordStartupStage:[NSString stringWithUTF8String:message]];
 }
 
 static void reportCallFailure(void *, const char *message) {
@@ -521,6 +535,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 }
 
 @implementation OrreRetailController {
+    BOOL _colosseum;
     OrreDiscStore *_store;
     UILabel *_status;
     UIImageView *_screen;
@@ -641,6 +656,11 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     return self;
 }
 
+- (instancetype)initWithColosseumStore:(OrreDiscStore *)store {
+    if ((self = [self initWithStore:store diagnostics:NO loadSlot:0])) _colosseum = YES;
+    return self;
+}
+
 - (void)dealloc {
     [_presentationClock invalidate];
     if (_reportHeartbeat) dispatch_source_cancel(_reportHeartbeat);
@@ -719,7 +739,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"原作の起動";
+    self.title = _colosseum ? @"コロシアムの起動" : @"原作の起動";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"報告を共有"
         style:UIBarButtonItemStylePlain target:self action:@selector(shareLog)];
     self.view.backgroundColor = UIColor.systemBackgroundColor;
@@ -742,7 +762,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         [self showWarningButton];
         _screen.userInteractionEnabled = YES;
         [_screen addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(queueWarningTap:)]];
-    } else [self showFieldMenuButton];
+    } else if (!_colosseum) [self showFieldMenuButton];
     [self.view addSubview:_screen];
     _controls = [OrreTouchView new];
     _controls.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1719,6 +1739,18 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
+            if (self->_colosseum) {
+                OrreRetailPad controls{self->_touchPad, orre_apple_pad_backend()};
+                const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
+                const OrreGc6e01RetailHost host{(__bridge void *)self, startRenderer, stopRenderer,
+                                                presentFrame, reportColosseumStage, &pad};
+                BOOL completed = NO;
+                NSString *result = prepareColosseumBoot(self->_store, &host, &completed);
+                controls.physical.dispose(controls.physical.context);
+                [bootLog() recordStartupStage:result];
+                [self finishRetailWithMessage:result completed:completed];
+                return;
+            }
             NSError *error = nil;
             __attribute__((objc_precise_lifetime)) OrreRetailDisc *disc = [[OrreRetailDisc alloc] initWithStore:self->_store error:&error];
             NSString *message = error.localizedDescription;
@@ -1805,29 +1837,33 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 [self finishResumePresentation];
                 [bootLog() recordPhase:@"取り込み済みディスクの確認に失敗しました。"];
             }
-            [bootLog() finishWithState:disc && [message isEqualToString:@"原作が終了しました。"] ? @"正常終了" : @"起動失敗"];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self->_finished = YES;
-                dispatch_source_cancel(self->_reportHeartbeat);
-                self->_reportHeartbeat = nil;
-                [self stopRetailAudioSession];
-                [self updateInputActivity];
-                self->_status.text = message ?: @"原作の起動に失敗しました。";
-                void (^finishReport)(void) = ^{
-                    [self updateJapaneseReport];
-                    self.navigationItem.hidesBackButton = NO;
-                    self.navigationController.interactivePopGestureRecognizer.enabled = YES;
-                };
-                OrreXdJapaneseSession *session = [self japaneseSession];
-                if (session) [session finishDialogueDimensions:finishReport];
-                else finishReport();
-            });
+            [self finishRetailWithMessage:message completed:disc && [message isEqualToString:@"原作が終了しました。"]];
         }
     }];
     game.name = @"Orre original";
     game.qualityOfService = NSQualityOfServiceUserInitiated;
     game.stackSize = 2 * 1024 * 1024;
     [game start];
+}
+
+- (void)finishRetailWithMessage:(NSString *)message completed:(BOOL)completed {
+    [bootLog() finishWithState:completed ? @"正常終了" : @"起動失敗"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self->_finished = YES;
+        dispatch_source_cancel(self->_reportHeartbeat);
+        self->_reportHeartbeat = nil;
+        [self stopRetailAudioSession];
+        [self updateInputActivity];
+        self->_status.text = message ?: @"原作の起動に失敗しました。";
+        void (^finishReport)(void) = ^{
+            [self updateJapaneseReport];
+            self.navigationItem.hidesBackButton = NO;
+            self.navigationController.interactivePopGestureRecognizer.enabled = YES;
+        };
+        OrreXdJapaneseSession *session = [self japaneseSession];
+        if (session) [session finishDialogueDimensions:finishReport];
+        else finishReport();
+    });
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -2521,6 +2557,11 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     }
 }
 @end
+
+UIViewController *orre_create_colosseum_boot_view(OrreDiscStore *store) {
+    if (orre_gc6e01_retail_enter) return [[OrreRetailController alloc] initWithColosseumStore:store];
+    return [[OrreColosseumBootController alloc] initWithStore:store];
+}
 
 UIViewController *orre_create_xd_retail_view(OrreDiscStore *store, BOOL diagnostics) {
     return [[OrreRetailController alloc] initWithStore:store diagnostics:diagnostics loadSlot:0];

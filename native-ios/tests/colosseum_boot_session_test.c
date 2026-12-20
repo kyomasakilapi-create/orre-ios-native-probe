@@ -8,11 +8,24 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* Keep the production disc check on its normal path. Replace only the checked
+ * handoff in this translation unit, once the synthetic ISO was rejected. */
+static int bind_fixture(OrreGc6e01BootSession *, OrreRuntime *, OrreXdFifo *, OrreDiscReader *,
+                        const OrreDiscDolMap *, const OrreExtraState *, const OrreGc6e01BootVideo *,
+                        void *, const OrreFunctionEntry *, size_t);
+#define orre_gc6e01_boot_session_bind_with_functions bind_fixture
+#include "../renderer-check/colosseum_retail.c"
+#undef orre_gc6e01_boot_session_bind_with_functions
+
 #define CHECK(condition) do { \
     if (!(condition)) { fprintf(stderr, "GC6E01起動セッション %d: %s\n", __LINE__, #condition); return 1; } \
 } while (0)
 
-static unsigned calls;
+static unsigned calls, entry_calls, constructor_calls;
+static void synthetic_constructor(void) { ++constructor_calls; }
+static const unsigned char fixture_extra_byte = 0;
+static const OrreNativeFunction fixture_constructors[] = {synthetic_constructor};
+const OrreExtraImage orre_compiled_extra = {ORRE_EXTRA_BASE, &fixture_extra_byte, 1, NULL, 0, fixture_constructors, 1};
 static void completed(void) { ++calls; }
 static struct {
     unsigned pre, presented, post;
@@ -78,6 +91,7 @@ static int32_t synthetic_game_entry(int32_t argc, void *argv) {
     if (argc || argv || !runtime || !runtime->window->stack_in_use) abort();
     unsigned char *pad = orre_guest_mem1(runtime->window, pad_address, ORRE_PAD_PORTS * 12);
     if (!pad || !PADInit() || PADRead(pad) || pad[0] || pad[1] || pad[2] || pad[3]) abort();
+    ++entry_calls;
     return 55;
 }
 
@@ -110,6 +124,60 @@ const size_t orre_gc6e01_rel_module_count = 1;
 struct OrreXdFifo { OrreGuestWindow *window; };
 static OrreDispatchState sdk;
 static void *init_fifo;
+static OrreXdFifo retail_fifo;
+static OrreGuestWindow *retail_window;
+static unsigned retail_opened, retail_closed, retail_stages;
+static int retail_started, reject_renderer, retail_delegated;
+
+int orre_renderer_memory_acquire(OrreGuestWindow *window) {
+    if (!window || retail_window) return 0;
+    retail_window = window;
+    return 1;
+}
+int orre_renderer_memory_set_execution_check(int (*owns)(const void *), const void *context) {
+    return retail_window && (!owns || owns(context));
+}
+int orre_renderer_memory_release(void) {
+    if (!retail_window || retail_started || retail_fifo.window) return 0;
+    retail_window = NULL;
+    return 1;
+}
+OrreXdFifo *orre_xd_fifo_open(OrreRuntime *runtime) {
+    if (!retail_started || retail_window != runtime->window || retail_fifo.window) return NULL;
+    retail_fifo.window = retail_window;
+    ++retail_opened;
+    return &retail_fifo;
+}
+int orre_xd_fifo_close(OrreXdFifo *fifo) {
+    if (fifo != &retail_fifo || init_fifo || !retail_started || !retail_fifo.window) return 0;
+    fifo->window = NULL;
+    ++retail_closed;
+    return 1;
+}
+static int start_retail_renderer(void *unused) {
+    (void)unused;
+    if (!retail_window || retail_started || reject_renderer) return 0;
+    retail_started = 1;
+    return 1;
+}
+static void stop_retail_renderer(void *unused) {
+    (void)unused;
+    if (!retail_started || !retail_window || retail_fifo.window) abort();
+    retail_started = 0;
+}
+static void retail_stage(void *unused, const char *message) {
+    (void)unused;
+    if (!message || !strstr(message, "GC6E01")) abort();
+    ++retail_stages;
+}
+static int bind_fixture(OrreGc6e01BootSession *session, OrreRuntime *runtime, OrreXdFifo *fifo,
+                        OrreDiscReader *reader, const OrreDiscDolMap *dol, const OrreExtraState *extra,
+                        const OrreGc6e01BootVideo *video, void *draw_context, const OrreFunctionEntry *functions, size_t count) {
+    if (orre_gc6e01_boot_session_bind_with_functions(session, runtime, fifo, reader, dol, extra,
+            video, draw_context, functions, count)) abort();
+    retail_delegated = 1;
+    return bind_prepared(session, runtime, fifo, reader, dol, extra, 0x1000, video, draw_context, functions, count);
+}
 static OrreRuntime *draw_runtime;
 static int reject_draw_bind, reject_sdk_unbind;
 OrreGuestWindow *orre_xd_fifo_window(OrreXdFifo *fifo) { return fifo ? fifo->window : NULL; }
@@ -355,7 +423,33 @@ int main(int argc, char **argv) {
     CHECK(!orre_gc6e01_prepare_runtime(&runtime, &window, &short_arena, clock_ns, &now));
     CHECK(!orre_runtime_current() && !window.runtime_users);
     CHECK(orre_gc6e01_prepare_runtime(&runtime, &window, &boot, clock_ns, &now));
-    CHECK(orre_gc6e01_arena_ready(&runtime) && orre_runtime_unbind(&runtime));
+    CHECK(orre_gc6e01_arena_ready(&runtime));
+    OrreTouchPad *retail_touch = orre_touch_pad_open();
+    CHECK(retail_touch);
+    const OrrePadBackend retail_pad = {.context = retail_touch, .read = read_touch, .dispose = close_touch};
+    const OrreGc6e01RetailHost retail_host = {NULL, start_retail_renderer, stop_retail_renderer,
+                                              present_frame, retail_stage, &retail_pad};
+    exit_code = -1;
+#if defined(__APPLE__) && defined(__aarch64__)
+    CHECK(orre_gc6e01_retail_enter(&runtime, reader, &dol, &retail_host, &exit_code, error, sizeof(error)));
+    CHECK(exit_code == 55 && entry_calls == 2 && constructor_calls == 1 && retail_delegated);
+    CHECK(retail_opened == 1 && retail_closed == 1 && retail_stages == 3 && !window.stack_in_use);
+    CHECK(!orre_gc6e01_retail_enter(&runtime, reader, &dol, &retail_host, &exit_code, error, sizeof(error)));
+    CHECK(entry_calls == 2 && constructor_calls == 1 && retail_stages == 3);
+#else
+    reject_renderer = 1;
+    CHECK(!orre_gc6e01_retail_enter(&runtime, reader, &dol, &retail_host, &exit_code, error, sizeof(error)));
+    CHECK(exit_code == -1 && !entry_calls && !constructor_calls && !retail_delegated && !retail_opened);
+#endif
+    CHECK(!retail_window && !init_fifo && !draw_runtime && !retail_started && !orre_dispatch_current());
+    CHECK(!orre_gc6e01_rel_runtime_current() && !DVDGetCurrentDiskID());
+    CHECK(!runtime.xd_startup_diagnostic && !runtime.xd_startup_context);
+    CHECK(orre_runtime_unbind(&runtime));
+#if defined(__APPLE__) && defined(__aarch64__)
+    puts("合成GC6E01製品入口：関数表登録、ゲスト入口1回、再入拒否、解除を確認しました。");
+#else
+    puts("合成GC6E01製品入口：Metal開始失敗後の解除を確認しました。");
+#endif
     orre_guest_window_close(&window);
     CHECK(!window.mem1);
     orre_disc_reader_close(reader);
