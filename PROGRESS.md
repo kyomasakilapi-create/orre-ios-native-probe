@@ -1,11 +1,14 @@
 # Orre iPhone 移植の進捗
 
-## コロシアムの実機起動入口を追跡（build 58候補）
+## コロシアムの実機起動入口を追跡（build 58）
 
 - build 57のiPhone試験では、0.160秒にARM64関数表・REL・DVD・VIの登録が完了し、0.161秒に原作入口 `800055E0` の呼出しを記録した。タイトル画面とPADの選択変化は未確認。既存のMac合成起動ではこの実機停止を再現していない。
 - 原作入口の先頭、低メモリー初期化、メモリー保護・例外登録、ゲームとOSのヒープ、ARAM・AI、GSスレッド、GX・VI、ゲーム更新ループに26箇所の記録を追加した。固定版の呼出し順と数を生成時に検査する。更新ループの記録はゲームタスクの登録直後に1回行い、起動報告へ最後の段階を保存する。
 - XDの保存枠はbuild 58でも同じ形式・ゲスト配置を使うため、以前の枠を引き継ぐ合成試験にbuild 57の枠を追加した。
-- 次にやること：無料Mac ActionsでGC6E01とXDを検証し、本人専用の非公開リポジトリに診断用IPAを保存する。実機の最後の初期化記録に基づき停止処理を再現し、原因が確認できた箇所を直す。
+- Linuxでは固定版の起動入口から低メモリー初期化、MIと例外登録、ゲーム・OSヒープ、ARAM、DVDパラメーターの順で進むことを合成メモリーで確認した。音声・ログ・スクラッチとゲームシステム入口には試験用の実装を使った。実機の停止箇所は未特定。
+- ソース `36288d0` の無料Mac Actionsで二作品の実機向け厳格リンクは未解決0・重複0。GC6E01の合成起動・終了と、XDの無ディスク90秒、合成日本語、build 53・54・56・57の保存枠、音声DMAの回帰検査に合格した。 [最終Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/50714937298)
+- 診断用IPAを本人専用の非公開リポジトリへ保存した。Git上のIPAを検査記録と照合し、4,926,254バイト、SHA-256 `4abc38aa7a8ba043b8417684aa20ee30b655d13759bc1ca0acf1172a30364ad3`、未署名、実機iOS用arm64を確認した。 [build 58 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/d2f2f51e2de16bb41c65ce51e832614ea9ab806b/builds/expanded-retail/0.1.2-b58-36288d0e39de-4abc38aa7a8b/OrreAssetFreeProbe-0.1.2-b58-unsigned.ipa) [検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/d2f2f51e2de16bb41c65ce51e832614ea9ab806b/builds/expanded-retail/0.1.2-b58-36288d0e39de-4abc38aa7a8b/build-report.json)
+- 次にやること：iPhoneの「原作初期化」の最後の行を取得し、その処理を絞って再現する。原因が確認できた初期化またはABIの箇所を修正し、合成・実機の順に再試験する。
 
 ## 二作品を同じiPhoneアプリへ接続（build 57）
 
