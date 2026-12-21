@@ -2,7 +2,7 @@
 import re
 
 
-DIAGNOSTIC = 'orre_xd_startup_diagnostic'
+DIAGNOSTIC = 'orre_gc6e01_boot_trace'
 DECLARATION = f'declare void @{DIAGNOSTIC}(ptr)'
 CALL = re.compile(r'\bcall\s+[^@\n]*@([-\w.$]+)\(')
 

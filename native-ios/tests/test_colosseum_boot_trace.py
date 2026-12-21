@@ -26,12 +26,12 @@ entry:
             ('prepare', 1, '準備'),
         )}
         result = add_boot_trace(source, plan)
-        self.assertEqual(result.count('call void @orre_xd_startup_diagnostic('), 4)
-        self.assertRegex(result, r'entry:\n  call void @orre_xd_startup_diagnostic.*\n'
-                                 r'  call void @orre_xd_startup_diagnostic.*\n'
+        self.assertEqual(result.count('call void @orre_gc6e01_boot_trace('), 4)
+        self.assertRegex(result, r'entry:\n  call void @orre_gc6e01_boot_trace.*\n'
+                                 r'  call void @orre_gc6e01_boot_trace.*\n'
                                  r'  %buffer = call ptr @orre_gc6e01_clear_startup_block')
         self.assertIn(source[source.index('define void @other'):], result)
-        self.assertIn('declare void @orre_xd_startup_diagnostic(ptr)', result)
+        self.assertIn('declare void @orre_gc6e01_boot_trace(ptr)', result)
         with self.assertRaisesRegex(ValueError, '重複'):
             add_boot_trace(result, plan)
 
@@ -49,8 +49,8 @@ game:
         self.assertEqual(sites[0][0], 'GSthreadCreate')
         result = add_boot_trace(source, {'fn_800057B0': sites})
         outside, inside = result.split('\ngame:\n')
-        self.assertIn('  call void @GSthreadCreate()\n  call void @orre_xd_startup_diagnostic(', outside)
-        self.assertNotIn('call void @orre_xd_startup_diagnostic', inside)
+        self.assertIn('  call void @GSthreadCreate()\n  call void @orre_gc6e01_boot_trace(', outside)
+        self.assertNotIn('call void @orre_gc6e01_boot_trace', inside)
 
     def test_checks_repeated_calls_and_keeps_the_other_branches(self):
         source = '''define void @boot(i1 %ready) {
@@ -67,7 +67,7 @@ end:
 '''
         plan = {'boot': (('protect', 2, '保護'), ('setup', 1, '登録'))}
         result = add_boot_trace(source, plan)
-        self.assertEqual(result.count('call void @orre_xd_startup_diagnostic('), 2)
+        self.assertEqual(result.count('call void @orre_gc6e01_boot_trace('), 2)
         self.assertIn('  call void @protect(i32 0)\n  call void @protect(i32 1)', result)
         self.assertIn('br i1 %ready, label %then, label %end', result)
         with self.assertRaisesRegex(ValueError, '順序または呼出し数'):

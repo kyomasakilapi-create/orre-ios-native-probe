@@ -39,14 +39,17 @@ int orre_gc6e01_retail_enter(OrreRuntime *runtime, OrreDiscReader *reader, const
         failure(error, capacity, "GC6E01 OS文脈またはゲーム入力を準備できません。");
         goto release;
     }
+    orre_gc6e01_boot_trace("追加領域を読み込み");
     if (!orre_extra_load(window, &orre_compiled_extra, &extra, error, capacity)) goto release;
 
+    orre_gc6e01_boot_trace("Metalとゲストメモリーの接続を開始");
     owns_memory = orre_renderer_memory_acquire(window);
     renderer = owns_memory && host->start_renderer(host->context);
     if (!renderer) {
         failure(error, capacity, "GC6E01 Metalまたはゲストメモリーの接続に失敗しました。");
         goto release;
     }
+    orre_gc6e01_boot_trace("Metal接続済み。FIFOと起動セッションを設定");
     fifo = orre_xd_fifo_open(runtime);
     const OrreGc6e01BootVideo video = {support + 0x800, support + 0x820, 0, host->present, host->context};
     if (!fifo || !orre_gc6e01_boot_session_bind_with_functions(&session, runtime, fifo, reader, dol, &extra,
@@ -54,6 +57,7 @@ int orre_gc6e01_retail_enter(OrreRuntime *runtime, OrreDiscReader *reader, const
         failure(error, capacity, "GC6E01 関数表、REL、DVD、またはVIの登録に失敗しました。");
         goto release;
     }
+    orre_gc6e01_boot_trace("ARM64関数表・REL・DVD・VI登録完了");
     host->stage(host->context, "GC6E01 ARM64関数表・REL・DVD・VI 登録完了。");
 
     threads = orre_threads_bind(runtime, session.dispatch, support, support + 0x400, error, capacity);

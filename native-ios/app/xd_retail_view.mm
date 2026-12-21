@@ -219,6 +219,7 @@ static void recordBootMemory(NSString *moment, OrreBootMemorySampleKind kind) {
 
 static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01RetailHost *host, BOOL *completed) {
     OrreBootLog *log = bootLog();
+    orre_gc6e01_boot_trace("実行用ディスクの照合を開始");
     NSError *error = nil;
     __attribute__((objc_precise_lifetime)) OrreRetailDisc *disc =
         [[OrreRetailDisc alloc] initWithStore:store gameID:@"GC6E01" error:&error];
@@ -226,13 +227,16 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01Reta
                        error.localizedDescription ?: @"北米版GC6E01 rev0を確認できません。"];
 
     [log recordStartupStage:@"GC6E01 固定版ディスク照合済み。MEM1を準備中。"];
+    orre_gc6e01_boot_trace("MEM1の仮想メモリー確保を開始");
     OrreGuestWindow memory{};
     if (!orre_guest_window_open(&memory))
         return @"GC6E01 メモリー確保で停止。原作用のMEM1を確保できませんでした。";
+    orre_gc6e01_boot_trace("MEM1確保済み。DOL配置を開始");
     OrreDiscBoot boot{};
     OrreDiscDolMap map{};
     const bool loaded = orre_disc_reader_load_mem1_with_map(disc.reader, memory.mem1,
                                                             ORRE_MEM1_SIZE, &boot, &map);
+    orre_gc6e01_boot_trace(loaded ? "DOL配置完了" : "DOL配置に失敗");
     recordBootMemory(@"GC6E01 MEM1配置後", OrreBootMemoryLaunch);
 
     if (!loaded) {
@@ -243,6 +247,7 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01Reta
     }
     [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 DOL起動入口 %08X ／ MEM1配置 %zu領域",
                              boot.entry, map.count]];
+    orre_gc6e01_boot_trace("起動アリーナの設定を開始");
     OrreRuntime runtime{};
     if (!orre_gc6e01_prepare_runtime(&runtime, &memory, &boot, orre_host_monotonic_ns, nullptr)) {
         orre_guest_window_close(&memory);
@@ -250,6 +255,7 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01Reta
     }
     [log recordStartupStage:[NSString stringWithFormat:@"GC6E01 起動アリーナ %08X〜%08X ／ REL専用領域を確認",
         orre_read_be32(memory.mem1 + 0x30), orre_read_be32(memory.mem1 + 0x34)]];
+    orre_gc6e01_boot_trace("起動アリーナ設定済み。素材登録を照合");
     NSError *sourceError = nil;
     NSDictionary *source = [store inspectLanguageSource:&sourceError];
     [log recordPhase:OrreJapaneseSourceStatus(source, sourceError)];
@@ -258,6 +264,7 @@ static NSString *prepareColosseumBoot(OrreDiscStore *store, const OrreGc6e01Reta
     if (host && enter) {
         char detail[512] = {};
         int32_t exitCode = 0;
+        orre_gc6e01_boot_trace("製品のARM64起動セッションを呼出し");
         *completed = enter(&runtime, disc.reader, &map, host, &exitCode, detail, sizeof detail);
         result = *completed ? [NSString stringWithFormat:@"GC6E01 原作入口から復帰しました（%d）。", exitCode]
                             : (detail[0] ? [NSString stringWithUTF8String:detail] : @"GC6E01 起動処理が停止しました。");
@@ -744,6 +751,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 }
 
 - (void)viewDidLoad {
+    if (_colosseum) orre_gc6e01_boot_trace("起動画面の構築を開始");
     [super viewDidLoad];
     self.title = _colosseum ? @"コロシアムの起動" : @"原作の起動";
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"報告を共有"
@@ -1619,6 +1627,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 }
 
 - (void)viewDidAppear:(BOOL)animated {
+    if (_colosseum && !_started) orre_gc6e01_boot_trace("起動画面を表示。入力と映像を準備");
     [super viewDidAppear:animated];
     [self startPresentation];
     _inputVisible = YES;
@@ -1629,6 +1638,11 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     _started = YES;
     _touchPad = orre_touch_pad_open();
     if (!_touchPad) {
+        if (_colosseum) {
+            orre_gc6e01_boot_trace("入力の初期化に失敗");
+            orre_gc6e01_set_boot_trace(nullptr);
+            OrreFinishColosseumBootJournal();
+        }
         _finished = YES;
         _status.text = @"ゲーム入力を初期化できません。";
         return;
@@ -1647,6 +1661,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     _nextVideoSummary = _startTime + 1.0;
     NSBundle *bundle = NSBundle.mainBundle;
     NSString *oldPhase = bootLog().text ? nil : legacyPhase();
+    if (_colosseum) orre_gc6e01_boot_trace("通常の起動報告ヘッダーを保存");
     if (![bootLog() beginWithVersion:[bundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]
                               build:[bundle objectForInfoDictionaryKey:@"CFBundleVersion"]
                                pins:[bundle objectForInfoDictionaryKey:@"OrreRuntimePins"] ?: @"未記録"
@@ -1654,8 +1669,14 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         _finished = YES;
         [self updateInputActivity];
         _status.text = @"起動報告を保存できません。端末の空き容量を確認してください。";
+        if (_colosseum) {
+            orre_gc6e01_boot_trace("通常の起動報告のヘッダーを保存できず終了");
+            orre_gc6e01_set_boot_trace(nullptr);
+            OrreFinishColosseumBootJournal();
+        }
         return;
     }
+    if (_colosseum) orre_gc6e01_boot_trace("通常のヘッダー保存済み。初回の段階を記録");
     if (oldPhase) [bootLog() recordPhase:[@"旧版の最終記録　" stringByAppendingString:oldPhase]];
     [bootLog() recordStartupStage:_status.text];
     [self recordMemoryAt:@"原作起動前" kind:OrreBootMemoryLaunch];
@@ -1667,7 +1688,9 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         _resumeAuto.advanced_ns = orre_host_monotonic_ns(NULL);
         [self expireResume];
     }
+    if (_colosseum) orre_gc6e01_boot_trace("iOS音声セッションの設定を開始");
     [self startRetailAudioSession];
+    if (_colosseum) orre_gc6e01_boot_trace("音声設定から復帰。通知とゲームスレッドを準備");
     self.navigationItem.hidesBackButton = YES;
     self.navigationController.interactivePopGestureRecognizer.enabled = NO;
     __weak OrreRetailController *weakSelf = self;
@@ -1746,6 +1769,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     NSThread *game = [[NSThread alloc] initWithBlock:^{
         @autoreleasepool {
             if (self->_colosseum) {
+                orre_gc6e01_boot_trace("ゲームスレッドに到達");
                 [bootLog() recordStartupStage:@"GC6E01 コロシアムの起動入口。ディスクを照合中。"];
                 OrreRetailPad controls{self->_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
@@ -1754,6 +1778,9 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 BOOL completed = NO;
                 NSString *result = prepareColosseumBoot(self->_store, &host, &completed);
                 controls.physical.dispose(controls.physical.context);
+                orre_gc6e01_boot_trace(completed ? "原作が終了" : "起動処理が停止。通常報告に理由を記録");
+                orre_gc6e01_set_boot_trace(nullptr);
+                OrreFinishColosseumBootJournal();
                 [bootLog() recordPhase:result];
                 [self finishRetailWithMessage:result completed:completed];
                 return;
@@ -1850,6 +1877,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     game.name = @"Orre original";
     game.qualityOfService = NSQualityOfServiceUserInitiated;
     game.stackSize = 2 * 1024 * 1024;
+    if (_colosseum) orre_gc6e01_boot_trace("ゲームスレッドを開始");
     [game start];
 }
 
@@ -2567,7 +2595,17 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 @end
 
 UIViewController *orre_create_colosseum_boot_view(OrreDiscStore *store) {
-    if (colosseumRetailEntry()) return [[OrreRetailController alloc] initWithColosseumStore:store];
+    if (colosseumRetailEntry()) {
+        NSString *build = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"不明";
+        const BOOL opened = [bootLog() beginColosseumBootJournalForBuild:build];
+        if (opened) orre_gc6e01_set_boot_trace(OrreWriteColosseumBootStage);
+        OrreRetailController *controller = [[OrreRetailController alloc] initWithColosseumStore:store];
+        if (!controller && opened) {
+            orre_gc6e01_set_boot_trace(nullptr);
+            OrreFinishColosseumBootJournal();
+        }
+        return controller;
+    }
     return [[OrreColosseumBootController alloc] initWithStore:store];
 }
 

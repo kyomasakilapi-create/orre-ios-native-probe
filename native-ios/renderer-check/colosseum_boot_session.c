@@ -153,8 +153,11 @@ typedef struct {
 
 static void *call_gc6e01_entry(void *context) {
     Gc6e01Entry *boot = context;
+    orre_gc6e01_boot_trace("ゲストスタックへ切替済み。追加領域を初期化");
     if (!orre_extra_initialize(boot->extra, boot->error, boot->capacity)) return NULL;
+    orre_gc6e01_boot_trace("追加領域の初期化完了。通常の原作入口記録を保存");
     orre_xd_startup_diagnostic("GC6E01 ARM64原作入口 800055E0 を呼出し。");
+    orre_gc6e01_boot_trace("ARM64原作入口 800055E0 を呼出し");
     boot->exit_code = boot->entry(0, NULL);
     orre_xd_startup_diagnostic("GC6E01 ARM64原作入口から復帰。");
     return boot;
@@ -178,6 +181,7 @@ int orre_gc6e01_boot_session_call(OrreGc6e01BootSession *session, OrreThreads *t
     }
     Gc6e01Entry boot = {extra, (int32_t (*)(int32_t, void *))native, 0, error, capacity};
     void *returned = NULL;
+    orre_gc6e01_boot_trace("ゲストスタックの切替を開始");
     if (!orre_guest_stack_call(runtime->window, call_gc6e01_entry, &boot, &returned, error, capacity) ||
         returned != &boot) return 0;
     *exit_code = boot.exit_code;

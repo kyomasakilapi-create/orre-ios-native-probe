@@ -1,11 +1,51 @@
 #import "xd_boot_log.h"
 #import <ImageIO/ImageIO.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
 
 enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 16384,
        HistoryLimit = 4, GameplayLimit = 12, SampleLimit = 400, AudioDepthLimit = 2400, CallFailureLimit = 640,
        LatestDiagnosticLimit = 1800, PeriodicLimit = 360, PeriodicLength = 600,
        AudioWindowLimit = 600, AudioEventLimit = 256, AudioLineLimit = 400,
        JapaneseLimit = 60000, WidthHistoryLimit = 3, WidthArchiveLength = 24000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
+
+// The first record is placed atomically before starting UIKit or the game thread.
+enum { ColosseumJournalRows = 64, ColosseumJournalRowBytes = 384,
+       ColosseumJournalBytes = (ColosseumJournalRows + 1) * ColosseumJournalRowBytes };
+static atomic_int colosseumJournalFd = -1;
+static atomic_uint colosseumJournalRows;
+static uint64_t colosseumJournalStartMs;
+
+static uint64_t bootJournalMilliseconds(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now)) return 0;
+    return (uint64_t)now.tv_sec * 1000 + (uint64_t)now.tv_nsec / 1000000;
+}
+
+void OrreWriteColosseumBootStage(const char *stage) {
+    const int fd = atomic_load_explicit(&colosseumJournalFd, memory_order_acquire);
+    if (fd < 0 || !stage || atomic_fetch_add_explicit(&colosseumJournalRows, 1, memory_order_relaxed) >= ColosseumJournalRows)
+        return;
+    const uint64_t now = bootJournalMilliseconds();
+    const uint64_t elapsed = now >= colosseumJournalStartMs ? now - colosseumJournalStartMs : 0;
+    char line[ColosseumJournalRowBytes];
+    const int length = snprintf(line, sizeof line, "%llu.%03llu %s\n",
+        (unsigned long long)(elapsed / 1000), (unsigned long long)(elapsed % 1000), stage);
+    if (length < 1 || (size_t)length >= sizeof line) return;
+    ssize_t written;
+    do { written = write(fd, line, (size_t)length); } while (written < 0 && errno == EINTR);
+    // Backend writes stop on failure so a partial line cannot merge with a later checkpoint.
+    if (written != length) atomic_store_explicit(&colosseumJournalRows, ColosseumJournalRows, memory_order_relaxed);
+}
+
+void OrreFinishColosseumBootJournal(void) {
+    const int fd = atomic_exchange_explicit(&colosseumJournalFd, -1, memory_order_acq_rel);
+    if (fd >= 0) close(fd);
+}
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
     const dispatch_time_t start = dispatch_time(DISPATCH_TIME_NOW, 0);
@@ -216,6 +256,45 @@ static NSString *EscapeHTML(NSString *value) {
 - (instancetype)initWithURL:(NSURL *)url {
     if ((self = [super init])) _url = url;
     return self;
+}
+
+- (NSURL *)colosseumJournalURL {
+    return [[_url URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"orre-gc6e01-startup-v1.log"];
+}
+
+- (BOOL)beginColosseumBootJournalForBuild:(NSString *)build {
+    if (atomic_load_explicit(&colosseumJournalFd, memory_order_acquire) >= 0) return NO;
+    NSURL *url = self.colosseumJournalURL;
+    NSString *initial = [NSString stringWithFormat:@"GC6E01 起動記録 ／ build %@ ／ %@\n0.000 起動操作を受理\n", build, NSDate.date];
+    NSData *header = [initial dataUsingEncoding:NSUTF8StringEncoding];
+    if (header.length >= ColosseumJournalRowBytes || ![header writeToURL:url options:NSDataWritingAtomic error:NULL])
+        return NO;
+    const int fd = open(url.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CLOEXEC);
+    if (fd < 0) return NO;
+    colosseumJournalStartMs = bootJournalMilliseconds();
+    atomic_store_explicit(&colosseumJournalRows, 0, memory_order_relaxed);
+    atomic_store_explicit(&colosseumJournalFd, fd, memory_order_release);
+    return YES;
+}
+
+- (NSString *)colosseumJournal {
+    NSURL *url = self.colosseumJournalURL;
+    NSNumber *size = nil;
+    if (![url getResourceValue:&size forKey:NSURLFileSizeKey error:NULL] ||
+        !size.unsignedLongLongValue || size.unsignedLongLongValue > ColosseumJournalBytes) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:url];
+    if (!data.length || data.length > ColosseumJournalBytes) return nil;
+    const unsigned char *bytes = data.bytes;
+    NSUInteger length = data.length;
+    while (length && bytes[length - 1] != '\n') --length;
+    NSString *text = [[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding];
+    return [text hasPrefix:@"GC6E01 起動記録"] ? text : nil;
+}
+
+- (NSString *)reportTextIncludingColosseumJournal:(NSDictionary *)run {
+    NSString *text = ReportText(run), *journal = self.colosseumJournal;
+    if (!journal) return text;
+    return text ? [text stringByAppendingFormat:@"\n%@", journal] : journal;
 }
 
 - (NSDictionary *)storedRun {
@@ -634,7 +713,7 @@ static NSString *EscapeHTML(NSString *value) {
 }
 
 - (NSString *)text {
-    @synchronized (self) { return ReportText(self.storedRun); }
+    @synchronized (self) { return [self reportTextIncludingColosseumJournal:self.storedRun]; }
 }
 
 - (NSString *)lastPhase {
@@ -647,14 +726,15 @@ static NSString *EscapeHTML(NSString *value) {
 - (BOOL)writeSnapshotToURL:(NSURL *)url error:(NSError **)error {
     @synchronized (self) {
         NSDictionary *run = self.storedRun;
-        if (!run) return NO;
+        NSString *report = [self reportTextIncludingColosseumJournal:run];
+        if (!report) return NO;
         NSMutableString *html = [NSMutableString stringWithString:
             @"<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content=\"width=device-width, initial-scale=1\">"
              "<meta http-equiv=Content-Security-Policy content=\"default-src 'none'; img-src data:\">"
              "<title>Orre 原作起動報告</title><h1>Orre 原作起動報告</h1>"];
         NSString *state = !_run && [run[@"state"] isEqual:@"実行中"] ? @"前回の実行が中断" : run[@"state"];
         double elapsed = [run[@"elapsed"] doubleValue];
-        [html appendFormat:@"<p>実行状態 %@・経過 %.3f秒</p><h2>ゲームの映像</h2>", EscapeHTML(state), elapsed];
+        [html appendFormat:@"<p>実行状態 %@・経過 %.3f秒</p><h2>ゲームの映像</h2>", EscapeHTML(state ?: @"独立した起動記録を回収"), elapsed];
         for (NSUInteger i = 0; i < sizeof OrreBootReportSeconds / sizeof OrreBootReportSeconds[0]; ++i) {
             NSUInteger seconds = OrreBootReportSeconds[i];
             NSDictionary *frame = nil;
@@ -671,7 +751,7 @@ static NSString *EscapeHTML(NSString *value) {
                 [image base64EncodedStringWithOptions:0]];
             [html appendString:@"</figure>"];
         }
-        [html appendFormat:@"<h2>起動段階と計測</h2><pre>%@</pre></html>", EscapeHTML(ReportText(run))];
+        [html appendFormat:@"<h2>起動段階と計測</h2><pre>%@</pre></html>", EscapeHTML(report)];
         NSData *data = [html dataUsingEncoding:NSUTF8StringEncoding];
         return data.length && data.length <= ReportBytes && [data writeToURL:url options:NSDataWritingAtomic error:error];
     }

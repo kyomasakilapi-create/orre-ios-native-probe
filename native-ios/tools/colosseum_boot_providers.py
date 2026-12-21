@@ -3,7 +3,7 @@ import hashlib
 import re
 import subprocess
 
-from colosseum_boot_trace import MAIN_SITES, add_boot_trace
+from colosseum_boot_trace import DIAGNOSTIC, MAIN_SITES, add_boot_trace
 from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
@@ -66,6 +66,7 @@ def build_boot_providers(game_main, expected_ir_hash, output, clang, core):
                     compiler_include(clang), '-I' + str(core), '-Wall', '-Wextra', '-Werror',
                     '-S', '-emit-llvm', core / 'colosseum_boot_abi.c', '-o', adapter_ir], check=True)
     expected = {**dict(BOOT_IMPORTS.values()), EARLY_CLEAR: EARLY_CLEAR_SIGNATURE}
+    expected[DIAGNOSTIC] = Signature(Scalar('void'), (Scalar('ptr'),))
     names = re.compile(r'@(?:' + '|'.join(expected) + r')\(')
     seen = dict(parse_signature(line) for line in adapter_ir.read_text(encoding='utf-8').splitlines()
                 if line.startswith('define ') and names.search(line))

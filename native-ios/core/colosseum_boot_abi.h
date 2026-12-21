@@ -9,6 +9,8 @@ extern "C" {
 int orre_gc6e01_arena_ready(const OrreRuntime *runtime);
 int orre_gc6e01_prepare_runtime(OrreRuntime *runtime, OrreGuestWindow *window, const OrreDiscBoot *boot,
                                 OrreClockNanoseconds clock, void *context);
+void orre_gc6e01_set_boot_trace(void (*sink)(const char *));
+void orre_gc6e01_boot_trace(const char *message);
 uint32_t orre_gc6e01_gsmem_extra(void);
 uint32_t orre_gc6e01_ARInit(void *allocation_stack, uint32_t stack_count);
 void *orre_gc6e01_clear_startup_block(void *destination, int32_t value, uint32_t length);

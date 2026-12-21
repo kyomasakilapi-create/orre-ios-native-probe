@@ -1,4 +1,5 @@
 #include "colosseum_boot_abi.h"
+#include <stdatomic.h>
 
 extern void abort(void) __attribute__((noreturn));
 void ARInit(void *allocation_stack, uint32_t stack_count);
@@ -38,6 +39,17 @@ int orre_gc6e01_prepare_runtime(OrreRuntime *runtime, OrreGuestWindow *window, c
         return 0;
     }
     return 1;
+}
+
+static _Atomic(void (*)(const char *)) boot_trace;
+
+void orre_gc6e01_set_boot_trace(void (*sink)(const char *)) {
+    atomic_store_explicit(&boot_trace, sink, memory_order_release);
+}
+
+void orre_gc6e01_boot_trace(const char *message) {
+    void (*sink)(const char *) = atomic_load_explicit(&boot_trace, memory_order_acquire);
+    if (sink) sink(message);
 }
 
 uint32_t orre_gc6e01_gsmem_extra(void) {

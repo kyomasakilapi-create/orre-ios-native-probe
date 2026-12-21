@@ -1,6 +1,9 @@
 #import "xd_boot_log.h"
 #import <ImageIO/ImageIO.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 #define CHECK(condition) do { if (!(condition)) { fprintf(stderr, "FAIL: startup log line %d\n", __LINE__); return 1; } ++checks; } while (0)
 
@@ -30,9 +33,31 @@ static NSData *SyntheticThumbnail(void) {
     return jpeg;
 }
 
-int main(void) {
+static void runJournalChild(NSString *executable, NSURL *checkpoint, NSString *mode) {
+    NSTask *child = [NSTask new];
+    child.executableURL = [NSURL fileURLWithPath:executable];
+    child.arguments = @[@"--journal-abrupt-exit", checkpoint.path, mode];
+    [child launch];
+    [child waitUntilExit];
+    if (child.terminationReason != NSTaskTerminationReasonExit || child.terminationStatus != 73)
+        abort();
+}
+
+int main(int argc, char **argv) {
     @autoreleasepool {
         unsigned checks = 0;
+        if (argc == 4 && !strcmp(argv[1], "--journal-abrupt-exit")) {
+            NSURL *checkpoint = [NSURL fileURLWithFileSystemRepresentation:argv[2] isDirectory:NO relativeToURL:nil];
+            UnwritableBootLog *child = [[UnwritableBootLog alloc] initWithURL:checkpoint];
+            CHECK([child beginColosseumBootJournalForBuild:@"59"]);
+            OrreWriteColosseumBootStage("直前の段階を独立ファイルへ保存");
+            if (!strcmp(argv[3], "header")) {
+                CHECK([child beginWithVersion:@"0.1.2" build:@"59"]);
+                child.rejectWrites = YES;
+                [child recordStartupStage:@"通常報告で失われた段階"];
+            }
+            _exit(73); // Deliberately skip all object cleanup and normal report finalization.
+        }
         NSURL *folder = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
             URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
         CHECK(OrrePrepareReportDirectory(folder));
@@ -44,6 +69,34 @@ int main(void) {
         CHECK(!log.text && !log.lastPhase);
         [log recordPhase:@"開始前"];
         CHECK(!log.text);
+
+        NSURL *diagnostic = [folder URLByAppendingPathComponent:@"GC6E01" isDirectory:YES];
+        CHECK(OrrePrepareReportDirectory(diagnostic));
+        NSURL *journalPlist = [diagnostic URLByAppendingPathComponent:@"stored.plist"];
+        NSURL *journalHtml = [diagnostic URLByAppendingPathComponent:@"shared.html"];
+        NSString *runner = NSProcessInfo.processInfo.arguments.firstObject;
+        OrreBootLog *journal = [[OrreBootLog alloc] initWithURL:journalPlist];
+        runJournalChild(runner, journalPlist, @"without-plist");
+        CHECK(![NSFileManager.defaultManager fileExistsAtPath:journalPlist.path]);
+        CHECK([journal.text containsString:@"GC6E01 起動記録 ／ build 59"]);
+        CHECK([journal.text containsString:@"直前の段階を独立ファイルへ保存"]);
+        CHECK([journal writeSnapshotToURL:journalHtml error:NULL]);
+        CHECK([[NSString stringWithContentsOfURL:journalHtml encoding:NSUTF8StringEncoding error:NULL]
+            containsString:@"直前の段階を独立ファイルへ保存"]);
+
+        runJournalChild(runner, journalPlist, @"header");
+        CHECK([journal.text containsString:@"版 0.1.2 / build 59"]);
+        CHECK(![journal.text containsString:@"通常報告で失われた段階"]);
+        CHECK([journal.text containsString:@"直前の段階を独立ファイルへ保存"]);
+        NSFileHandle *partial = [NSFileHandle fileHandleForWritingToURL:[diagnostic URLByAppendingPathComponent:
+            @"orre-gc6e01-startup-v1.log"] error:NULL];
+        CHECK(partial);
+        [partial seekToEndOfFile];
+        const unsigned char torn[] = {0xe6, 0xad};
+        [partial writeData:[NSData dataWithBytes:torn length:sizeof torn]];
+        [partial closeFile];
+        CHECK([journal.text hasSuffix:@"直前の段階を独立ファイルへ保存\n"]);
+
         CHECK([log beginWithVersion:@"0.1.2" build:@"19" pins:@"synthetic" macCoverage:@"合成データ"]);
         CHECK(!log.lastPhase);
         [log recordOfficialJapaneseSummary:@"GXXJ01 合成初回"];

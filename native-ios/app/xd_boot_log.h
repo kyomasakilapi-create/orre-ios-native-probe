@@ -7,6 +7,8 @@ NS_ASSUME_NONNULL_BEGIN
 static const NSUInteger OrreBootReportSeconds[] = {0, 3, 8, 15, 30, 60, 90};
 
 FOUNDATION_EXPORT void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger));
+FOUNDATION_EXPORT void OrreWriteColosseumBootStage(const char *stage);
+FOUNDATION_EXPORT void OrreFinishColosseumBootJournal(void);
 FOUNDATION_EXPORT BOOL OrrePrepareReportDirectory(NSURL *directory);
 FOUNDATION_EXPORT NSData * _Nullable OrreBootReportThumbnail(CGImageRef source);
 
@@ -23,6 +25,7 @@ typedef NS_ENUM(NSUInteger, OrreBootMemorySampleKind) {
 - (instancetype)initWithURL:(NSURL *)url;
 - (BOOL)beginWithVersion:(NSString *)version build:(NSString *)build;
 - (BOOL)beginWithVersion:(NSString *)version build:(NSString *)build pins:(NSString *)pins macCoverage:(NSString *)coverage;
+- (BOOL)beginColosseumBootJournalForBuild:(NSString *)build;
 - (BOOL)hasUnfinishedRunForBuild:(NSString *)build;
 - (void)finishWithState:(NSString *)state;
 - (void)recordPeriodicSample:(NSString *)sample audioDepth:(nullable NSString *)audioDepth;

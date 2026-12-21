@@ -19,7 +19,7 @@ def validate_retail(ipa, value):
     source = os.environ.get('GITHUB_SHA', '')
     if (not re.fullmatch(r'[0-9a-f]{40}', source) or value['ソースコミット'] != source
             or (value['版'], value['ビルド番号'], value['バンドルID']) != (VERSION, BUILD, BUNDLE_ID)
-            or (BUILD in ('57', '58') and not (
+            or (BUILD in ('57', '58', '59') and not (
                 (dual := value.get('二作品の厳格リンク', {})).get('GC6E01生成単位') == 1633
                 and dual.get('共有Metalアーカイブ') == 1
                 and dual.get('未解決') == dual.get('重複') == 0))
