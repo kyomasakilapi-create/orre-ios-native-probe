@@ -3,6 +3,7 @@ import hashlib
 import re
 import subprocess
 
+from colosseum_boot_trace import MAIN_SITES, add_boot_trace
 from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
@@ -55,7 +56,8 @@ def build_boot_providers(game_main, expected_ir_hash, output, clang, core):
     if hashlib.sha256(original).hexdigest() != expected_ir_hash:
         raise ValueError('GC6E01起動入口のIRハッシュが一致しません')
     modified = output / 'game-main-boot.ll'
-    modified.write_text(bind_early_clear(bind_boot_imports(original.decode('utf-8'))), encoding='utf-8')
+    source = bind_early_clear(bind_boot_imports(original.decode('utf-8')))
+    modified.write_text(add_boot_trace(source, MAIN_SITES), encoding='utf-8')
     main_object = output / 'game-main-boot.o'
     adapter = output / 'colosseum-boot-abi.o'
     adapter_ir = adapter.with_suffix('.ll')

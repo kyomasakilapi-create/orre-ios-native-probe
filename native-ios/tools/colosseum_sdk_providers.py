@@ -4,6 +4,7 @@ import re
 import subprocess
 
 from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
+from colosseum_boot_trace import EARLY_OS_SITES, add_boot_trace
 from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_RETURN, DECREMENTER_RETURN_ABI, DECREMENTER_SETTER,
                                  ERROR_ADAPTER, SETTER_ABI as ERROR_SETTER_ABI, normalize_decrementer_return,
                                  normalize_error_handler)
@@ -263,6 +264,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 decremented = normalize_decrementer_return(unit, text)
                 if decremented != text:
                     text = normalized[unit] = decremented
+                if unit == MI_UNIT:
+                    text = normalized[unit] = add_boot_trace(text, EARLY_OS_SITES)
             if matrix_host and unit == LEGACY_UNIT:
                 text = normalize_projection_abi(unit, text)
                 normalized[unit] = text
