@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
-from colosseum_boot_trace import add_boot_trace
+from colosseum_boot_trace import MAIN_SITES, add_boot_trace
 
 
 class ColosseumBootTraceTests(unittest.TestCase):
@@ -34,6 +34,23 @@ entry:
         self.assertIn('declare void @orre_xd_startup_diagnostic(ptr)', result)
         with self.assertRaisesRegex(ValueError, '重複'):
             add_boot_trace(result, plan)
+
+    def test_reports_game_update_before_the_loop(self):
+        source = '''define void @fn_800057B0() {
+entry:
+  call void @GSthreadCreate()
+  br label %game
+game:
+  call void @GSgappUpdate()
+  br label %game
+}
+'''
+        sites = MAIN_SITES['fn_800057B0'][-1:]
+        self.assertEqual(sites[0][0], 'GSthreadCreate')
+        result = add_boot_trace(source, {'fn_800057B0': sites})
+        outside, inside = result.split('\ngame:\n')
+        self.assertIn('  call void @GSthreadCreate()\n  call void @orre_xd_startup_diagnostic(', outside)
+        self.assertNotIn('call void @orre_xd_startup_diagnostic', inside)
 
     def test_checks_repeated_calls_and_keeps_the_other_branches(self):
         source = '''define void @boot(i1 %ready) {

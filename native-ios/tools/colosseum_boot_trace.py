@@ -27,7 +27,6 @@ MAIN_SITES = {
         ('GSresInit', 1, 'リソース管理の初期化'),
         ('GSmsgInit', 1, 'メッセージと音声資源の初期化'),
         ('GSthreadCreate', 1, 'ゲームタスクの登録'),
-        ('GSgappUpdate', 1, 'ゲーム更新ループ'),
     ),
 }
 
@@ -74,6 +73,9 @@ def add_boot_trace(ir, functions):
             before[previous] = trace(name, label + ' 開始')
             if name in ('orre_gc6e01_clear_startup_block', 'fn_80006250', 'GSmemInit', 'GSgfxInit__FP15_GSgfxInitParms'):
                 after[previous] = trace(name, label + ' 完了')
+            if name == 'GSthreadCreate':
+                # This call is outside the loop. GSgappUpdate runs every iteration.
+                after[previous] = trace(name, 'ゲームタスクの登録完了・更新ループに移行')
         entry = trace(function, '到達') if function == 'colo_game_main' else ''
         body = ''.join(before.get(index, '') + line + after.get(index, '') for index, line in enumerate(body))
         ir = ir[:match.start(2)] + entry + body + ir[match.end(2):]
