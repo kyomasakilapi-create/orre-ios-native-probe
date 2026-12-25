@@ -288,7 +288,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             yield unit, text
 
     rewritten, imports = check_imports(contents(), exports)
-    if inputs and (normalized.keys() & INPUT_UNITS != INPUT_UNITS or {MOTOR_PROVIDER, RESET_PROVIDER} - imports):
+    if inputs and (normalized.keys() & INPUT_UNITS != INPUT_UNITS or
+                   not {MOTOR_PROVIDER, RESET_PROVIDER}.issubset(imports)):
         raise ValueError('固定版の入力呼び出しを照合する単位が足りません')
     if matrix_host and (LEGACY_UNIT not in normalized or PROJECTIONS.keys() - imports):
         raise ValueError('固定版の投影行列の呼び出しを照合できません')
