@@ -25,6 +25,7 @@ from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link
 from colosseum_renderer_ir import compile_abi_sources
 from colosseum_scene_callbacks import build_scene_callbacks
 from colosseum_sdk_providers import build_sdk_providers
+from colosseum_thp import build_thp_providers
 from colosseum_boot_callbacks import BOOT_ROOTS
 from colosseum_symbol_namespace import external_definitions, namespace_plan, rewrite_gc6_objects
 from static_source_plan import source_plan
@@ -225,6 +226,10 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     gx_archive['light_bridge'] = light_report
                     gx_archive['matrix_inputs'] = matrix_report
                     gx_archive['fifo_init'] = fifo_init_report
+                    thp_objects, thp_calls = build_thp_providers(
+                        units, core.parent, source.parent, directory, toolchain, runtime_headers, gx_state_headers)
+                    objects.extend(thp_objects)
+                    runtime['thp_callers'] = thp_calls
                     changed_g1, g1_aliases = build_g1_aliases(units, directory, toolchain)
                     replace_units(objects, order, units, changed_g1)
                     objects.append(g1_aliases)

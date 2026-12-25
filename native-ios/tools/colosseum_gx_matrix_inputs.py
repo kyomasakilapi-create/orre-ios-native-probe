@@ -17,7 +17,9 @@ PROJECTION = 'GXSetProjection'
 TEXTURE = 'GXLoadTexMtxImm'
 INDIRECT = 'GXSetIndTexMtx'
 PROJECT = 'GXProject'
-MATRICES = (POSITION, NORMAL, PROJECTION, TEXTURE, INDIRECT, PROJECT)
+PROJECTION_OUT = 'GXGetProjectionv'
+VIEWPORT_OUT = 'GXGetViewportv'
+MATRICES = (POSITION, NORMAL, PROJECTION, TEXTURE, INDIRECT, PROJECT, PROJECTION_OUT, VIEWPORT_OUT)
 POINTER = Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32')))
 ADDRESS = Signature(Scalar('void'), (Scalar('i32'), Scalar('i32')))
 INPUT_ABI = {
@@ -25,6 +27,7 @@ INPUT_ABI = {
     TEXTURE: Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32'), Scalar('i32'))),
     INDIRECT: Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr'), Scalar('i8', 'zeroext'))),
     PROJECT: Signature(Scalar('void'), (Scalar('float'),) * 3 + (Scalar('ptr'),) * 6),
+    **dict.fromkeys((PROJECTION_OUT, VIEWPORT_OUT), Signature(Scalar('void'), (Scalar('ptr'),))),
 }
 SDK_ABI = {**INPUT_ABI, INDIRECT: Signature(Scalar('void'), (Scalar('i32'), Scalar('ptr'), Scalar('i8', 'signext')))}
 INDIRECT_READER = 'orre_gc6e01_read_indirect_matrix'
@@ -32,12 +35,13 @@ POINTER_CALLS = {
     'dolphin_thp_THPDraw': {POSITION: 1, PROJECTION: 1},
     'game_gs_gfx_range_800D9AF0': {PROJECTION: 2},
     'game_gs_gfx_range_800D2B90': {PROJECT: 2},
-    'game_psdisp': {POSITION: 2, TEXTURE: 1},
+    'game_psdisp': {POSITION: 2, TEXTURE: 1, PROJECTION_OUT: 1},
     'hsd_cobj': {PROJECTION: 4},
     'hsd_displayfunc': {POSITION: 1},
     'hsd_pobj': {POSITION: 4, NORMAL: 4, TEXTURE: 4},
     'hsd_shadow': {POSITION: 1},
     'hsd_tobj': {TEXTURE: 8},
+    'hsd_fog': {PROJECTION_OUT: 1, VIEWPORT_OUT: 2},
     'game_gs_gfx_layer_candidate_800D923C': {INDIRECT: 1},
 }
 ADDRESS_CALLS = {

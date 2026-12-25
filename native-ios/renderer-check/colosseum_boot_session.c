@@ -36,7 +36,9 @@ static void report_missing_function(uint32_t address, const void *caller) {
     char message[160];
     snprintf(message, sizeof message, "GC6E01 関数表が間接呼出しを拒否しました。要求=%08x 呼出し元=+0x%llx",
              address, offset);
-    orre_xd_startup_diagnostic(message);
+    OrreRuntime *runtime = orre_runtime_current();
+    if (runtime && runtime->xd_startup_call_failure) orre_xd_startup_call_failure(message);
+    else orre_xd_startup_diagnostic(message);
 }
 
 static int checked_storage(OrreGuestWindow *window, void *pointer, size_t size, uint32_t *address) {

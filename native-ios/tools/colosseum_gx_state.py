@@ -27,6 +27,7 @@ STATE_TYPES = {
     'GXSetZMode': ((BYTE, WORD, BYTE), (WORD, WORD, WORD)),
     'GXSetTexCoordGen2': ((WORD, WORD, WORD, WORD, BYTE, WORD), (WORD,) * 6),
     'GXSetDispCopyGamma': ((WORD,), (BYTE,)),
+    **{name: ((BYTE, WORD), (WORD, WORD)) for name in ('GXSetLineWidth', 'GXSetPointSize')},
 }
 REFERENCES = re.compile(r'@(' + '|'.join(sorted(STATE_TYPES)) + r')(?![-\w.$])')
 LOCAL = re.compile(r'\b(?:internal|private)\b')

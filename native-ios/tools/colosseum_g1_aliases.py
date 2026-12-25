@@ -102,6 +102,7 @@ ROWS = ROWS.rstrip() + """
     wazaGetMaxPP__c475 game_pokemon_range_801237B8 1 zeroext-i8 zeroext-i16 zeroext-i8 => zeroext-i8 i32 zeroext-i8
 """
 POINTER_ROWS = """
+    gfxLoadTexture__c677 game_GSmsg_800F9D04 1 void i32 i32 => void i32 ptr
     GScharCmp__c874 game_hero_savedata_exact_80129280 1 i32 i32 ptr => i32 ptr ptr
     fn_8011B950__c1105 game_fight_out_pokemon_exact_802096E8 1 i32 i32 i32 => void ptr zeroext-i16
     gamedataGetStatus__c1563 game_hero_pokemon 1 i32 i32 i32 => i32 ptr i32
@@ -430,6 +431,18 @@ def verify_pointer_uses(alias, body, call, source, destination):
             logical = re.fullmatch(r'or i32 (%[-.\w]+), 0', definition[1])
             if logical and re.search(r'^ +' + re.escape(logical[1]) + r' = call i32 @llvm\.bswap\.i32\(i32 ', body, re.M):
                 continue
+            if alias == 'gfxLoadTexture__c677':
+                pointer = re.fullmatch(r'ptrtoint ptr (%[-.\w]+) to i32', definition[1])
+                cast = re.search(r'^ +' + re.escape(pointer[1]) + r' = inttoptr i64 (%[-.\w]+) to ptr$',
+                                 body, re.M) if pointer else None
+                tagged = re.search(r'^ +' + re.escape(cast[1]) +
+                                   r' = select i1 (%[-.\w]+), i64 0, i64 (%[-.\w]+)$',
+                                   body, re.M) if cast else None
+                address = re.search(r'^ +' + re.escape(tagged[2]) +
+                                    r' = add i64 (%[-.\w]+), (%[-.\w]+)$', body, re.M) if tagged else None
+                if address and re.search(r'^ +' + re.escape(address[2]) +
+                                         r' = load i64, ptr @orre_guest_base, align 8$', body, re.M):
+                    continue
             if alias in FIXED_SCRIPT_WORDS and fixed_script_word(body, definition[1], FIXED_SCRIPT_WORDS[alias]):
                 continue
             if alias.startswith('pokemonCreate__c') and re.fullmatch(

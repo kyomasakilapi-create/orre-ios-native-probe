@@ -11,6 +11,7 @@ MOTOR_SYMBOL = 'fn_800AB4FC'
 MOTOR_PROVIDER = 'PADControlAllMotors'
 MOTOR_CALLERS = {'inputUpdateMotors', 'GSinputInit'}
 RESET_PROVIDER = 'PADReset'
+PAD_PROBE = 'colo_pad_probe'
 
 
 def replace_checked(text, pattern, replacement, count, symbol):
@@ -47,6 +48,17 @@ def normalize_pad_reset(text):
                            r'\1%orre.pad.reset.status = call i32 @PADReset\2', 1, RESET_PROVIDER)
     return replace_checked(text, r'^(declare dso_local )void @fn_800AAD34(\(i32 noundef\) #\d+)$',
                            r'\1i32 @PADReset\2', 1, RESET_PROVIDER)
+
+
+def normalize_pad_probe(text):
+    references = [line for line in text.splitlines() if f'@{PAD_PROBE}(' in line]
+    owners = [NAME.search(body)[1] for body in FUNCTION.findall(text) if f'@{PAD_PROBE}(' in body]
+    signature = re.compile(r'\bi32 @colo_pad_probe\(i32 noundef(?: %[-.\w]+)?\) #\d+$')
+    if (owners != ['inputPadCallback'] or len(references) != 3 or
+            sum(line.startswith('declare ') for line in references) != 1 or
+            any(not signature.search(line) for line in references)):
+        raise ValueError('GC6E01のPAD接続照会が一致しません')
+    return replace_symbols(text, {PAD_PROBE: 'SIProbe'})
 
 
 def normalize_input_abi(unit, text):

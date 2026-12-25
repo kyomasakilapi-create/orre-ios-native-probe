@@ -433,7 +433,7 @@ int main(int argc, char **argv) {
     CHECK(retail_touch);
     const OrrePadBackend retail_pad = {.context = retail_touch, .read = read_touch, .dispose = close_touch};
     const OrreGc6e01RetailHost retail_host = {NULL, start_retail_renderer, stop_retail_renderer,
-                                              present_frame, retail_stage, &retail_pad};
+                                              present_frame, retail_stage, &retail_pad, NULL};
     exit_code = -1;
 #if defined(__APPLE__) && defined(__aarch64__)
     CHECK(orre_gc6e01_retail_enter(&runtime, reader, &dol, &retail_host, &exit_code, error, sizeof(error)));

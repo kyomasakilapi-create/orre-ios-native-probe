@@ -54,7 +54,19 @@ THP_CALLS = tuple(
     (name, f'%tobj{plane}', r'alloca %struct.GXTexObj, align 4')
     for plane in range(3) for name in ('GXInitTexObj', 'GXInitTexObjLOD', 'GXLoadTexObj')
 )
-TEXTURE_UNITS = {**GS_TEXTURE_UNITS, THP_TEXTURE_UNIT: ('THPGXYuv2RgbDraw', THP_CALLS)}
+PARTICLE_UNIT = 'game_psdisp'
+PARTICLE_TEXTURE = ('%texobj', r'alloca %struct\.GXTexObj, align 4')
+PARTICLE_TLUT = ('%gx_tlut_obj', r'alloca %struct\.GXTlutObj, align 4')
+PARTICLE_CALLS = tuple((name, *PARTICLE_TLUT) for name in ('GXInitTlutObj', 'GXLoadTlut')) + tuple(
+    (name, *PARTICLE_TEXTURE) for name in
+    ('GXInitTexObj', 'GXInitTexObjLOD', 'GXLoadTexObj', 'GXInitTexObjLOD', 'GXLoadTexObj')
+)
+NATIVE_UNIT = 'port_pbrfx'
+NATIVE_CALLS = tuple((name, '%obj', r'alloca %struct\.TexObj, align 4')
+                     for name in ('GXInitTexObj', 'GXInitTexObjLOD', 'GXLoadTexObj'))
+NATIVE_TEXTURE_ABI = {name: GS_TEXTURE_TYPES[name] for name, _, _ in NATIVE_CALLS}
+TEXTURE_UNITS = {**GS_TEXTURE_UNITS, THP_TEXTURE_UNIT: ('THPGXYuv2RgbDraw', THP_CALLS),
+                 PARTICLE_UNIT: ('psDispMain', PARTICLE_CALLS), NATIVE_UNIT: ('set_state', NATIVE_CALLS)}
 REFERENCE = re.compile(r'@(?:"(' + '|'.join(GS_TEXTURE_TYPES) + r')"|(' +
                        '|'.join(GS_TEXTURE_TYPES) + r')(?![-\w.$]))')
 
@@ -82,6 +94,10 @@ def texture_family_calls(unit, text):
             found.append((match[1] or match[2], argument[1]))
     if tuple(found) != expected or found_fields != fields.keys():
         raise ValueError(f'{unit}: テクスチャー記述子のフィールドまたは呼出順が一致しません')
+    if unit == NATIVE_UNIT:
+        return {name: name for name, _ in expected}
+    if unit == PARTICLE_UNIT:
+        return {name: GUEST_TARGETS[name] for name, _ in expected}
     targets = THP_TEXTURE_TARGETS if unit == THP_TEXTURE_UNIT else GS_TEXTURE_TARGETS
     return {name: targets[name] for name, _ in expected}
 

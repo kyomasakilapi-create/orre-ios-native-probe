@@ -16,6 +16,7 @@ typedef struct {
     OrreVideoPresent present;
     void (*stage)(void *context, const char *message);
     const OrrePadBackend *pad;
+    void (*call_failure)(void *context, const char *message);
 } OrreGc6e01RetailHost;
 
 /* Called on the game thread after the disc check, DOL load and arena preparation.

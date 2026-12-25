@@ -3,6 +3,10 @@
 #include <math.h>
 
 void colo_spin(void);
+uint8_t colo_frame_wait_mode(uint8_t);
+
+static int32_t test_fps = 60;
+int32_t colo_fps(void) { return test_fps; }
 uint32_t __cvt_fp2unsigned(float);
 int32_t colo_online_floor_status(uint32_t);
 
@@ -52,6 +56,10 @@ int main(void) {
     runtime.interrupts = 1;
     colo_spin();
     assert(fixture.count == 4 && fixture.seen[3] == 4 && runtime.interrupts);
+
+    assert(colo_frame_wait_mode(1) == 0);
+    test_fps = 30;
+    assert(colo_frame_wait_mode(1) == 1 && colo_frame_wait_mode(0) == 0);
 
     assert(__cvt_fp2unsigned(-1.0f) == 0 && __cvt_fp2unsigned(NAN) == 0);
     assert(__cvt_fp2unsigned(7.875f) == 7 && __cvt_fp2unsigned(0x1p31f) == UINT32_C(0x80000000));

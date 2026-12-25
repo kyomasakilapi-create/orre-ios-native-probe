@@ -253,6 +253,18 @@ int orre_gs_entry_active(uint32_t entry) {
 enum { GC6_GS_ACTIVE_THREAD = 0x8047ac00, GC6_GS_ACTIVE_CONTEXT = 0x8047ac20,
        GC6_GS_ARGS = 0x0c, GC6_GS_ENTRY = 0x80, GC6_GS_EXIT = 0x84 };
 
+void orre_gc6e01_gapp_dispatch(const void *callback, uint32_t id, const void *parameter) {
+    OrreRuntime *current = runtime();
+    const uint32_t entry = guest_word(current, callback);
+    const char *abi = orre_dispatch_word_signature(entry);
+    const char *route = "GC6E01 GSgapp";
+    const void *caller = __builtin_extract_return_addr(__builtin_return_address(0));
+    if (!abi || (strcmp(abi, "v") && strcmp(abi, "vi") && strcmp(abi, "vii") && strcmp(abi, "vip")))
+        word_call_failed(current, entry, route, caller, abi, "GSgappの関数表またはABIが一致しません");
+    const uint32_t words[8] = {id, guest_word(current, parameter)};
+    (void)orre_game_call_words(entry, words, route, caller, 0);
+}
+
 void colo_gsthread_execute(void) {
     OrreRuntime *current = runtime();
     OrreGuestWindow *window = current->window;

@@ -1,4 +1,5 @@
 #include "runtime_core.h"
+#include "video.h"
 #include <stdio.h>
 #if defined(_WIN32)
 #include <windows.h>
@@ -17,6 +18,11 @@ float colo_frame_half_step(void) {
     // The fixed GC6E01 session uses original VI retraces. The port supplies
     // a fractional step here only when its 120 Hz update mode is active.
     return 0.0f;
+}
+
+uint8_t colo_frame_wait_mode(uint8_t mode) {
+    // The fixed port waits for one retrace at 60 Hz. Lower rates may request two.
+    return colo_fps() >= 60 ? 0 : mode;
 }
 
 void colo_msgctrl_check(uint32_t control, uint32_t callback, uint32_t mode, uint32_t result) {

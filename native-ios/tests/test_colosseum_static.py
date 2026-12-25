@@ -10,13 +10,14 @@ from audit_colosseum_gxvi import collect_imports
 from build_colosseum_aliases import bindings
 from build_colosseum_registry import rel_layout_source
 from build_colosseum_rel_hooks import adapt_rel_resources
-from colosseum_boot_providers import bind_early_clear
+from colosseum_boot_providers import bind_early_clear, bind_floor_table
 from colosseum_gx_state import adapt_imports
 from colosseum_input_abi import normalize_input_abi, normalize_pad_reset
 from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from colosseum_thread_abi import normalize_thread_abi
-from colosseum_boot_callbacks import BOOT_CALLBACKS, check_boot_callbacks
+from colosseum_boot_callbacks import BOOT_CALLBACKS, check_boot_callbacks, check_boot_registration_sites
+from colosseum_g1_hooks import bind_gapp_dispatch
 from extra_data import packed_bytes
 from native_test_support import native_tools
 from prepare_static_link import keep_colosseum_hsd
@@ -26,9 +27,9 @@ from symbol_bindings import Scalar, Signature
 
 class ColosseumStaticTests(unittest.TestCase):
     def test_boot_registry_requires_callbacks_with_fixed_abi(self):
-        types = {'i': Scalar('i32'), 'p': Scalar('ptr')}
+        types = {'i': Scalar('i32'), 'p': Scalar('ptr'), 'v': Scalar('void')}
         entries = {
-            address: (name, Signature(Scalar('void'), tuple(types[arg] for arg in abi[1:])))
+            address: (name, Signature(types[abi[0]], tuple(types[arg] for arg in abi[1:])))
             for address, (name, abi) in BOOT_CALLBACKS.items()
         }
         check_boot_callbacks(entries)
@@ -40,6 +41,52 @@ class ColosseumStaticTests(unittest.TestCase):
         entries[0x801BFF18] = ('HSD_VIPreRetraceCB', Signature(Scalar('void'), (Scalar('ptr'),)))
         with self.assertRaisesRegex(ValueError, '801bff18'):
             check_boot_callbacks(entries)
+
+    def test_boot_registration_reads_only_verified_guest_callbacks(self):
+        callback = 0x800f8268
+        source = f'''define void @GSinputInit() {{
+entry:
+  %basis = load i64, ptr @orre_guest_base, align 8
+  %value = add i64 %basis, {callback}
+  %input = inttoptr i64 %value to ptr
+  %previous = call ptr @PADSetSamplingCallback(ptr noundef %input) #1
+  ret void
+}}
+'''
+        check_boot_registration_sites('game_input_input', source)
+        for candidate in (source.replace(str(callback), str(callback + 4)),
+                          source.replace('@orre_guest_base', '@host_base'),
+                          source.replace('ptr noundef %input', 'ptr noundef null')):
+            with self.assertRaisesRegex(ValueError, 'PADSetSamplingCallback'):
+                check_boot_registration_sites('game_input_input', candidate)
+
+    def test_gapp_uses_the_typed_dispatch_without_a_native_cast(self):
+        source = '''define void @GSgappUpdate(i32 %id, ptr %task, ptr %arg) {
+entry:
+  %logic = call ptr @colo_fn(ptr %task)
+  call void %logic(i32 noundef %id, ptr noundef %arg) #1
+  ret void
+}
+'''
+        result = bind_gapp_dispatch(source)
+        self.assertIn('@orre_gc6e01_gapp_dispatch(ptr %task, i32 noundef %id, ptr noundef %arg)', result)
+        self.assertNotIn('@colo_fn(', result)
+        with self.assertRaisesRegex(ValueError, '旧呼出し'):
+            bind_gapp_dispatch(source.replace('ptr noundef %arg', 'i32 noundef %arg'))
+        with self.assertRaisesRegex(ValueError, '変換後'):
+            bind_gapp_dispatch(source.replace('  ret void', '  call void %logic() #1\n  ret void'))
+
+    def test_floor_table_void_call_must_discard_the_old_result(self):
+        source = '''define void @mainGameThread(ptr %table, i32 %count) {
+entry:
+  %old = call i32 @fn_800FF81C(ptr noundef %table, i32 noundef %count) #1
+  ret void
+}
+declare dso_local i32 @fn_800FF81C(ptr noundef, i32 noundef) #0
+'''
+        self.assertIn('  call void @fn_800FF81C(ptr noundef %table, i32 noundef %count)', bind_floor_table(source))
+        with self.assertRaisesRegex(ValueError, '戻り値'):
+            bind_floor_table(source.replace('  ret void', '  call void @consume(i32 %old)\n  ret void'))
 
     def test_thread_abi_routes_the_void_scheduler_enable(self):
         source = '''declare dso_local void @OSEnableScheduler() #1

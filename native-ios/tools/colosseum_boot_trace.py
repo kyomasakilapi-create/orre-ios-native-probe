@@ -28,6 +28,12 @@ MAIN_SITES = {
         ('GSmsgInit', 1, 'メッセージと音声資源の初期化'),
         ('GSthreadCreate', 1, 'ゲームタスクの登録'),
     ),
+    'mainGameThread': (
+        ('fn_800366A8', 1, '起動ロゴと初期リソース'),
+        ('fn_800FF81C', 1, 'フロアの起動表'),
+        ('fn_801EF5C0', 1, '戦闘システムの初期設定'),
+        ('memcardInit', 1, 'カード状態の初期設定'),
+    ),
 }
 
 EARLY_OS_SITES = {
@@ -71,7 +77,8 @@ def add_boot_trace(ir, functions):
                 raise ValueError(f'GC6E01の起動記録の順序または呼出し数が一致しません: {function}/{name}')
             previous = lines[0]
             before[previous] = trace(name, label + ' 開始')
-            if name in ('orre_gc6e01_clear_startup_block', 'fn_80006250', 'GSmemInit', 'GSgfxInit__FP15_GSgfxInitParms'):
+            if name in ('orre_gc6e01_clear_startup_block', 'fn_80006250', 'GSmemInit', 'GSgfxInit__FP15_GSgfxInitParms',
+                        'fn_800366A8'):
                 after[previous] = trace(name, label + ' 完了')
             if name == 'GSthreadCreate':
                 # This call is outside the loop. GSgappUpdate runs every iteration.

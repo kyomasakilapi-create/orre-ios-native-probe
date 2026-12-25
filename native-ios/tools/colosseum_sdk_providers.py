@@ -9,13 +9,14 @@ from colosseum_boot_trace import EARLY_OS_SITES, add_boot_trace
 from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_RETURN, DECREMENTER_RETURN_ABI, DECREMENTER_SETTER,
                                  ERROR_ADAPTER, SETTER_ABI as ERROR_SETTER_ABI, normalize_decrementer_return,
                                  normalize_error_handler)
-from colosseum_g1_hooks import (OPTIONAL_HOOKS, SCRIPT_UNITS, STOCK_CALLS, remove_unavailable_optional_hooks,
-                                  restore_retail_script_dispatch, select_retail_calls)
+from colosseum_g1_hooks import (GAPP_UNIT, OPTIONAL_HOOKS, SCRIPT_UNITS, STOCK_CALLS, bind_gapp_dispatch,
+                                remove_unavailable_optional_hooks, restore_retail_script_dispatch, select_retail_calls)
 from colosseum_input_abi import (INPUT_UNITS, MOTOR_PROVIDER, RESET_PROVIDER, normalize_input_abi,
-                                normalize_motor_abi, normalize_pad_reset)
+                                normalize_motor_abi, normalize_pad_probe, normalize_pad_reset)
 from colosseum_matrix_providers import (G1_MATRICES, INVERSE_VOID_UNITS, LEGACY_UNIT, PROJECTIONS, check_g1_matrix_provider,
                                         check_projection_provider, normalize_inverse_calls, normalize_projection_abi,
-                                        normalize_vector_declarations, projection_provider)
+                                        normalize_collision_vectors, normalize_vector_declarations, projection_provider,
+                                        VEC_COLLISION_UNIT)
 from colosseum_message_queue import (OS_SOURCE_SHA256, QUEUE_CALLS, QUEUE_INIT, QUEUE_INIT_ABI,
                                      message_queue_impl, verify_queue_calls)
 from colosseum_thread_abi import (ADAPTERS as THREAD_ADAPTERS, CALLERS as THREAD_CALLERS,
@@ -250,7 +251,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if inputs:
                 text = normalize_motor_abi(unit, text)
                 if unit == 'game_input_input':
-                    text = normalize_pad_reset(text)
+                    text = normalize_pad_probe(normalize_pad_reset(text))
                 if unit in INPUT_UNITS:
                     text = normalize_input_abi(unit, text)
                     normalized[unit] = text
@@ -277,12 +278,16 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 text = normalized[unit] = remove_unavailable_optional_hooks(unit, text)
             if g1_matrix and unit == CARD_INIT_UNIT:
                 text = normalized[unit] = bind_unmounted_card(text)
+            if g1_matrix and unit == GAPP_UNIT:
+                text = normalized[unit] = bind_gapp_dispatch(text)
             if g1_matrix and unit in STOCK_CALLS:
                 text = normalized[unit] = select_retail_calls(unit, text)
             if g1_matrix and unit in SCRIPT_UNITS:
                 text = normalized[unit] = restore_retail_script_dispatch(unit, text)
             if g1_matrix and unit == 'game_gs_math_vec':
                 text = normalized[unit] = normalize_vector_declarations(unit, text)
+            if g1_matrix and unit == VEC_COLLISION_UNIT:
+                text = normalized[unit] = normalize_collision_vectors(text)
             if g1_matrix and unit in INVERSE_VOID_UNITS:
                 text = normalized[unit] = normalize_inverse_calls(unit, text)
             yield unit, text

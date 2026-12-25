@@ -2,6 +2,7 @@
 import hashlib
 import re
 
+from extra_data import replace_symbols
 from symbol_bindings import Scalar, Signature, parse_signature
 
 
@@ -35,14 +36,39 @@ G1_MATRICES = frozenset("""
 C_MTXLightFrustum C_MTXLightOrtho C_MTXLightPerspective C_MTXLookAt C_QUATRotAxisRad
 PSMTXIdentity PSMTXInverse PSMTXScaleApply PSMTXTranspose PSMTXTransApply PSQUATMultiply PSVECSquareDistance
 PSMTXConcat PSMTXCopy PSMTXMultVec PSMTXMultVecSR PSMTXQuat PSMTXRotAxisRad PSMTXRotRad PSMTXScale
-PSVECAdd PSVECCrossProduct PSVECDotProduct PSVECMag PSVECNormalize PSVECScale PSVECSquareMag PSVECSubtract
+PSVECAdd PSVECCrossProduct PSVECDistance PSVECDotProduct PSVECMag PSVECNormalize PSVECScale PSVECSquareMag PSVECSubtract
 """.split())
+
+VEC_COLLISION_UNIT = 'game_GScolsys2Util'
+VEC_COLLISION_ALIASES = {
+    'PSVECSubtract__c1': 'PSVECSubtract',
+    'PSVECScale__c134': 'PSVECScale',
+    'PSVECScale__c325': 'PSVECScale',
+    'PSVECAdd__c236': 'PSVECAdd',
+    'PSVECAdd__c410': 'PSVECAdd',
+}
+
+
+def normalize_collision_vectors(text):
+    duplicates = set()
+    lines = text.splitlines(keepends=True)
+    for alias, target in VEC_COLLISION_ALIASES.items():
+        tail = Scalar('float' if target == 'PSVECScale' else 'ptr')
+        signature = Signature(Scalar('void'), (Scalar('ptr'), Scalar('ptr'), tail))
+        references = [line for line in lines if f'@{alias}(' in line]
+        declarations = [line for line in references if line.startswith('declare ')]
+        if (len(references) != 2 or len(declarations) != 1 or
+                any(parse_signature(line) != (alias, signature) for line in references) or
+                lines.count(declarations[0].replace(f'@{alias}(', f'@{target}(')) != 1):
+            raise ValueError('GC6E01の衝突判定のベクトルABIが一致しません: ' + alias)
+        duplicates.add(declarations[0])
+    return replace_symbols(''.join(line for line in lines if line not in duplicates), VEC_COLLISION_ALIASES)
 
 
 def normalize_vector_declarations(unit, text):
     if unit != 'game_gs_math_vec':
         return text
-    for name, count in (('PSVECDotProduct', 2), ('PSVECMag', 1), ('PSVECSquareDistance', 2)):
+    for name, count in (('PSVECDistance', 2), ('PSVECDotProduct', 2), ('PSVECMag', 1), ('PSVECSquareDistance', 2)):
         signature = Signature(Scalar('float'), (Scalar('ptr'),) * count)
         reference = f'@{name}('
         calls = [line for line in text.splitlines() if reference in line and 'call float ' in line]

@@ -10,7 +10,7 @@ import subprocess
 from audit_colosseum_link import prepared_objects
 from colosseum_error_abi import (CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, DECREMENTER_ABI,
                                  DECREMENTER_ADDRESS, DECREMENTER_HANDLER, UNIT as CALLBACK_UNIT)
-from colosseum_boot_callbacks import check_boot_callbacks
+from colosseum_boot_callbacks import SITE_UNITS, check_boot_callbacks, check_boot_registration_sites
 from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
@@ -113,6 +113,8 @@ def build(root, clang=None, output=None, *, live_symbols=None):
     prepared_manifest = (prepared / 'manifest.json').read_bytes()
     manifest = json.loads(prepared_manifest)
     units = source_plan(build_dir)
+    if SITE_UNITS - {row['unit'] for row in units}:
+        raise ValueError('GC6E01の起動コールバックを登録する単位が不足しています')
     objects = prepared_objects(root, [row['unit'] for row in units])
     provenance = {row['単位']: row for row in manifest['単位別']}
     modules = {row['name']: row for row in rel_layouts(build_dir)}
@@ -126,8 +128,11 @@ def build(root, clang=None, output=None, *, live_symbols=None):
     for row, path in zip(units, objects, strict=True):
         unit, src = row['unit'], row['srcpath']
         original = raw / unit / 'ios.ll'
-        if hashlib.sha256(original.read_bytes()).hexdigest() != provenance[unit]['元IRのSHA256']:
+        original_ir = original.read_bytes()
+        if hashlib.sha256(original_ir).hexdigest() != provenance[unit]['元IRのSHA256']:
             raise ValueError('元IRのハッシュが一致しません: ' + unit)
+        if unit in SITE_UNITS:
+            check_boot_registration_sites(unit, original_ir.decode('utf-8'))
         ir = path.with_suffix('.ll').read_bytes()
         if hashlib.sha256(ir).hexdigest() != provenance[unit]['生成IRのSHA256']:
             raise ValueError('リンク対象IRのハッシュが一致しません: ' + unit)

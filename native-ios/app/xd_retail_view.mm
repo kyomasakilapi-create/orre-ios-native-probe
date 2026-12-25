@@ -367,7 +367,7 @@ static void motorRetailPad(void *context, unsigned port, int enabled) {
 
 @interface OrreRetailController : UIViewController
 - (instancetype)initWithStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics loadSlot:(NSUInteger)slot;
-- (instancetype)initWithColosseumStore:(OrreDiscStore *)store;
+- (instancetype)initWithColosseumStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics;
 - (void)finishRetailWithMessage:(NSString *)message completed:(BOOL)completed;
 - (unsigned)frameLifecycle;
 - (void)reportPhase:(OrreXdBootPhase)phase;
@@ -443,6 +443,11 @@ static void reportDiagnostic(void *, const char *message) {
 
 static void reportColosseumStage(void *, const char *message) {
     [bootLog() recordStartupStage:[NSString stringWithUTF8String:message]];
+}
+
+static void reportColosseumCallFailure(void *, const char *message) {
+    orre_gc6e01_boot_trace(message);
+    [bootLog() recordCallFailure:[NSString stringWithUTF8String:message]];
 }
 
 static void reportCallFailure(void *, const char *message) {
@@ -669,8 +674,8 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     return self;
 }
 
-- (instancetype)initWithColosseumStore:(OrreDiscStore *)store {
-    if ((self = [self initWithStore:store diagnostics:NO loadSlot:0])) _colosseum = YES;
+- (instancetype)initWithColosseumStore:(OrreDiscStore *)store diagnostics:(BOOL)diagnostics {
+    if ((self = [self initWithStore:store diagnostics:diagnostics loadSlot:0])) _colosseum = YES;
     return self;
 }
 
@@ -769,7 +774,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     _screen.accessibilityLabel = @"原作の画面";
     _screen.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:_status];
-    if (_diagnostics) {
+    if (_diagnostics && !_colosseum) {
         UIBarButtonItem *japanese = [[UIBarButtonItem alloc] initWithTitle:@"日本語診断"
             style:UIBarButtonItemStylePlain target:self action:@selector(showJapaneseDiagnostics)];
         self.navigationItem.rightBarButtonItems = @[self.navigationItem.rightBarButtonItem, japanese];
@@ -1293,7 +1298,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     _resumeHelpVisible = help;
     _screen.hidden = _controls.hidden = NO;
     _status.text = help ? @"保存枠を保持しています。手で『つづきをあそぶ』を選んでください" : @"原作の起動";
-    if (_diagnostics && !_warningFinished.load()) [self showWarningButton];
+    if (_diagnostics && !_colosseum && !_warningFinished.load()) [self showWarningButton];
     else [self showFieldMenuButton];
     [self updateInputActivity];
     const BOOL prioritizeOthers = [NSUserDefaults.standardUserDefaults boolForKey:OrreAudioPrioritizeOthersSetting];
@@ -1682,7 +1687,8 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
     [self recordMemoryAt:@"原作起動前" kind:OrreBootMemoryLaunch];
     [bootLog() recordPhase:@"映像経路 GX→FIFO→Metal→EFB→XFB→VI→UIKit。原作画面の提示はUIImageViewを使用します。"];
     [bootLog() recordPhase:@"GXBeginはAPI呼出数、primitiveはFIFO命令数、頂点・indexは要素数、GX描画はバッチ数、Metal描画はエンコーダー呼出数です。"];
-    if (_diagnostics) [bootLog() recordPhase:@"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
+    if (_diagnostics) [bootLog() recordPhase:_colosseum ? @"GC6E01 診断モードON。タッチ操作を使います。" :
+        @"診断モードON。「警告を進める」か画面をタップするとAボタンを送ります。"];
     if (_requestedLoadSlot) {
         [bootLog() recordResumeResult:@"読込中（復元後の照合待ち）" timing:nil];
         _resumeAuto.advanced_ns = orre_host_monotonic_ns(NULL);
@@ -1774,7 +1780,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
                 OrreRetailPad controls{self->_touchPad, orre_apple_pad_backend()};
                 const OrrePadBackend pad{&controls, readRetailPad, motorRetailPad, nullptr, latchRetailPad};
                 const OrreGc6e01RetailHost host{(__bridge void *)self, startRenderer, stopRenderer,
-                                                presentFrame, reportColosseumStage, &pad};
+                                                presentFrame, reportColosseumStage, &pad, reportColosseumCallFailure};
                 BOOL completed = NO;
                 NSString *result = prepareColosseumBoot(self->_store, &host, &completed);
                 controls.physical.dispose(controls.physical.context);
@@ -2430,6 +2436,7 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         _firstFrame = YES;
         NSString *message = _colosseum ? @"GC6E01 原作の初回画面をUIKitに表示しました。" :
                                           @"原作の初回画面を受信しました。";
+        if (_colosseum) orre_gc6e01_boot_trace(message.UTF8String);
         if (!_resumeHelpVisible) _status.text = message;
         [bootLog() recordPhase:message];
     }
@@ -2594,12 +2601,12 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
 }
 @end
 
-UIViewController *orre_create_colosseum_boot_view(OrreDiscStore *store) {
+UIViewController *orre_create_colosseum_boot_view(OrreDiscStore *store, BOOL diagnostics) {
     if (colosseumRetailEntry()) {
         NSString *build = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"不明";
         const BOOL opened = [bootLog() beginColosseumBootJournalForBuild:build];
         if (opened) orre_gc6e01_set_boot_trace(OrreWriteColosseumBootStage);
-        OrreRetailController *controller = [[OrreRetailController alloc] initWithColosseumStore:store];
+        OrreRetailController *controller = [[OrreRetailController alloc] initWithColosseumStore:store diagnostics:diagnostics];
         if (!controller && opened) {
             orre_gc6e01_set_boot_trace(nullptr);
             OrreFinishColosseumBootJournal();

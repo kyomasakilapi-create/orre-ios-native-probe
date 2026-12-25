@@ -10,7 +10,7 @@ from symbol_bindings import Scalar, Signature, parse_signature
 
 LOGS = frozenset(('OSReport', 'colo_log'))
 FLUSH = 'DCFlushRange'
-CACHE_OPERATIONS = (FLUSH, 'DCFlushRangeNoSync', 'DCStoreRangeNoSync', 'DCInvalidateRange')
+CACHE_OPERATIONS = (FLUSH, 'DCFlushRangeNoSync', 'DCStoreRange', 'DCStoreRangeNoSync', 'DCInvalidateRange')
 SYMBOLS = ('OSReport', *CACHE_OPERATIONS, 'colo_log')
 POINTER_TRAP = 'port_ptr32_trap'
 PROVIDERS = (*SYMBOLS, POINTER_TRAP)

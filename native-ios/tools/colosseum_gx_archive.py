@@ -6,7 +6,7 @@ import subprocess
 
 from adapt_metal_renderer import GC6E01_CLOCK_METRIC_SOURCE
 from colosseum_gx_state import BYTE, VOID, WORD, STATE_TYPES, archive_symbol
-from colosseum_gx_textures import (GS_TEXTURE_PROVIDER_ABI, GS_TEXTURE_TARGETS, TEXTURE_CALL_ABI, TEXTURE_UNITS,
+from colosseum_gx_textures import (GS_TEXTURE_PROVIDER_ABI, GS_TEXTURE_TARGETS, NATIVE_TEXTURE_ABI, TEXTURE_CALL_ABI, TEXTURE_UNITS,
                                    THP_TEXTURE_ABI, gs_texture_width_adapters, texture_family_calls)
 from colosseum_renderer_ir import compile_abi_sources
 from function_providers import NAME
@@ -75,6 +75,10 @@ INDIRECT_TARGETS = {name: 'orre_gc6e01_' + group[0] for name, group in INDIRECT_
 INDIRECT_ABI = {INDIRECT_TARGETS[name]: Signature(VOID, group[1]) for name, group in INDIRECT_CALLS.items()}
 INDIRECT_NATIVE_ABI = {target: Signature(VOID, args) for target, _, args in INDIRECT_CALLS.values()}
 EXACT = {
+    'GXEnableTexOffsets': Signature(VOID, (WORD, BYTE, BYTE)),
+    'GXSetClipMode': Signature(VOID, (WORD,)),
+    'GXClearGPMetric': Signature(VOID, ()),
+    'GXReadGP0Metric': Signature(WORD, ()),
     'GXInvalidateTexAll': Signature(VOID, ()),
     'GXInvalidateVtxCache': Signature(VOID, ()),
     'GXSetAlphaCompare': Signature(VOID, (WORD, BYTE, WORD, WORD, BYTE)),
@@ -107,10 +111,25 @@ EXACT = {
 # 既存の幅変換を経た呼び出しも、原作IRから実関数までの型をもう一度照合する。
 ALLOWED = {**EXACT, **{archive_symbol(name): Signature(VOID, native)
                       for name, (native, _) in STATE_TYPES.items()}}
-COLOR_TARGETS = {name: 'orre_xd_' + name for name in ('GXSetTevKColor', 'GXSetChanAmbColor', 'GXSetChanMatColor')}
-COLOR_ABI = dict.fromkeys(COLOR_TARGETS.values(), Signature(VOID, (WORD, WORD)))
+GUEST_RENDER_ABI = {
+    **dict.fromkeys(('GXSetTevKColor', 'GXSetChanAmbColor', 'GXSetChanMatColor', 'GXSetTevColor'),
+                    Signature(VOID, (WORD, WORD))),
+    'GXSetTevColorS10': Signature(VOID, (WORD, Scalar('i64'))),
+    'GXSetFog': Signature(VOID, (WORD,) + (FLOAT,) * 4 + (WORD,)),
+    'GXInitTexObjCI': Signature(VOID, (Scalar('ptr'), Scalar('ptr'), HALF, HALF, WORD, WORD, WORD, BYTE, WORD)),
+}
+COLOR_TARGETS = {name: 'orre_xd_' + name for name in GUEST_RENDER_ABI}
+COLOR_ABI = {COLOR_TARGETS[name]: signature for name, signature in GUEST_RENDER_ABI.items()}
+FOG_NATIVE_ABI = {
+    'GXInitFogAdjTable': Signature(VOID, (Scalar('ptr'), HALF, Scalar('ptr'))),
+    'GXSetFogRangeAdj': Signature(VOID, (BYTE, HALF, Scalar('ptr'))),
+}
+FOG_TARGETS = {name: 'orre_gc6e01_' + name for name in FOG_NATIVE_ABI}
+FOG_BRIDGE_ABI = {FOG_TARGETS[name]: signature for name, signature in FOG_NATIVE_ABI.items()}
+METRIC_TARGETS = {'fn_800BE30C': 'GXClearGPMetric', 'fn_800BE31C': 'GXReadGP0Metric'}
+METRIC_UNITS = {'fn_800BE30C': 'game_gapp_exact_80101B90', 'fn_800BE31C': 'game_gapp_exact_80101B34'}
 ARCHIVE_ABI = {**ALLOWED, **COPY_NATIVE_ABI, **DEPTH_NATIVE_ABI, **GS_TEXTURE_PROVIDER_ABI,
-               **COLOR_ABI, **INDIRECT_NATIVE_ABI}
+               **COLOR_ABI, **INDIRECT_NATIVE_ABI, **FOG_NATIVE_ABI, **NATIVE_TEXTURE_ABI}
 GAME_CALLS = {**ALLOWED, **COPY_BRIDGE_ABI, THP_BEGIN_TARGET: THP_BEGIN_ABI}
 PIXEL_SYNC = 'GXPixModeSync'
 PIXEL_SYNC_TARGET = 'orre_sms_GXPixModeSyncGC6E01'
@@ -145,7 +164,7 @@ DRAW_RENDERER_ABI = {
 }
 DRAW_REQUIRED_EXPORTS = DRAW_RENDERER_ABI.keys() | {'orre_sms_GXFlush'}
 GX = (r'(?:(?:orre_sms_|orre_xd_|orre_gc6e01_)?GX(?!PC_)[A-Za-z]\w*|__GXinBegin|' +
-      GP_METRIC + '|' + '|'.join(INDIRECT_CALLS) + ')')
+      GP_METRIC + '|' + '|'.join((*INDIRECT_CALLS, *METRIC_TARGETS)) + ')')
 REFERENCE = re.compile(r'@(?:"(' + GX + r')"|(' + GX + r')(?![-\w.$]))')
 LINK_SYMBOL = re.compile(r'_' + GX)
 LOCAL = re.compile(r'\b(?:internal|private)\b')
@@ -252,7 +271,10 @@ def gate_unit(unit, text, exports):
         targets = {**targets, GP_METRIC: GP_METRIC_TARGET}
         allowed_calls = {**allowed_calls, GP_METRIC_TARGET: GP_METRIC_ABI}
     targets.update({name: target for name, target in COLOR_TARGETS.items() if target in exports})
-    allowed_calls = {**allowed_calls, **COLOR_ABI}
+    targets.update({name: target for name, target in METRIC_TARGETS.items() if target in exports})
+    if FOG_NATIVE_ABI.keys() <= exports:
+        targets.update(FOG_TARGETS)
+    allowed_calls = {**allowed_calls, **COLOR_ABI, **FOG_BRIDGE_ABI}
     if INDIRECT_TARGETS.keys() & set(referenced_symbol(match) for match in REFERENCE.finditer(text)):
         if unit != 'game_gs_gfx_layer_candidate_800D923C':
             raise ValueError(f'{unit}: 間接テクスチャの固定版描画入口の参照元が一致しません')
@@ -268,7 +290,8 @@ def gate_unit(unit, text, exports):
     if unit in TEXTURE_UNITS and GS_TEXTURE_PROVIDER_ABI.keys() <= exports:
         texture_targets = texture_family_calls(unit, text)
         targets = {**targets, **texture_targets}
-        allowed_calls = {**allowed_calls, **{name: TEXTURE_CALL_ABI[name] for name in texture_targets.values()}}
+        selected = {**GS_TEXTURE_PROVIDER_ABI, **TEXTURE_CALL_ABI, **NATIVE_TEXTURE_ABI}
+        allowed_calls.update({name: selected[name] for name in texture_targets.values()})
     relevant = exports | targets.keys()
     owner, metric_calls = None, 0
     for line in text.splitlines():
@@ -312,6 +335,8 @@ def gate_unit(unit, text, exports):
             blocked.add(name)
             renamed[name] = UNBOUND + name
             continue
+        if name in METRIC_UNITS and unit != METRIC_UNITS[name]:
+            raise ValueError(f'{unit}: 固定版のGP計測呼出位置が一致しません')
         if name in DRAW_FIXED_UNITS and unit != DRAW_FIXED_UNITS[name]:
             raise ValueError(f'{unit}: 固定版の描画完了コールバック登録位置が一致しません')
         if (not line[match.end():].startswith('(') or
@@ -349,7 +374,7 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
     check_provider_signatures(ir.read_text(encoding='utf-8'), expected_renderer)
     bridge_text = bridge_ir.read_text(encoding='utf-8')
     check_copy_bridge(bridge_text, depth=True)
-    check_provider_signatures(bridge_text, THP_TEXTURE_ABI)
+    check_provider_signatures(bridge_text, {**THP_TEXTURE_ABI, **FOG_BRIDGE_ABI})
     begin_target = VERTEX_TARGETS['GXBegin']
     begin_provider = VERTEX_ABI['GXBegin']
     # THP's movie quad passes two unsigned bytes where the renderer expects SDK enums.
@@ -397,6 +422,8 @@ def build_gx_archive_providers(units, native, port, output, clang, headers, cxx_
         expected.add(GP_METRIC_TARGET)
     expected.update(COLOR_ABI.keys() & exports)
     expected.update(INDIRECT_ABI)
+    expected.update(FOG_BRIDGE_ABI)
+    expected.update(NATIVE_TEXTURE_ABI)
     bridges = [bridge_ir.with_suffix('.o')]
     if draw_enabled:
         expected.update(DRAW_BRIDGE_ABI)
@@ -427,12 +454,14 @@ def verify_archive_imports(objects, archive, report):
     incoming = gx_symbols(list(objects), '-uj')
     targets = COPY_TARGETS.keys() | GS_TEXTURE_TARGETS.keys() | VERTEX_TARGETS.keys() | {THP_BEGIN_TARGET}
     checked = set(report.get('checked_gx_imports', ()))
-    allowed = ALLOWED.keys() | (GS_TEXTURE_PROVIDER_ABI.keys() & checked)
+    allowed = ALLOWED.keys() | ((GS_TEXTURE_PROVIDER_ABI.keys() | NATIVE_TEXTURE_ABI.keys()) & checked)
     targets.update(COLOR_TARGETS)
+    targets.update(METRIC_TARGETS)
+    targets.update(FOG_BRIDGE_ABI)
     targets.update(INDIRECT_TARGETS)
     targets.update(INDIRECT_ABI)
     targets.update(INDIRECT_NATIVE_ABI)
-    allowed.update((COLOR_ABI.keys() | INDIRECT_ABI.keys()) & checked)
+    allowed.update((COLOR_ABI.keys() | INDIRECT_ABI.keys() | FOG_BRIDGE_ABI.keys()) & checked)
     if THP_BEGIN_TARGET in report.get('checked_gx_imports', ()):
         allowed.add(THP_BEGIN_TARGET)
     if PIXEL_SYNC_TARGET in exports:

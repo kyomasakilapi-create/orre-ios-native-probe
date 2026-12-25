@@ -48,8 +48,14 @@ bool active(const DrawDone &state) {
            state.generation == state.runtime->generation && state.dispatch == orre_dispatch_current();
 }
 
+void reportFailure(const char *message) {
+    OrreRuntime *runtime = orre_runtime_current();
+    if (runtime && runtime->xd_startup_call_failure) orre_xd_startup_call_failure(message);
+    else orre_xd_startup_diagnostic(message);
+}
+
 [[noreturn]] void rejected(const char *message) {
-    orre_xd_startup_diagnostic(message);
+    reportFailure(message);
     std::abort();
 }
 
@@ -62,7 +68,7 @@ void discardFences(DrawDone &state) {
 void fail(DrawDone &state, const char *message) {
     state.failed = true;
     discardFences(state);
-    orre_xd_startup_diagnostic(message);
+    reportFailure(message);
 }
 
 bool enqueueFence(DrawDone &state, uint64_t sequence, uint16_t token) {

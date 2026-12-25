@@ -2,6 +2,7 @@
 #include "guest_bridge.h"
 #include <dolphin/gx.h>
 #include <cstdlib>
+#include <cstring>
 #include "sms_gx/gx_pc.h"
 
 extern "C" {
@@ -108,4 +109,54 @@ extern "C" void orre_gc6e01_GXCopyDisp(const void *destination, u8 clear) {
 
 extern "C" void orre_gc6e01_GXCopyTex(const void *destination, u8 clear) {
     GXCopyTex(copyDestination(destination, clear), clear);
+}
+
+namespace {
+unsigned char *fogBuffer(const void *pointer, size_t length) {
+    OrreRuntime *runtime = orre_runtime_current();
+    auto *bytes = runtime
+        ? static_cast<unsigned char *>(orre_guest_checked(runtime->window, pointer, length, nullptr)) : nullptr;
+    if (!bytes) {
+        orre_xd_startup_call_failure("GC6E01 GX fog: 霧の行列または係数がゲスト領域外です。");
+        std::abort();
+    }
+    return bytes;
+}
+}
+
+extern "C" void orre_gc6e01_GXInitFogAdjTable(GXFogAdjTable *table, u16 width, const void *projection) {
+    f32 matrix[4][4];
+    const unsigned char *source = fogBuffer(projection, sizeof matrix);
+    for (auto &row : matrix) {
+        for (f32 &entry : row) {
+            const u32 bits = orre_read_be32(source);
+            std::memcpy(&entry, &bits, sizeof entry);
+            source += sizeof entry;
+        }
+    }
+    GXFogAdjTable native{};
+    unsigned char *output = fogBuffer(table, sizeof native.r);
+    GXInitFogAdjTable(&native, width, matrix);
+    for (u16 entry : native.r) {
+        *output++ = u8(entry >> 8);
+        *output++ = u8(entry);
+    }
+}
+
+extern "C" void orre_gc6e01_GXSetFogRangeAdj(u8 enable, u16 center, const GXFogAdjTable *table) {
+    if (!enable) {
+        GXSetFogRangeAdj(GX_FALSE, center, nullptr);
+        return;
+    }
+    GXFogAdjTable native{};
+    const unsigned char *input = fogBuffer(table, sizeof native.r);
+    for (u16 &entry : native.r) {
+        entry = (u16(input[0]) << 8) | u16(input[1]);
+        input += 2;
+    }
+    GXSetFogRangeAdj(enable, center, &native);
+}
+
+extern "C" void colo_edge_anchor(int enabled) {
+    GXPC_SetEdgeAnchor2D(enabled != 0);
 }

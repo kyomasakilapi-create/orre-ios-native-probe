@@ -30,7 +30,7 @@ class ColosseumGxMatrixInputTests(unittest.TestCase):
                 for name in names:
                     self.assertNotIn('@' + name + '(', updated)
                     self.assertIn(f'call void @{bridge_symbol(name, suffix)}({argument} %matrix', updated)
-        unrelated = fixture('ptr', 'GXGetProjectionv')
+        unrelated = fixture('ptr', 'GXGetProjection')
         self.assertEqual(adapt_matrix_imports('unrelated', unrelated), unrelated)
 
     def test_unknown_origins_missing_calls_and_wrong_abi_are_rejected(self):

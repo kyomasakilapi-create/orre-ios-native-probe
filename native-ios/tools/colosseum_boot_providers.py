@@ -65,12 +65,30 @@ def bind_boot_imports(text):
     return replace_symbols(text, {name: target for name, (target, _) in BOOT_IMPORTS.items()})
 
 
+def bind_floor_table(text):
+    # The old caller declares an integer return. The provider returns void and
+    # mainGameThread discards the result. Keep the pointer and count intact.
+    owners = [body for body in FUNCTION.findall(text) if '@fn_800FF81C(' in body]
+    call = re.compile(r'^( +)(%[-.\w]+) = call i32 (@fn_800FF81C\([^\n]+)$', re.M)
+    declaration = re.compile(r'^declare dso_local i32 @fn_800FF81C\(ptr noundef, i32 noundef\) #\d+$', re.M)
+    if len(owners) != 1 or NAME.search(owners[0])[1] != 'mainGameThread' or len(declaration.findall(text)) != 1:
+        raise ValueError('GC6E01のフロア表の呼出元と宣言が一致しません')
+    body, = owners
+    calls = list(call.finditer(body))
+    expected = Signature(Scalar('i32'), (Scalar('ptr'), Scalar('i32')))
+    if (len(calls) != 1 or parse_signature(calls[0][0]) != ('fn_800FF81C', expected) or
+            len(re.findall(re.escape(calls[0][2]) + r'(?![-.\w])', body)) != 1):
+        raise ValueError('GC6E01のフロア表呼出しの型または戻り値の使用が一致しません')
+    text = text.replace(body, call.sub(r'\1call void \3', body), 1)
+    return declaration.sub(lambda match: match[0].replace('i32 @', 'void @', 1), text)
+
+
 def build_boot_providers(game_main, expected_ir_hash, output, clang, core):
     original = game_main.with_suffix('.ll').read_bytes()
     if hashlib.sha256(original).hexdigest() != expected_ir_hash:
         raise ValueError('GC6E01起動入口のIRハッシュが一致しません')
     modified = output / 'game-main-boot.ll'
-    source = bind_early_clear(bind_boot_imports(original.decode('utf-8')))
+    source = bind_floor_table(bind_early_clear(bind_boot_imports(original.decode('utf-8'))))
     modified.write_text(add_boot_trace(source, MAIN_SITES), encoding='utf-8')
     main_object = output / 'game-main-boot.o'
     adapter = output / 'colosseum-boot-abi.o'

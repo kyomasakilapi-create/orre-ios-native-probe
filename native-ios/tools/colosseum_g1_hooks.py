@@ -1,6 +1,30 @@
 """Select the fixed port's stock game when optional mod packages are absent."""
 import re
 
+from function_providers import FUNCTION, NAME
+
+
+GAPP_UNIT = 'game_gs_gapp'
+GAPP_DEFINITION = 'declare void @orre_gc6e01_gapp_dispatch(ptr, i32, ptr)'
+GAPP_CALL = re.compile(
+    r'^  (%[-.\w]+) = call ptr @colo_fn\(ptr (%[-.\w]+)\)\n'
+    r'  call void \1\((i32 noundef %[-.\w]+), (ptr noundef %[-.\w]+)\)( #\d+)$', re.M)
+
+
+def bind_gapp_dispatch(text):
+    owners = [match for match in FUNCTION.finditer(text) if NAME.search(match[0])[1] == 'GSgappUpdate']
+    if len(owners) != 1 or GAPP_DEFINITION in text:
+        raise ValueError('GC6E01のGSgapp実行箇所を一意に確認できません')
+    owner, = owners
+    calls = list(GAPP_CALL.finditer(owner[0]))
+    if len(calls) != 1:
+        raise ValueError('GC6E01のGSgappコールバックの旧呼出しと一致しません')
+    body = GAPP_CALL.sub(r'  call void @orre_gc6e01_gapp_dispatch(ptr \2, \3, \4)\5', owner[0])
+    if '@colo_fn(' in body or re.search(re.escape(calls[0][1]) + r'(?![-.\w])', body):
+        raise ValueError('GC6E01のGSgappで変換後も旧呼出しの値が使われています')
+    return text[:owner.start()] + body + text[owner.end():] + '\n' + GAPP_DEFINITION + '\n'
+
+
 OPTIONAL_HOOKS = {
     'game_gs_title_80020F54': {'colo_player_choose': 0, 'colo_player_named': 0},
     'musyx_runtime_synth': {'colo_pack_cry_voice': 2},
@@ -26,6 +50,9 @@ def remove_unavailable_optional_hooks(unit, text):
 # build uses the disc's Generation III rules, original hero and native glyph
 # cache, without the port's online or HD-glyph configuration.
 STOCK_CALLS = {
+    'game_main': {'colo_frame_step_cap': (1, 'void', None)},
+    'game_win_sprite': {'colo_prompt_sprite': (2, 'i32 ptr ptr i32', '0')},
+    'game_GScolsys2Human_range_8010FAF4': {'colo_partner_pass_pair': (1, 'i32 i32 i32 i32 i32', '0')},
     'game_GSmsg_800F9D04': {'colo_msg_glyph_pad': (1, 'i32 i32 i32 i32', '0'),
                             'colo_msg_glyph': (1, 'void i32 i32 i32 i32 i32', None)},
     'game_pokemon_data': {'colo_gen4_ability_row': (1, 'ptr zeroext-i16', 'null')},

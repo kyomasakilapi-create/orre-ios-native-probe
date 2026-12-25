@@ -17,12 +17,14 @@ TYPED = '''declare dso_local void @OSReport(ptr noundef, ...) #3
 declare dso_local void @colo_log(ptr noundef, ...) #3
 declare void @DCFlushRange(ptr noundef, i32 noundef) #1
 declare void @DCFlushRangeNoSync(ptr noundef, i32 noundef) #1
+declare void @DCStoreRange(ptr noundef, i32 noundef) #1
 declare void @DCStoreRangeNoSync(ptr noundef, i32 noundef) #1
 declare void @DCInvalidateRange(ptr noundef, i32 noundef) #1
   call void (ptr, ...) @OSReport(ptr noundef %format, i32 noundef %tag, double noundef %value) #2
   call void (ptr, ...) @colo_log(ptr noundef %format, i32 noundef %tag) #2
   call void @DCFlushRange(ptr noundef %bytes, i32 noundef %count) #2
   call void @DCFlushRangeNoSync(ptr noundef %bytes, i32 noundef %count) #2
+  call void @DCStoreRange(ptr noundef %bytes, i32 noundef %count) #2
   call void @DCStoreRangeNoSync(ptr noundef %bytes, i32 noundef %count) #2
   call void @DCInvalidateRange(ptr noundef %bytes, i32 noundef %count) #2
 '''
@@ -38,6 +40,10 @@ define void @DCFlushRange(ptr noundef %bytes, i32 noundef %count) {
   ret void
 }
 define void @DCFlushRangeNoSync(ptr noundef %bytes, i32 noundef %count) {
+  call void @GXPC_InvalidateRange(ptr %bytes, i32 %count)
+  ret void
+}
+define void @DCStoreRange(ptr noundef %bytes, i32 noundef %count) {
   call void @GXPC_InvalidateRange(ptr %bytes, i32 %count)
   ret void
 }
@@ -67,11 +73,11 @@ class HostLogCacheTests(unittest.TestCase):
     def test_preserves_typed_calls_and_normalizes_only_pinned_declaration(self):
         self.assertEqual(verify_imports('typed', TYPED), (
             TYPED, {'OSReport': 1, 'DCFlushRange': 1, 'DCFlushRangeNoSync': 1,
-                    'DCStoreRangeNoSync': 1, 'DCInvalidateRange': 1, 'colo_log': 1}, True))
+                    'DCStoreRange': 1, 'DCStoreRangeNoSync': 1, 'DCInvalidateRange': 1, 'colo_log': 1}, True))
         revised, counts, seen = verify_imports(LEGACY_UNIT, LEGACY)
         self.assertEqual(revised, LEGACY.replace('@DCFlushRange(...)', '@DCFlushRange(ptr, i32)'))
         self.assertEqual(counts, {'OSReport': 0, 'DCFlushRange': 1, 'DCFlushRangeNoSync': 0,
-                                  'DCStoreRangeNoSync': 0, 'DCInvalidateRange': 0, 'colo_log': 0})
+                                  'DCStoreRange': 0, 'DCStoreRangeNoSync': 0, 'DCInvalidateRange': 0, 'colo_log': 0})
         self.assertTrue(seen)
 
     def test_rejects_new_legacy_sites_and_incompatible_calls(self):

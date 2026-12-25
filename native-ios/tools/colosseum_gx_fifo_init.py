@@ -16,15 +16,17 @@ PROVIDER = 'orre_xd_GXInit'
 ABI = Signature(Scalar('ptr'), (Scalar('ptr'), Scalar('i32')))
 REFERENCE = re.compile(r'@(?:"GXInit"|GXInit(?![-\w.$]))')
 PIPE_TYPES = {'colo_wgpipe_i8': (Scalar('i8'), Scalar('i8', 'zeroext')),
-              'colo_wgpipe_i32': (Scalar('i32'), Scalar('i32'))}
+              'colo_wgpipe_i32': (Scalar('i32'), Scalar('i32')),
+              'colo_wgpipe_i16': (Scalar('i16'), Scalar('i16', 'zeroext'))}
 PIPE_CALLS = {
-    'hsd_pobj': (10, 6), 'hsd_displayfunc': (6, 3), 'hsd_shadow': (0, 3),
-    'game_gs_gfx_layer_exact_800D7230': (29, 11), 'game_psdisp': (5, 5), 'port_pbrfx': (4, 5),
+    'hsd_pobj': (10, 6, 3), 'hsd_displayfunc': (6, 3, 0), 'hsd_shadow': (0, 3, 0),
+    'game_gs_gfx_layer_exact_800D7230': (29, 11, 22), 'game_psdisp': (5, 5, 0), 'port_pbrfx': (4, 5, 0),
+    'dolphin_thp_THPDraw': (0, 0, 20),
 }
 
 
 def adapt_fifo_writes(unit, text):
-    expected = dict(zip(PIPE_TYPES, PIPE_CALLS.get(unit, (0, 0)), strict=True))
+    expected = dict(zip(PIPE_TYPES, PIPE_CALLS.get(unit, (0, 0, 0)), strict=True))
     renames = {}
     for name, (original, _) in PIPE_TYPES.items():
         refs = [line for line in text.splitlines() if re.search(r'@"?' + name + r'"?\b', line)]

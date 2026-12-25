@@ -1,13 +1,17 @@
 #include "runtime_core.h"
+#include "colosseum_boot_abi.h"
 #include <stdio.h>
 
 void orre_gc6e01_title_menu_requested(void) {
-    orre_xd_startup_diagnostic("GC6E01 タイトルメニュー0xAA 開始要求。");
+    const char *message = "GC6E01 タイトルメニュー0xAA 開始要求。";
+    orre_gc6e01_boot_trace(message);
+    orre_xd_startup_diagnostic(message);
 }
 
 void orre_gc6e01_title_menu_result(int32_t result) {
     char message[96];
     snprintf(message, sizeof message, "GC6E01 タイトルメニュー0xAA 選択処理から復帰（結果 %d）。", result);
+    orre_gc6e01_boot_trace(message);
     orre_xd_startup_diagnostic(message);
 }
 
@@ -26,5 +30,6 @@ void orre_gc6e01_title_cursor_changed(const void *window, int32_t previous) {
     if (current < 0 || current == previous) return;
     char message[96];
     snprintf(message, sizeof message, "GC6E01 タイトルメニュー0xAA 選択位置 %d→%d。", previous, current);
+    orre_gc6e01_boot_trace(message);
     orre_xd_startup_diagnostic(message);
 }

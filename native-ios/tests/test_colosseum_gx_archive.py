@@ -108,7 +108,7 @@ define internal void @textureInitGXObjects(ptr %gxTexObj, ptr %gxTlutObj, ptr %i
             for name in names:
                 self.assertEqual(result.count('@' + GS_TEXTURE_TARGETS[name] + '('), 2)
                 self.assertNotIn('@' + name + '(', result)
-        self.assertEqual(gate_unit('port_pbrfx', original, exports)[2], set(names))
+        self.assertEqual(gate_unit('unrelated', original, exports)[2], set(names))
         for replaced in (
             original.replace('i32 0, i32 0, i32 1)', 'i32 0, i32 0, i8 zeroext 1)'),
             original.replace('ptr noundef %arraydecay9,', 'ptr noundef %arraydecay,'),
@@ -198,10 +198,28 @@ define void @original(ptr %callback) {
         self.assertEqual(checked, {THP_INIT, 'orre_xd_GXInitTexObjLOD', 'orre_xd_GXLoadTexObj'})
         self.assertFalse(blocked)
         self.assertTrue(all(result.count('@' + name + '(') == 3 for name in checked))
-        self.assertEqual(gate_unit('port_pbrfx', original, exports)[2], raw)
+        self.assertEqual(gate_unit('unrelated', original, exports)[2], raw)
         with self.assertRaisesRegex(ValueError, 'フィールドまたは呼出順'):
             gate_unit(THP_TEXTURE_UNIT, original.replace('@GXLoadTexObj(ptr noundef %tobj2',
                                                          '@GXLoadTexObj(ptr noundef %tobj1'), exports)
+
+    def test_port_pbrfx_uses_only_its_native_stack_descriptor(self):
+        source = '''define internal void @set_state(ptr %image) {
+  %obj = alloca %struct.TexObj, align 4
+  call void @GXInitTexObj(ptr noundef %obj, ptr %image, i16 zeroext 8, i16 zeroext 8, i32 1, i32 0, i32 0, i8 zeroext 0)
+  call void @GXInitTexObjLOD(ptr noundef %obj, i32 0, i32 0, float 0.0, float 0.0, float 0.0, i8 zeroext 0, i8 zeroext 0, i32 0)
+  call void @GXLoadTexObj(ptr noundef %obj, i32 0)
+  ret void
+}
+'''
+        names = {'GXInitTexObj', 'GXInitTexObjLOD', 'GXLoadTexObj'}
+        self.assertEqual(gate_unit('port_pbrfx', source, ARCHIVE_ABI.keys()), (source, names, set()))
+        unrelated, checked, blocked = gate_unit('unknown', source, ARCHIVE_ABI.keys())
+        self.assertEqual(blocked, names)
+        self.assertFalse(checked)
+        self.assertNotEqual(unrelated, source)
+        with self.assertRaisesRegex(ValueError, 'フィールドまたは呼出順'):
+            gate_unit('port_pbrfx', source.replace('%struct.TexObj', '%struct.GXTexObj'), ARCHIVE_ABI.keys())
 
     def test_depth_texture_keeps_the_renderer_alias_local_to_the_hsd_pair(self):
         original = '''declare void @GXInitTexObj(ptr, ptr, i16 zeroext, i16 zeroext, i32, i32, i32, i8 zeroext)

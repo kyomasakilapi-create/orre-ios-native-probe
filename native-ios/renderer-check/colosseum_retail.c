@@ -30,7 +30,7 @@ int orre_gc6e01_retail_enter(OrreRuntime *runtime, OrreDiscReader *reader, const
 
     runtime->xd_diagnostic_mode = 1;
     runtime->xd_startup_diagnostic = host->stage;
-    runtime->xd_startup_call_failure = host->stage;
+    runtime->xd_startup_call_failure = host->call_failure ? host->call_failure : host->stage;
     runtime->xd_startup_context = host->context;
 
     const uint32_t address = orre_guest_low_alloc(window, 0x1000);

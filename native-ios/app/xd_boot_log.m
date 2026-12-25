@@ -14,7 +14,7 @@ enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 
        JapaneseLimit = 60000, WidthHistoryLimit = 3, WidthArchiveLength = 24000, CheckpointBytes = 768 * 1024, ReportBytes = 1024 * 1024 };
 
 // The first record is placed atomically before starting UIKit or the game thread.
-enum { ColosseumJournalRows = 64, ColosseumJournalRowBytes = 384,
+enum { ColosseumJournalRows = 64, ColosseumJournalRowBytes = 704,
        ColosseumJournalBytes = (ColosseumJournalRows + 1) * ColosseumJournalRowBytes };
 static atomic_int colosseumJournalFd = -1;
 static atomic_uint colosseumJournalRows;

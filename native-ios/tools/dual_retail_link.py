@@ -21,6 +21,9 @@ SHARED = {
        for name in ('xd_fifo', 'xd_fifo_sdk')},
     **{f'gx-fifo-init-provider/{name}.o': f'core_{name}.o'
        for name in ('guest_stack', 'guest_stack_arm64')},
+    'thp-providers/xd_thp.o': 'core_xd_thp.o',
+    'thp-providers/THPDec.o': 'sms_thp_THPDec.o',
+    'thp-providers/THPAudio.o': 'sms_thp_THPAudio.o',
     'guest_bridge.o': 'renderer-check_guest_bridge.o',
     'xd_ai_apple.o': 'core_xd_ai_apple.o',
     'xd_pad_apple.o': 'core_xd_pad_apple.o',
