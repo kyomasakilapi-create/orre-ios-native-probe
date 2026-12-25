@@ -1,6 +1,6 @@
 # Orre iPhone 移植の進捗
 
-## build 59のコロシアムVI起動停止（build 60候補）
+## build 60のコロシアム起動修正
 
 - iPhoneのbuild 59は原作入口から `HSD_VIInit` に進み、最初の再走査コールバック登録でSIGABRT。配布済みMach-OのUUIDを実機ログと照合し、`HSD_VIInit+432` に `VISetPreRetraceCallback` の呼び出しを確認した。
 - 固定版の呼出しは `801BFF18`（`void(uint32_t)`）を渡す。build 59の製品関数表にはこの行と後段の `801BFD10` がなく、`video.c` の未登録チェックが停止条件だった。全体表には両方存在したが、製品表はデッドストリップ後に残った関数だけを採用していた。
@@ -12,9 +12,11 @@
 - 最初のMac検証ではコロシアムの合成再走査・入力、未登録時のSIGABRT、XDのMetal起動と合成カードは合格した。製品リンクの前処理で、入力APIの接続検査がリストを集合の差分に渡して停止した。リストを受け取れる包含検査へ直し、同じ合格条件で再検査する。
 - ローカルで追加領域を適用した1,633単位を再生成した。Metal・Apple SDKを省いた厳格リンクの差分で、新たに到達する参照は共有DVDの `DVDReadAsync` と標準ライブラリの `strcpy` だった。無料macOS 26の割り当て待ちが続いたため、コードが同じ `0f8c924` を無料macOS 15の候補にも投入した。 [macOS 15の検証候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51795935587)
 - 修正版 `0cadd33` はローカルで固定版の共有ランタイムと原作側の呼出しを再照合し、32件ずつのARM64オブジェクトを生成した。再検査を無料Macへ投入した。 [Mac再検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51794927035)
-- ローカルで未解決のAppleフレームワークを含まない比較用Mach-Oのシンボル表を検査した。デッドストリップ後に残った起動コールバックは変更前0件、変更後7件だった。このMach-Oは起動・配布に使わない。
-- 修正後のmacOS 26は、GitHubがARM64ランナーを割り当てられず実行前に終了した。現在の再開位置はmacOS 15の無ディスク・実機向け厳格リンクの結果待ち。 [macOS 26の容量不足](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51794927035) [macOS 15の候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51795935587)
-- 次にやること：再検査でXD回帰・二作品の厳格リンク・非公開配布を確認し、配布IPAに7件が残ったことを読み戻して照合する。その後iPhoneでG1とタイトル入力を確認する。
+- Appleフレームワークを省いたローカルの比較リンクで、デッドストリップ後に残った起動コールバックは変更前0件、変更後7件だった。
+- 修正後のmacOS 26は、GitHubがARM64ランナーを割り当てられず実行前に終了した。macOS 15で検証を続けた。 [macOS 26の容量不足](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51794927035) [macOS 15の候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51795935587)
+- ソース `0f8c924` の無料Mac Actionsに合格した。二作品の実機向け厳格リンクは未解決0・重複0。GC6E01の合成再走査と入力、XDの無ディスク90秒、合成日本語・フィールド保存枠・DMA回帰を確認した。 [Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51795935587)
+- 本人専用の非公開リポジトリからIPAを読み戻し、未署名のiPhone arm64・build 60・ZIP CRC・SHA-256を照合した。4,928,335バイト、SHA-256 `80000a4889a8938d7859b7a15183972f97ef992635752500c78202c916d98980`。製品のDOL関数表2,351件に、修正した7件のアドレス・関数名・ABIを確認した。 [本人専用のbuild 60 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5f0b2f4adcd69560a435b17346b6368357e1232e/builds/expanded-retail/0.1.2-b60-0f8c92497ba8-80000a4889a8/OrreAssetFreeProbe-0.1.2-b60-unsigned.ipa) [検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/5f0b2f4adcd69560a435b17346b6368357e1232e/builds/expanded-retail/0.1.2-b60-0f8c92497ba8-80000a4889a8/build-report.json)
+- 次にやること：iPhoneでG1のタイトル表示とタイトルメニューの十字キー入力を確認する。止まった場合は「GC6E01 起動記録」の末尾と同時刻の `OrreAssetFreeProbe-*.ips` を照合する。GC6J01による日本語表示とG2〜G4はG1の確認後に進める。
 
 ## build 58実機強制終了と記録の回収（build 59）
 
