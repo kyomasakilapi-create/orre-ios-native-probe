@@ -355,6 +355,8 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                     command, directory, scoped, True, apple_options=apple_options,
                     roots=subset_roots, name='boot-title-retained-registry')
                 result['boot_title_with_retained_registry']['dol_entries'] = summary['dol_entries']
+                result['boot_title_with_retained_registry']['required_addresses_absent_from_discovery'] = (
+                    summary['required_addresses_absent_from_discovery'])
                 result['boot_title_with_retained_registry']['with_extra_image'] = bool(complete_boot)
                 if extra:
                     product = isolate_retail_objects(scoped, directory / 'retail-namespace')

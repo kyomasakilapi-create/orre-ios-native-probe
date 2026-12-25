@@ -8,7 +8,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from audit_colosseum_gxvi import collect_imports
 from build_colosseum_aliases import bindings
-from build_colosseum_registry import rel_layout_source
+from build_colosseum_registry import rel_layout_source, retained_dol_registry
 from build_colosseum_rel_hooks import adapt_rel_resources
 from colosseum_boot_providers import bind_early_clear, bind_floor_table
 from colosseum_gx_state import adapt_imports
@@ -19,6 +19,7 @@ from colosseum_thread_abi import normalize_thread_abi
 from colosseum_boot_callbacks import (BOOT_CALLBACKS, GS_EXIT_ADDRESS, GS_EXIT_UNIT, check_boot_callbacks,
                                      check_boot_registration_sites)
 from colosseum_g1_hooks import GAPP_LOOPS, bind_gapp_dispatch, bind_gapp_retrace
+from colosseum_ipa_registry import REQUIRED_ENTRIES
 from extra_data import packed_bytes
 from native_test_support import native_tools
 from prepare_static_link import keep_colosseum_hsd
@@ -42,6 +43,14 @@ class ColosseumStaticTests(unittest.TestCase):
         entries[0x801BFF18] = ('HSD_VIPreRetraceCB', Signature(Scalar('void'), (Scalar('ptr'),)))
         with self.assertRaisesRegex(ValueError, '801bff18'):
             check_boot_callbacks(entries)
+
+    def test_retained_registry_uses_explicit_references_for_numeric_callbacks(self):
+        entries = {**REQUIRED_ENTRIES, 0x80008000: ('discovered', 'v'), 0x80008004: ('outside_scope', 'v')}
+        observed = {'discovered', 'colo_game_main'}
+        retained, missing = retained_dol_registry(entries, observed)
+        self.assertEqual(retained, {key: value for key, value in entries.items() if key != 0x80008004})
+        self.assertEqual(missing, sorted(REQUIRED_ENTRIES.keys() - {0x800055E0}))
+        self.assertNotIn(0x80008004, missing)
 
     def test_boot_registration_reads_only_verified_guest_callbacks(self):
         callback = 0x800f8268

@@ -104,6 +104,16 @@ def rel_functions_source(layouts):
     return '\n'.join(lines) + '\n'
 
 
+def retained_dol_registry(entries, live_symbols):
+    # The first native link discovers direct reachability. The original game
+    # registers these callbacks as guest words, so keep explicit relocations in
+    # the final table even if nm omits a callback from that discovery link.
+    required = BOOT_CALLBACKS.keys() | {0x800055E0, CALLBACK_ADDRESS, DECREMENTER_ADDRESS}
+    missing = sorted(address for address in required if entries[address][0] not in live_symbols)
+    retained = {address: row for address, row in entries.items() if address in required or row[0] in live_symbols}
+    return retained, missing
+
+
 def build(root, clang=None, output=None, *, live_symbols=None):
     root = root.resolve()
     directory = root / 'build'
@@ -173,13 +183,14 @@ def build(root, clang=None, output=None, *, live_symbols=None):
     if dol.get(DECREMENTER_ADDRESS) != (DECREMENTER_HANDLER, DECREMENTER_ABI):
         raise ValueError('固定版GC6E01のDecrementer例外処理入口を登録できません')
     all_dol_entries = len(dol)
-    if live_symbols is not None:
-        # The diagnostic table keeps only code already retained by a strict link.
-        # An unseen indirect target remains a lookup failure.
-        dol = {address: entry for address, entry in dol.items() if entry[0] in live_symbols}
-        if not {0x800055E0, CALLBACK_ADDRESS, DECREMENTER_ADDRESS} <= dol.keys():
-            raise ValueError('起動用の関数表に入口または例外処理がありません')
     check_boot_callbacks(dol)
+    absent_from_discovery = []
+    if live_symbols is not None:
+        dol, absent_from_discovery = retained_dol_registry(dol, live_symbols)
+        check_boot_callbacks(dol)
+        if absent_from_discovery:
+            print('GC6E01 予備リンクの記号一覧にない起動関数: ' +
+                  ', '.join(f'{address:08x}/{dol[address][0]}' for address in absent_from_discovery))
     # REL入口はDOL関数表から分け、実行時はロード済みのモジュールだけを検索する。
     for name, layout in modules.items():
         entries = {unique[address][0]: address for address in module_candidates[name] & unique.keys()
@@ -209,6 +220,7 @@ def build(root, clang=None, output=None, *, live_symbols=None):
 
     summary = {'disc_id': 'GC6E01', 'dol_entries': len(dol), 'all_dol_candidates': all_dol_entries,
                'boot_callbacks_checked': len(BOOT_CALLBACKS), 'boot_callbacks_missing': 0,
+               'required_addresses_absent_from_discovery': absent_from_discovery,
                'rel_candidates': len(unique) - all_dol_entries,
                'ambiguous_addresses': sorted(address for address, names in candidates.items() if len(names) > 1),
                'unsupported_addresses': sorted(unsupported), 'address_refs_without_provider': sorted(uses - unique.keys())}

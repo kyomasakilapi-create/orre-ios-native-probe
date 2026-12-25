@@ -20,6 +20,11 @@ def report_failure_location(output):
     for line in output.decode('utf-8', errors='replace').splitlines():
         if re.fullmatch(r'ValueError: GC6E01 共有ABI [\w/.$-]+: [ぁ-んァ-ヶ一-龯・ー]+[。]?', line):
             print(line, flush=True)
+        elif re.fullmatch(r'(?:ValueError: GC6E01の起動用コールバックが未登録または型不一致です: '
+                          r'[0-9a-f]{8} [-\w.$]+ [a-zA-Z]+|'
+                          r'GC6E01 予備リンクの記号一覧にない起動関数: '
+                          r'[0-9a-f]{8}/[-\w.$]+(?:, [0-9a-f]{8}/[-\w.$]+)*)', line, re.ASCII):
+            print(line, flush=True)
         elif gx.fullmatch(line):
             print(line, flush=True)
         elif location := compiler.match(line):
@@ -43,6 +48,8 @@ def link_summary(result):
     if scope := result.get('boot_title_with_retained_registry'):
         image = '含む' if scope.get('with_extra_image') else '別検査'
         lines.append(f'起動・タイトルのリンクで生存したDOL関数の登録: {scope["dol_entries"]}件、追加領域 {image}')
+        if required := scope.get('required_addresses_absent_from_discovery'):
+            lines.append('製品表に実参照で保持した起動先: ' + ', '.join(f'{address:08x}' for address in required))
     return lines
 
 

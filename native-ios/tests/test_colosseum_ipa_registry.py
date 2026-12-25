@@ -15,13 +15,14 @@ EXPECTED = {0x80000100: ('first', 'v'), 0x80000104: ('second', 'vi')}
 TABLE = 0x100
 TEXT = 0x200
 STRINGS = 0x300
-SYMBOLS = (b'_orre_colosseum_functions', b'_orre_colosseum_function_count', b'_first', b'_orre_gc6_native_second')
+SYMBOLS = (b'_orre_colosseum_functions', b'_orre_colosseum_function_count',
+           b'_first', b'_orre_gc6_native_second', b'_second')
 
 
 def image(chained=True):
     names = b'\0'
     symbols = bytearray()
-    for name, location in zip(SYMBOLS, (TABLE, TABLE + 2 * ROW.size, TEXT, TEXT + 4), strict=True):
+    for name, location in zip(SYMBOLS, (TABLE, TABLE + 2 * ROW.size, TEXT, TEXT + 4, TEXT + 28), strict=True):
         symbols.extend(NLIST.pack(len(names), 0x0F, 1, 0, BASE + location))
         names += name + b'\0'
     strings = STRINGS + len(symbols)
@@ -52,6 +53,7 @@ class IpaRegistryTests(unittest.TestCase):
             (TABLE + ROW.size, '<I', 0x80000108, '不足'),
             (TABLE + ROW.size, '<I', 0x80000100, '重複'),
             (TABLE + 8, '<Q', TEXT + 4, '接続先'),
+            (TABLE + ROW.size + 8, '<Q', TEXT + 28, '接続先'),
             (TABLE + 32, '<Q', TEXT + 23, 'ABI'),
             (TABLE + 8, '<Q', 0, '空'),
             (TABLE + ROW.size * 2, '<Q', 3, '件数'),

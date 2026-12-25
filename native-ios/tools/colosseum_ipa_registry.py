@@ -125,8 +125,8 @@ def verify_ipa_boot_registry(data, expected_count, required=REQUIRED_ENTRIES):
             continue
         name, abi = required[address]
         raw = name.encode('ascii')
-        native = (table.symbols.get(b'_' + raw), table.symbols.get(b'_orre_gc6_native_' + raw))
-        if (resolved not in native or table.label(name_ptr) != name or
+        native = table.symbols.get(b'_orre_gc6_native_' + raw, table.symbols.get(b'_' + raw))
+        if (resolved != native or table.label(name_ptr) != name or
                 (table.label(abi_ptr) if abi_ptr else None) != abi):
             raise ValueError(f'GC6E01の実行ファイルの起動関数の接続先またはABIが一致しません: {address:08x} {name}')
         checked.add(address)
