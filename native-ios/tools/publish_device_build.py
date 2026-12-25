@@ -16,11 +16,14 @@ TARGET='git@github.com:kyomasakilapi-create/orre-ios-device-builds.git'
 
 def validate_retail(ipa, value):
     from build_ios_retail import BUILD, BUNDLE_FILES, BUNDLE_ID, IPA_NAME, VERSION, inspect_ipa
+    from colosseum_ipa_registry import REQUIRED_ENTRIES
+    dual = value.get('二作品の厳格リンク', {})
+    checked_count = dual.get('GC6E01登録DOL関数') if BUILD == '61' else None
     source = os.environ.get('GITHUB_SHA', '')
     if (not re.fullmatch(r'[0-9a-f]{40}', source) or value['ソースコミット'] != source
             or (value['版'], value['ビルド番号'], value['バンドルID']) != (VERSION, BUILD, BUNDLE_ID)
             or (BUILD in ('57', '58', '59', '60', '61') and not (
-                (dual := value.get('二作品の厳格リンク', {})).get('GC6E01生成単位') == 1633
+                dual.get('GC6E01生成単位') == 1633
                 and dual.get('共有Metalアーカイブ') == 1
                 and dual.get('未解決') == dual.get('重複') == 0))
             or value['成功'] is not True or value['原作ROMの入力'] is not False
@@ -49,7 +52,10 @@ def validate_retail(ipa, value):
             or not value['Mac合成ディスク試験']['DVD制御と非同期読み込み'].startswith('時刻・アリーナ・割り込み・DVD同期/非同期通知')
             or value['同梱ファイル'] != sorted(BUNDLE_FILES)
             or ipa.name != IPA_NAME
-            or inspect_ipa(ipa) != value['実行ファイルSHA256']):
+            or (BUILD == '61' and (checked_count is None
+                or dual.get('IPA内のGC6E01起動関数照合') != len(REQUIRED_ENTRIES)
+                or dual.get('IPA内のGC6E01起動関数不足') != 0))
+            or inspect_ipa(ipa, colosseum_dol_entries=checked_count) != value['実行ファイルSHA256']):
         raise RuntimeError('iPhone向け原作起動候補の検証記録が一致しません')
     return Path('builds/expanded-retail') / f"{VERSION}-b{BUILD}-{source[:12]}-{value['IPA SHA256'][:12]}"
 

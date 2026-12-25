@@ -24,6 +24,7 @@ MAIN_SITES = {
         ('GSgfxInit__FP15_GSgfxInitParms', 1, 'GX・VIの設定'),
         ('GStextureInit', 1, '描画資源の初期化'),
         ('GSinputInit', 1, '入力の初期化'),
+        ('GSgappInit', 1, 'GSgappの待機・再走査の登録'),
         ('GSresInit', 1, 'リソース管理の初期化'),
         ('GSmsgInit', 1, 'メッセージと音声資源の初期化'),
         ('GSthreadCreate', 1, 'ゲームタスクの登録'),

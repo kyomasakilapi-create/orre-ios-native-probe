@@ -1742,10 +1742,14 @@ static NSString *thermalLabel(NSProcessInfoThermalState state) {
         const BOOL crossedBackground = background || backgroundGeneration != lastReportedBackground;
         if (controller->_diagnostics && !crossedBackground && (stageMs >= 1000 || stalled) &&
             (!producerStalled || stage != previousStage)) {
-            [bootLog() recordPhase:[NSString stringWithFormat:
-                @"停止診断｜%u秒 処理 %@ 継続 %llums ／ 前回の計測 %u秒 ／ 映像通知 %u",
-                now, !stage ? @"FIFO外" : stage <= std::size(renderStages) ? renderStages[stage - 1] : @"不明",
-                static_cast<unsigned long long>(stageMs), producer, controller->_videoCallbacks.load()]];
+            NSString *operation = !stage ? @"FIFO外" : stage <= std::size(renderStages) ? renderStages[stage - 1] : @"不明";
+            NSString *detail = [NSString stringWithFormat:
+                @"停止診断｜%u秒 処理 %@ 継続 %llums ／ 前回の計測 %u秒 ／ 映像通知 %llu ／ UIKit反映 %llu",
+                now, operation, static_cast<unsigned long long>(stageMs), producer,
+                static_cast<unsigned long long>(controller->_videoCallbacks.load()),
+                static_cast<unsigned long long>(controller->_uiFrames.load())];
+            if (controller->_colosseum) orre_gc6e01_boot_trace(detail.UTF8String);
+            [bootLog() recordPhase:detail];
             [controller recordMemoryAt:@"描画停止中" kind:OrreBootMemoryPeriodic];
         }
         previousStage = stage;

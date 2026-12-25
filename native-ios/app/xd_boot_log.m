@@ -2,7 +2,7 @@
 #import <ImageIO/ImageIO.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <stdatomic.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
@@ -16,8 +16,9 @@ enum { TextLimit = 120000, VideoTextLimit = 112000, FrameLimit = 7, JPEGBytes = 
 // The first record is placed atomically before starting UIKit or the game thread.
 enum { ColosseumJournalRows = 64, ColosseumJournalRowBytes = 704,
        ColosseumJournalBytes = (ColosseumJournalRows + 1) * ColosseumJournalRowBytes };
-static atomic_int colosseumJournalFd = -1;
-static atomic_uint colosseumJournalRows;
+static pthread_mutex_t colosseumJournalLock = PTHREAD_MUTEX_INITIALIZER;
+static int colosseumJournalFd = -1;
+static unsigned colosseumJournalRows;
 static uint64_t colosseumJournalStartMs;
 
 static uint64_t bootJournalMilliseconds(void) {
@@ -27,24 +28,31 @@ static uint64_t bootJournalMilliseconds(void) {
 }
 
 void OrreWriteColosseumBootStage(const char *stage) {
-    const int fd = atomic_load_explicit(&colosseumJournalFd, memory_order_acquire);
-    if (fd < 0 || !stage || atomic_fetch_add_explicit(&colosseumJournalRows, 1, memory_order_relaxed) >= ColosseumJournalRows)
-        return;
-    const uint64_t now = bootJournalMilliseconds();
-    const uint64_t elapsed = now >= colosseumJournalStartMs ? now - colosseumJournalStartMs : 0;
-    char line[ColosseumJournalRowBytes];
-    const int length = snprintf(line, sizeof line, "%llu.%03llu %s\n",
-        (unsigned long long)(elapsed / 1000), (unsigned long long)(elapsed % 1000), stage);
-    if (length < 1 || (size_t)length >= sizeof line) return;
-    ssize_t written;
-    do { written = write(fd, line, (size_t)length); } while (written < 0 && errno == EINTR);
-    // Backend writes stop on failure so a partial line cannot merge with a later checkpoint.
-    if (written != length) atomic_store_explicit(&colosseumJournalRows, ColosseumJournalRows, memory_order_relaxed);
+    if (!stage) return;
+    pthread_mutex_lock(&colosseumJournalLock);
+    if (colosseumJournalFd >= 0 && colosseumJournalRows < ColosseumJournalRows) {
+        const uint64_t now = bootJournalMilliseconds();
+        const uint64_t elapsed = now >= colosseumJournalStartMs ? now - colosseumJournalStartMs : 0;
+        char line[ColosseumJournalRowBytes];
+        const int length = snprintf(line, sizeof line, "%llu.%03llu %s\n",
+            (unsigned long long)(elapsed / 1000), (unsigned long long)(elapsed % 1000), stage);
+        if (length > 0 && (size_t)length < sizeof line) {
+            ssize_t written;
+            do { written = write(colosseumJournalFd, line, (size_t)length); } while (written < 0 && errno == EINTR);
+            // Stop at a partial line so a later checkpoint cannot merge with it.
+            colosseumJournalRows = written == length ? colosseumJournalRows + 1 : ColosseumJournalRows;
+        }
+    }
+    pthread_mutex_unlock(&colosseumJournalLock);
 }
 
 void OrreFinishColosseumBootJournal(void) {
-    const int fd = atomic_exchange_explicit(&colosseumJournalFd, -1, memory_order_acq_rel);
-    if (fd >= 0) close(fd);
+    pthread_mutex_lock(&colosseumJournalLock);
+    if (colosseumJournalFd >= 0) {
+        close(colosseumJournalFd);
+        colosseumJournalFd = -1;
+    }
+    pthread_mutex_unlock(&colosseumJournalLock);
 }
 
 void OrreScheduleBootProgress(dispatch_queue_t queue, void (^checkpoint)(NSUInteger)) {
@@ -263,18 +271,22 @@ static NSString *EscapeHTML(NSString *value) {
 }
 
 - (BOOL)beginColosseumBootJournalForBuild:(NSString *)build {
-    if (atomic_load_explicit(&colosseumJournalFd, memory_order_acquire) >= 0) return NO;
     NSURL *url = self.colosseumJournalURL;
     NSString *initial = [NSString stringWithFormat:@"GC6E01 起動記録 ／ build %@ ／ %@\n0.000 起動操作を受理\n", build, NSDate.date];
     NSData *header = [initial dataUsingEncoding:NSUTF8StringEncoding];
-    if (header.length >= ColosseumJournalRowBytes || ![header writeToURL:url options:NSDataWritingAtomic error:NULL])
-        return NO;
-    const int fd = open(url.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CLOEXEC);
-    if (fd < 0) return NO;
-    colosseumJournalStartMs = bootJournalMilliseconds();
-    atomic_store_explicit(&colosseumJournalRows, 0, memory_order_relaxed);
-    atomic_store_explicit(&colosseumJournalFd, fd, memory_order_release);
-    return YES;
+    pthread_mutex_lock(&colosseumJournalLock);
+    BOOL opened = NO;
+    if (colosseumJournalFd < 0 && header.length < ColosseumJournalRowBytes &&
+        [header writeToURL:url options:NSDataWritingAtomic error:NULL]) {
+        colosseumJournalFd = open(url.fileSystemRepresentation, O_WRONLY | O_APPEND | O_CLOEXEC);
+        if (colosseumJournalFd >= 0) {
+            colosseumJournalStartMs = bootJournalMilliseconds();
+            colosseumJournalRows = 0;
+            opened = YES;
+        }
+    }
+    pthread_mutex_unlock(&colosseumJournalLock);
+    return opened;
 }
 
 - (NSString *)colosseumJournal {

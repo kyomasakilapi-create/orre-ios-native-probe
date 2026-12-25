@@ -9,7 +9,7 @@ from colosseum_boot_trace import EARLY_OS_SITES, add_boot_trace
 from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_RETURN, DECREMENTER_RETURN_ABI, DECREMENTER_SETTER,
                                  ERROR_ADAPTER, SETTER_ABI as ERROR_SETTER_ABI, normalize_decrementer_return,
                                  normalize_error_handler)
-from colosseum_g1_hooks import (GAPP_UNIT, OPTIONAL_HOOKS, SCRIPT_UNITS, STOCK_CALLS, bind_gapp_dispatch,
+from colosseum_g1_hooks import (GAPP_UNIT, OPTIONAL_HOOKS, SCRIPT_UNITS, STOCK_CALLS, bind_gapp_dispatch, bind_gapp_retrace,
                                 remove_unavailable_optional_hooks, restore_retail_script_dispatch, select_retail_calls)
 from colosseum_input_abi import (INPUT_UNITS, MOTOR_PROVIDER, RESET_PROVIDER, normalize_input_abi,
                                 normalize_motor_abi, normalize_pad_probe, normalize_pad_reset)
@@ -279,7 +279,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             if g1_matrix and unit == CARD_INIT_UNIT:
                 text = normalized[unit] = bind_unmounted_card(text)
             if g1_matrix and unit == GAPP_UNIT:
-                text = normalized[unit] = bind_gapp_dispatch(text)
+                text = normalized[unit] = bind_gapp_retrace(bind_gapp_dispatch(text))
             if g1_matrix and unit in STOCK_CALLS:
                 text = normalized[unit] = select_retail_calls(unit, text)
             if g1_matrix and unit in SCRIPT_UNITS:

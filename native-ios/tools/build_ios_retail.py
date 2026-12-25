@@ -198,7 +198,7 @@ def copy_licenses(app, root, renderer_source, renderer_build):
     (app / 'KHRONOS_GL_NOTICE.txt').write_text('\n'.join(blocks), encoding='utf-8')
 
 
-def inspect_ipa(ipa):
+def inspect_ipa(ipa, *, colosseum_dol_entries=None):
     with zipfile.ZipFile(ipa) as archive:
         names = archive.namelist()
         if len(names) != len(BUNDLE_FILES) or set(names) != {PREFIX + name for name in BUNDLE_FILES} or archive.testzip():
@@ -227,6 +227,9 @@ def inspect_ipa(ipa):
         at += length
     if not ios or at != 32 + size:
         raise RuntimeError('Mach-Oの対象が実機iOSと一致しません')
+    if colosseum_dol_entries is not None:
+        from colosseum_ipa_registry import verify_ipa_boot_registry
+        verify_ipa_boot_registry(data, colosseum_dol_entries)
     return hashlib.sha256(data).hexdigest()
 
 
@@ -286,7 +289,8 @@ def build(root, zstd, renderer_source, renderer_build, output, colosseum_root=No
     with zipfile.ZipFile(ipa, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for name in sorted(BUNDLE_FILES):
             archive.write(app / name, PREFIX + name)
-    executable_hash = inspect_ipa(ipa)
+    executable_hash = inspect_ipa(
+        ipa, colosseum_dol_entries=dual['GC6E01登録DOL関数'] if dual else None)
     report = {'成功': True, '版': VERSION, 'ビルド番号': BUILD, 'バンドルID': BUNDLE_ID,
               'ソースコミット': os.environ.get('GITHUB_SHA', ''), 'Xcode': run('xcodebuild', '-version'),
               '実機向け厳格リンク未解決数': strict['未解決シンボル数'], '原作の静的生成単位数': strict['入力単位数'],
@@ -296,7 +300,10 @@ def build(root, zstd, renderer_source, renderer_build, output, colosseum_root=No
               'IPAバイト数': ipa.stat().st_size, 'IPA SHA256': hashlib.sha256(ipa.read_bytes()).hexdigest(),
               '実行ファイルSHA256': executable_hash}
     if dual:
-        report['二作品の厳格リンク'] = dual | {'未解決': 0, '重複': 0, '原作の実機起動': '未実施'}
+        from colosseum_ipa_registry import REQUIRED_ENTRIES
+        report['二作品の厳格リンク'] = dual | {'未解決': 0, '重複': 0, '原作の実機起動': '未実施',
+                                      'IPA内のGC6E01起動関数照合': len(REQUIRED_ENTRIES),
+                                      'IPA内のGC6E01起動関数不足': 0}
     (reports / REPORT_NAME).write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(f'{VERSION} build {BUILD} のIPA検査に合格しました。', flush=True)
 

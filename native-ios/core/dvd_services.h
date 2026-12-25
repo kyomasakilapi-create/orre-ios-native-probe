@@ -19,7 +19,7 @@ struct OrreDvd {
     uint32_t disc_entries, next_entry;
     OrreDvdOverlay *overlays;
     OrreDvdHandle handles[ORRE_DVD_HANDLES];
-    uint32_t serial;
+    uint32_t serial, startup_trace;
     size_t pending;
     int initialized, auto_fatal;
 };

@@ -64,7 +64,7 @@ DVD_IMPORTS = {
     'orre_write_be32', 'orre_dispatch_lookup',
     'orre_disc_reader_entry', 'orre_disc_reader_find', 'orre_guest_checked',
     'orre_guest_string', 'orre_read_be32', 'orre_runtime_poll', 'orre_disc_reader_read',
-    'orre_runtime_work_begin', 'orre_runtime_work_end',
+    'orre_runtime_work_begin', 'orre_runtime_work_end', 'orre_gc6e01_boot_trace', 'snprintf', '__snprintf_chk',
     'OSDisableInterrupts', 'OSRestoreInterrupts',
 }
 

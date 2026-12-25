@@ -18,7 +18,7 @@ from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imp
 from colosseum_thread_abi import normalize_thread_abi
 from colosseum_boot_callbacks import (BOOT_CALLBACKS, GS_EXIT_ADDRESS, GS_EXIT_UNIT, check_boot_callbacks,
                                      check_boot_registration_sites)
-from colosseum_g1_hooks import bind_gapp_dispatch
+from colosseum_g1_hooks import GAPP_LOOPS, bind_gapp_dispatch, bind_gapp_retrace
 from extra_data import packed_bytes
 from native_test_support import native_tools
 from prepare_static_link import keep_colosseum_hsd
@@ -83,13 +83,30 @@ entry:
   ret void
 }
 '''
+        source = ''.join(source.replace('@GSgappUpdate(', '@' + name + '(') for name in GAPP_LOOPS)
         result = bind_gapp_dispatch(source)
+        self.assertEqual(result.count('call void @orre_gc6e01_gapp_dispatch('), len(GAPP_LOOPS))
         self.assertIn('@orre_gc6e01_gapp_dispatch(ptr %task, i32 noundef %id, ptr noundef %arg)', result)
         self.assertNotIn('@colo_fn(', result)
         with self.assertRaisesRegex(ValueError, '旧呼出し'):
             bind_gapp_dispatch(source.replace('ptr noundef %arg', 'i32 noundef %arg'))
         with self.assertRaisesRegex(ValueError, '変換後'):
             bind_gapp_dispatch(source.replace('  ret void', '  call void %logic() #1\n  ret void'))
+
+    def test_gapp_retrace_stores_the_validated_word(self):
+        source = '''define void @GSgappInit() {
+entry:
+  %base = load i64, ptr @orre_guest_base, align 8
+  %value = add i64 %base, 2148527008
+  %ptr = inttoptr i64 %value to ptr
+  call void @fn_800D30A0(ptr noundef %ptr) #1
+  ret void
+}
+declare dso_local void @fn_800D30A0(ptr noundef) #0
+'''
+        self.assertIn('call void @fn_800D30A0(i32 noundef 2148527008)', bind_gapp_retrace(source))
+        with self.assertRaisesRegex(ValueError, 'ゲスト番地'):
+            bind_gapp_retrace(source.replace('2148527008', '2148527012'))
 
     def test_floor_table_void_call_must_discard_the_old_result(self):
         source = '''define void @mainGameThread(ptr %table, i32 %count) {

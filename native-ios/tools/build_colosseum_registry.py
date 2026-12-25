@@ -10,7 +10,7 @@ import subprocess
 from audit_colosseum_link import prepared_objects
 from colosseum_error_abi import (CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, DECREMENTER_ABI,
                                  DECREMENTER_ADDRESS, DECREMENTER_HANDLER, UNIT as CALLBACK_UNIT)
-from colosseum_boot_callbacks import SITE_UNITS, check_boot_callbacks, check_boot_registration_sites
+from colosseum_boot_callbacks import BOOT_CALLBACKS, SITE_UNITS, check_boot_callbacks, check_boot_registration_sites
 from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
@@ -207,7 +207,9 @@ def build(root, clang=None, output=None, *, live_symbols=None):
         source.write_text(generated, encoding='utf-8')
         subprocess.run([*flags, '-c', source, '-o', source.with_suffix('.o')], check=True)
 
-    summary = {'disc_id': 'GC6E01', 'dol_entries': len(dol), 'rel_candidates': len(unique) - all_dol_entries,
+    summary = {'disc_id': 'GC6E01', 'dol_entries': len(dol), 'all_dol_candidates': all_dol_entries,
+               'boot_callbacks_checked': len(BOOT_CALLBACKS), 'boot_callbacks_missing': 0,
+               'rel_candidates': len(unique) - all_dol_entries,
                'ambiguous_addresses': sorted(address for address, names in candidates.items() if len(names) > 1),
                'unsupported_addresses': sorted(unsupported), 'address_refs_without_provider': sorted(uses - unique.keys())}
     (output / 'rel_candidates.json').write_text(json.dumps(rel_manifest, indent=2) + '\n', encoding='utf-8')

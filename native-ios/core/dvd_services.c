@@ -1,6 +1,10 @@
 #include "dvd_services.h"
 #include <stdlib.h>
 #include <string.h>
+#if defined(ORRE_GC6E01_COMPLETIONS)
+#include "colosseum_boot_abi.h"
+#include <stdio.h>
+#endif
 #ifdef ORRE_XD_ASSET_PACKS
 void colo_pokemon_packs_init(void);
 void colo_pokemon_packs_open(int32_t entry);
@@ -274,13 +278,34 @@ int32_t DVDClose(void *pointer) {
     if(!h || h->pending) return 0;
     memset(info,0,0x3c); *h=(OrreDvdHandle){0}; return 1;
 }
+#if defined(ORRE_GC6E01_COMPLETIONS)
+enum { TraceRead = 1, TraceReadResult = 2, TraceQueued = 4, TraceDelivered = 8, TraceRejection = 16 };
+
+static void trace_dvd(OrreDvd *dvd, uint32_t flag, const char *phase, int32_t value, uint32_t callback) {
+    if (!dvd->runtime->xd_diagnostic_mode || dvd->startup_trace & flag) return;
+    dvd->startup_trace |= flag;
+    char message[160];
+    snprintf(message, sizeof message, "GC6E01 DVD｜%s ／ 値=%d ／ 完了先=%08x", phase, value, callback);
+    orre_gc6e01_boot_trace(message);
+}
+#endif
+
 static int32_t read_file(OrreDvdHandle *h,unsigned char *info,void *pointer,int32_t length,int32_t offset) {
     if(length<0 || offset<0 || orre_read_be32(info+0x30)!=h->offset || orre_read_be32(info+0x34)!=h->size) return -1;
     uint32_t n=(uint32_t)offset>=h->size ? 0 : h->size-(uint32_t)offset;
     if(n>(uint32_t)length) n=(uint32_t)length;
     uint32_t address=0; void *buffer=NULL;
     if(n && !(buffer=orre_guest_checked(current->runtime->window,pointer,n,&address))) return -1;
-    if(n && read_span(current,buffer,(uint64_t)h->offset+(uint32_t)offset,n)!=n) return -1;
+    if(n) {
+#if defined(ORRE_GC6E01_COMPLETIONS)
+        trace_dvd(current, TraceRead, "読込開始（要求バイト）", (int32_t)n, 0);
+#endif
+        const int read_ok = read_span(current,buffer,(uint64_t)h->offset+(uint32_t)offset,n)==n;
+#if defined(ORRE_GC6E01_COMPLETIONS)
+        trace_dvd(current, TraceReadResult, "読込から復帰（結果）", read_ok ? (int32_t)n : -1, 0);
+#endif
+        if(!read_ok) return -1;
+    }
     orre_write_be32(info+8,1); orre_write_be32(info+0x10,(uint32_t)offset); orre_write_be32(info+0x14,(uint32_t)length);
     orre_write_be32(info+0x18,address); orre_write_be32(info+0x1c,n); orre_write_be32(info+0x20,n);
     return (int32_t)n;
@@ -300,6 +325,9 @@ static void done(void *context,int32_t result,uint32_t serial) {
     h->pending=0; h->callback=0; --dvd->pending;
     orre_write_be32(info+0xc,result==DVD_RESULT_CANCELED ? DVD_STATE_CANCELED : result<0 ? UINT32_MAX : 0);
     if(callback) {
+#if defined(ORRE_GC6E01_COMPLETIONS)
+        trace_dvd(dvd, TraceDelivered, "非同期の完了を通知（結果）", result, callback);
+#endif
         OrreNativeFunction function=orre_dispatch_lookup(dvd->dispatch,callback);
         if(!function) abort();
         ((void (*)(int32_t,void *))function)(result,info);
@@ -319,7 +347,12 @@ int orre_dvd_shutdown(OrreDvd *dvd) {
 }
 static int callback_address(void *pointer,uint32_t *address) {
     *address=0; if(!pointer) return 1;
-    return orre_guest_logical(current->runtime->window,pointer,address) && orre_dispatch_lookup(current->dispatch,(uintptr_t)pointer)!=NULL;
+    const int valid = orre_guest_logical(current->runtime->window,pointer,address) &&
+        orre_dispatch_lookup(current->dispatch,(uintptr_t)pointer)!=NULL;
+#if defined(ORRE_GC6E01_COMPLETIONS)
+    if (!valid) trace_dvd(current, TraceRejection, "完了先のアドレスを関数表で確認できません", -1, *address);
+#endif
+    return valid;
 }
 static int post(OrreDvdHandle *h,unsigned char *info,uint32_t callback,int32_t result) {
 #if defined(ORRE_GC6E01_COMPLETIONS)
@@ -328,6 +361,9 @@ static int post(OrreDvdHandle *h,unsigned char *info,uint32_t callback,int32_t r
     if(!orre_runtime_enqueue(current->runtime,done,h,result,h->serial)) return 0;
 #endif
     h->pending=1; h->callback=callback; ++current->pending;
+#if defined(ORRE_GC6E01_COMPLETIONS)
+    if (callback) trace_dvd(current, TraceQueued, "非同期の完了を登録（結果）", result, callback);
+#endif
     orre_write_be32(info+0xc,1); orre_write_be32(info+0x28,callback); orre_write_be32(info+0x38,callback); return 1;
 }
 int32_t DVDReadAsyncPrio(void *pointer,void *buffer,int32_t length,int32_t offset,void *callback,int32_t priority) {

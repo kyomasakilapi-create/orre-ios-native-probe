@@ -22,6 +22,8 @@ BOOT_CALLBACKS = {
     # Game scheduler, startup resources and title.
     0x80005AAC: ('mainGameThread', 'v'),
     0x800F0F4C: ('fn_800F0F4C', 'vi'),
+    0x800FEA74: ('gappBackgroundCallback', 'v'),
+    0x800FEBA0: ('gappVSyncCallback', 'v'),
     0x80005D80: ('mainRetraceDraw', 'v'),
     0x8000604C: ('fn_8000604C', 'v'),
     0x80005FFC: ('fn_80005FFC', 'v'),
@@ -68,6 +70,8 @@ SITES = (
     ('game_input_input', 'GSinputInit', 'PADSetSamplingCallback', 0, (0x800F8268,)),
     ('musyx_runtime_hw_dolphin', 'salInitAi', 'AIRegisterDMACallback', 0, (0x80163EE0,)),
     ('game_gs_dvd_candidate_80167E64', 'GSdvdReadAsync', 'DVDReadAsync', 4, (0x801680C0,)),
+    ('game_gs_gapp', 'GSgappInit', 'OSSetIdleFunction', 0, (0x800FEA74,)),
+    ('game_gs_gapp', 'GSgappInit', 'fn_800D30A0', 0, (0x800FEBA0,)),
     ('game_main', 'fn_800057B0', 'GSthreadCreate', 5, (0x80005AAC,)),
     ('game_main', 'fn_800057B0', 'GSgappCreate', 3,
      (0x80005D80, 0x8000604C, 0x80005FFC, 0x80005FA8, 0x80005CE4, 0x80005E00, 0x80005C3C)),

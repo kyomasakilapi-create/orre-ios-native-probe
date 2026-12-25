@@ -5,6 +5,7 @@ from function_providers import FUNCTION, NAME
 
 
 GAPP_UNIT = 'game_gs_gapp'
+GAPP_LOOPS = ('GSgappUpdate', 'gappBackgroundCallback', 'gappVSyncCallback')
 GAPP_DEFINITION = 'declare void @orre_gc6e01_gapp_dispatch(ptr, i32, ptr)'
 GAPP_CALL = re.compile(
     r'^  (%[-.\w]+) = call ptr @colo_fn\(ptr (%[-.\w]+)\)\n'
@@ -12,17 +13,37 @@ GAPP_CALL = re.compile(
 
 
 def bind_gapp_dispatch(text):
-    owners = [match for match in FUNCTION.finditer(text) if NAME.search(match[0])[1] == 'GSgappUpdate']
-    if len(owners) != 1 or GAPP_DEFINITION in text:
-        raise ValueError('GC6E01のGSgapp実行箇所を一意に確認できません')
-    owner, = owners
-    calls = list(GAPP_CALL.finditer(owner[0]))
-    if len(calls) != 1:
-        raise ValueError('GC6E01のGSgappコールバックの旧呼出しと一致しません')
-    body = GAPP_CALL.sub(r'  call void @orre_gc6e01_gapp_dispatch(ptr \2, \3, \4)\5', owner[0])
-    if '@colo_fn(' in body or re.search(re.escape(calls[0][1]) + r'(?![-.\w])', body):
-        raise ValueError('GC6E01のGSgappで変換後も旧呼出しの値が使われています')
-    return text[:owner.start()] + body + text[owner.end():] + '\n' + GAPP_DEFINITION + '\n'
+    owners = {NAME.search(match[0])[1]: match[0] for match in FUNCTION.finditer(text)}
+    if not set(GAPP_LOOPS) <= owners.keys() or GAPP_DEFINITION in text:
+        raise ValueError('GC6E01のGSgapp実行箇所を確認できません')
+    for name in GAPP_LOOPS:
+        owner = owners[name]
+        calls = list(GAPP_CALL.finditer(owner))
+        if len(calls) != 1:
+            raise ValueError(f'GC6E01の{name}コールバックの旧呼出しと一致しません')
+        body = GAPP_CALL.sub(r'  call void @orre_gc6e01_gapp_dispatch(ptr \2, \3, \4)\5', owner)
+        if '@colo_fn(' in body or re.search(re.escape(calls[0][1]) + r'(?![-.\w])', body):
+            raise ValueError(f'GC6E01の{name}で変換後も旧呼出しの値が使われています')
+        text = text.replace(owner, body, 1)
+    return text + '\n' + GAPP_DEFINITION + '\n'
+
+
+def bind_gapp_retrace(text):
+    # fn_800D30A0 stores a guest function word in the GSgfx object.
+    from colosseum_boot_callbacks import function_body, registration_targets
+
+    before = function_body(text, 'GSgappInit')
+    name = 'fn_800D30A0'
+    target = 0x800FEBA0
+    if registration_targets(before, name, 0) != (target,):
+        raise ValueError('GC6E01のGSgapp再走査を登録するゲスト番地が一致しません')
+    after, calls = re.subn(r'^( +call void @fn_800D30A0\()ptr noundef %[-.\w]+(\) #\d+)$',
+                           lambda match: f'{match[1]}i32 noundef {target}{match[2]}', before, flags=re.M)
+    text, declarations = re.subn(r'^(declare dso_local void @fn_800D30A0\()ptr noundef(\) #\d+)$',
+                                 r'\1i32 noundef\2', text, flags=re.M)
+    if (calls, declarations) != (1, 1):
+        raise ValueError('GC6E01のGSgapp再走査の呼出ABIが一致しません')
+    return text.replace(before, after, 1)
 
 
 OPTIONAL_HOOKS = {
