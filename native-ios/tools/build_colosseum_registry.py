@@ -10,7 +10,7 @@ import subprocess
 from audit_colosseum_link import prepared_objects
 from colosseum_error_abi import (CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, DECREMENTER_ABI,
                                  DECREMENTER_ADDRESS, DECREMENTER_HANDLER, UNIT as CALLBACK_UNIT)
-from colosseum_vi_callbacks import check_boot_video_callbacks
+from colosseum_boot_callbacks import check_boot_callbacks
 from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
@@ -174,7 +174,7 @@ def build(root, clang=None, output=None, *, live_symbols=None):
         dol = {address: entry for address, entry in dol.items() if entry[0] in live_symbols}
         if not {0x800055E0, CALLBACK_ADDRESS, DECREMENTER_ADDRESS} <= dol.keys():
             raise ValueError('起動用の関数表に入口または例外処理がありません')
-    check_boot_video_callbacks(dol)
+    check_boot_callbacks(dol)
     # REL入口はDOL関数表から分け、実行時はロード済みのモジュールだけを検索する。
     for name, layout in modules.items():
         entries = {unique[address][0]: address for address in module_candidates[name] & unique.keys()

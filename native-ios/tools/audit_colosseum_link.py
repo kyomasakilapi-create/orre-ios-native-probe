@@ -25,7 +25,7 @@ from colosseum_rel_link import LINK_ROOTS, UNIT as REL_HOOK_UNIT, build_rel_link
 from colosseum_renderer_ir import compile_abi_sources
 from colosseum_scene_callbacks import build_scene_callbacks
 from colosseum_sdk_providers import build_sdk_providers
-from colosseum_vi_callbacks import BOOT_VIDEO_ROOTS
+from colosseum_boot_callbacks import BOOT_ROOTS
 from colosseum_symbol_namespace import external_definitions, namespace_plan, rewrite_gc6_objects
 from static_source_plan import source_plan
 from xd_static_tools import compiler, compiler_include, linker
@@ -322,7 +322,7 @@ def audit(root, clang=None, ld=None, *, prepared=False, bindings=False, boot_pro
                 command, directory, objects, True, apple_options=apple_options,
                 roots=(*roots, *BOOT_SERVICE_ROOTS), name='boot-services-rel')
             boot_title_roots = (*roots, *BOOT_SERVICE_ROOTS, *TITLE_ROOTS, CALLBACK, DECREMENTER_HANDLER,
-                                *BOOT_VIDEO_ROOTS)
+                                *BOOT_ROOTS)
             result['boot_title_services'] = strict_link(
                 command, directory, objects, True, apple_options=apple_options,
                 roots=boot_title_roots, name='boot-title-services')
