@@ -53,6 +53,7 @@ def check(library):
         quiet = subprocess.run([executable, '--missing-indirect-quiet'], env=env, capture_output=True, timeout=30)
         if quiet.returncode != 73 or quiet.stderr:
             raise RuntimeError('診断モード無効時のGC6E01の間接呼出しが一致しません。')
+        print('GC6E01 メニュー表：合成レコードからの呼出しと、未登録番地を選んだときの起動診断を確認しました。')
         wrong_handler = subprocess.run([executable, '--wrong-error-handler'], env=env, capture_output=True,
                                        encoding='utf-8', timeout=30)
         if wrong_handler.returncode != 73 or wrong_handler.stderr:

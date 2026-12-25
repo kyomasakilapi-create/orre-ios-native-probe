@@ -27,6 +27,19 @@ static const unsigned char fixture_extra_byte = 0;
 static const OrreNativeFunction fixture_constructors[] = {synthetic_constructor};
 const OrreExtraImage orre_compiled_extra = {ORRE_EXTRA_BASE, &fixture_extra_byte, 1, NULL, 0, fixture_constructors, 1};
 static void completed(void) { ++calls; }
+
+/* A synthetic record separates data-selected menu dispatch from static linking. */
+static void fixture_menu_handler(unsigned char *record) {
+    orre_write_be32(record + 4, orre_read_be32(record + 4) + 1);
+}
+
+static void dispatch_fixture_menu(unsigned char *record) {
+    const uint32_t address = orre_read_be32(record);
+    void (*handler)(unsigned char *) = (void (*)(unsigned char *))
+        colo_fn((void *)(orre_guest_base + address));
+    handler(record);
+}
+
 static struct {
     unsigned pre, presented, post;
     void *interrupt_context;
@@ -98,6 +111,7 @@ static int32_t synthetic_game_entry(int32_t argc, void *argv) {
 const OrreFunctionEntry orre_colosseum_functions[] = {
     {0x80003100, completed, "synthetic", "", "v"},
     {0x80003104, (OrreNativeFunction)handle_xd_error, "synthetic fixed-argument handler", NULL, "vipii"},
+    {0x80003108, (OrreNativeFunction)fixture_menu_handler, "synthetic menu handler", NULL, "vp"},
     {0x800055e0, (OrreNativeFunction)synthetic_game_entry, "synthetic entry", NULL, "iip"},
     {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
     {0x800064a0, (OrreNativeFunction)handle_decrementer, "synthetic decrementer handler", NULL, "vip"},
@@ -272,6 +286,7 @@ int main(int argc, char **argv) {
     runtime.xd_frame.fps = 60;
     runtime.xd_diagnostic_mode = !quiet;
     runtime.xd_startup_diagnostic = report;
+    if (missing) runtime.xd_startup_call_failure = report;
     runtime.xd_startup_context = &diagnostics;
     CHECK(orre_extra_load(&window, &extra_image, &extra, error, sizeof(error)));
     void *draw_context = orre_guest_mem1(&window, 0x80010500, ORRE_CONTEXT_SIZE);
@@ -324,9 +339,16 @@ int main(int argc, char **argv) {
     CHECK(!session.dvd.initialized && !orre_dispatch_lookup(session.dispatch, 0x81c00040) &&
           orre_dispatch_lookup(session.dispatch, 0x80003100) == completed && !calls);
     CHECK(!!sdk.failed_lookup == !quiet && !diagnostics);
+    unsigned char *menu = orre_guest_mem1(&window, 0x80011240, 8);
+    CHECK(menu);
+    orre_write_be32(menu, 0x80003108);
+    orre_write_be32(menu + 4, 0);
+    dispatch_fixture_menu(menu);
+    CHECK(orre_read_be32(menu + 4) == 1 && !diagnostics);
     if (missing || quiet) {
         CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
-        (void)colo_fn((void *)(orre_guest_base + UINT32_C(0x81c00040)));
+        orre_write_be32(menu, 0x81c00040);
+        dispatch_fixture_menu(menu);
         return 1;
     }
     if (wrong_handler) {
