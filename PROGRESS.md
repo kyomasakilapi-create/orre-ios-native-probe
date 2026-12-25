@@ -10,6 +10,7 @@
 - GSスレッドの終了先、GSgappの待機スレッドと再走査の通知先を追加した。独立記録にはDVDの最初の読込と完了、拒否された完了先、診断モードでの停止経過も残す。
 - GSgappの待機・再走査とIPAの検査を含む `1dcfbd4` の無料macOS 15検証が動作中。先行版の検証は、新たに確認した起動関数が入っていないため配布前に終了した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51808227858)
 - `1dcfbd4` のMac検証でXDの無ディスク・Metal、コロシアムの合成再走査・タッチ・協調スレッドは合格した。コロシアムの最初の厳格リンク後、記号一覧から製品表を作る工程で起動関数の照合が停止した。数値で登録される必須関数は製品表に実参照を置き、製品リンクとIPAの表で検査する方式へ修正した。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51808227858)
+- 修正版 `83f48f3` は、予備リンクの記号一覧を空にした合成条件でも必須47件の参照を含むARM64関数表を生成した。製品IPAの検査では両作品に同名の関数がある場合、コロシアム用に分離した関数を指すことも確認する。無料macOS 15で再検証中。 [Mac再検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51810065800)
 - 再開位置は無料Mac Actionsで実機用の厳格リンク、コロシアムの合成起動と入力、XDの無ディスク90秒・日本語・保存枠・音声を確認するところ。配布IPAを読み戻して47件の製品関数表を照合し、実機でG1と入力を確認する。
 
 ## build 60のコロシアム起動修正
