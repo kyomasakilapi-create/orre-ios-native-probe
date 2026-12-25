@@ -12,6 +12,8 @@
 - 最初のMac検証ではコロシアムの合成再走査・入力、未登録時のSIGABRT、XDのMetal起動と合成カードは合格した。製品リンクの前処理で、入力APIの接続検査がリストを集合の差分に渡して停止した。リストを受け取れる包含検査へ直し、同じ合格条件で再検査する。
 - ローカルで追加領域を適用した1,633単位を再生成した。Metal・Apple SDKを省いた厳格リンクの差分で、新たに到達する参照は共有DVDの `DVDReadAsync` と標準ライブラリの `strcpy` だった。無料macOS 26の割り当て待ちが続いたため、コードが同じ `0f8c924` を無料macOS 15の候補にも投入した。 [macOS 15の検証候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51795935587)
 - 修正版 `0cadd33` はローカルで固定版の共有ランタイムと原作側の呼出しを再照合し、32件ずつのARM64オブジェクトを生成した。再検査を無料Macへ投入した。 [Mac再検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51794927035)
+- ローカルで未解決のAppleフレームワークを含まない比較用Mach-Oのシンボル表を検査した。デッドストリップ後に残った起動コールバックは変更前0件、変更後7件だった。このMach-Oは起動・配布に使わない。
+- 修正後のmacOS 26は、GitHubがARM64ランナーを割り当てられず実行前に終了した。現在の再開位置はmacOS 15の無ディスク・実機向け厳格リンクの結果待ち。 [macOS 26の容量不足](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51794927035) [macOS 15の候補](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51795935587)
 - 次にやること：再検査でXD回帰・二作品の厳格リンク・非公開配布を確認し、配布IPAに7件が残ったことを読み戻して照合する。その後iPhoneでG1とタイトル入力を確認する。
 
 ## build 58実機強制終了と記録の回収（build 59）
