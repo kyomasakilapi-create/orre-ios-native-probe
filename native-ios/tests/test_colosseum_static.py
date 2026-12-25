@@ -16,8 +16,9 @@ from colosseum_input_abi import normalize_input_abi, normalize_pad_reset
 from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from colosseum_thread_abi import normalize_thread_abi
-from colosseum_boot_callbacks import (BOOT_CALLBACKS, GS_EXIT_ADDRESS, GS_EXIT_UNIT, check_boot_callbacks,
-                                     check_boot_registration_sites)
+from colosseum_boot_callbacks import (BOOT_CALLBACKS, GS_EXIT_ADDRESS, GS_EXIT_UNIT, HSD_STATE_ADDRESS,
+                                      HSD_STATE_CALLBACKS, HSD_STATE_UNIT, check_boot_callbacks,
+                                      check_boot_registration_sites, check_state_table_source)
 from colosseum_g1_hooks import GAPP_LOOPS, bind_gapp_dispatch, bind_gapp_retrace
 from colosseum_ipa_registry import REQUIRED_ENTRIES
 from extra_data import packed_bytes
@@ -51,6 +52,51 @@ class ColosseumStaticTests(unittest.TestCase):
         self.assertEqual(retained, {key: value for key, value in entries.items() if key != 0x80008004})
         self.assertEqual(missing, sorted(REQUIRED_ENTRIES.keys() - {0x800055E0}))
         self.assertNotIn(0x80008004, missing)
+
+    def test_hsd_indirect_targets_follow_the_symbolic_table(self):
+        label = f'lbl_{HSD_STATE_ADDRESS:08X}'
+        callbacks = list(HSD_STATE_CALLBACKS.values())
+        rows = [
+            f'    (void*){1 << (index + 8):#x},\n    (void*)((u8*){name}),'
+            for index, name in enumerate(callbacks)
+        ]
+        source = f'void* {label}[{2 * len(rows) + 2}] = {{\n' + '\n'.join(rows) + '\n    (void*)0x0,\n    (void*)0x0,\n};'
+        symbols = {'data': {label: HSD_STATE_ADDRESS}, 'funcs': {name: address for address, name in HSD_STATE_CALLBACKS.items()}}
+        check_state_table_source(source, symbols)
+        for changed in (source.replace(callbacks[0], callbacks[1]), source.replace('(void*)0x100,', '(void*)0x200,'),
+                        source.replace('(void*)0x0,\n};', '(void*)0x80000000,\n};')):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, '状態無効化テーブル'):
+                check_state_table_source(changed, symbols)
+        remapped = {**symbols, 'funcs': {**symbols['funcs'], callbacks[0]: 0x80003100}}
+        with self.assertRaisesRegex(ValueError, '参照先'):
+            check_state_table_source(source, remapped)
+
+    def test_hsd_dispatch_checks_the_callback_field_endianness_and_abi(self):
+        source = f'''define void @HSD_StateInvalidate(i32 %mask) {{
+entry:
+  %base = load i64, ptr @orre_guest_base, align 8
+  %table = add i64 %base, {HSD_STATE_ADDRESS}
+  %ptr = inttoptr i64 %table to ptr
+  %entry = getelementptr [0 x %struct.HSD_StateInvalidateEntry], ptr %ptr, i32 0, i32 %mask
+  %callback = getelementptr inbounds %struct.HSD_StateInvalidateEntry, ptr %entry, i32 0, i32 1
+  %word = load i32, ptr %callback, align 4
+  %decoded = call i32 @llvm.bswap.i32(i32 %word)
+  %logical = zext i32 %decoded to i64
+  %host = add i64 %logical, %base
+  %zero = icmp eq i32 %decoded, 0
+  %selected = select i1 %zero, i64 0, i64 %host
+  %arg = inttoptr i64 %selected to ptr
+  %native = call ptr @colo_fn(ptr %arg)
+  call void %native() #4
+  ret void
+}}
+'''
+        check_boot_registration_sites(HSD_STATE_UNIT, source)
+        for changed in (source.replace('i32 0, i32 1', 'i32 0, i32 0'),
+                        source.replace('@llvm.bswap.i32', '@identity'),
+                        source.replace('call void %native()', 'call void %native(ptr %arg)')):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, '読込・呼出しABI'):
+                check_boot_registration_sites(HSD_STATE_UNIT, changed)
 
     def test_boot_registration_reads_only_verified_guest_callbacks(self):
         callback = 0x800f8268

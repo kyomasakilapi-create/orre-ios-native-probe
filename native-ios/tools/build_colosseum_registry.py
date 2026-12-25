@@ -10,7 +10,8 @@ import subprocess
 from audit_colosseum_link import prepared_objects
 from colosseum_error_abi import (CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, DECREMENTER_ABI,
                                  DECREMENTER_ADDRESS, DECREMENTER_HANDLER, UNIT as CALLBACK_UNIT)
-from colosseum_boot_callbacks import BOOT_CALLBACKS, SITE_UNITS, check_boot_callbacks, check_boot_registration_sites
+from colosseum_boot_callbacks import (BOOT_CALLBACKS, SITE_UNITS, check_boot_callbacks, check_boot_data_tables,
+                                      check_boot_registration_sites)
 from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
@@ -125,6 +126,7 @@ def build(root, clang=None, output=None, *, live_symbols=None):
     units = source_plan(build_dir)
     if SITE_UNITS - {row['unit'] for row in units}:
         raise ValueError('GC6E01の起動コールバックを登録する単位が不足しています')
+    check_boot_data_tables(build_dir)
     objects = prepared_objects(root, [row['unit'] for row in units])
     provenance = {row['単位']: row for row in manifest['単位別']}
     modules = {row['name']: row for row in rel_layouts(build_dir)}

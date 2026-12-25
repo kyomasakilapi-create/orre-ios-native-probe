@@ -1,11 +1,28 @@
 """Verify GC6E01 boot registrations that a native linker cannot see."""
+import json
 import re
 
 from extra_data import split_top
 from symbol_bindings import word_signature
 
 
+# Labels in the fixed decompilation's symbolic initializer. The reader still
+# takes the mask and callback words from the player's disc at runtime.
+HSD_STATE_UNIT = 'hsd_state'
+HSD_STATE_ADDRESS = 0x8036CFA8
+HSD_STATE_CALLBACKS = {
+    0x801B2718: '_HSD_StateInvalidatePrimitive',
+    0x801B26F8: '_HSD_StateInvalidateVtxAttr',
+    0x801B31F4: '_HSD_StateInvalidateColorChannel',
+    0x801B31A4: '_HSD_StateInvalidateTevStage',
+    0x801B3174: '_HSD_StateInvalidateTevRegister',
+    0x801B3168: '_HSD_StateInvalidateTexCoordGen',
+    0x801B2654: '_HSD_StateInvalidateRenderMode',
+}
+
+
 BOOT_CALLBACKS = {
+    **{address: (name, 'v') for address, name in HSD_STATE_CALLBACKS.items()},
     # Video: HSD callbacks and the game's clients.
     0x801BFF18: ('HSD_VIPreRetraceCB', 'vi'),
     0x801BFD10: ('HSD_VIPostRetraceCB', 'vi'),
@@ -100,7 +117,7 @@ DSP_TASK = 0x804504A0
 DSP_CALLBACKS = {11: 0x80163F88, 12: 0x80163F98}
 GS_EXIT_UNIT = 'game_gs_thread_exact_800F0424'
 GS_EXIT_ADDRESS = 0x800F0F4C
-SITE_UNITS = {site[0] for site in SITES} | {DSP_UNIT, GS_EXIT_UNIT}
+SITE_UNITS = {site[0] for site in SITES} | {DSP_UNIT, GS_EXIT_UNIT, HSD_STATE_UNIT}
 VARIABLE = r'%[-.\w]+'
 BASE_LOAD = re.compile(rf'^\s*({VARIABLE}) = load i64, ptr @orre_guest_base, align 8$', re.M)
 ADDRESS_ADD = re.compile(rf'^\s*({VARIABLE}) = add i64 ({VARIABLE}), (\d+)$', re.M)
@@ -121,6 +138,64 @@ def logical_pointers(body):
     return {result: offsets[operand] for result, operand in ADDRESS_CAST.findall(body) if operand in offsets}
 
 
+def check_state_table_source(source, symbols):
+    """Compare symbolic references, without reading or generating disc data."""
+    label = f'lbl_{HSD_STATE_ADDRESS:08X}'
+    table = re.findall(rf'^void\* {label}\[(\d+)\] = \{{\n(.*?)^\}};', source, re.M | re.S)
+    if len(table) != 1 or symbols['data'].get(label) != HSD_STATE_ADDRESS:
+        raise ValueError('GC6E01 HSDの状態無効化テーブルの配置が一致しません')
+    size, body = table[0]
+    rows = body.splitlines()
+    targets, masks = [], set()
+    if (int(size) != len(rows) or len(rows) != 2 * (len(HSD_STATE_CALLBACKS) + 1) or
+            any(not re.fullmatch(r'\s*\(void\*\)0x0+,', row) for row in rows[-2:])):
+        raise ValueError('GC6E01 HSDの状態無効化テーブルの行数または終端が一致しません')
+    for line, callback in zip(rows[:-2:2], rows[1:-2:2], strict=True):
+        match = re.fullmatch(r'\s*\(void\*\)(0x[0-9A-Fa-f]+),', line)
+        mask = int(match[1], 16) if match else -1
+        if mask <= 0 or mask & (mask - 1) or mask in masks:
+            raise ValueError('GC6E01 HSDの状態無効化テーブルのマスクが一致しません')
+        name = re.fullmatch(r'\s*\(void\*\)\(\(u8\*\)(\w+)\),', callback)
+        if not name:
+            raise ValueError('GC6E01 HSDの状態無効化テーブルの参照形式が一致しません')
+        masks.add(mask)
+        targets.append((symbols['funcs'].get(name[1]), name[1]))
+    if targets != list(HSD_STATE_CALLBACKS.items()):
+        raise ValueError('GC6E01 HSDの状態無効化テーブルの参照先が一致しません')
+
+
+def check_boot_data_tables(build_dir):
+    source = build_dir / 'mirror/src/game/data/data_8036CFA8.c'
+    symbols = json.loads((build_dir / 'syms_main.json').read_text(encoding='utf-8'))
+    check_state_table_source(source.read_text(encoding='utf-8'), symbols)
+
+
+def check_hsd_state_dispatch(body):
+    pointers = logical_pointers(body)
+    entries = {entry for entry, base in re.findall(
+        rf'^ +({VARIABLE}) = getelementptr \[0 x %struct\.HSD_StateInvalidateEntry\], '
+        rf'ptr ({VARIABLE}), i32 0, i32 {VARIABLE}$', body, re.M) if pointers.get(base) == HSD_STATE_ADDRESS}
+    fields = {field for field, entry in re.findall(
+        rf'^ +({VARIABLE}) = getelementptr inbounds %struct\.HSD_StateInvalidateEntry, '
+        rf'ptr ({VARIABLE}), i32 0, i32 1$', body, re.M) if entry in entries}
+    # Validate the data path from the callback field through the guest word and
+    # the checked resolver to the original void(void) call.
+    dispatch = re.compile(
+        rf'^ +(?P<word>{VARIABLE}) = load i32, ptr (?P<field>{VARIABLE}), align 4\n'
+        rf' +(?P<swapped>{VARIABLE}) = call i32 @llvm\.bswap\.i32\(i32 (?P=word)\)\n'
+        rf' +(?P<wide>{VARIABLE}) = zext i32 (?P=swapped) to i64\n'
+        rf' +(?P<addr>{VARIABLE}) = add i64 (?P=wide), (?P<base>{VARIABLE})\n'
+        rf' +(?P<zero>{VARIABLE}) = icmp eq i32 (?P=swapped), 0\n'
+        rf' +(?P<selected>{VARIABLE}) = select i1 (?P=zero), i64 0, i64 (?P=addr)\n'
+        rf' +(?P<arg>{VARIABLE}) = inttoptr i64 (?P=selected) to ptr\n'
+        rf' +(?P<fn>{VARIABLE}) = call ptr @colo_fn\(ptr (?P=arg)\)\n'
+        r' +call void (?P=fn)\(\)(?: #\d+)?$', re.M)
+    matches = list(dispatch.finditer(body))
+    if (len(matches) != 1 or body.count('@colo_fn(') != 1 or matches[0]['field'] not in fields or
+            matches[0]['base'] not in BASE_LOAD.findall(body)):
+        raise ValueError('GC6E01 HSDの状態無効化テーブルの読込・呼出しABIが一致しません')
+
+
 def registration_targets(body, api, index):
     pointers = logical_pointers(body)
     calls = re.findall(rf'^\s*(?:{VARIABLE} = )?call [^\n@]+@{re.escape(api)}\(([^\n]*)\)(?: #\d+)?$',
@@ -136,6 +211,8 @@ def registration_targets(body, api, index):
 
 
 def check_boot_registration_sites(unit, ir):
+    if unit == HSD_STATE_UNIT:
+        check_hsd_state_dispatch(function_body(ir, 'HSD_StateInvalidate'))
     for source, owner, api, index, expected in SITES:
         if source != unit:
             continue

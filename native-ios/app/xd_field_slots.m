@@ -103,10 +103,10 @@ OrreXdFieldSlot *OrreXdFieldSlotRead(NSURL *root, NSUInteger slot, const OrreDis
     unsigned char expected[HeaderSize], digest[CC_SHA256_DIGEST_LENGTH];
     header(expected, disc, build);
     const unsigned char *bytes = file.bytes;
-    // Builds 42 through 61 share the same save format and XD guest layout.
+    // Builds 42 through 62 share the same save format and XD guest layout.
     const uint32_t savedBuild = orre_read_be32(bytes + 12);
     if (memcmp(bytes, expected, 12) || memcmp(bytes + 16, expected + 16, 36) ||
-        (savedBuild != build && !(savedBuild >= 42 && savedBuild < build && build <= 61)) ||
+        (savedBuild != build && !(savedBuild >= 42 && savedBuild < build && build <= 62)) ||
         memcmp(bytes + 60, expected + 60, 4)) {
         failure(error, @"保存枠の版番号またはディスクが現在の設定と一致しません。");
         return nil;

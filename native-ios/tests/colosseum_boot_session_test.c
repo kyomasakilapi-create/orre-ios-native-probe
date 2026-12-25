@@ -40,6 +40,18 @@ static void dispatch_fixture_menu(unsigned char *record) {
     handler(record);
 }
 
+static unsigned fixture_invalidations;
+static void fixture_invalidate(void) { ++fixture_invalidations; }
+
+static void dispatch_fixture_state(const unsigned char *record, uint32_t selected) {
+    for (uint32_t mask; (mask = orre_read_be32(record)); record += 8) {
+        if (!(mask & selected)) continue;
+        const uint32_t address = orre_read_be32(record + 4);
+        OrreNativeFunction native = (OrreNativeFunction)colo_fn((void *)(orre_guest_base + address));
+        native();
+    }
+}
+
 static struct {
     unsigned pre, presented, post;
     void *interrupt_context;
@@ -112,6 +124,7 @@ const OrreFunctionEntry orre_colosseum_functions[] = {
     {0x80003100, completed, "synthetic", "", "v"},
     {0x80003104, (OrreNativeFunction)handle_xd_error, "synthetic fixed-argument handler", NULL, "vipii"},
     {0x80003108, (OrreNativeFunction)fixture_menu_handler, "synthetic menu handler", NULL, "vp"},
+    {0x8000310c, fixture_invalidate, "synthetic state handler", "", "v"},
     {0x800055e0, (OrreNativeFunction)synthetic_game_entry, "synthetic entry", NULL, "iip"},
     {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
     {0x800064a0, (OrreNativeFunction)handle_decrementer, "synthetic decrementer handler", NULL, "vip"},
@@ -266,7 +279,8 @@ int main(int argc, char **argv) {
     const int quiet = argc == 2 && !strcmp(argv[1], "--missing-indirect-quiet");
     const int wrong_handler = argc == 2 && !strcmp(argv[1], "--wrong-error-handler");
     const int missing_pre_retrace = argc == 2 && !strcmp(argv[1], "--missing-pre-retrace");
-    CHECK(argc == 1 || missing || quiet || wrong_handler || missing_pre_retrace);
+    const int missing_state = argc == 2 && !strcmp(argv[1], "--missing-state-handler");
+    CHECK(argc == 1 || missing || quiet || wrong_handler || missing_pre_retrace || missing_state);
     make_disc();
     char error[256];
     OrreDiscReader *reader = orre_disc_reader_open(read_at, iso, sizeof(iso), error, sizeof(error));
@@ -286,7 +300,7 @@ int main(int argc, char **argv) {
     runtime.xd_frame.fps = 60;
     runtime.xd_diagnostic_mode = !quiet;
     runtime.xd_startup_diagnostic = report;
-    if (missing) runtime.xd_startup_call_failure = report;
+    if (missing || missing_state) runtime.xd_startup_call_failure = report;
     runtime.xd_startup_context = &diagnostics;
     CHECK(orre_extra_load(&window, &extra_image, &extra, error, sizeof(error)));
     void *draw_context = orre_guest_mem1(&window, 0x80010500, ORRE_CONTEXT_SIZE);
@@ -345,6 +359,21 @@ int main(int argc, char **argv) {
     orre_write_be32(menu + 4, 0);
     dispatch_fixture_menu(menu);
     CHECK(orre_read_be32(menu + 4) == 1 && !diagnostics);
+    unsigned char *state = orre_guest_mem1(&window, 0x80011250, 24);
+    CHECK(state);
+    orre_write_be32(state, 0x100);
+    orre_write_be32(state + 4, 0x8000310c);
+    orre_write_be32(state + 8, 0x200);
+    orre_write_be32(state + 12, 0x80003110);
+    orre_write_be32(state + 16, 0);
+    orre_write_be32(state + 20, 0);
+    dispatch_fixture_state(state, 0x100);
+    CHECK(fixture_invalidations == 1 && !diagnostics);
+    if (missing_state) {
+        CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
+        dispatch_fixture_state(state, UINT32_MAX);
+        return 1;
+    }
     if (missing || quiet) {
         CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
         orre_write_be32(menu, 0x81c00040);
