@@ -16,6 +16,7 @@ from colosseum_input_abi import normalize_input_abi
 from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from colosseum_thread_abi import normalize_thread_abi
+from colosseum_vi_callbacks import BOOT_VIDEO_CALLBACKS, check_boot_video_callbacks
 from extra_data import packed_bytes
 from native_test_support import native_tools
 from prepare_static_link import keep_colosseum_hsd
@@ -24,6 +25,19 @@ from symbol_bindings import Scalar, Signature
 
 
 class ColosseumStaticTests(unittest.TestCase):
+    def test_boot_registry_requires_video_callbacks_with_fixed_abi(self):
+        entries = {address: (name, Signature(Scalar('void'), (Scalar('i32'),) if abi == 'vi' else ()))
+                   for address, (name, abi) in BOOT_VIDEO_CALLBACKS.items()}
+        check_boot_video_callbacks(entries)
+        for address in BOOT_VIDEO_CALLBACKS:
+            with self.subTest(address=address):
+                reduced = {key: entry for key, entry in entries.items() if key != address}
+                with self.assertRaisesRegex(ValueError, f'{address:08x}'):
+                    check_boot_video_callbacks(reduced)
+        entries[0x801BFF18] = ('HSD_VIPreRetraceCB', Signature(Scalar('void'), (Scalar('ptr'),)))
+        with self.assertRaisesRegex(ValueError, '801bff18'):
+            check_boot_video_callbacks(entries)
+
     def test_thread_abi_routes_the_void_scheduler_enable(self):
         source = '''declare dso_local void @OSEnableScheduler() #1
 declare dso_local void @OSCreateThread(ptr, ptr, ptr, ptr, i32, i32, i32) #1

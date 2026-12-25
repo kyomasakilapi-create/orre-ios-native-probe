@@ -57,6 +57,11 @@ def check(library):
                                        encoding='utf-8', timeout=30)
         if wrong_handler.returncode != 73 or wrong_handler.stderr:
             raise RuntimeError('GC6E01が異なる型の例外コールバックを拒否できません。')
+        missing_retrace = subprocess.run([executable, '--missing-pre-retrace'], env=env, capture_output=True, timeout=30)
+        if missing_retrace.returncode != 73 or missing_retrace.stderr:
+            raise RuntimeError('GC6E01の未登録のVIコールバックを登録したときのSIGABRTを再現できません。')
+        print('GC6E01 VI：未登録でSIGABRTを確認し、登録時は再走査前後のコールバックを確認しました。')
+
 
 
 if __name__ == '__main__':

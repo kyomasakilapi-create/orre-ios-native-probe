@@ -251,7 +251,8 @@ int main(int argc, char **argv) {
     const int missing = argc == 2 && !strcmp(argv[1], "--missing-indirect");
     const int quiet = argc == 2 && !strcmp(argv[1], "--missing-indirect-quiet");
     const int wrong_handler = argc == 2 && !strcmp(argv[1], "--wrong-error-handler");
-    CHECK(argc == 1 || missing || quiet || wrong_handler);
+    const int missing_pre_retrace = argc == 2 && !strcmp(argv[1], "--missing-pre-retrace");
+    CHECK(argc == 1 || missing || quiet || wrong_handler || missing_pre_retrace);
     make_disc();
     char error[256];
     OrreDiscReader *reader = orre_disc_reader_open(read_at, iso, sizeof(iso), error, sizeof(error));
@@ -312,8 +313,10 @@ int main(int argc, char **argv) {
 
     CHECK(!bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000,
                          &video, draw_context, NULL, 0));
+    // The last row is the pre-retrace slot that was absent from the build 59 product table.
+    const size_t retained_count = orre_colosseum_function_count - (missing_pre_retrace ? 1 : 0);
     CHECK(bind_prepared(&session, &runtime, &fifo, reader, &dol, &extra, 0x1000, &video, draw_context,
-                         orre_colosseum_functions, orre_colosseum_function_count));
+                         orre_colosseum_functions, retained_count));
     CHECK(init_fifo == orre_guest_mem1(&window, 0x803fcd58, 0x80));
     CHECK(session.dispatch == orre_dispatch_current() && session.dvd.dispatch == session.dispatch &&
           session.rel.dispatch == session.dispatch && orre_gc6e01_rel_runtime_current() == &session.rel &&
@@ -345,7 +348,9 @@ int main(int argc, char **argv) {
     VIConfigure(mode);
     VISetNextFrameBuffer(retrace.xfb);
     VIFlush();
+    if (missing_pre_retrace) CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
     CHECK(!VISetPreRetraceCallback((void *)(orre_guest_base + UINT32_C(0x801bff18))));
+    CHECK(!missing_pre_retrace);
     CHECK(!VISetPostRetraceCallback((void *)(orre_guest_base + UINT32_C(0x801bfd10))));
     now = 16000000;
     CHECK(!orre_runtime_poll(&runtime) && !VIGetRetraceCount() && !VIGetCurrentFrameBuffer());
