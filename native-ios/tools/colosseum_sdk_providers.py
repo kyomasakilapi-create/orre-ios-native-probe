@@ -4,13 +4,15 @@ import re
 import subprocess
 
 from colosseum_audio_volume import SETTINGS_SHA256, VOLUME_ABI, build_volume_ir, check_volume_calls
+from colosseum_boot_providers import CARD_INIT_UNIT, bind_unmounted_card
 from colosseum_boot_trace import EARLY_OS_SITES, add_boot_trace
 from colosseum_error_abi import (DECREMENTER_ABI, DECREMENTER_RETURN, DECREMENTER_RETURN_ABI, DECREMENTER_SETTER,
                                  ERROR_ADAPTER, SETTER_ABI as ERROR_SETTER_ABI, normalize_decrementer_return,
                                  normalize_error_handler)
 from colosseum_g1_hooks import (OPTIONAL_HOOKS, SCRIPT_UNITS, STOCK_CALLS, remove_unavailable_optional_hooks,
                                   restore_retail_script_dispatch, select_retail_calls)
-from colosseum_input_abi import INPUT_UNITS, MOTOR_PROVIDER, normalize_input_abi, normalize_motor_abi
+from colosseum_input_abi import (INPUT_UNITS, MOTOR_PROVIDER, RESET_PROVIDER, normalize_input_abi,
+                                normalize_motor_abi, normalize_pad_reset)
 from colosseum_matrix_providers import (G1_MATRICES, INVERSE_VOID_UNITS, LEGACY_UNIT, PROJECTIONS, check_g1_matrix_provider,
                                         check_projection_provider, normalize_inverse_calls, normalize_projection_abi,
                                         normalize_vector_declarations, projection_provider)
@@ -247,6 +249,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 check_volume_calls(text, {'colo_volume_group': 1})
             if inputs:
                 text = normalize_motor_abi(unit, text)
+                if unit == 'game_input_input':
+                    text = normalize_pad_reset(text)
                 if unit in INPUT_UNITS:
                     text = normalize_input_abi(unit, text)
                     normalized[unit] = text
@@ -271,6 +275,8 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
                 normalized[unit] = text
             if g1_matrix and unit in OPTIONAL_HOOKS:
                 text = normalized[unit] = remove_unavailable_optional_hooks(unit, text)
+            if g1_matrix and unit == CARD_INIT_UNIT:
+                text = normalized[unit] = bind_unmounted_card(text)
             if g1_matrix and unit in STOCK_CALLS:
                 text = normalized[unit] = select_retail_calls(unit, text)
             if g1_matrix and unit in SCRIPT_UNITS:
@@ -282,7 +288,7 @@ def build_sdk_providers(units, output, clang, core, headers, *, video=False, inp
             yield unit, text
 
     rewritten, imports = check_imports(contents(), exports)
-    if inputs and (normalized.keys() & INPUT_UNITS != INPUT_UNITS or MOTOR_PROVIDER not in imports):
+    if inputs and (normalized.keys() & INPUT_UNITS != INPUT_UNITS or {MOTOR_PROVIDER, RESET_PROVIDER} - imports):
         raise ValueError('固定版の入力呼び出しを照合する単位が足りません')
     if matrix_host and (LEGACY_UNIT not in normalized or PROJECTIONS.keys() - imports):
         raise ValueError('固定版の投影行列の呼び出しを照合できません')

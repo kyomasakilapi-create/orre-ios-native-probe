@@ -5,6 +5,7 @@ import subprocess
 
 from colosseum_boot_trace import DIAGNOSTIC, MAIN_SITES, add_boot_trace
 from extra_data import replace_symbols
+from function_providers import FUNCTION, NAME
 from symbol_bindings import Scalar, Signature, parse_signature
 from xd_static_tools import compiler_include
 
@@ -16,6 +17,19 @@ BOOT_IMPORTS = {
 REFERENCES = re.compile(r'@(?:' + '|'.join(BOOT_IMPORTS) + r')\b')
 EARLY_CLEAR = 'orre_gc6e01_clear_startup_block'
 EARLY_CLEAR_SIGNATURE = Signature(Scalar('ptr'), (Scalar('ptr'), Scalar('i32'), Scalar('i32')))
+CARD_INIT_UNIT = 'game_memcard'
+CARD_INIT_PROVIDER = 'orre_gc6e01_init_unmounted_card'
+CARD_INIT_SIGNATURE = Signature(Scalar('void'), ())
+
+
+def bind_unmounted_card(text):
+    references = [line for line in text.splitlines() if re.search(r'@CARDInit\b', line)]
+    owners = [NAME.search(body)[1] for body in FUNCTION.findall(text) if '@CARDInit(' in body]
+    if (owners != ['memcardInit'] or len(references) != 2 or
+            sum(line.startswith('declare ') for line in references) != 1 or
+            any(parse_signature(line) != ('CARDInit', CARD_INIT_SIGNATURE) for line in references)):
+        raise ValueError('GC6E01のメモリーカード初期化の呼出元またはABIが一致しません')
+    return replace_symbols(text, {'CARDInit': CARD_INIT_PROVIDER})
 
 
 def bind_early_clear(text):
@@ -65,7 +79,8 @@ def build_boot_providers(game_main, expected_ir_hash, output, clang, core):
     subprocess.run([*common, '-std=c11', '-ffreestanding', '-nostdinc', '-isystem',
                     compiler_include(clang), '-I' + str(core), '-Wall', '-Wextra', '-Werror',
                     '-S', '-emit-llvm', core / 'colosseum_boot_abi.c', '-o', adapter_ir], check=True)
-    expected = {**dict(BOOT_IMPORTS.values()), EARLY_CLEAR: EARLY_CLEAR_SIGNATURE}
+    expected = {**dict(BOOT_IMPORTS.values()), EARLY_CLEAR: EARLY_CLEAR_SIGNATURE,
+                CARD_INIT_PROVIDER: CARD_INIT_SIGNATURE}
     expected[DIAGNOSTIC] = Signature(Scalar('void'), (Scalar('ptr'),))
     names = re.compile(r'@(?:' + '|'.join(expected) + r')\(')
     seen = dict(parse_signature(line) for line in adapter_ir.read_text(encoding='utf-8').splitlines()

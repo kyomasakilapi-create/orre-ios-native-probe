@@ -8,6 +8,12 @@ void *colo_aram_base(void);
 void orre_gc6e01_OSRestoreInterrupts_void(int32_t interrupts);
 
 static uint64_t clock_ns(void *context) { return *(const uint64_t *)context; }
+static unsigned card_traces;
+
+static void card_trace(const char *message) {
+    if (!strstr(message, "カード未接続")) abort();
+    ++card_traces;
+}
 
 /* 起動時の同期処理だけを試すため、ホスト待機に到達した場合は失敗させる。 */
 void orre_host_wait_ns(void *context, uint64_t nanoseconds) {
@@ -45,6 +51,10 @@ int main(void) {
     OSSetArenaHi(ceiling);
     CHECK(orre_gc6e01_arena_ready(&runtime));
     CHECK(orre_gc6e01_gsmem_extra() == 4u * 1024u * 1024u);
+    orre_gc6e01_set_boot_trace(card_trace);
+    orre_gc6e01_init_unmounted_card();
+    orre_gc6e01_set_boot_trace(NULL);
+    CHECK(card_traces == 1);
 
     window.mem1[7] = 1;
     CHECK(!orre_gc6e01_arena_ready(&runtime));

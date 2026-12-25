@@ -10,6 +10,7 @@ MOTOR_UNIT = 'game_input_input'
 MOTOR_SYMBOL = 'fn_800AB4FC'
 MOTOR_PROVIDER = 'PADControlAllMotors'
 MOTOR_CALLERS = {'inputUpdateMotors', 'GSinputInit'}
+RESET_PROVIDER = 'PADReset'
 
 
 def replace_checked(text, pattern, replacement, count, symbol):
@@ -33,6 +34,19 @@ def normalize_motor_abi(unit, text):
             len(callers) != len(MOTOR_CALLERS) or set(callers) != MOTOR_CALLERS):
         raise ValueError(f'{unit}: 振動コマンドの宣言または呼出ABIが一致しません')
     return replace_symbols(text, {MOTOR_SYMBOL: MOTOR_PROVIDER})
+
+
+def normalize_pad_reset(text):
+    # The fixed GC6E01 SDK identifies 800AAD34 as PADReset. GSinputRead
+    # passes the channel mask and discards the result.
+    callers = [body for body in FUNCTION.finditer(text) if '@fn_800AAD34(' in body[0]]
+    if (len(callers) != 1 or NAME.search(callers[0][0])[1] != 'GSinputRead' or
+            len(re.findall(r'@fn_800AAD34\(', text)) != 2 or '%orre.pad.reset.status' in text):
+        raise ValueError('GC6E01のPADReset呼出元が一致しません')
+    text = replace_checked(text, r'^(  )call void @fn_800AAD34(\(i32 noundef %[-.\w]+\) #\d+)$',
+                           r'\1%orre.pad.reset.status = call i32 @PADReset\2', 1, RESET_PROVIDER)
+    return replace_checked(text, r'^(declare dso_local )void @fn_800AAD34(\(i32 noundef\) #\d+)$',
+                           r'\1i32 @PADReset\2', 1, RESET_PROVIDER)
 
 
 def normalize_input_abi(unit, text):

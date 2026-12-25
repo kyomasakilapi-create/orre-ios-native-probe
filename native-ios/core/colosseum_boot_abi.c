@@ -52,6 +52,11 @@ void orre_gc6e01_boot_trace(const char *message) {
     if (sink) sink(message);
 }
 
+void orre_gc6e01_init_unmounted_card(void) {
+    /* G1 does not mount a memory card. The XD card provider owns a different store. */
+    orre_gc6e01_boot_trace("GC6E01 メモリーカード 初期化（カード未接続）");
+}
+
 uint32_t orre_gc6e01_gsmem_extra(void) {
     if (!orre_gc6e01_arena_ready(orre_runtime_current())) abort();
     return COLO_HEAP_EXTRA;

@@ -12,7 +12,7 @@ from build_colosseum_registry import rel_layout_source
 from build_colosseum_rel_hooks import adapt_rel_resources
 from colosseum_boot_providers import bind_early_clear
 from colosseum_gx_state import adapt_imports
-from colosseum_input_abi import normalize_input_abi
+from colosseum_input_abi import normalize_input_abi, normalize_pad_reset
 from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from colosseum_thread_abi import normalize_thread_abi
@@ -335,6 +335,19 @@ define i32 @init_pad() {
         self.assertNotIn('%value', updated)
         with self.assertRaisesRegex(ValueError, '返値が未使用'):
             normalize_input_abi('game_input_input', source.replace('ret i32 0', 'ret i32 %value'))
+
+    def test_pad_reset_keeps_the_channel_mask_in_gsinputread(self):
+        source = '''declare dso_local void @fn_800AAD34(i32 noundef) #1
+define i32 @GSinputRead(i32 %mask) {
+  call void @fn_800AAD34(i32 noundef %mask) #2
+  ret i32 0
+}
+'''
+        updated = normalize_pad_reset(source)
+        self.assertIn('declare dso_local i32 @PADReset(i32 noundef)', updated)
+        self.assertIn('call i32 @PADReset(i32 noundef %mask)', updated)
+        with self.assertRaisesRegex(ValueError, 'PADReset'):
+            normalize_pad_reset(source.replace('GSinputRead', 'another_input'))
 
     def test_si_probe_uses_the_fixed_argument_type(self):
         unit = 'game_menu_menu_candidate_r47_80079C1C'

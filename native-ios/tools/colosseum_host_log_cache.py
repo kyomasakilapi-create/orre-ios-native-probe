@@ -10,14 +10,13 @@ from symbol_bindings import Scalar, Signature, parse_signature
 
 LOGS = frozenset(('OSReport', 'colo_log'))
 FLUSH = 'DCFlushRange'
-FLUSH_NO_SYNC = 'DCFlushRangeNoSync'
-FLUSHES = (FLUSH, FLUSH_NO_SYNC)
-SYMBOLS = ('OSReport', *FLUSHES, 'colo_log')
+CACHE_OPERATIONS = (FLUSH, 'DCFlushRangeNoSync', 'DCStoreRangeNoSync', 'DCInvalidateRange')
+SYMBOLS = ('OSReport', *CACHE_OPERATIONS, 'colo_log')
 POINTER_TRAP = 'port_ptr32_trap'
 PROVIDERS = (*SYMBOLS, POINTER_TRAP)
 REFERENCE = re.compile(r'@"?(' + '|'.join(SYMBOLS) + r')"?(?![-\w.$])')
 FLUSH_ABI = Signature(Scalar('void'), (Scalar('ptr'), Scalar('i32')))
-PROVIDER_ABI = {**dict.fromkeys(FLUSHES, FLUSH_ABI), POINTER_TRAP: Signature(Scalar('void'), (Scalar('ptr'),))}
+PROVIDER_ABI = {**dict.fromkeys(CACHE_OPERATIONS, FLUSH_ABI), POINTER_TRAP: Signature(Scalar('void'), (Scalar('ptr'),))}
 LEGACY_UNIT = 'game_field_candidate_801195AC'
 LEGACY_DECLARATION = re.compile(r'^declare (?:dso_local )?void @DCFlushRange\(\.\.\.\)(?: #\d+)?$')
 LOG_PARAMETERS = re.compile(r'^@(?:OSReport|colo_log)\(ptr(?: noundef)?(?: %[-\w.$]+)?, \.\.\.\)')
@@ -55,16 +54,16 @@ def verify_imports(unit, text):
                 # この単位の呼出命令に明示された固定引数型を宣言にも使う。
                 line = line.replace('@DCFlushRange(...)', '@DCFlushRange(ptr, i32)', 1)
             elif parse_signature(line) != (name, FLUSH_ABI):
-                raise ValueError(f'{unit}: DCFlushRangeの宣言とABIが一致しません')
+                raise ValueError(f'{unit}: {name}の宣言とABIが一致しません')
         elif name in LOGS and re.fullmatch(CALL + r' \(ptr, \.\.\.\) ', prefix):
             _, call = parse_signature('call void ' + line[match.start():])
             if (not call.arguments or call.arguments[0] != Scalar('ptr') or
                     any(arg.kind not in VARIADIC_SCALARS or arg.extension for arg in call.arguments[1:])):
                 raise ValueError(f'{unit}: {name}の可変引数型が一致しません')
             counts[name] += 1
-        elif name in FLUSHES and re.fullmatch(CALL + r'(?: \(ptr, i32\))? ', prefix):
+        elif name in CACHE_OPERATIONS and re.fullmatch(CALL + r'(?: \(ptr, i32\))? ', prefix):
             if parse_signature('call void ' + line[match.start():]) != (name, FLUSH_ABI):
-                raise ValueError(f'{unit}: DCFlushRangeの呼出ABIが一致しません')
+                raise ValueError(f'{unit}: {name}の呼出ABIが一致しません')
             old_call += ' (ptr, i32) ' in prefix
             counts[name] += 1
         else:
