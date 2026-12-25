@@ -16,7 +16,8 @@ from colosseum_input_abi import normalize_input_abi, normalize_pad_reset
 from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize_projection_abi
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from colosseum_thread_abi import normalize_thread_abi
-from colosseum_boot_callbacks import BOOT_CALLBACKS, check_boot_callbacks, check_boot_registration_sites
+from colosseum_boot_callbacks import (BOOT_CALLBACKS, GS_EXIT_ADDRESS, GS_EXIT_UNIT, check_boot_callbacks,
+                                     check_boot_registration_sites)
 from colosseum_g1_hooks import bind_gapp_dispatch
 from extra_data import packed_bytes
 from native_test_support import native_tools
@@ -59,6 +60,20 @@ entry:
                           source.replace('ptr noundef %input', 'ptr noundef null')):
             with self.assertRaisesRegex(ValueError, 'PADSetSamplingCallback'):
                 check_boot_registration_sites('game_input_input', candidate)
+
+    def test_gs_thread_exit_uses_the_saved_big_endian_word(self):
+        source = f'''define void @GSthreadCreate(ptr %thread, ptr %context) {{
+entry:
+  %exit = getelementptr inbounds %struct.GSThreadCtx, ptr %context, i32 0, i32 2
+  %word = call i32 @llvm.bswap.i32(i32 {GS_EXIT_ADDRESS})
+  store i32 %word, ptr %exit, align 4
+  ret void
+}}
+'''
+        check_boot_registration_sites(GS_EXIT_UNIT, source)
+        for text in (source.replace(str(GS_EXIT_ADDRESS), str(GS_EXIT_ADDRESS + 4)), source.replace('i32 0, i32 2', 'i32 0, i32 1')):
+            with self.assertRaisesRegex(ValueError, '終了'):
+                check_boot_registration_sites(GS_EXIT_UNIT, text)
 
     def test_gapp_uses_the_typed_dispatch_without_a_native_cast(self):
         source = '''define void @GSgappUpdate(i32 %id, ptr %task, ptr %arg) {

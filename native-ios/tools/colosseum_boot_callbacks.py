@@ -21,6 +21,7 @@ BOOT_CALLBACKS = {
     0x801680C0: ('_AsyncCallback', 'vip'),
     # Game scheduler, startup resources and title.
     0x80005AAC: ('mainGameThread', 'v'),
+    0x800F0F4C: ('fn_800F0F4C', 'vi'),
     0x80005D80: ('mainRetraceDraw', 'v'),
     0x8000604C: ('fn_8000604C', 'v'),
     0x80005FFC: ('fn_80005FFC', 'v'),
@@ -93,7 +94,9 @@ SITES = (
 DSP_UNIT = 'musyx_runtime_hw_dolphin'
 DSP_TASK = 0x804504A0
 DSP_CALLBACKS = {11: 0x80163F88, 12: 0x80163F98}
-SITE_UNITS = {site[0] for site in SITES} | {DSP_UNIT}
+GS_EXIT_UNIT = 'game_gs_thread_exact_800F0424'
+GS_EXIT_ADDRESS = 0x800F0F4C
+SITE_UNITS = {site[0] for site in SITES} | {DSP_UNIT, GS_EXIT_UNIT}
 VARIABLE = r'%[-.\w]+'
 BASE_LOAD = re.compile(rf'^\s*({VARIABLE}) = load i64, ptr @orre_guest_base, align 8$', re.M)
 ADDRESS_ADD = re.compile(rf'^\s*({VARIABLE}) = add i64 ({VARIABLE}), (\d+)$', re.M)
@@ -134,6 +137,18 @@ def check_boot_registration_sites(unit, ir):
             continue
         if registration_targets(function_body(ir, owner), api, index) != expected:
             raise ValueError(f'GC6E01の起動コールバック登録が一致しません: {unit}/{owner}/{api}')
+    if unit == GS_EXIT_UNIT:
+        body = function_body(ir, 'GSthreadCreate')
+        fields = re.findall(rf'^ +({VARIABLE}) = getelementptr inbounds %struct\.GSThreadCtx, '
+                            rf'ptr {VARIABLE}, i32 0, i32 2$', body, re.M)
+        if len(fields) != 1:
+            raise ValueError('GC6E01のGSスレッド終了欄を一意に確認できません')
+        fields_stores = re.findall(rf'^ +store i32 ({VARIABLE}), ptr {re.escape(fields[0])}, align 4$',
+                                   body, re.M)
+        sources = re.findall(rf'^ +{re.escape(fields_stores[0])} = call i32 @llvm\.bswap\.i32'
+                             r'\(i32 (-?\d+)\)$', body, re.M) if len(fields_stores) == 1 else []
+        if tuple(int(value) & 0xFFFFFFFF for value in sources) != (GS_EXIT_ADDRESS,):
+            raise ValueError('GC6E01のGSスレッド終了コールバックが一致しません')
     if unit == DSP_UNIT:
         body = function_body(ir, 'salInitDsp')
         pointers = logical_pointers(body)
