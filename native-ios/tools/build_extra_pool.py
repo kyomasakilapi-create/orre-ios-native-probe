@@ -64,18 +64,21 @@ def build(root, port, *, game='xd'):
         pool.collect(unit, text, known, known_functions=functions)
         inputs[unit] = hashlib.sha256(text.encode()).hexdigest()
     pool.finalize()
-    if not xd:
-        bind_colosseum_extra_class(pool)
     output = root / f'build/native-ios-{game}-extra'
     output.mkdir(exist_ok=True)
     modules = {}
-    signatures = {}
     for row in units:
         unit = row['unit']
         text, addresses, aliases = pool.prepare(unit)
         (output / (unit + '.ll')).write_text(text, encoding='utf-8', newline='\n')
         modules[unit] = {'data': addresses, 'aliases': sorted(aliases)}
-        for line in pool.modules[unit]['text'].splitlines():
+    # The fixed GC6E01 link adapters use the function IDs allocated above.
+    # Append the extra HSD initializer after those IDs have been assigned.
+    if not xd:
+        bind_colosseum_extra_class(pool)
+    signatures = {}
+    for unit, module in pool.modules.items():
+        for line in module['text'].splitlines():
             if not line.startswith(('define ', 'declare ')):
                 continue
             try:

@@ -105,11 +105,20 @@ class ColosseumStaticTests(unittest.TestCase):
         word = ''.join(f'\\{byte:02X}' for byte in address.to_bytes(4, 'big'))
         record = f'@hsdClass = global <{{ [4 x i8] }}> <{{ [4 x i8] c"{word}" }}>, align 4'
         pool.collect(unit, f'{record}\ndefine void @{name}() {{\n  ret void\n}}\n', functions)
+        pool.collect('effects', '''define void @callback() {
+  ret void
+}
+define ptr @selection() {
+  ret ptr @callback
+}
+''', {})
         pool.finalize()
+        pool.prepare('effects')
         bind_colosseum_extra_class(pool)
         self.assertEqual(pool.address('hsd_class', name), address)
-        self.assertEqual(pool.address(unit, name), FUNCTION_BASE)
-        self.assertEqual(int.from_bytes(pool.blob, 'big'), FUNCTION_BASE)
+        self.assertEqual(pool.address('effects', 'callback'), FUNCTION_BASE)
+        self.assertEqual(pool.address(unit, name), FUNCTION_BASE + 4)
+        self.assertEqual(int.from_bytes(pool.blob, 'big'), FUNCTION_BASE + 4)
         with self.assertRaisesRegex(ValueError, '初期化欄が固定番地'):
             bind_colosseum_extra_class(pool)
         with self.assertRaisesRegex(ValueError, 'HSD追加クラス初期化'):
