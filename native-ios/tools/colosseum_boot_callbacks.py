@@ -33,11 +33,22 @@ HSD_MEMORY_CALLBACKS = (
 )
 HSD_MEMORY_CONSUMERS = {'HSD_MemAlloc': 0, 'HSD_Free': 1, 'fn_801A6990': 4}
 HSD_MEMORY_EDGES = {
-    HSD_MEMORY_INIT_UNIT: ('HSD_InitComponent', 'colo.hsd_initialize.HSD_OSInit', 'v'),
-    'hsd_objalloc': ('HSD_ObjAlloc', 'HSD_MemAlloc', 'pi'),
-    'hsd_shadow': ('HSD_ShadowAlloc', 'HSD_ObjAlloc', 'pp'),
-    'game_gs_model_shadow_exact_800E92D8': ('modelShadowInit__Fv', 'HSD_ShadowAlloc', 'p'),
-    'game_gs_model_main_suffix_exact_800E4D3C': ('GSmodelInit', 'modelShadowInit__Fv', 'v'),
+    HSD_MEMORY_INIT_UNIT: (('HSD_InitComponent', 'colo.hsd_initialize.HSD_OSInit', 'v'),),
+    'hsd_objalloc': (('HSD_ObjAlloc', 'HSD_MemAlloc', 'pi'),),
+    'hsd_shadow': (
+        ('HSD_ShadowAlloc', 'HSD_ObjAlloc', 'pp'),
+        ('HSD_ShadowAlloc', 'HSD_CObjAlloc', 'p'),
+        ('HSD_ShadowAlloc', 'makeShadowTObj', 'p'),
+        ('makeShadowTObj', 'HSD_TObjAlloc', 'p'),
+        ('makeShadowTObj', 'HSD_ImageDescAlloc', 'p'),
+    ),
+    'hsd_tobj': (
+        ('HSD_TObjAlloc', 'HSD_TObjGetDefaultClass', 'p'),
+        ('HSD_TObjAlloc', 'fn_80193828', 'pp'),
+        ('HSD_ImageDescAlloc', 'fn_80193B10', 'pi'),
+    ),
+    'game_gs_model_shadow_exact_800E92D8': (('modelShadowInit__Fv', 'HSD_ShadowAlloc', 'p'),),
+    'game_gs_model_main_suffix_exact_800E4D3C': (('GSmodelInit', 'modelShadowInit__Fv', 'v'),),
 }
 
 HSD_CLASS_INITIALIZERS = {
@@ -46,6 +57,7 @@ HSD_CLASS_INITIALIZERS = {
     'hsd_cobj': (0x80193C24, 'colo.hsd_cobj.CObjInfoInit', 0x8036C678),
     'hsd_lobj': (0x801A4000, 'colo.hsd_lobj.LObjInfoInit', 0x8036CA20),
     'hsd_hsd_wobj': (0x801914F4, 'WObjInfoInit', 0x8036C5F0),
+    'hsd_tobj': (0x801BBAC8, 'colo.hsd_tobj.TObjInfoInit', 0x8036D3F0),
 }
 # Slot in the original guest class record, then guest method and its native ABI.
 HSD_CLASS_METHODS = {
@@ -74,6 +86,15 @@ HSD_CLASS_METHODS = {
         ('_HSD_ClassInfo', 5): (0x8019158C, 'WObjAmnesia', 'vp'),
         ('HSD_WObjInfo', 1): (0x8019194C, 'WObjLoad', 'ipp'),
         ('HSD_WObjInfo', 2): (0x80191A34, 'WObjUpdateFunc', 'vpip'),
+    },
+    'hsd_tobj': {
+        ('_HSD_ClassInfo', 2): (0x801BBCE0, 'fn_801BBCE0', 'ip'),
+        ('_HSD_ClassInfo', 3): (0x801BBC14, 'colo.hsd_tobj.TObjRelease', 'vp'),
+        ('_HSD_ClassInfo', 5): (0x801BBBB4, 'colo.hsd_tobj.TObjAmnesia', 'vp'),
+        ('_HSD_TObjInfo', 1): (0x801BE2B4, 'colo.hsd_tobj.MakeTextureMtx', 'vp'),
+        ('_HSD_TObjInfo', 2): (0x801BE598, 'colo.hsd_tobj.TObjLoad', 'ipp'),
+        ('_HSD_TObjInfo', 3): (0x801BC8BC, 'colo.hsd_tobj.TObjMakeTExp', 'vpiippp'),
+        ('_HSD_TObjInfo', 4): (0x801BE85C, 'TObjUpdateFunc', 'vpip'),
     },
 }
 
@@ -371,8 +392,7 @@ def check_boot_registration_sites(unit, ir):
         check_hsd_memory_setter(function_body(ir, '_HSD_MemSetCallbacks'))
         for name, slot in HSD_MEMORY_CONSUMERS.items():
             check_hsd_memory_dispatch(function_body(ir, name), slot)
-    if unit in HSD_MEMORY_EDGES:
-        owner, target, abi = HSD_MEMORY_EDGES[unit]
+    for owner, target, abi in HSD_MEMORY_EDGES.get(unit, ()):
         body = function_body(ir, owner)
         calls = re.findall(rf'^ +(?:{VARIABLE} = )?call [^\n@]+@{re.escape(target)}\([^\n]*$', body, re.M)
         if len(calls) != 1 or word_signature(parse_signature(calls[0])[1]) != abi:

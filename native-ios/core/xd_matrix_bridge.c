@@ -117,12 +117,10 @@ void PSMTXScale(void *matrix, float x, float y, float z) {
     orre_mtx_PSMTXScale(guest_address(matrix, MTX), x, y, z);
 }
 
-#if !defined(ORRE_GC6E01_G1_MATRIX)
 void orre_mtx_PSMTXTrans(uint32_t, float, float, float);
 void PSMTXTrans(void *matrix, float x, float y, float z) {
     orre_mtx_PSMTXTrans(guest_address(matrix, MTX), x, y, z);
 }
-#endif
 
 void orre_mtx_PSMTXScaleApply(uint32_t, uint32_t, float, float, float);
 void PSMTXScaleApply(void *source, void *target, float x, float y, float z) {
