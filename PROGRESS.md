@@ -9,7 +9,9 @@
 - `HSD_ShadowAlloc` は確保の直後にカメラと影用テクスチャを生成する。build 62の表から抜けていたテクスチャクラスの初期化1件・メソッド7件を保持し、テクスチャ行列の `PSMTXTrans` を既存のビッグエンディアン橋渡しに接続した。別のヒープを作り直す `HSD_CreateMainHeap` と `HSD_ObjDumpStat` の診断表は、今回の起動の直接呼出し経路にはない。
 - 固定版の36単位の登録・呼出し、起動必須90件のARM64関数表、確保・解放・所有判定、欠落時の要求番地と呼出し元、残量照会と破損リストの拒否をローカルで確認した。固定版の確保・解放と影用プールを組み合わせた合成ゲストでも、解放で残量が元に戻り、確保関数だけを外すと `8019C8F4` が拒否されることを確認した。MetalとApple SDKを除いた比較リンクで増えた未解決は0件。診断モードでは「モデル・影用オブジェクトの初期化」の開始と完了を保存する。
 - `020e20a` の先行検証は、影用テクスチャの8件も対象にするためランナー割当前に取り消した。`2f4c087` を標準の無料macOS 15の製品検証に投入した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51887713344)
-- 再開位置は無料Macでの二作品の検証と、build 63 IPA内の起動90件の照合。iPhoneは影の初期化完了とタイトル表示までを確認する。タイトル到達は未確認。
+- build 63（`2f4c087`）は標準の無料macOS 15で製品検証と非公開配布を完了した。二作品の起動向け厳格リンクは未解決0・重複0。XDの無ディスク90秒、日本語、保存枠、合成DMAとBluetooth復帰、GC6E01のメモリー5欄・残容量・HSD状態表・VI・タッチ入力に合格した。全オブジェクトの診断は未解決940件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51887713344)
+- 配布IPAを再取得し、未署名arm64、版、CRC、SHA-256、DOL登録2,810件中の起動必須90件の番地・参照先・ABIを照合した。IPAは5,040,090バイト、SHA-256 `fff9e2a8c25de214fd082c20086efab14165efe389ba58e79a24fecce3453a77`。 [build 63 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/6345fcefe2d1748f3593f4251c494839d7b58866/builds/expanded-retail/0.1.2-b63-2f4c08775ab5-fff9e2a8c25d/OrreAssetFreeProbe-0.1.2-b63-unsigned.ipa) [検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/6345fcefe2d1748f3593f4251c494839d7b58866/builds/expanded-retail/0.1.2-b63-2f4c08775ab5-fff9e2a8c25d/build-report.json)
+- 再開位置はiPhoneのGC6E01で「モデル・影用オブジェクトの初期化 完了」から、タイトル表示・十字キーでの選択移動まで。タイトル到達は未確認。停止時は同じ実行の起動記録とiOS終了記録を照合する。
 
 ## build 61のHSD初期化停止とbuild 62の候補
 
