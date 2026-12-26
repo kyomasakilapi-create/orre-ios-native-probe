@@ -10,6 +10,7 @@
 - Linuxの合成試験で状態マスクの選択、登録済み関数の実行、未登録の番地で呼出しを拒否して番地と相対位置を診断に出すことを確認した。予備リンクの記号一覧を空にして、必要54件の実参照を持つARM64オブジェクトも生成した。
 - 先行ソース `16bf991` は無料macOS 15の割当待ちで取り消した。カメラ・照明の変更を含めて製品検証に掛ける。 [先行Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51867300577)
 - カメラ・照明の変更を含むソース `f064827` を標準の無料macOS 26で製品検証へ投入した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51868390754)
+- macOS 26は15分待機後、GitHubがARM64ランナーを割り当てられず実行前に終了した。実装が同じ `b717a6c` を標準の無料macOS 15に再投入した。 [macOS 15の製品検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51870061551)
 - 再開位置はbuild 62のMac厳格リンクとIPA内77件の照合。次の実機試験では同じ端末でGX・VIの初期化を越え、タイトルの表示と十字キーの選択移動までを一度の実行で確認する。止まった場合は同じ実行の起動報告とクラッシュログを照合する。
 
 ## build 61配布後の起動・初回タイトル操作の最終点検
