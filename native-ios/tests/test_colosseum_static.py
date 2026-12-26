@@ -10,6 +10,7 @@ from audit_colosseum_gxvi import collect_imports
 from build_colosseum_aliases import bindings
 from build_colosseum_registry import rel_layout_source, retained_dol_registry
 from build_colosseum_rel_hooks import adapt_rel_resources
+from build_extra_pool import HSD_CLASS_DUPLICATE, bind_colosseum_extra_class, scope_colosseum_class_initializer
 from colosseum_boot_providers import bind_early_clear, bind_floor_table
 from colosseum_gx_state import adapt_imports
 from colosseum_input_abi import normalize_input_abi, normalize_pad_reset
@@ -18,10 +19,10 @@ from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imp
 from colosseum_thread_abi import normalize_thread_abi
 from colosseum_boot_callbacks import (BOOT_CALLBACKS, GS_EXIT_ADDRESS, GS_EXIT_UNIT, HSD_STATE_ADDRESS,
                                       HSD_STATE_CALLBACKS, HSD_STATE_UNIT, check_boot_callbacks,
-                                      check_boot_registration_sites, check_state_table_source)
+                                      check_boot_registration_sites, check_hsd_class_slots, check_state_table_source)
 from colosseum_g1_hooks import GAPP_LOOPS, bind_gapp_dispatch, bind_gapp_retrace
 from colosseum_ipa_registry import REQUIRED_ENTRIES
-from extra_data import packed_bytes
+from extra_data import ExtraPool, FUNCTION_BASE, packed_bytes
 from native_test_support import native_tools
 from prepare_static_link import keep_colosseum_hsd
 from rewrite_ios_ir import rewrite
@@ -70,6 +71,49 @@ class ColosseumStaticTests(unittest.TestCase):
         remapped = {**symbols, 'funcs': {**symbols['funcs'], callbacks[0]: 0x80003100}}
         with self.assertRaisesRegex(ValueError, '参照先'):
             check_state_table_source(source, remapped)
+
+    def test_hsd_class_slots_validate_constant_and_swapped_callback_words(self):
+        record = 0x80004000
+        alloc, load = 0x80003100, 0x80003104
+        encoded_alloc = int.from_bytes(alloc.to_bytes(4, 'big'), 'little')
+        methods = {('_HSD_ClassInfo', 1): (alloc, 'allocate', 'pp'), ('HSD_CObjInfo', 1): (load, 'load', 'ipp')}
+        body = f'''  %base = load i64, ptr @orre_guest_base, align 8
+  %address = add i64 %base, {record}
+  %class = inttoptr i64 %address to ptr
+  %allocate = getelementptr inbounds %struct._HSD_ClassInfo, ptr %class, i32 0, i32 1
+  %load = getelementptr inbounds %struct.HSD_CObjInfo, ptr %class, i32 0, i32 1
+  %word = ptrtoint ptr inttoptr (i32 {load} to ptr) to i32
+  %swapped = call i32 @llvm.bswap.i32(i32 %word)
+  store i32 {encoded_alloc}, ptr %allocate, align 4
+  store i32 %swapped, ptr %load, align 4
+'''
+        check_hsd_class_slots(body, record, methods)
+        for changed in (body.replace(str(record), str(record + 4)), body.replace(str(encoded_alloc), str(alloc)),
+                        body.replace('store i32 %swapped', 'store i32 %word'),
+                        body.replace('ptr %load, align 4', 'ptr %allocate, align 4')):
+            with self.assertRaisesRegex(ValueError, 'HSDクラス'):
+                check_hsd_class_slots(changed, record, methods)
+
+    def test_hsd_extra_class_initializer_cannot_take_the_dol_address(self):
+        unit, name, address = HSD_CLASS_DUPLICATE
+        functions = {name: address}
+        pool = ExtraPool()
+        pool.collect('hsd_class', f'define void @{name}() {{\n  ret void\n}}\n', functions.copy())
+        scope_colosseum_class_initializer('hsd_class', functions)
+        self.assertEqual(functions[name], address)
+        scope_colosseum_class_initializer(unit, functions)
+        word = ''.join(f'\\{byte:02X}' for byte in address.to_bytes(4, 'big'))
+        record = f'@hsdClass = global <{{ [4 x i8] }}> <{{ [4 x i8] c"{word}" }}>, align 4'
+        pool.collect(unit, f'{record}\ndefine void @{name}() {{\n  ret void\n}}\n', functions)
+        pool.finalize()
+        bind_colosseum_extra_class(pool)
+        self.assertEqual(pool.address('hsd_class', name), address)
+        self.assertEqual(pool.address(unit, name), FUNCTION_BASE)
+        self.assertEqual(int.from_bytes(pool.blob, 'big'), FUNCTION_BASE)
+        with self.assertRaisesRegex(ValueError, '初期化欄が固定番地'):
+            bind_colosseum_extra_class(pool)
+        with self.assertRaisesRegex(ValueError, 'HSD追加クラス初期化'):
+            scope_colosseum_class_initializer(unit, {name: address + 4})
 
     def test_hsd_dispatch_checks_the_callback_field_endianness_and_abi(self):
         source = f'''define void @HSD_StateInvalidate(i32 %mask) {{

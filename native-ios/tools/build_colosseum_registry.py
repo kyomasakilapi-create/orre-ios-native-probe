@@ -8,10 +8,11 @@ import re
 import subprocess
 
 from audit_colosseum_link import prepared_objects
+from build_extra_pool import HSD_CLASS_DUPLICATE
 from colosseum_error_abi import (CALLBACK, CALLBACK_ADDRESS, CALLBACK_TYPE, DECREMENTER_ABI,
                                  DECREMENTER_ADDRESS, DECREMENTER_HANDLER, UNIT as CALLBACK_UNIT)
-from colosseum_boot_callbacks import (BOOT_CALLBACKS, SITE_UNITS, check_boot_callbacks, check_boot_data_tables,
-                                      check_boot_registration_sites)
+from colosseum_boot_callbacks import (BOOT_CALLBACKS, SITE_UNITS, check_boot_callbacks,
+                                      check_boot_data_tables, check_boot_registration_sites)
 from colosseum_symbol_refs import rel_layouts
 from function_providers import definitions
 from static_source_plan import source_plan
@@ -171,6 +172,12 @@ def build(root, clang=None, output=None, *, live_symbols=None):
                     continue
                 # 型付きOS例外ディスパッチだけがこの可変引数関数を呼び出す。
                 signature = None
+            # Both HSD compilation units cover this initializer at the same
+            # guest address. Keep the validated fixed retail body in the table.
+            if (unit, name, address) == HSD_CLASS_DUPLICATE:
+                if word_signature(signature) != 'v':
+                    raise ValueError('GC6E01 HSDクラス初期化の予備定義とABIが一致しません')
+                continue
             candidates[address].add((name, signature))
             if module:
                 module_candidates[module].add(address)

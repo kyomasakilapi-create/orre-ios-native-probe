@@ -20,9 +20,48 @@ HSD_STATE_CALLBACKS = {
     0x801B2654: '_HSD_StateInvalidateRenderMode',
 }
 
+HSD_CLASS_INITIALIZERS = {
+    'hsd_class': (0x801938FC, 'fn_801938FC', 0x8036C638),
+    'hsd_hsd_obj_info_exact_801AA568': (0x801AA568, 'ObjInfoInit_801AA568', 0x8036CC00),
+    'hsd_cobj': (0x80193C24, 'colo.hsd_cobj.CObjInfoInit', 0x8036C678),
+    'hsd_lobj': (0x801A4000, 'colo.hsd_lobj.LObjInfoInit', 0x8036CA20),
+    'hsd_hsd_wobj': (0x801914F4, 'WObjInfoInit', 0x8036C5F0),
+}
+# Slot in the original guest class record, then guest method and its native ABI.
+HSD_CLASS_METHODS = {
+    'hsd_class': {
+        ('_HSD_ClassInfo', 1): (0x80193A94, '_hsdClassAlloc', 'pp'),
+        ('_HSD_ClassInfo', 2): (0x80193A8C, '_hsdClassInit', 'ip'),
+        ('_HSD_ClassInfo', 3): (0x80193A88, '_hsdClassRelease', 'vp'),
+        ('_HSD_ClassInfo', 4): (0x80193A58, '_hsdClassDestroy', 'vp'),
+        ('_HSD_ClassInfo', 5): (0x80193A1C, '_hsdClassAmnesia', 'vp'),
+    },
+    'hsd_cobj': {
+        ('_HSD_ClassInfo', 2): (0x80193EC8, 'colo.hsd_cobj.CObjInit', 'ip'),
+        ('_HSD_ClassInfo', 3): (0x80193D30, 'CObjRelease', 'vp'),
+        ('_HSD_ClassInfo', 5): (0x80193CD0, 'colo.hsd_cobj.CObjAmnesia', 'vp'),
+        ('HSD_CObjInfo', 1): (0x80194010, 'colo.hsd_cobj.CObjLoad', 'ipp'),
+        ('HSD_CObjInfo', 2): (0x8019674C, 'colo.hsd_cobj.CObjUpdateFunc', 'vpip'),
+    },
+    'hsd_lobj': {
+        ('_HSD_ClassInfo', 3): (0x801A40F8, 'colo.hsd_lobj.LObjRelease', 'vp'),
+        ('_HSD_ClassInfo', 5): (0x801A4098, 'colo.hsd_lobj.LObjAmnesia', 'vp'),
+        ('HSD_LObjInfo', 1): (0x801A4440, 'colo.hsd_lobj.LObjLoad', 'ipp'),
+        ('HSD_LObjInfo', 2): (0x801A6494, 'LObjUpdateFunc', 'vpip'),
+    },
+    'hsd_hsd_wobj': {
+        ('_HSD_ClassInfo', 3): (0x801915D4, 'WObjRelease', 'vp'),
+        ('_HSD_ClassInfo', 5): (0x8019158C, 'WObjAmnesia', 'vp'),
+        ('HSD_WObjInfo', 1): (0x8019194C, 'WObjLoad', 'ipp'),
+        ('HSD_WObjInfo', 2): (0x80191A34, 'WObjUpdateFunc', 'vpip'),
+    },
+}
 
 BOOT_CALLBACKS = {
     **{address: (name, 'v') for address, name in HSD_STATE_CALLBACKS.items()},
+    **{address: (name, 'v') for address, name, _ in HSD_CLASS_INITIALIZERS.values()},
+    **{address: (name, abi) for methods in HSD_CLASS_METHODS.values()
+       for address, name, abi in methods.values()},
     # Video: HSD callbacks and the game's clients.
     0x801BFF18: ('HSD_VIPreRetraceCB', 'vi'),
     0x801BFD10: ('HSD_VIPostRetraceCB', 'vi'),
@@ -117,7 +156,8 @@ DSP_TASK = 0x804504A0
 DSP_CALLBACKS = {11: 0x80163F88, 12: 0x80163F98}
 GS_EXIT_UNIT = 'game_gs_thread_exact_800F0424'
 GS_EXIT_ADDRESS = 0x800F0F4C
-SITE_UNITS = {site[0] for site in SITES} | {DSP_UNIT, GS_EXIT_UNIT, HSD_STATE_UNIT}
+SITE_UNITS = ({site[0] for site in SITES} | {DSP_UNIT, GS_EXIT_UNIT, HSD_STATE_UNIT}
+              | HSD_CLASS_METHODS.keys())
 VARIABLE = r'%[-.\w]+'
 BASE_LOAD = re.compile(rf'^\s*({VARIABLE}) = load i64, ptr @orre_guest_base, align 8$', re.M)
 ADDRESS_ADD = re.compile(rf'^\s*({VARIABLE}) = add i64 ({VARIABLE}), (\d+)$', re.M)
@@ -196,6 +236,28 @@ def check_hsd_state_dispatch(body):
         raise ValueError('GC6E01 HSDの状態無効化テーブルの読込・呼出しABIが一致しません')
 
 
+def check_hsd_class_slots(body, record_address, methods):
+    pointers = logical_pointers(body)
+    slots = {field: (record, int(slot)) for field, record, base, slot in re.findall(
+        rf'^ +({VARIABLE}) = getelementptr inbounds %struct\.([\w]+), ptr ({VARIABLE}), i32 0, i32 (\d+)$',
+        body, re.M) if pointers.get(base) == record_address}
+    word_casts = {result: int(word) & 0xFFFFFFFF for result, word in re.findall(
+        rf'^ +({VARIABLE}) = ptrtoint ptr inttoptr \(i32 (-?\d+) to ptr\) to i32$', body, re.M)}
+    swaps = {result: word_casts.get(source) for result, source in re.findall(
+        rf'^ +({VARIABLE}) = call i32 @llvm\.bswap\.i32\(i32 ({VARIABLE})\)$', body, re.M)}
+    observed = {}
+    for value, destination in re.findall(rf'^ +store i32 ({VARIABLE}|-?\d+), ptr ({VARIABLE}),', body, re.M):
+        slot = slots.get(destination)
+        if slot not in methods:
+            continue
+        if slot in observed:
+            raise ValueError('GC6E01 HSDクラスの同じ欄に複数の書込があります')
+        observed[slot] = (swaps.get(value) if value.startswith('%') else
+                          int.from_bytes((int(value) & 0xFFFFFFFF).to_bytes(4, 'little'), 'big'))
+    if observed != {slot: address for slot, (address, _, _) in methods.items()}:
+        raise ValueError('GC6E01 HSDクラスのコールバック欄が一致しません')
+
+
 def registration_targets(body, api, index):
     pointers = logical_pointers(body)
     calls = re.findall(rf'^\s*(?:{VARIABLE} = )?call [^\n@]+@{re.escape(api)}\(([^\n]*)\)(?: #\d+)?$',
@@ -213,6 +275,9 @@ def registration_targets(body, api, index):
 def check_boot_registration_sites(unit, ir):
     if unit == HSD_STATE_UNIT:
         check_hsd_state_dispatch(function_body(ir, 'HSD_StateInvalidate'))
+    if unit in HSD_CLASS_METHODS:
+        _, initializer, record = HSD_CLASS_INITIALIZERS[unit]
+        check_hsd_class_slots(function_body(ir, initializer), record, HSD_CLASS_METHODS[unit])
     for source, owner, api, index, expected in SITES:
         if source != unit:
             continue

@@ -2,12 +2,39 @@
 import argparse
 import hashlib
 import json
+import struct
 from pathlib import Path
 from colosseum_symbol_refs import data_references as colosseum_data
 from extra_data import ExtraPool, BASE, FUNCTION_BASE
 from static_source_plan import source_plan
 from symbol_bindings import parse_signature, word_signature
 from xd_symbol_refs import data_references
+
+HSD_CLASS_DUPLICATE = ('port_hsd_class_extra', 'colo.port_hsd_class_extra.fn_801938FC', 0x801938FC)
+
+
+def scope_colosseum_class_initializer(unit, functions):
+    # The extra initializer writes to a different record. Let ExtraPool give
+    # it a synthetic function ID instead of using the original DOL address.
+    extra_unit, name, address = HSD_CLASS_DUPLICATE
+    if unit == extra_unit:
+        if functions.pop(name, None) != address:
+            raise ValueError('GC6E01 HSD追加クラス初期化の固定番地が一致しません')
+
+
+def bind_colosseum_extra_class(pool):
+    unit, name, dol_address = HSD_CLASS_DUPLICATE
+    entry = pool.modules[unit]['data'].get('hsdClass')
+    if not entry or entry.owner != unit or entry.alignment < 4 or len(entry.data) < 4:
+        raise ValueError('GC6E01 HSD追加クラスの初期化欄が見つかりません')
+    offset = entry.address - BASE
+    # This field reaches the packed extra data as a fixed guest word.
+    if struct.unpack_from('>I', pool.blob, offset)[0] != dol_address:
+        raise ValueError('GC6E01 HSD追加クラスの初期化欄が固定番地と一致しません')
+    extra_address = pool.address(unit, name, '追加HSDクラス初期化')
+    if extra_address < FUNCTION_BASE:
+        raise ValueError('GC6E01 HSD追加クラスに独自の関数番地がありません')
+    struct.pack_into('>I', pool.blob, offset, extra_address)
 
 
 def build(root, port, *, game='xd'):
@@ -31,10 +58,14 @@ def build(root, port, *, game='xd'):
         syms = symbols[table]
         data = data_references(syms, report, row['srcpath']) if xd else colosseum_data(syms, report, row['srcpath'], text)
         functions = {**syms['funcs'], **report.get('cxxfn', {}), **report.get('localfn', {})}
+        if not xd:
+            scope_colosseum_class_initializer(unit, functions)
         known = {**functions, **data}
         pool.collect(unit, text, known, known_functions=functions)
         inputs[unit] = hashlib.sha256(text.encode()).hexdigest()
     pool.finalize()
+    if not xd:
+        bind_colosseum_extra_class(pool)
     output = root / f'build/native-ios-{game}-extra'
     output.mkdir(exist_ok=True)
     modules = {}
