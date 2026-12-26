@@ -12,6 +12,7 @@
 - カメラ・照明の変更を含むソース `f064827` を標準の無料macOS 26で製品検証へ投入した。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51868390754)
 - macOS 26は15分待機後、GitHubがARM64ランナーを割り当てられず実行前に終了した。実装が同じ `b717a6c` を標準の無料macOS 15に再投入した。 [macOS 15の製品検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51870061551)
 - macOS 15ではXDの起動・Metal・合成保存枠と、GC6E01のHSD状態表・VI・タッチ入力の合成試験に合格した。製品リンクで、追加クラスを先に登録したことで既存のフェード用関数IDがずれ、照合で停止した。55件の既存IDを確定した後に追加クラスのIDを割り当て、追加側の初期化欄が `120000DC` を指すことを確認した。合成試験に既存IDを保持するケースを加えた。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51870061551)
+- `d50426b` で1,633単位と関数表を再生成し、既存のフェード・戦闘・場面切り替えの固定ID照合をローカルで通した。同じソースを標準の無料macOS 15で再検証する。 [修正後のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51872782280)
 - 再開位置はbuild 62のMac厳格リンクとIPA内77件の照合。次の実機試験では同じ端末でGX・VIの初期化を越え、タイトルの表示と十字キーの選択移動までを一度の実行で確認する。止まった場合は同じ実行の起動報告とクラッシュログを照合する。
 
 ## build 61配布後の起動・初回タイトル操作の最終点検
