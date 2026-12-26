@@ -14,7 +14,9 @@
 - macOS 15ではXDの起動・Metal・合成保存枠と、GC6E01のHSD状態表・VI・タッチ入力の合成試験に合格した。製品リンクで、追加クラスを先に登録したことで既存のフェード用関数IDがずれ、照合で停止した。55件の既存IDを確定した後に追加クラスのIDを割り当て、追加側の初期化欄が `120000DC` を指すことを確認した。合成試験に既存IDを保持するケースを加えた。 [先行Mac検証](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51870061551)
 - `d50426b` で1,633単位と関数表を再生成し、既存のフェード・戦闘・場面切り替えの固定ID照合をローカルで通した。同じソースを標準の無料macOS 15で再検証する。 [修正後のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51872782280)
 - 修正後の初回はランナー不足で検査開始前に終了した。同じソースのまま、標準の無料macOS 15で再試行した。 [2回目のMac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51872782280/attempts/2)
-- 再開位置はbuild 62のMac厳格リンクとIPA内77件の照合。次の実機試験では同じ端末でGX・VIの初期化を越え、タイトルの表示と十字キーの選択移動までを一度の実行で確認する。止まった場合は同じ実行の起動報告とクラッシュログを照合する。
+- build 62（`d50426b`）は標準の無料macOS 15で製品検証と非公開配布を完了した。二作品の起動・タイトル向け厳格リンクは未解決0・重複0。XDの無ディスク90秒、日本語、保存枠、合成DMAとBluetooth復帰、GC6E01のHSD状態表・VI・合成タッチ入力に合格した。全オブジェクトを対象とする診断は未解決942件、全DOL関数表を使う起動セッションは933件。 [Mac Actions](https://github.com/kyomasakilapi-create/orre-ios-native-probe/actions/runs/51872782280/attempts/2)
+- 非公開リポジトリからbuild 62を取得し直し、未署名arm64・版・CRC・SHA-256と、DOL登録2,783件のうち必須77件の番地・参照先・ABIを照合した。IPAは5,034,408バイト、SHA-256 `22b858fe92d6d1c5a7bf7b618323e7cd3a6890953e6b27599c5be7f9e9f9286a`。 [build 62 IPA](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/e55968f49be15970148248c542b169f8c0f44ec2/builds/expanded-retail/0.1.2-b62-d50426b3fe30-22b858fe92d6/OrreAssetFreeProbe-0.1.2-b62-unsigned.ipa) [検証記録](https://github.com/kyomasakilapi-create/orre-ios-device-builds/blob/e55968f49be15970148248c542b169f8c0f44ec2/builds/expanded-retail/0.1.2-b62-d50426b3fe30-22b858fe92d6/build-report.json)
+- 再開位置はiPhoneでのGC6E01起動。GX・VIの初期化を越え、タイトル表示と十字キーの選択移動までを同じ実行で確認する。停止時は「GC6E01 起動記録」の要求番地・呼出し元と、同時刻のiOS終了記録を照合する。GC6E01のG1と日本語表示は未確認。
 
 ## build 61配布後の起動・初回タイトル操作の最終点検
 
