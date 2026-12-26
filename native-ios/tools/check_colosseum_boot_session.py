@@ -24,7 +24,7 @@ def check(library):
         'colosseum_boot_abi', 'colosseum_rel_layout', 'colosseum_rel_fingerprint',
         'colosseum_rel_stage', 'colosseum_rel_runtime', 'colosseum_rel_entry', 'dvd_services',
         'function_dispatch', 'runtime_core', 'extra_image', 'guest_window', 'guest_access', 'xd_console_control',
-        'os_context', 'video', 'colosseum_exception', 'guest_stack', 'os_threads', 'xd_pad',
+        'os_context', 'video', 'colosseum_exception', 'colosseum_heap_check', 'guest_stack', 'os_threads', 'xd_pad',
     ]
     with tempfile.TemporaryDirectory(prefix='orre-colosseum-session-') as directory:
         output = Path(directory)
@@ -42,7 +42,8 @@ def check(library):
                         '-pthread', '-o', executable],
                        env=env, check=True)
         subprocess.run([executable], env=env, check=True, timeout=30)
-        for flag, address in (('--missing-indirect', '81c00040'), ('--missing-state-handler', '80003110')):
+        for flag, address in (('--missing-indirect', '81c00040'), ('--missing-state-handler', '80003110'),
+                              ('--missing-heap-allocator', '80003114')):
             reported = subprocess.run([executable, flag], env=env, capture_output=True,
                                       encoding='utf-8', timeout=30)
             message = re.fullmatch(rf'GC6E01 関数表が間接呼出しを拒否しました。要求={address} 呼出し元=\+0x([0-9a-f]+)\n',
@@ -56,6 +57,7 @@ def check(library):
             raise RuntimeError('診断モード無効時のGC6E01の間接呼出しが一致しません。')
         print('GC6E01 メニュー表：合成レコードからの呼出しと、未登録番地を選んだときの起動診断を確認しました。')
         print('GC6E01 HSD状態表：ビッグエンディアンのマスク選択、登録済み関数の実行と、対象の未登録番地の拒否を確認しました。')
+        print('GC6E01 HSDメモリー：5欄の呼出し、未登録の確保関数の拒否、SDKの残容量と破損ヒープの拒否を確認しました。')
         wrong_handler = subprocess.run([executable, '--wrong-error-handler'], env=env, capture_output=True,
                                        encoding='utf-8', timeout=30)
         if wrong_handler.returncode != 73 or wrong_handler.stderr:

@@ -23,6 +23,7 @@ MAIN_SITES = {
         ('GSthread', 1, 'GSスレッド初期化'),
         ('GSgfxInit__FP15_GSgfxInitParms', 1, 'GX・VIの設定'),
         ('GStextureInit', 1, '描画資源の初期化'),
+        ('GSmodelInit', 1, 'モデル・影用オブジェクトの初期化'),
         ('GSinputInit', 1, '入力の初期化'),
         ('GSgappInit', 1, 'GSgappの待機・再走査の登録'),
         ('GSresInit', 1, 'リソース管理の初期化'),
@@ -79,7 +80,7 @@ def add_boot_trace(ir, functions):
             previous = lines[0]
             before[previous] = trace(name, label + ' 開始')
             if name in ('orre_gc6e01_clear_startup_block', 'fn_80006250', 'GSmemInit', 'GSgfxInit__FP15_GSgfxInitParms',
-                        'fn_800366A8'):
+                        'GSmodelInit', 'fn_800366A8'):
                 after[previous] = trace(name, label + ' 完了')
             if name == 'GSthreadCreate':
                 # This call is outside the loop. GSgappUpdate runs every iteration.

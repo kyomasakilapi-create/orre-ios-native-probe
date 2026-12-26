@@ -30,7 +30,7 @@ SDK_SOURCES = ('guest_window', 'guest_access', 'runtime_core', 'host_clock',
                'xd_aram', 'xd_ai', 'function_dispatch', 'extra_image', 'colosseum_sdk_abi')
 OS_UTILITY_SOURCES = ('xd_locked_cache', 'xd_calendar', 'xd_console_control', 'os_threads',
                       'native_thread', 'thread_stack', 'colosseum_thread_abi', 'colosseum_memory_protection',
-                      'colosseum_stack_trace', 'colosseum_exception')
+                      'colosseum_stack_trace', 'colosseum_exception', 'colosseum_heap_check')
 INPUT_SOURCES = ('xd_pad', 'xd_serial')
 HOST_ONLY_PAD = frozenset(('orre_touch_pad_snapshot', 'orre_touch_pad_set_state', 'orre_touch_pad_sample'))
 RESTORE = 'OSRestoreInterrupts'

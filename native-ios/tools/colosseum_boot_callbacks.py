@@ -3,7 +3,7 @@ import json
 import re
 
 from extra_data import split_top
-from symbol_bindings import word_signature
+from symbol_bindings import parse_signature, word_signature
 
 
 # Labels in the fixed decompilation's symbolic initializer. The reader still
@@ -18,6 +18,26 @@ HSD_STATE_CALLBACKS = {
     0x801B3174: '_HSD_StateInvalidateTevRegister',
     0x801B3168: '_HSD_StateInvalidateTexCoordGen',
     0x801B2654: '_HSD_StateInvalidateRenderMode',
+}
+
+HSD_MEMORY_UNIT = 'hsd_memory'
+HSD_MEMORY_INIT_UNIT = 'hsd_initialize'
+HSD_MEMORY_TABLE = 0x80465608
+# Slot order in the fixed GC6E01 __mem_cb record.
+HSD_MEMORY_CALLBACKS = (
+    (0x8019C8F4, '_HSD_MemAllocDefaultCB', 'piii'),
+    (0x8019C89C, '_HSD_MemFreeDefaultCB', 'vp'),
+    (0x8019C7E0, '_HSD_MemClearDefaultCB', 'i'),
+    (0x8019C854, '_HSD_MemGetRemainDefaultCB', 'i'),
+    (0x8019C7B8, '_HSD_MemCheckOwnDefaultCB', 'ip'),
+)
+HSD_MEMORY_CONSUMERS = {'HSD_MemAlloc': 0, 'HSD_Free': 1, 'fn_801A6990': 4}
+HSD_MEMORY_EDGES = {
+    HSD_MEMORY_INIT_UNIT: ('HSD_InitComponent', 'colo.hsd_initialize.HSD_OSInit', 'v'),
+    'hsd_objalloc': ('HSD_ObjAlloc', 'HSD_MemAlloc', 'pi'),
+    'hsd_shadow': ('HSD_ShadowAlloc', 'HSD_ObjAlloc', 'pp'),
+    'game_gs_model_shadow_exact_800E92D8': ('modelShadowInit__Fv', 'HSD_ShadowAlloc', 'p'),
+    'game_gs_model_main_suffix_exact_800E4D3C': ('GSmodelInit', 'modelShadowInit__Fv', 'v'),
 }
 
 HSD_CLASS_INITIALIZERS = {
@@ -59,6 +79,7 @@ HSD_CLASS_METHODS = {
 
 BOOT_CALLBACKS = {
     **{address: (name, 'v') for address, name in HSD_STATE_CALLBACKS.items()},
+    **{address: (name, abi) for address, name, abi in HSD_MEMORY_CALLBACKS},
     **{address: (name, 'v') for address, name, _ in HSD_CLASS_INITIALIZERS.values()},
     **{address: (name, abi) for methods in HSD_CLASS_METHODS.values()
        for address, name, abi in methods.values()},
@@ -156,8 +177,8 @@ DSP_TASK = 0x804504A0
 DSP_CALLBACKS = {11: 0x80163F88, 12: 0x80163F98}
 GS_EXIT_UNIT = 'game_gs_thread_exact_800F0424'
 GS_EXIT_ADDRESS = 0x800F0F4C
-SITE_UNITS = ({site[0] for site in SITES} | {DSP_UNIT, GS_EXIT_UNIT, HSD_STATE_UNIT}
-              | HSD_CLASS_METHODS.keys())
+SITE_UNITS = ({site[0] for site in SITES} | {DSP_UNIT, GS_EXIT_UNIT, HSD_STATE_UNIT, HSD_MEMORY_UNIT, HSD_MEMORY_INIT_UNIT}
+              | HSD_CLASS_METHODS.keys() | HSD_MEMORY_EDGES.keys())
 VARIABLE = r'%[-.\w]+'
 BASE_LOAD = re.compile(rf'^\s*({VARIABLE}) = load i64, ptr @orre_guest_base, align 8$', re.M)
 ADDRESS_ADD = re.compile(rf'^\s*({VARIABLE}) = add i64 ({VARIABLE}), (\d+)$', re.M)
@@ -236,6 +257,70 @@ def check_hsd_state_dispatch(body):
         raise ValueError('GC6E01 HSDの状態無効化テーブルの読込・呼出しABIが一致しません')
 
 
+def check_hsd_memory_registration(body):
+    calls = list(re.finditer(
+        rf'^ +call void @_HSD_MemSetCallbacks\(ptr noundef ({VARIABLE}), i32 noundef 20\)(?: #\d+)?$',
+        body, re.M))
+    if len(calls) != 1 or body.count('@_HSD_MemSetCallbacks(') != 1:
+        raise ValueError('GC6E01 HSDメモリーの登録先または表サイズが一致しません')
+    local = calls[0][1]
+    if not re.search(rf'^ +{re.escape(local)} = alloca %struct\.__mem_cb, align 4$', body, re.M):
+        raise ValueError('GC6E01 HSDメモリーの登録元が一致しません')
+    slots = {field: int(index) for field, index in re.findall(
+        rf'^ +({VARIABLE}) = getelementptr inbounds %struct\.__mem_cb, ptr {re.escape(local)}, i32 0, i32 (\d+)$',
+        body, re.M)}
+    stores = []
+    for store in re.finditer(rf'^ +store i32 ({VARIABLE}|-?\d+), ptr ({VARIABLE}), align 4$', body, re.M):
+        value, field = store.groups()
+        if field not in slots:
+            continue
+        if store.start() > calls[0].start() or value.startswith('%'):
+            raise ValueError('GC6E01 HSDメモリーの登録前に関数番地が設定されていません')
+        stores.append((slots[field], int.from_bytes((int(value) & 0xFFFFFFFF).to_bytes(4, 'little'), 'big')))
+    expected = list(enumerate(address for address, _, _ in HSD_MEMORY_CALLBACKS))
+    if sorted(stores) != expected or len(slots) != len(expected):
+        raise ValueError('GC6E01 HSDメモリーの登録欄または関数番地が一致しません')
+
+
+def check_hsd_memory_setter(body):
+    pointers = logical_pointers(body)
+    copies = re.findall(rf'^ +call void @llvm\.memcpy\.p0\.p0\.i32\(ptr align 4 ({VARIABLE}), '
+                        rf'ptr align 4 ({VARIABLE}), i32 20, i1 false\)$', body, re.M)
+    if len(copies) != 1 or pointers.get(copies[0][0]) != HSD_MEMORY_TABLE:
+        raise ValueError('GC6E01 HSDメモリーのゲスト表へのコピー先またはサイズが一致しません')
+
+
+def check_hsd_memory_dispatch(body, slot):
+    pointers = logical_pointers(body)
+    fields = {field for field, base, index in re.findall(
+        rf'^ +({VARIABLE}) = getelementptr inbounds %struct\.__mem_cb, ptr ({VARIABLE}), i32 0, i32 (\d+)$',
+        body, re.M) if int(index) == slot and pointers.get(base) == HSD_MEMORY_TABLE}
+    if slot == 0:
+        fields.update(pointer for pointer, address in pointers.items() if address == HSD_MEMORY_TABLE)
+    path = re.compile(
+        rf'^ +(?P<word>{VARIABLE}) = load i32, ptr (?P<field>{VARIABLE}), align 4\n'
+        rf' +(?P<value>{VARIABLE}) = call i32 @llvm\.bswap\.i32\(i32 (?P=word)\)\n'
+        rf' +(?P<wide>{VARIABLE}) = zext i32 (?P=value) to i64\n'
+        rf' +(?P<logical>{VARIABLE}) = add i64 (?P=wide), (?P<base>{VARIABLE})\n'
+        rf' +(?P<zero>{VARIABLE}) = icmp eq i32 (?P=value), 0\n'
+        rf' +(?P<selected>{VARIABLE}) = select i1 (?P=zero), i64 0, i64 (?P=logical)\n'
+        rf' +(?P<arg>{VARIABLE}) = inttoptr i64 (?P=selected) to ptr\n', re.M)
+    selected = {match['arg'] for match in path.finditer(body)
+                if match['field'] in fields and match['base'] in BASE_LOAD.findall(body)}
+    resolvers = re.findall(rf'^ +({VARIABLE}) = call ptr @colo_fn\(ptr ({VARIABLE})\)$', body, re.M)
+    if len(resolvers) != 1 or body.count('@colo_fn(') != 1 or resolvers[0][1] not in selected:
+        raise ValueError('GC6E01 HSDメモリーのゲスト表の読込元が一致しません')
+    native = resolvers[0][0]
+    calls = re.findall(rf'^ +(?:{VARIABLE} = )?call [^\n@]+ {re.escape(native)}\([^\n]*$', body, re.M)
+    if len(calls) != 1:
+        raise ValueError('GC6E01 HSDメモリーの間接呼出し箇所が一致しません')
+    _, signature = parse_signature(calls[0].replace(native + '(', '@callback('))
+    if word_signature(signature) != HSD_MEMORY_CALLBACKS[slot][2]:
+        raise ValueError('GC6E01 HSDメモリーの呼出しABIが一致しません')
+    if slot == 0 and not re.search(r', i32 noundef 32, i32 noundef 0\)', calls[0]):
+        raise ValueError('GC6E01 HSDメモリーの既定アラインメントまたはフラグが一致しません')
+
+
 def check_hsd_class_slots(body, record_address, methods):
     pointers = logical_pointers(body)
     slots = {field: (record, int(slot)) for field, record, base, slot in re.findall(
@@ -275,6 +360,23 @@ def registration_targets(body, api, index):
 def check_boot_registration_sites(unit, ir):
     if unit == HSD_STATE_UNIT:
         check_hsd_state_dispatch(function_body(ir, 'HSD_StateInvalidate'))
+    if unit == HSD_MEMORY_INIT_UNIT:
+        check_hsd_memory_registration(function_body(ir, 'colo.hsd_initialize.HSD_OSInit'))
+        remain = function_body(ir, '_HSD_MemGetRemainDefaultCB')
+        calls = re.findall(rf'^ +{VARIABLE} = call i32 @OSCheckHeap\(i32 noundef {VARIABLE}\)(?: #\d+)?$',
+                           remain, re.M)
+        if len(calls) != 1 or remain.count('@OSCheckHeap(') != 1:
+            raise ValueError('GC6E01 HSDメモリーの残容量照会のABIが一致しません')
+    if unit == HSD_MEMORY_UNIT:
+        check_hsd_memory_setter(function_body(ir, '_HSD_MemSetCallbacks'))
+        for name, slot in HSD_MEMORY_CONSUMERS.items():
+            check_hsd_memory_dispatch(function_body(ir, name), slot)
+    if unit in HSD_MEMORY_EDGES:
+        owner, target, abi = HSD_MEMORY_EDGES[unit]
+        body = function_body(ir, owner)
+        calls = re.findall(rf'^ +(?:{VARIABLE} = )?call [^\n@]+@{re.escape(target)}\([^\n]*$', body, re.M)
+        if len(calls) != 1 or word_signature(parse_signature(calls[0])[1]) != abi:
+            raise ValueError(f'GC6E01 HSDメモリー確保の起動経路が一致しません: {owner}/{target}')
     if unit in HSD_CLASS_METHODS:
         _, initializer, record = HSD_CLASS_INITIALIZERS[unit]
         check_hsd_class_slots(function_body(ir, initializer), record, HSD_CLASS_METHODS[unit])

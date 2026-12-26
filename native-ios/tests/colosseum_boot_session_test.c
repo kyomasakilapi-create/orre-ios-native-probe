@@ -52,6 +52,99 @@ static void dispatch_fixture_state(const unsigned char *record, uint32_t selecte
     }
 }
 
+static const uint32_t fixture_heap_address = 0x80011300;
+static unsigned fixture_heap_used;
+int32_t OSCheckHeap(int32_t heap);
+
+static void *fixture_allocate(uint32_t size, uint32_t alignment, uint32_t flags) {
+    if (size != 24 || alignment != 32 || flags || fixture_heap_used) abort();
+    fixture_heap_used = size;
+    return (void *)(orre_guest_base + fixture_heap_address);
+}
+
+static void fixture_free(void *object) {
+    if ((uintptr_t)object != orre_guest_base + fixture_heap_address || !fixture_heap_used) abort();
+    fixture_heap_used = 0;
+}
+
+static uint32_t fixture_remain(void) { return 32 - fixture_heap_used; }
+static uint32_t fixture_clear(void) {
+    fixture_heap_used = 0;
+    return fixture_remain();
+}
+static uint32_t fixture_owns(void *object) {
+    return fixture_heap_used && (uintptr_t)object == orre_guest_base + fixture_heap_address;
+}
+
+static void *fixture_heap_callback(const unsigned char *table, unsigned slot) {
+    uint32_t address = orre_read_be32(table + slot * 4);
+    return colo_fn((void *)(address ? orre_guest_base + address : 0));
+}
+
+static int exercise_fixture_heap(OrreGuestWindow *window, int missing) {
+    unsigned char *table = orre_guest_mem1(window, 0x80011280, 5 * 4);
+    CHECK(table);
+    orre_write_be32(table, missing ? 0x80003114 : 0x80003118);
+    orre_write_be32(table + 4, 0x8000311c);
+    orre_write_be32(table + 8, 0x80003120);
+    orre_write_be32(table + 12, 0x80003124);
+    orre_write_be32(table + 16, 0x80003128);
+    void *(*allocate)(uint32_t, uint32_t, uint32_t) =
+        (void *(*)(uint32_t, uint32_t, uint32_t))fixture_heap_callback(table, 0);
+    void *object = allocate(24, 32, 0);
+    CHECK(!missing && object == orre_guest_mem1(window, fixture_heap_address, 24));
+    void (*release)(void *) = (void (*)(void *))fixture_heap_callback(table, 1);
+    uint32_t (*clear)(void) = (uint32_t (*)(void))fixture_heap_callback(table, 2);
+    uint32_t (*remain)(void) = (uint32_t (*)(void))fixture_heap_callback(table, 3);
+    uint32_t (*owns)(void *) = (uint32_t (*)(void *))fixture_heap_callback(table, 4);
+    CHECK(owns(object) == 1 && owns(table) == 0 && remain() == 8);
+    release(object);
+    CHECK(owns(object) == 0 && remain() == 32);
+    CHECK(allocate(24, 32, 0) == object && clear() == 32 && !fixture_heap_used);
+    return 0;
+}
+
+static int exercise_os_heap(OrreGuestWindow *window) {
+    const uint32_t base = 0x80011400;
+    unsigned char *globals = orre_guest_mem1(window, 0x8047a6e8, 16);
+    unsigned char *descriptor = orre_guest_mem1(window, 0x80011340, 24);
+    unsigned char *cells = orre_guest_mem1(window, base, 0x100);
+    CHECK(globals && descriptor && cells);
+    orre_write_be32(globals, 0x80011340);
+    orre_write_be32(globals + 4, 2);
+    orre_write_be32(globals + 8, base);
+    orre_write_be32(globals + 12, base + 0x100);
+    orre_write_be32(descriptor, 0x100);
+    orre_write_be32(descriptor + 4, base);
+    orre_write_be32(descriptor + 8, base + 0x40);
+    orre_write_be32(descriptor + 12, UINT32_MAX);
+    orre_write_be32(cells + 4, base + 0x80);
+    orre_write_be32(cells + 8, 0x40);
+    orre_write_be32(cells + 0x48, 0x40);
+    orre_write_be32(cells + 0x80, base);
+    orre_write_be32(cells + 0x88, 0x80);
+    unsigned char before[0x100];
+    memcpy(before, cells, sizeof before);
+    CHECK(OSCheckHeap(0) == 0x80 && OSCheckHeap(1) == -1 && OSCheckHeap(2) == -1 && OSCheckHeap(-1) == -1);
+    CHECK(!memcmp(before, cells, sizeof before));
+    orre_write_be32(cells + 4, base + 0x100);
+    CHECK(OSCheckHeap(0) == -1);
+    orre_write_be32(cells + 4, base + 0x80);
+    orre_write_be32(cells + 0x80, base + 0x40);
+    CHECK(OSCheckHeap(0) == -1);
+    orre_write_be32(cells + 0x80, base);
+    orre_write_be32(cells + 0x84, base);
+    CHECK(OSCheckHeap(0) == -1);
+    orre_write_be32(cells + 0x84, 0);
+    orre_write_be32(cells + 0x88, 0x60);
+    CHECK(OSCheckHeap(0) == -1);
+    orre_write_be32(descriptor + 4, 0);
+    orre_write_be32(descriptor + 8, 0);
+    orre_write_be32(descriptor, 0);
+    CHECK(OSCheckHeap(0) == 0);
+    return 0;
+}
+
 static struct {
     unsigned pre, presented, post;
     void *interrupt_context;
@@ -125,6 +218,11 @@ const OrreFunctionEntry orre_colosseum_functions[] = {
     {0x80003104, (OrreNativeFunction)handle_xd_error, "synthetic fixed-argument handler", NULL, "vipii"},
     {0x80003108, (OrreNativeFunction)fixture_menu_handler, "synthetic menu handler", NULL, "vp"},
     {0x8000310c, fixture_invalidate, "synthetic state handler", "", "v"},
+    {0x80003118, (OrreNativeFunction)fixture_allocate, "synthetic allocate", NULL, "piii"},
+    {0x8000311c, (OrreNativeFunction)fixture_free, "synthetic free", NULL, "vp"},
+    {0x80003120, (OrreNativeFunction)fixture_clear, "synthetic clear", NULL, "i"},
+    {0x80003124, (OrreNativeFunction)fixture_remain, "synthetic remain", NULL, "i"},
+    {0x80003128, (OrreNativeFunction)fixture_owns, "synthetic owns", NULL, "ip"},
     {0x800055e0, (OrreNativeFunction)synthetic_game_entry, "synthetic entry", NULL, "iip"},
     {0x80006378, (OrreNativeFunction)handle_error, "synthetic variadic error handler", NULL, NULL},
     {0x800064a0, (OrreNativeFunction)handle_decrementer, "synthetic decrementer handler", NULL, "vip"},
@@ -280,7 +378,8 @@ int main(int argc, char **argv) {
     const int wrong_handler = argc == 2 && !strcmp(argv[1], "--wrong-error-handler");
     const int missing_pre_retrace = argc == 2 && !strcmp(argv[1], "--missing-pre-retrace");
     const int missing_state = argc == 2 && !strcmp(argv[1], "--missing-state-handler");
-    CHECK(argc == 1 || missing || quiet || wrong_handler || missing_pre_retrace || missing_state);
+    const int missing_heap = argc == 2 && !strcmp(argv[1], "--missing-heap-allocator");
+    CHECK(argc == 1 || missing || quiet || wrong_handler || missing_pre_retrace || missing_state || missing_heap);
     make_disc();
     char error[256];
     OrreDiscReader *reader = orre_disc_reader_open(read_at, iso, sizeof(iso), error, sizeof(error));
@@ -300,7 +399,7 @@ int main(int argc, char **argv) {
     runtime.xd_frame.fps = 60;
     runtime.xd_diagnostic_mode = !quiet;
     runtime.xd_startup_diagnostic = report;
-    if (missing || missing_state) runtime.xd_startup_call_failure = report;
+    if (missing || missing_state || missing_heap) runtime.xd_startup_call_failure = report;
     runtime.xd_startup_context = &diagnostics;
     CHECK(orre_extra_load(&window, &extra_image, &extra, error, sizeof(error)));
     void *draw_context = orre_guest_mem1(&window, 0x80010500, ORRE_CONTEXT_SIZE);
@@ -374,6 +473,9 @@ int main(int argc, char **argv) {
         dispatch_fixture_state(state, UINT32_MAX);
         return 1;
     }
+    if (missing_heap) CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
+    CHECK(!exercise_fixture_heap(&window, missing_heap) && !diagnostics);
+    CHECK(!exercise_os_heap(&window) && !diagnostics);
     if (missing || quiet) {
         CHECK(signal(SIGABRT, expect_abort) != SIG_ERR);
         orre_write_be32(menu, 0x81c00040);

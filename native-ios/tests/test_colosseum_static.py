@@ -18,6 +18,8 @@ from colosseum_matrix_providers import LEGACY_UNIT as PROJECTION_UNIT, normalize
 from colosseum_sdk_providers import RESTORE, RESTORE_VOID, VOID_UNITS, check_imports
 from colosseum_thread_abi import normalize_thread_abi
 from colosseum_boot_callbacks import (BOOT_CALLBACKS, GS_EXIT_ADDRESS, GS_EXIT_UNIT, HSD_STATE_ADDRESS,
+                                      HSD_MEMORY_CALLBACKS, HSD_MEMORY_TABLE, check_hsd_memory_dispatch,
+                                      check_hsd_memory_registration, check_hsd_memory_setter,
                                       HSD_STATE_CALLBACKS, HSD_STATE_UNIT, check_boot_callbacks,
                                       check_boot_registration_sites, check_hsd_class_slots, check_state_table_source)
 from colosseum_g1_hooks import GAPP_LOOPS, bind_gapp_dispatch, bind_gapp_retrace
@@ -71,6 +73,51 @@ class ColosseumStaticTests(unittest.TestCase):
         remapped = {**symbols, 'funcs': {**symbols['funcs'], callbacks[0]: 0x80003100}}
         with self.assertRaisesRegex(ValueError, '参照先'):
             check_state_table_source(source, remapped)
+
+    def test_hsd_memory_verifies_before_copying_all_five_slots(self):
+        table = '  %table = alloca %struct.__mem_cb, align 4\n'
+        for index, (address, _, _) in enumerate(HSD_MEMORY_CALLBACKS):
+            word = int.from_bytes(address.to_bytes(4, 'big'), 'little', signed=True)
+            table += f'  %slot{index} = getelementptr inbounds %struct.__mem_cb, ptr %table, i32 0, i32 {index}\n'
+            table += f'  store i32 {word}, ptr %slot{index}, align 4\n'
+        register = '  call void @_HSD_MemSetCallbacks(ptr noundef %table, i32 noundef 20) #5\n'
+        check_hsd_memory_registration(table + register)
+        for changed in (table + register.replace('20', '16'), register + table,
+                        table.replace('ptr %slot0,', 'ptr %slot1,') + register):
+            with self.assertRaisesRegex(ValueError, 'HSDメモリー'):
+                check_hsd_memory_registration(changed)
+        setter = f'''  %base = load i64, ptr @orre_guest_base, align 8
+  %address = add i64 %base, {HSD_MEMORY_TABLE}
+  %record = inttoptr i64 %address to ptr
+  call void @llvm.memcpy.p0.p0.i32(ptr align 4 %record, ptr align 4 %source, i32 20, i1 false)
+'''
+        check_hsd_memory_setter(setter)
+        with self.assertRaisesRegex(ValueError, 'コピー先'):
+            check_hsd_memory_setter(setter.replace(str(HSD_MEMORY_TABLE), str(HSD_MEMORY_TABLE + 4)))
+
+    def test_hsd_memory_rejects_wrong_slot_endian_and_allocator_signature(self):
+        path = f'''  %base = load i64, ptr @orre_guest_base, align 8
+  %address = add i64 %base, {HSD_MEMORY_TABLE}
+  %table = inttoptr i64 %address to ptr
+  %slot = getelementptr inbounds %struct.__mem_cb, ptr %table, i32 0, i32 4
+  %word = load i32, ptr %table, align 4
+  %guest = call i32 @llvm.bswap.i32(i32 %word)
+  %wide = zext i32 %guest to i64
+  %logical = add i64 %wide, %base
+  %isnull = icmp eq i32 %guest, 0
+  %selected = select i1 %isnull, i64 0, i64 %logical
+  %pointer = inttoptr i64 %selected to ptr
+  %function = call ptr @colo_fn(ptr %pointer)
+'''
+        allocate = '  %result = call ptr %function(i32 noundef %size, i32 noundef 32, i32 noundef 0) #1\n'
+        owns = '  %result = call i32 %function(ptr noundef %object) #1\n'
+        check_hsd_memory_dispatch(path + allocate, 0)
+        check_hsd_memory_dispatch(path.replace('load i32, ptr %table', 'load i32, ptr %slot') + owns, 4)
+        for changed in (path.replace('load i32, ptr %table', 'load i32, ptr %slot') + allocate,
+                        path.replace('@llvm.bswap.i32', '@unconverted') + allocate,
+                        path + allocate.replace('call ptr', 'call i32'), path + allocate.replace('32,', '16,')):
+            with self.assertRaisesRegex(ValueError, 'HSDメモリー'):
+                check_hsd_memory_dispatch(changed, 0)
 
     def test_hsd_class_slots_validate_constant_and_swapped_callback_words(self):
         record = 0x80004000
